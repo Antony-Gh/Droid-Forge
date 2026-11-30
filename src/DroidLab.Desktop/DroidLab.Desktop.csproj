@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <RootNamespace>DroidLab.Desktop</RootNamespace>
+    <AssemblyName>DroidLab</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <BuiltInComInteropSupport>false</BuiltInComInteropSupport>
+  </PropertyGroup>
+  <ItemGroup>
+    <AvaloniaResource Include="Assets\**" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\DroidLab.Core\DroidLab.Core.csproj" />
+    <ProjectReference Include="..\DroidLab.Application\DroidLab.Application.csproj" />
+    <ProjectReference Include="..\DroidLab.Infrastructure\DroidLab.Infrastructure.csproj" />
+    <ProjectReference Include="..\DroidLab.Platform\DroidLab.Platform.csproj" />
+    <ProjectReference Include="..\DroidLab.Modules\DroidLab.Modules.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia" />
+    <PackageReference Include="Avalonia.Desktop" />
+    <PackageReference Include="Avalonia.Themes.Fluent" />
+    <PackageReference Include="Avalonia.Fonts.Inter" />
+    <PackageReference Include="CommunityToolkit.Mvvm" />
+    <PackageReference Include="Microsoft.Extensions.Hosting" />
+    <PackageReference Include="Serilog.Extensions.Hosting" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="DroidLab.Desktop.Tests" />
+  </ItemGroup>
+</Project>

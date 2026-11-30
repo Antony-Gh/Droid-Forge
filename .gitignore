@@ -1,4 +1,41 @@
-
-
-
+# Pre-existing rule kept from the original repository (ignores loose notes/prompts such as gg.txt).
 **.txt
+
+# Repo-local .NET SDK and caches installed/used by local build scripts
+.dotnet/
+.dotnet-home/
+.nuget/
+.tmp/
+dotnet-install.ps1
+dotnet-install.sh
+
+# Build output
+bin/
+obj/
+artifacts/
+publish/
+TestResults/
+*.binlog
+
+# IDEs
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.DotSettings.user
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Bundled Android platform-tools are downloaded by developers, never committed
+tools/adb/*
+!tools/adb/README.md
+tools/fastboot/*
+!tools/fastboot/README.md
+
+# Local runtime data
+*.db
+*.db-shm
+*.db-wal

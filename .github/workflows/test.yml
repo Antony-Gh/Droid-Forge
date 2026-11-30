@@ -1,0 +1,26 @@
+name: Test
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ ubuntu-latest, windows-latest, macos-latest ]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Restore
+        run: dotnet restore DroidLab.sln
+      - name: Build
+        run: dotnet build DroidLab.sln --configuration Release --no-restore
+      - name: Test
+        run: dotnet test DroidLab.sln --configuration Release --no-build --verbosity normal

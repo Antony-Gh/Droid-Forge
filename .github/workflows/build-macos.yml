@@ -1,0 +1,24 @@
+name: Build macOS
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Publish osx-arm64
+        run: dotnet publish src/DroidLab.Desktop/DroidLab.Desktop.csproj -c Release -r osx-arm64 --self-contained false -o publish/osx-arm64
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: droidlab-osx-arm64
+          path: publish/osx-arm64

@@ -1,0 +1,24 @@
+name: Build Windows
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Publish win-x64
+        run: dotnet publish src/DroidLab.Desktop/DroidLab.Desktop.csproj -c Release -r win-x64 --self-contained false -o publish/win-x64
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: droidlab-win-x64
+          path: publish/win-x64
