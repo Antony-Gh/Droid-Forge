@@ -1,0 +1,38 @@
+using DroidLab.Core.Enums;
+using DroidLab.Platform.Abstractions;
+
+namespace DroidLab.Platform.MacOS;
+
+/// <summary>macOS platform implementation.</summary>
+public sealed class MacOSPlatformService(IPlatformEnvironment environment) : PlatformServiceBase(environment)
+{
+    public override OperatingSystemKind OperatingSystem => OperatingSystemKind.MacOS;
+
+    protected override string GetDefaultDataDirectory() =>
+        Path.Combine(Home, "Library", "Application Support", "DroidLab");
+
+    protected override IEnumerable<string> GetDefaultSdkPlatformToolsDirectories()
+    {
+        yield return Path.Combine(Home, "Library", "Android", "sdk", "platform-tools");
+    }
+
+    protected override IEnumerable<string> GetWellKnownToolDirectories()
+    {
+        // GUI applications on macOS do not inherit the shell PATH, so Homebrew locations are searched explicitly.
+        yield return "/opt/homebrew/bin";
+        yield return "/usr/local/bin";
+    }
+
+    public override IReadOnlyList<string> GetConnectionTroubleshootingHints() =>
+    [
+        .. CommonHints,
+        "macOS does not need a USB driver for ADB. On Apple silicon Macs, approve the \"Allow accessory to connect\" prompt when the device is plugged in.",
+        "Avoid running Android File Transfer or other MTP tools at the same time, as they can hold the USB interface.",
+    ];
+
+    public override IReadOnlyList<string> GetKnownLimitations() =>
+    [
+        "Applications launched from Finder do not inherit the shell PATH; configure the ADB path in Settings if it is not detected.",
+        "Device hot-plug detection uses periodic ADB polling in this version; IOKit notifications are planned.",
+    ];
+}
