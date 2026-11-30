@@ -1,0 +1,446 @@
+using System.Globalization;
+using System.Text;
+using System.Text.RegularExpressions;
+using DroidLab.Core.Enums;
+using DroidLab.Core.Models;
+using DroidLab.Core.Results;
+
+namespace DroidLab.Infrastructure.Adb;
+
+/// <summary>
+/// Pure, deterministic parsers for official ADB and Fastboot command outputs.
+/// Never fabricates missing fields and treats unexpected formats conservatively.
+/// </summary>
+public static partial class AdbParsers
+{
+    public static (string Version, string? ProtocolVersion)? ParseAdbVersion(string? output)
+    {
+        if (string.IsNullOrWhiteSpace(output))
+        {
+            return null;
+        }
+
+        string? protocol = null;
+        string? release = null;
+
+        foreach (var rawLine in output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var protoMatch = AdbProtocolLinePattern().Match(rawLine);
+            if (protoMatch.Success)
+            {
+                protocol = protoMatch.Groups[1].Value;
+                continue;
+            }
+
+            var verMatch = AdbReleaseLinePattern().Match(rawLine);
+            if (verMatch.Success)
+            {
+                release = verMatch.Groups[1].Value;
+            }
+        }
+
+        if (protocol is null && release is null)
+        {
+            return null;
+        }
+
+        return (release ?? protocol!, protocol);
+    }
+
+    public static string? ParseFastbootVersion(string? output)
+    {
+        if (string.IsNullOrWhiteSpace(output))
+        {
+            return null;
+        }
+
+        foreach (var rawLine in output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var match = FastbootVersionPattern().Match(rawLine);
+            if (match.Success)
+            {
+                return match.Groups[1].Value;
+            }
+        }
+
+        return null;
+    }
+
+    public static Result<IReadOnlyList<DeviceListEntry>> ParseDeviceList(string? output)
+    {
+        if (string.IsNullOrWhiteSpace(output))
+        {
+            return Result<IReadOnlyList<DeviceListEntry>>.Failure(
+                ErrorCode.MalformedOutput,
+                "ADB returned empty output when enumerating devices.");
+        }
+
+        var lines = output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+        var sawHeader = false;
+        var entries = new List<DeviceListEntry>();
+
+        foreach (var rawLine in lines)
+        {
+            var line = rawLine.Trim();
+            if (line.Length == 0 || line.StartsWith('*'))
+            {
+                continue;
+            }
+
+            if (line.StartsWith("List of devices attached", StringComparison.OrdinalIgnoreCase))
+            {
+                sawHeader = true;
+                continue;
+            }
+
+            if (!sawHeader)
+            {
+                continue;
+            }
+
+            var parsed = ParseDeviceLine(line);
+            if (parsed is not null)
+            {
+                entries.Add(parsed);
+            }
+        }
+
+        if (!sawHeader)
+        {
+            return Result<IReadOnlyList<DeviceListEntry>>.Failure(
+                ErrorCode.MalformedOutput,
+                "ADB output did not contain the expected 'List of devices attached' header.",
+                output.Length > 512 ? output[..512] : output);
+        }
+
+        return Result<IReadOnlyList<DeviceListEntry>>.Success(entries);
+    }
+
+    public static IReadOnlyList<DeviceProperty> ParseProperties(string? output)
+    {
+        if (string.IsNullOrWhiteSpace(output))
+        {
+            return [];
+        }
+
+        var results = new List<DeviceProperty>();
+        var matches = GetPropPattern().Matches(output);
+        foreach (Match match in matches)
+        {
+            var key = match.Groups[1].Value.Trim();
+            var val = match.Groups[2].Value.Replace("\r\n", "\n", StringComparison.Ordinal).Trim();
+            if (key.Length > 0)
+            {
+                results.Add(new DeviceProperty(key, val));
+            }
+        }
+
+        return results;
+    }
+
+    public static Result<BatteryInfo> ParseBattery(string? output)
+    {
+        if (string.IsNullOrWhiteSpace(output))
+        {
+            return Result<BatteryInfo>.Failure(ErrorCode.MalformedOutput, "Battery output was empty.");
+        }
+
+        int? level = null;
+        int? scale = null;
+        var chargingStatus = BatteryChargingStatus.Unknown;
+        bool? ac = null;
+        bool? usb = null;
+        bool? wireless = null;
+        double? tempCelsius = null;
+        int? voltageMv = null;
+        string? technology = null;
+        var recognizedAny = false;
+
+        foreach (var rawLine in output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var colonIdx = rawLine.IndexOf(':');
+            if (colonIdx <= 0)
+            {
+                continue;
+            }
+
+            var key = rawLine[..colonIdx].Trim();
+            var val = rawLine[(colonIdx + 1)..].Trim();
+
+            switch (key)
+            {
+                case "level" when int.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out var lv):
+                    level = lv;
+                    recognizedAny = true;
+                    break;
+                case "scale" when int.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out var sc):
+                    scale = sc;
+                    recognizedAny = true;
+                    break;
+                case "status" when int.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out var st):
+                    chargingStatus = st switch
+                    {
+                        2 => BatteryChargingStatus.Charging,
+                        3 => BatteryChargingStatus.Discharging,
+                        4 => BatteryChargingStatus.NotCharging,
+                        5 => BatteryChargingStatus.Full,
+                        _ => BatteryChargingStatus.Unknown,
+                    };
+                    recognizedAny = true;
+                    break;
+                case "AC powered" when bool.TryParse(val, out var acVal):
+                    ac = acVal;
+                    recognizedAny = true;
+                    break;
+                case "USB powered" when bool.TryParse(val, out var usbVal):
+                    usb = usbVal;
+                    recognizedAny = true;
+                    break;
+                case "Wireless powered" when bool.TryParse(val, out var wlVal):
+                    wireless = wlVal;
+                    recognizedAny = true;
+                    break;
+                case "temperature" when int.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out var tenths):
+                    tempCelsius = Math.Round(tenths / 10.0, 1);
+                    recognizedAny = true;
+                    break;
+                case "voltage" when int.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out var mv):
+                    voltageMv = mv;
+                    recognizedAny = true;
+                    break;
+                case "technology" when val.Length > 0:
+                    technology = val;
+                    recognizedAny = true;
+                    break;
+            }
+        }
+
+        if (!recognizedAny)
+        {
+            return Result<BatteryInfo>.Failure(ErrorCode.MalformedOutput, "Could not parse battery fields from dumpsys output.");
+        }
+
+        return Result<BatteryInfo>.Success(new BatteryInfo
+        {
+            Level = level,
+            Scale = scale,
+            Status = chargingStatus,
+            AcPowered = ac,
+            UsbPowered = usb,
+            WirelessPowered = wireless,
+            TemperatureCelsius = tempCelsius,
+            VoltageMillivolts = voltageMv,
+            Technology = technology,
+        });
+    }
+
+    public static Result<StorageInfo> ParseStorage(string? output, string fallbackMount = "/data")
+    {
+        if (string.IsNullOrWhiteSpace(output))
+        {
+            return Result<StorageInfo>.Failure(ErrorCode.MalformedOutput, "Storage output was empty.");
+        }
+
+        var lines = output
+            .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(l => !l.StartsWith("Filesystem", StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+
+        if (lines.Length == 0)
+        {
+            return Result<StorageInfo>.Failure(ErrorCode.MalformedOutput, "Storage output contained no filesystem rows.");
+        }
+
+        // Join wrapped lines (when long filesystem path wraps onto a second line).
+        var joined = lines.Length >= 2 && !lines[0].Contains(' ', StringComparison.Ordinal)
+            ? $"{lines[0]} {lines[1]}"
+            : lines[^1];
+
+        var tokens = joined.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries);
+        if (tokens.Length < 5)
+        {
+            return Result<StorageInfo>.Failure(ErrorCode.MalformedOutput, "Unexpected df column layout.");
+        }
+
+        if (!long.TryParse(tokens[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var totalKb)
+            || !long.TryParse(tokens[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out var usedKb)
+            || !long.TryParse(tokens[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out var availKb)
+            || totalKb <= 0)
+        {
+            return Result<StorageInfo>.Failure(ErrorCode.MalformedOutput, "Could not parse numeric storage block counts.");
+        }
+
+        var mount = tokens.Length >= 6 ? tokens[^1] : fallbackMount;
+        return Result<StorageInfo>.Success(new StorageInfo
+        {
+            Filesystem = tokens[0],
+            MountPoint = mount,
+            TotalBytes = totalKb * 1024L,
+            UsedBytes = usedKb * 1024L,
+            AvailableBytes = availKb * 1024L,
+        });
+    }
+
+    public static Result<TimeSpan> ParseUptime(string? output)
+    {
+        if (string.IsNullOrWhiteSpace(output))
+        {
+            return Result<TimeSpan>.Failure(ErrorCode.MalformedOutput, "Uptime output was empty.");
+        }
+
+        var firstToken = output
+            .Trim()
+            .Split([' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
+            .FirstOrDefault();
+
+        if (firstToken is null
+            || !double.TryParse(firstToken, NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds)
+            || seconds < 0)
+        {
+            return Result<TimeSpan>.Failure(ErrorCode.MalformedOutput, "Could not parse /proc/uptime value.");
+        }
+
+        return Result<TimeSpan>.Success(TimeSpan.FromSeconds(seconds));
+    }
+
+    private static DeviceListEntry? ParseDeviceLine(string line)
+    {
+        var firstWs = FindFirstWhitespace(line);
+        if (firstWs <= 0)
+        {
+            return null;
+        }
+
+        var serial = line[..firstWs].Trim();
+        var remainder = line[firstWs..].Trim();
+        if (serial.Length == 0 || remainder.Length == 0)
+        {
+            return null;
+        }
+
+        var attributes = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        if (remainder.StartsWith("no permissions", StringComparison.OrdinalIgnoreCase))
+        {
+            var (message, attrs) = ExtractTrailingAttributes(remainder["no permissions".Length..].Trim());
+            foreach (var kv in attrs)
+            {
+                attributes[kv.Key] = kv.Value;
+            }
+
+            return new DeviceListEntry
+            {
+                Serial = serial,
+                RawState = "no permissions",
+                Status = DeviceStatus.NoPermissions,
+                Mode = DeviceMode.Unknown,
+                StateMessage = string.IsNullOrWhiteSpace(message) ? null : message,
+                Attributes = attributes,
+            };
+        }
+
+        var stateEnd = FindFirstWhitespace(remainder);
+        var rawState = stateEnd < 0 ? remainder : remainder[..stateEnd];
+        var attrPart = stateEnd < 0 ? string.Empty : remainder[stateEnd..].Trim();
+
+        if (attrPart.Length > 0)
+        {
+            foreach (var token in attrPart.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries))
+            {
+                var colon = token.IndexOf(':');
+                if (colon > 0 && colon < token.Length - 1)
+                {
+                    attributes[token[..colon]] = token[(colon + 1)..];
+                }
+            }
+        }
+
+        var (status, mode) = ClassifyState(rawState);
+        return new DeviceListEntry
+        {
+            Serial = serial,
+            RawState = rawState,
+            Status = status,
+            Mode = mode,
+            Attributes = attributes,
+        };
+    }
+
+    private static (string Message, Dictionary<string, string> Attributes) ExtractTrailingAttributes(string text)
+    {
+        var attrs = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return (string.Empty, attrs);
+        }
+
+        var tokens = text.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries);
+        var msgBuilder = new StringBuilder();
+
+        foreach (var token in tokens)
+        {
+            // Avoid treating "[http://...]" hint URLs as key:value attributes.
+            if (!token.StartsWith('[') && !token.Contains("//", StringComparison.Ordinal))
+            {
+                var colon = token.IndexOf(':');
+                if (colon > 0 && colon < token.Length - 1 && IsAttributeKey(token[..colon]))
+                {
+                    attrs[token[..colon]] = token[(colon + 1)..];
+                    continue;
+                }
+            }
+
+            if (msgBuilder.Length > 0)
+            {
+                msgBuilder.Append(' ');
+            }
+
+            msgBuilder.Append(token);
+        }
+
+        return (msgBuilder.ToString(), attrs);
+    }
+
+    private static bool IsAttributeKey(string candidate) =>
+        candidate is "usb" or "product" or "model" or "device" or "transport_id" or "devpath";
+
+    private static (DeviceStatus Status, DeviceMode Mode) ClassifyState(string rawState) =>
+        rawState.ToLowerInvariant() switch
+        {
+            "device" => (DeviceStatus.Online, DeviceMode.System),
+            "recovery" => (DeviceStatus.Online, DeviceMode.Recovery),
+            "sideload" => (DeviceStatus.Online, DeviceMode.Sideload),
+            "bootloader" => (DeviceStatus.Online, DeviceMode.Bootloader),
+            "rescue" => (DeviceStatus.Online, DeviceMode.Rescue),
+            "unauthorized" => (DeviceStatus.Unauthorized, DeviceMode.Unknown),
+            "authorizing" => (DeviceStatus.Authorizing, DeviceMode.Unknown),
+            "connecting" => (DeviceStatus.Connecting, DeviceMode.Unknown),
+            "offline" => (DeviceStatus.Offline, DeviceMode.Unknown),
+            _ => (DeviceStatus.Unknown, DeviceMode.Unknown),
+        };
+
+    private static int FindFirstWhitespace(string text)
+    {
+        for (var i = 0; i < text.Length; i++)
+        {
+            if (char.IsWhiteSpace(text[i]))
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    [GeneratedRegex(@"^Android Debug Bridge version\s+([0-9A-Za-z.\-_]+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex AdbProtocolLinePattern();
+
+    [GeneratedRegex(@"^Version\s+([0-9A-Za-z.\-_]+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex AdbReleaseLinePattern();
+
+    [GeneratedRegex(@"^fastboot version\s+([0-9A-Za-z.\-_]+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex FastbootVersionPattern();
+
+    [GeneratedRegex(@"\[([^\[\]\r\n]+)\]:\s*\[((?:[^\[\]]|\r|\n)*?)\]", RegexOptions.CultureInvariant)]
+    private static partial Regex GetPropPattern();
+}
