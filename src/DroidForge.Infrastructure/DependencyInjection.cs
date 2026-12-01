@@ -1,5 +1,6 @@
 using DroidForge.Core.Interfaces;
 using DroidForge.Infrastructure.Adb;
+using DroidForge.Infrastructure.Adb.Sync;
 using DroidForge.Infrastructure.Database;
 using DroidForge.Infrastructure.Fastboot;
 using DroidForge.Infrastructure.Logging;
@@ -31,6 +32,9 @@ public static class DependencyInjection
         services.AddSingleton<IToolLocator, ToolLocator>();
         services.AddSingleton<IToolRegistry, ToolRegistry>();
         services.AddSingleton<IAdbClient, AdbClient>();
+        services.AddSingleton<IAdbSocketFactory, LoopbackAdbSocketFactory>();
+        services.AddSingleton<AdbDaemonTransport>();
+        services.AddSingleton<IAdbSyncClient, AdbSyncClient>();
         services.AddSingleton<IFastbootClient, FastbootClient>();
         services.AddSingleton<IUsbMonitor>(sp => UsbMonitorFactory.CreateForCurrentPlatform(sp.GetRequiredService<ILoggerFactory>()));
 

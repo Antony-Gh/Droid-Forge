@@ -1,4 +1,5 @@
 # DroidForge — Milestone 2B Implementation Prompt & Technical Specification
+
 ## File Manager, Isolated Clean-Room ADB Sync Protocol & Persistent Per-Device Transfer Queue
 
 > **Product:** DroidForge (`v0.1.0` -> `v0.2.0` Module 1) — *Control. Diagnose. Engineer.*
@@ -19,11 +20,13 @@ Your mission is to deliver a production-grade, cross-platform Android File Manag
 ## 2. Authoritative Architecture & Non-Negotiable Rules
 
 ### Preserve Existing Stack & Layer Boundaries
+
 - **Stack:** C# / `.NET 10` / Avalonia `11.3` / `CommunityToolkit.Mvvm` / `Microsoft.Extensions.DependencyInjection` / SQLite (`Microsoft.Data.Sqlite` + `Dapper`) / Serilog / xUnit.
 - **Layers:** `DroidForge.Core` -> `DroidForge.Platform` -> `DroidForge.Application` -> `DroidForge.Infrastructure` -> `DroidForge.Modules` -> `DroidForge.Desktop` -> `tests/*`.
 - **Zero unapproved external NuGet packages:** Implement ADB Sync directly over `.NET 10` `System.Net.Sockets.TcpClient` / `NetworkStream` / `System.Buffers.Binary.BinaryPrimitives`. Do **not** add `AdvancedSharpAdbClient` or forked DLLs.
 
 ### Non-Negotiable Engineering Invariants
+
 1. **Use ADB Sync, NOT `adb shell ls`:** All directory listing, stat metadata, file upload, and file download MUST run over the isolated ADB Sync binary protocol (`STAT`/`LST2`/`LIST`/`LIS2`/`SEND`/`RECV`). Never build the File Manager by parsing human-readable `ls -la` output.
 2. **Single Operation Engine:** Every mutating file action (`CreateDirectory`, `Rename`, `Delete`) and every queued transfer (`Upload`, `Download`) MUST execute through the existing `IOperationEngine` (`OperationEngine`) and `DeviceLockManager`. Do **not** create a second operation engine.
 3. **Zero Direct ADB Calls from ViewModels:** `DroidForge.Desktop` ViewModels communicate exclusively with Application services (`IFileManagerService`, `ITransferQueueService`), never directly with `IAdbSyncClient`, `IAdbClient`, or `IProcessRunner`.
@@ -42,7 +45,9 @@ Your mission is to deliver a production-grade, cross-platform Android File Manag
 ## 3. Repository Audit Checklist (Do First Before Coding)
 
 Inspect these existing files before writing code:
+
 - `src/DroidForge.Infrastructure/Database/DatabaseMigrator.cs` — verify the existing v1 `transfer_jobs` table schema:
+
   ```sql
   CREATE TABLE IF NOT EXISTS transfer_jobs (
       id                TEXT PRIMARY KEY NOT NULL,
@@ -58,6 +63,7 @@ Inspect these existing files before writing code:
       completed_at      TEXT NULL
   );
   ```
+
 - `src/DroidForge.Application/Operations/OperationEngine.cs` & `DeviceLockManager.cs`
 - `src/DroidForge.Infrastructure/Processes/SafeProcessRunner.cs` & `ChildProcessRegistry.cs`
 - `src/DroidForge.Modules/FileManager/FileManagerModule.cs`
@@ -79,6 +85,7 @@ Execute strictly in the following gated order, committing each gate atomically w
 **Goal:** Build and exhaustively test the loopback ADB daemon & Sync wire protocol in complete isolation before touching Application services or UI.
 
 #### 1.1 Core Contracts (`src/DroidForge.Core/`)
+
 - **Value Object:** `ValueObjects/RemotePath.cs`
   - Enforces absolute POSIX paths starting with `/`, normalizes duplicate slashes (`//` -> `/`) and trailing slashes (preserving `/` for root), rejects `null`/empty, NUL (`\0`), `\r`, `\n`, and path traversal segments (`..`, `.`) after normalization.
   - Exposes `Combine(string childName)`, `Parent`, `FileName`, `IsProtectedSystemRoot` (blocks destructive mutations on `/`, `/system`, `/vendor`, `/product`, `/data`, `/storage`, `/storage/emulated`, `/storage/emulated/0`, `/sdcard`).
@@ -92,7 +99,9 @@ Execute strictly in the following gated order, committing each gate atomically w
   - `Task<Result<long>> ReceiveFileAsync(DeviceSerial serial, RemotePath remoteSource, Stream localDestination, long? expectedTotalBytes = null, IProgress<TransferProgress>? progress = null, CancellationToken cancellationToken = default);`
 
 #### 1.2 Isolated Infrastructure Implementation (`src/DroidForge.Infrastructure/Adb/Sync/`)
+
 Build cleanly separated, stream-testable components (inject an `IAdbSocketFactory` so protocol framing tests run deterministically over in-memory streams / loopback test listeners without requiring a live ADB server):
+
 1. **`AdbDaemonTransport.cs`**
    - Connects **strictly to `IPAddress.Loopback`** (`127.0.0.1`), port from `ANDROID_ADB_SERVER_PORT` (validated `1..65535`, default `5037`).
    - Implements ADB length-prefixed ASCII host commands (`{len:X4}{payload}`) and `OKAY`/`FAIL` status parsing (`FAIL` followed by 4-hex-char length + UTF-8 error message).
@@ -138,6 +147,7 @@ Build cleanly separated, stream-testable components (inject an `IAdbSocketFactor
    - Implements `IAdbSyncClient` cleanly, mapping socket/EOF/protocol/errno errors into DroidForge's typed `ErrorCode` (`DeviceNotFound`, `DeviceOffline`, `DeviceUnauthorized`, `PermissionDenied`, `MalformedOutput`, `Cancelled`, `Timeout`, `CommandFailed`).
 
 #### Gate 1 Verification Criteria (MUST PASS BEFORE GATE 2)
+
 - Dedicated unit test suite (`tests/DroidForge.Infrastructure.Tests/AdbSyncProtocolTests.cs`) exercising:
   - `STAT`, `STA2`, `LST2` exact binary parsing (including 64-bit file sizes > 4 GiB, `ENOENT`, `EACCES`, exact `atime`/`mtime`/`ctime` offsets).
   - `LIST` (`DENT`) and `LIS2` (`DNT2`) including empty directory, nested entries, Unicode/CJK/emoji/spaces/quotes filenames, and `.`/`..` filtering.
@@ -153,6 +163,7 @@ Build cleanly separated, stream-testable components (inject an `IAdbSocketFactor
 **Goal:** Layer accurate Android storage discovery, mount restrictions, safe POSIX-quoted mutations, and `IFileManagerService` cleanly over `IAdbSyncClient` and `OperationEngine`.
 
 #### 2.1 Core & Infrastructure Additions
+
 - **`StorageMountInfo` & `StorageRootEntry`** (`Core/Models/`):
   - Parse `/proc/mounts` (via `IAdbClient` / `SafeProcessRunner`, read-only, cached per device session) into mount flags: `IsReadOnly` (`ro`), `IsNoExec` (`noexec`), `IsNoAtime` (`noatime`), `FilesystemType` (`vfat`/`exfat`/`fuse`/`ext4`/`f2fs`), `SupportsFilesOver4Gb` (`!vfat`), `IsScopedStorageRestricted` (explicit banner for `/storage/emulated/0/Android/data`, `/Android/obb`, `/data/data`).
   - Discover accessible storage roots (`/storage/emulated/0` + any mounted external SD cards under `/storage/<UUID>` via `IAdbSyncClient.ListDirectoryAsync("/storage")` excluding `emulated` and `self`).
@@ -169,6 +180,7 @@ Build cleanly separated, stream-testable components (inject an `IAdbSocketFactor
   - When downloading files/directories to a host folder, sanitize/reject illegal host path characters and verify every resolved target path stays strictly inside the chosen destination root (preventing path traversal if a malicious remote filename contains `../` or drive prefixes).
 
 #### 2.2 Application Service (`src/DroidForge.Application/UseCases/FileManagerService.cs`)
+
 - `IFileManagerService`:
   - Read-only (no confirmation modal): `GetStorageRootsAsync`, `ListDirectoryAsync` (returns entries + `DirectoryCapabilityInfo`: `IsReadOnly`, `AccessStatus`, `RestrictionNotice`, `MountInfo`), `StatAsync`.
   - Mutating (ALL routed through `IOperationEngine` with `DeviceLockMode.Exclusive`):
@@ -184,11 +196,13 @@ Build cleanly separated, stream-testable components (inject an `IAdbSocketFactor
 **Goal:** Build a multi-device, SQLite-persisted transfer queue that executes every upload and download through `OperationEngine` with progress, cancellation, conflict resolution, atomic downloads, and honest restart recovery.
 
 #### 3.1 Persistence (`Core/Entities/TransferJob.cs`, `Core/Interfaces/ITransferJobRepository.cs`, `Infrastructure/Database/SqliteTransferJobRepository.cs`)
+
 - Maps directly onto the existing v1 `transfer_jobs` SQLite table in `DatabaseMigrator.cs` (add a transactional v2 migration ONLY if additional columns such as `conflict_policy` or `sha256` are needed — keep v1->v2 migration idempotent and tested!).
 - Job states: `Queued`, `Running`, `Completed`, `Failed`, `Cancelled`, `Interrupted`.
 - `MarkInterruptedAsync` runs on application startup (alongside `OperationEngine.InitializeAsync`) so any job left in `Running` or `Queued` from an unclean exit transitions honestly to `Interrupted` with an actionable message (`"Interrupted when DroidForge closed; retry to transfer cleanly."`) and remains visible and retryable in the queue UI!
 
 #### 3.2 Per-Device Queue Coordinator (`src/DroidForge.Application/Services/TransferQueueService.cs`)
+
 - `ITransferQueueService` (implements `IDisposable`, `IAsyncDisposable`):
   - Maintains an **independent worker loop / channel per `DeviceSerial`** so transfers on Device A and Device B run concurrently while jobs on the same device execute sequentially in FIFO order without `OperationConflict`.
   - Every dequeued transfer runs inside `IOperationEngine.RunAsync(...)` (`OperationCategory.FileTransfer`, `DeviceLockMode.Exclusive`, `RiskLevel.None` or `Low` for transfers, `ConfirmationRequest` when overwrite policy requires confirmation):
@@ -206,10 +220,12 @@ Build cleanly separated, stream-testable components (inject an `IAdbSocketFactor
 **Goal:** Replace the `FileManager` `PlannedModuleView` placeholder with a responsive, dark-graphite Avalonia File Manager integrated with Operation History and Transfer Queue.
 
 #### 4.1 Module & Shell Wiring
+
 - Update `src/DroidForge.Modules/FileManager/FileManagerModule.cs` -> `Availability = ModuleAvailability.Available`, `RoadmapPhase = "Phase 2 — Available"`.
 - Add `FileManagerViewModel` and `FileManagerView.axaml` (registered in `DroidForge.Desktop/DependencyInjection.cs`, `MainWindowViewModel.cs`, and `MainWindow.axaml` / `ViewLocator`).
 
 #### 4.2 Required UI & UX Capabilities (Zero Fake Data)
+
 - **Device & Mode Awareness:**
   - Automatically tracks `IDeviceRegistry.SelectedDevice`. When no device is online or device is in Bootloader/Unauthorized/Offline/Sideload mode, displays a clear, honest state panel explaining why browsing is unavailable.
   - **Normal Mode (default):** Opens to `/storage/emulated/0` with quick bookmarks (`Internal Storage`, `Downloads`, `DCIM`, `Documents`, `Music`, plus any detected external SD card). Hides raw system partitions.
@@ -230,7 +246,9 @@ Build cleanly separated, stream-testable components (inject an `IAdbSocketFactor
 ### GATE 5 — Comprehensive Tests, Full Build Verification & Physical Device Validation
 
 #### 5.1 Automated Test Matrix (All Mandatory)
+
 Add deterministic automated tests across the existing test projects:
+
 1. **`DroidForge.Core.Tests`:** `RemotePath` normalization, traversal rejection, NUL/newline rejection, protected system root blocking.
 2. **`DroidForge.Infrastructure.Tests`:**
    - `AdbSyncProtocolTests`: `STAT`/`STA2`/`LST2`/`LIST`/`LIS2`/`SEND`/`RECV`, 1-byte fragmented reads, invalid packets, truncated EOF, `FAIL` errors, Unicode filenames, empty folders, >64 KiB multi-chunk SHA-256 round-trip, mid-transfer cancellation.
@@ -244,11 +262,14 @@ Add deterministic automated tests across the existing test projects:
    - Headless Avalonia UI test navigating to `FileManagerView`, verifying empty/online states, folder navigation, stale-load guard, confirmation modal on Delete, and Transfer Queue rendering.
 
 #### 5.2 Build & Regression Gate
+
 - Both **Debug** and **Release** builds of `DroidForge.sln` MUST finish with **`0 Warning(s), 0 Error(s)`**.
 - **All 75 pre-existing tests + all new Milestone 2B tests** MUST pass 100% in both Debug and Release.
 
 #### 5.3 Physical Android Device Validation Checklist
+
 When a physical Android device is connected via USB/Wireless ADB, validate against real hardware (operating strictly inside a dedicated temporary test folder such as `/storage/emulated/0/Download/DroidForge_M2B_Test/` and cleaning it up afterward — **never modifying existing user files!**):
+
 1. **Browsing:** Browse `/storage/emulated/0`, nested folders, empty folder, Unicode filename (`测试_🚀_café.txt`), and verify `/data/data` reports `Permission denied` cleanly without crashing.
 2. **Upload:** Upload a small text file and a large binary file (e.g., 50–100 MB), verify real-time progress updates, and test mid-upload cancellation.
 3. **Download & Integrity:** Download both files back to host and verify **exact SHA-256 hash match** between source and downloaded copy.
@@ -266,7 +287,7 @@ When a physical Android device is connected via USB/Wireless ADB, validate again
 ## 5. Completion Criteria Summary
 
 | Area | Required Verification |
-|---|---|
+| --- | --- |
 | **Protocol (Gate 1)** | `STAT`, `LST2`, `LIST`, `LIS2`, `SEND`, `RECV` unit tests covering framing, 1-byte partial reads, invalid packets, and `FAIL` errors |
 | **Browsing** | Root, `/storage/emulated/0`, symlinked `/sdcard`, nested folders, empty folders, Unicode filenames, mount/scoped-storage badges |
 | **Upload** | Small and large (>64 KiB / multi-MB) files, real-time progress, mid-transfer cancellation |
