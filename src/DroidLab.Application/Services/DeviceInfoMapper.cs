@@ -1,4 +1,5 @@
 using System.Globalization;
+using DroidLab.Core.Enums;
 using DroidLab.Core.Models;
 
 namespace DroidLab.Application.Services;
@@ -16,7 +17,9 @@ public static class DeviceInfoMapper
         string? userDeviceName,
         TimeSpan? uptime,
         IReadOnlyList<string> warnings,
-        DateTimeOffset retrievedAt)
+        DateTimeOffset retrievedAt,
+        StorageInfo? sharedStorage = null,
+        string? kernelVersion = null)
     {
         ArgumentNullException.ThrowIfNull(properties);
 
@@ -32,6 +35,11 @@ public static class DeviceInfoMapper
         {
             sdkLevel = parsedSdk;
         }
+
+        var verifiedBoot = Pick(lookup, "ro.boot.verifiedbootstate");
+        var lockState = ResolveLockState(Pick(lookup, "ro.boot.flash.locked"), verifiedBoot);
+        var oemUnlockSupported = ParseZeroOneBool(Pick(lookup, "ro.oem_unlock_supported"));
+        var rawSlot = Pick(lookup, "ro.boot.slot_suffix")?.TrimStart('_');
 
         return new DeviceInfo
         {
@@ -51,14 +59,48 @@ public static class DeviceInfoMapper
             CpuAbi = Pick(lookup, "ro.product.cpu.abi", "ro.product.cpu.abilist"),
             Hardware = Pick(lookup, "ro.hardware", "ro.boot.hardware"),
             ReportedSerial = Pick(lookup, "ro.serialno", "ro.boot.serialno"),
+            LockState = lockState,
+            VerifiedBootState = verifiedBoot,
+            OemUnlockSupported = oemUnlockSupported,
+            ActiveSlot = string.IsNullOrWhiteSpace(rawSlot) ? null : rawSlot,
+            BasebandVersion = Pick(lookup, "gsm.version.baseband", "ro.boot.baseband"),
+            KernelVersion = CleanValue(kernelVersion) ?? Pick(lookup, "ro.kernel.version"),
             Battery = battery,
             Storage = storage,
+            SharedStorage = sharedStorage,
             Uptime = uptime,
             Properties = properties,
             Warnings = warnings,
             RetrievedAt = retrievedAt,
         };
     }
+
+    private static BootloaderLockState ResolveLockState(string? flashLocked, string? verifiedBootState)
+    {
+        if (flashLocked == "1")
+        {
+            return BootloaderLockState.Locked;
+        }
+
+        if (flashLocked == "0")
+        {
+            return BootloaderLockState.Unlocked;
+        }
+
+        return verifiedBootState?.ToLowerInvariant() switch
+        {
+            "green" or "yellow" => BootloaderLockState.Locked,
+            "orange" => BootloaderLockState.Unlocked,
+            _ => BootloaderLockState.Unknown,
+        };
+    }
+
+    private static bool? ParseZeroOneBool(string? value) => value switch
+    {
+        "1" or "true" => true,
+        "0" or "false" => false,
+        _ => null,
+    };
 
     private static string? Pick(Dictionary<string, string> lookup, params string[] keys)
     {

@@ -10,8 +10,8 @@ using Microsoft.Extensions.Logging;
 namespace DroidLab.Application.Services;
 
 /// <summary>
-/// Maintains the live connected-device inventory, active device selection, session tracking,
-/// and overall <see cref="ConnectionState"/>.
+/// Maintains the live connected-device inventory across both ADB and Fastboot transports,
+/// active device selection, session tracking, mDNS discovery state, and overall <see cref="ConnectionState"/>.
 /// </summary>
 public interface IDeviceRegistry
 {
@@ -23,16 +23,22 @@ public interface IDeviceRegistry
 
     IReadOnlyList<DeviceSession> Sessions { get; }
 
+    IReadOnlyList<MdnsWirelessService> DiscoveredWirelessServices { get; }
+
     event EventHandler? StateChanged;
 
     void SelectDevice(string? serial);
 
     Task<Result<IReadOnlyList<AndroidDevice>>> RefreshAsync(CancellationToken cancellationToken = default);
+
+    Task<Result<IReadOnlyList<MdnsWirelessService>>> RefreshWirelessServicesAsync(CancellationToken cancellationToken = default);
 }
 
 public sealed class DeviceRegistryService : IDeviceRegistry, IDisposable
 {
     private readonly IAdbClient _adbClient;
+    private readonly IFastbootClient? _fastbootClient;
+    private readonly IUsbMonitor? _usbMonitor;
     private readonly IToolRegistry _toolRegistry;
     private readonly IDeviceRepository _deviceRepository;
     private readonly ILogger<DeviceRegistryService> _logger;
@@ -41,10 +47,14 @@ public sealed class DeviceRegistryService : IDeviceRegistry, IDisposable
     private readonly Lock _stateLock = new();
 
     private List<AndroidDevice> _devices = [];
+    private List<MdnsWirelessService> _wirelessServices = [];
     private readonly Dictionary<string, DeviceSession> _activeSessions = new(StringComparer.Ordinal);
     private readonly List<DeviceSession> _completedSessions = [];
     private string? _selectedSerial;
     private bool _isScanning;
+    private bool? _mdnsSupported;
+    private string? _mdnsVersion;
+    private bool _mdnsChecked;
     private ScanSummary _lastScan = ScanSummary.None;
 
     public DeviceRegistryService(
@@ -52,13 +62,17 @@ public sealed class DeviceRegistryService : IDeviceRegistry, IDisposable
         IToolRegistry toolRegistry,
         IDeviceRepository deviceRepository,
         ILogger<DeviceRegistryService> logger,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        IFastbootClient? fastbootClient = null,
+        IUsbMonitor? usbMonitor = null)
     {
         _adbClient = adbClient ?? throw new ArgumentNullException(nameof(adbClient));
         _toolRegistry = toolRegistry ?? throw new ArgumentNullException(nameof(toolRegistry));
         _deviceRepository = deviceRepository ?? throw new ArgumentNullException(nameof(deviceRepository));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _fastbootClient = fastbootClient;
+        _usbMonitor = usbMonitor;
 
         _toolRegistry.ToolsChanged += OnToolsChanged;
     }
@@ -102,6 +116,12 @@ public sealed class DeviceRegistryService : IDeviceRegistry, IDisposable
                     UnauthorizedDevices = _devices.Count(d => d.Status is DeviceStatus.Unauthorized or DeviceStatus.Authorizing),
                     OfflineDevices = _devices.Count(d => d.Status == DeviceStatus.Offline),
                     PermissionBlockedDevices = _devices.Count(d => d.Status == DeviceStatus.NoPermissions),
+                    FastbootDevices = _devices.Count(d => d.Engine == DeviceEngine.Fastboot || d.Mode is DeviceMode.Bootloader or DeviceMode.Fastbootd),
+                    RecoveryOrSideloadDevices = _devices.Count(d => d.Mode is DeviceMode.Recovery or DeviceMode.Sideload or DeviceMode.Rescue),
+                    IsUsbMonitorActive = _usbMonitor?.IsNativeMonitoringActive ?? false,
+                    UsbMonitorDescription = _usbMonitor?.MechanismDescription ?? "Periodic Polling",
+                    IsMdnsSupported = _mdnsSupported,
+                    MdnsVersion = _mdnsVersion,
                     IsScanning = _isScanning,
                     LastScan = _lastScan,
                 };
@@ -116,6 +136,17 @@ public sealed class DeviceRegistryService : IDeviceRegistry, IDisposable
             lock (_stateLock)
             {
                 return [.. _activeSessions.Values, .. _completedSessions];
+            }
+        }
+    }
+
+    public IReadOnlyList<MdnsWirelessService> DiscoveredWirelessServices
+    {
+        get
+        {
+            lock (_stateLock)
+            {
+                return _wirelessServices.ToArray();
             }
         }
     }
@@ -156,14 +187,18 @@ public sealed class DeviceRegistryService : IDeviceRegistry, IDisposable
             SetScanning(true);
 
             var adbInfo = _toolRegistry.Get(ToolKind.Adb);
-            if (adbInfo.Status == ToolStatus.NotChecked)
+            var fbInfo = _toolRegistry.Get(ToolKind.Fastboot);
+            if (adbInfo.Status == ToolStatus.NotChecked && fbInfo.Status == ToolStatus.NotChecked)
             {
                 await _toolRegistry.DetectAsync(cancellationToken).ConfigureAwait(false);
                 adbInfo = _toolRegistry.Get(ToolKind.Adb);
+                fbInfo = _toolRegistry.Get(ToolKind.Fastboot);
             }
 
             var now = _timeProvider.GetUtcNow();
-            if (!adbInfo.IsAvailable)
+            var fastbootReady = _fastbootClient is not null && fbInfo.IsAvailable;
+
+            if (!adbInfo.IsAvailable && !fastbootReady)
             {
                 var toolError = new ErrorInfo(
                     adbInfo.Status is ToolStatus.Invalid or ToolStatus.ConfiguredPathInvalid
@@ -176,18 +211,57 @@ public sealed class DeviceRegistryService : IDeviceRegistry, IDisposable
                 return Result<IReadOnlyList<AndroidDevice>>.Failure(toolError);
             }
 
-            var listResult = await _adbClient.ListDevicesAsync(cancellationToken).ConfigureAwait(false);
-            if (!listResult.IsSuccess)
+            var hydrated = new List<AndroidDevice>();
+            ErrorInfo? primaryError = null;
+
+            // 1. Enumerate ADB transports when ADB is available.
+            if (adbInfo.IsAvailable)
             {
-                ApplyEmptyScan(now, stopwatch.Elapsed, listResult.Error);
-                return Result<IReadOnlyList<AndroidDevice>>.Failure(listResult.Error);
+                await EnsureMdnsCheckedAsync(cancellationToken).ConfigureAwait(false);
+
+                var adbListResult = await _adbClient.ListDevicesAsync(cancellationToken).ConfigureAwait(false);
+                if (!adbListResult.IsSuccess)
+                {
+                    primaryError = adbListResult.Error;
+                }
+                else
+                {
+                    foreach (var entry in adbListResult.Value)
+                    {
+                        var device = await HydrateAdbDeviceAsync(entry, now, cancellationToken).ConfigureAwait(false);
+                        hydrated.Add(device);
+                    }
+                }
             }
 
-            var hydrated = new List<AndroidDevice>(listResult.Value.Count);
-            foreach (var entry in listResult.Value)
+            // 2. Enumerate Fastboot transports when Fastboot is available.
+            if (fastbootReady)
             {
-                var device = await HydrateDeviceAsync(entry, now, cancellationToken).ConfigureAwait(false);
-                hydrated.Add(device);
+                var fbListResult = await _fastbootClient!.ListDevicesAsync(cancellationToken).ConfigureAwait(false);
+                if (fbListResult.IsSuccess)
+                {
+                    var seenSerials = new HashSet<string>(hydrated.Select(d => d.Serial), StringComparer.Ordinal);
+                    foreach (var fbEntry in fbListResult.Value)
+                    {
+                        if (!seenSerials.Add(fbEntry.Serial))
+                        {
+                            continue;
+                        }
+
+                        var fbDevice = await HydrateFastbootDeviceAsync(fbEntry, now, cancellationToken).ConfigureAwait(false);
+                        hydrated.Add(fbDevice);
+                    }
+                }
+                else if (primaryError is null && !adbInfo.IsAvailable)
+                {
+                    primaryError = fbListResult.Error;
+                }
+            }
+
+            if (primaryError is not null && hydrated.Count == 0)
+            {
+                ApplyEmptyScan(now, stopwatch.Elapsed, primaryError);
+                return Result<IReadOnlyList<AndroidDevice>>.Failure(primaryError);
             }
 
             lock (_stateLock)
@@ -206,7 +280,8 @@ public sealed class DeviceRegistryService : IDeviceRegistry, IDisposable
                 {
                     CompletedAt = _timeProvider.GetUtcNow(),
                     Duration = stopwatch.Elapsed,
-                    Succeeded = true,
+                    Succeeded = primaryError is null,
+                    Error = primaryError,
                 };
             }
 
@@ -224,14 +299,68 @@ public sealed class DeviceRegistryService : IDeviceRegistry, IDisposable
         }
     }
 
+    public async Task<Result<IReadOnlyList<MdnsWirelessService>>> RefreshWirelessServicesAsync(CancellationToken cancellationToken = default)
+    {
+        var adbInfo = _toolRegistry.Get(ToolKind.Adb);
+        if (!adbInfo.IsAvailable)
+        {
+            return Result<IReadOnlyList<MdnsWirelessService>>.Failure(
+                ErrorCode.ToolNotFound,
+                "ADB must be available to discover Wireless Debugging mDNS services.");
+        }
+
+        await EnsureMdnsCheckedAsync(cancellationToken).ConfigureAwait(false);
+        var res = await _adbClient.ListMdnsServicesAsync(cancellationToken).ConfigureAwait(false);
+        if (!res.IsSuccess)
+        {
+            return res;
+        }
+
+        lock (_stateLock)
+        {
+            _wirelessServices = [.. res.Value];
+        }
+
+        StateChanged?.Invoke(this, EventArgs.Empty);
+        return res;
+    }
+
     public void Dispose()
     {
         _toolRegistry.ToolsChanged -= OnToolsChanged;
         _refreshGate.Dispose();
     }
 
-    private void OnToolsChanged(object? sender, EventArgs e) =>
+    private void OnToolsChanged(object? sender, EventArgs e)
+    {
+        lock (_stateLock)
+        {
+            _mdnsChecked = false;
+            _mdnsSupported = null;
+            _mdnsVersion = null;
+        }
+
         StateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private async Task EnsureMdnsCheckedAsync(CancellationToken cancellationToken)
+    {
+        lock (_stateLock)
+        {
+            if (_mdnsChecked)
+            {
+                return;
+            }
+        }
+
+        var check = await _adbClient.CheckMdnsAsync(cancellationToken).ConfigureAwait(false);
+        lock (_stateLock)
+        {
+            _mdnsChecked = true;
+            _mdnsSupported = check.IsSuccess;
+            _mdnsVersion = check.IsSuccess ? check.Value : null;
+        }
+    }
 
     private void SetScanning(bool isScanning)
     {
@@ -263,7 +392,7 @@ public sealed class DeviceRegistryService : IDeviceRegistry, IDisposable
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    private async Task<AndroidDevice> HydrateDeviceAsync(
+    private async Task<AndroidDevice> HydrateAdbDeviceAsync(
         DeviceListEntry entry,
         DateTimeOffset now,
         CancellationToken cancellationToken)
@@ -298,10 +427,13 @@ public sealed class DeviceRegistryService : IDeviceRegistry, IDisposable
                 var warnings = new List<string>();
                 var batteryTask = _adbClient.GetBatteryAsync(validatedSerial.Value, cancellationToken);
                 var storageTask = _adbClient.GetStorageAsync(validatedSerial.Value, cancellationToken);
+                var sharedStorageTask = _adbClient.GetSharedStorageAsync(validatedSerial.Value, cancellationToken);
                 var nameTask = _adbClient.GetUserDeviceNameAsync(validatedSerial.Value, cancellationToken);
+                var kernelTask = _adbClient.GetKernelVersionAsync(validatedSerial.Value, cancellationToken);
                 var uptimeTask = _adbClient.GetUptimeAsync(validatedSerial.Value, cancellationToken);
 
-                await Task.WhenAll(batteryTask, storageTask, nameTask, uptimeTask).ConfigureAwait(false);
+                await Task.WhenAll(batteryTask, storageTask, sharedStorageTask, nameTask, kernelTask, uptimeTask)
+                    .ConfigureAwait(false);
 
                 var batteryRes = await batteryTask.ConfigureAwait(false);
                 if (!batteryRes.IsSuccess)
@@ -312,10 +444,12 @@ public sealed class DeviceRegistryService : IDeviceRegistry, IDisposable
                 var storageRes = await storageTask.ConfigureAwait(false);
                 if (!storageRes.IsSuccess)
                 {
-                    warnings.Add($"Storage telemetry unavailable: {storageRes.Error.Message}");
+                    warnings.Add($"Internal storage telemetry unavailable: {storageRes.Error.Message}");
                 }
 
+                var sharedStorageRes = await sharedStorageTask.ConfigureAwait(false);
                 var nameRes = await nameTask.ConfigureAwait(false);
+                var kernelRes = await kernelTask.ConfigureAwait(false);
                 var uptimeRes = await uptimeTask.ConfigureAwait(false);
 
                 info = DeviceInfoMapper.Map(
@@ -325,13 +459,16 @@ public sealed class DeviceRegistryService : IDeviceRegistry, IDisposable
                     nameRes.IsSuccess ? nameRes.Value : null,
                     uptimeRes.IsSuccess ? uptimeRes.Value : null,
                     warnings,
-                    now);
+                    now,
+                    sharedStorageRes.IsSuccess ? sharedStorageRes.Value : null,
+                    kernelRes.IsSuccess ? kernelRes.Value : null);
             }
         }
 
         var device = new AndroidDevice
         {
             Serial = entry.Serial,
+            Engine = DeviceEngine.Adb,
             Status = entry.Status,
             Mode = entry.Mode,
             ConnectionType = connectionType,
@@ -349,13 +486,88 @@ public sealed class DeviceRegistryService : IDeviceRegistry, IDisposable
             LastSeen = now,
         };
 
+        await PersistKnownDeviceQuietlyAsync(device, existing, firstSeen, now, cancellationToken).ConfigureAwait(false);
+        return device;
+    }
+
+    private async Task<AndroidDevice> HydrateFastbootDeviceAsync(
+        FastbootDeviceEntry entry,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        KnownDevice? existing = null;
+        try
+        {
+            existing = await _deviceRepository.GetAsync(entry.Serial, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not read persisted Fastboot device record for {MaskedSerial}.", SerialMasker.Mask(entry.Serial));
+        }
+
+        var firstSeen = existing?.FirstSeen ?? now;
+        FastbootDeviceInfo? fbInfo = null;
+        ErrorInfo? infoError = null;
+        var mode = entry.Mode;
+
+        if (entry.Status == DeviceStatus.Online && DeviceSerial.TryCreate(entry.Serial, out var validatedSerial))
+        {
+            var infoRes = await _fastbootClient!.GetBootloaderInfoAsync(validatedSerial.Value, cancellationToken).ConfigureAwait(false);
+            if (infoRes.IsSuccess)
+            {
+                fbInfo = infoRes.Value;
+                if (fbInfo.IsUserspaceFastbootd == true)
+                {
+                    mode = DeviceMode.Fastbootd;
+                }
+            }
+            else
+            {
+                infoError = infoRes.Error;
+            }
+        }
+
+        var usbAttr = entry.GetAttribute("usb");
+        var device = new AndroidDevice
+        {
+            Serial = entry.Serial,
+            Engine = DeviceEngine.Fastboot,
+            Status = entry.Status,
+            Mode = mode,
+            ConnectionType = ConnectionType.Usb,
+            ConnectionTypeInferred = string.IsNullOrWhiteSpace(usbAttr),
+            RawState = entry.RawMode,
+            ListingProduct = fbInfo?.Product,
+            UsbPath = usbAttr,
+            FastbootInfo = fbInfo,
+            InfoError = infoError,
+            FirstSeen = firstSeen,
+            LastSeen = now,
+        };
+
+        await PersistKnownDeviceQuietlyAsync(device, existing, firstSeen, now, cancellationToken).ConfigureAwait(false);
+        return device;
+    }
+
+    private async Task PersistKnownDeviceQuietlyAsync(
+        AndroidDevice device,
+        KnownDevice? existing,
+        DateTimeOffset firstSeen,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        if (device.Status == DeviceStatus.NoPermissions && device.Serial.StartsWith("fastboot-", StringComparison.Ordinal))
+        {
+            return;
+        }
+
         try
         {
             await _deviceRepository.UpsertAsync(
                 new KnownDevice
                 {
                     Serial = device.Serial,
-                    Model = device.Info?.Model ?? device.ListingModel?.Replace('_', ' ') ?? existing?.Model,
+                    Model = device.Info?.Model ?? device.FastbootInfo?.Product ?? device.ListingModel?.Replace('_', ' ') ?? existing?.Model,
                     Manufacturer = device.Info?.Manufacturer ?? existing?.Manufacturer,
                     AndroidVersion = device.Info?.AndroidVersion ?? existing?.AndroidVersion,
                     FirstSeen = firstSeen,
@@ -367,8 +579,6 @@ public sealed class DeviceRegistryService : IDeviceRegistry, IDisposable
         {
             _logger.LogWarning(ex, "Could not persist known device metadata for {MaskedSerial}.", SerialMasker.Mask(device.Serial));
         }
-
-        return device;
     }
 
     private void UpdateSessionsLocked(IReadOnlyList<AndroidDevice> currentDevices, DateTimeOffset now)
@@ -397,12 +607,13 @@ public sealed class DeviceRegistryService : IDeviceRegistry, IDisposable
                 if (active.LastStatus != device.Status || active.LastMode != device.Mode)
                 {
                     _logger.LogInformation(
-                        "Device {MaskedSerial} state changed from {OldStatus}/{OldMode} to {NewStatus}/{NewMode}.",
+                        "Device {MaskedSerial} state changed from {OldStatus}/{OldMode} to {NewStatus}/{NewMode} ({Engine}).",
                         SerialMasker.Mask(device.Serial),
                         active.LastStatus,
                         active.LastMode,
                         device.Status,
-                        device.Mode);
+                        device.Mode,
+                        device.Engine);
                 }
 
                 _activeSessions[device.Serial] = active with
@@ -425,7 +636,8 @@ public sealed class DeviceRegistryService : IDeviceRegistry, IDisposable
                 };
 
                 _logger.LogInformation(
-                    "Device connected: {MaskedSerial} ({Status}, Mode={Mode}, Transport={Transport}).",
+                    "Device connected via {Engine}: {MaskedSerial} ({Status}, Mode={Mode}, Transport={Transport}).",
+                    device.Engine,
                     SerialMasker.Mask(device.Serial),
                     device.Status,
                     device.Mode,

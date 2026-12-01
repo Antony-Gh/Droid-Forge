@@ -1,11 +1,12 @@
+using DroidLab.Core.Interfaces;
 using DroidLab.Core.Models;
 using Microsoft.Extensions.Logging;
 
 namespace DroidLab.Application.Services;
 
 /// <summary>
-/// Manages non-aggressive background device refresh polling driven by <see cref="ISettingsService"/>.
-/// Never runs when <see cref="AppSettings.AutoRefreshEnabled"/> is false or when no ADB binary is available.
+/// Coordinates native USB hot-plug notifications (<see cref="IUsbMonitor"/>) with debounced device scans
+/// and gentle background reconciliation polling driven by <see cref="ISettingsService"/>.
 /// </summary>
 public interface IAutoRefreshCoordinator : IAsyncDisposable
 {
@@ -16,25 +17,35 @@ public interface IAutoRefreshCoordinator : IAsyncDisposable
 
 public sealed class AutoRefreshCoordinator : IAutoRefreshCoordinator
 {
+    private static readonly TimeSpan UsbEventDebounce = TimeSpan.FromMilliseconds(400);
+
     private readonly IDeviceRegistry _deviceRegistry;
     private readonly ISettingsService _settingsService;
+    private readonly IUsbMonitor? _usbMonitor;
     private readonly ILogger<AutoRefreshCoordinator> _logger;
     private readonly Lock _sync = new();
 
     private CancellationTokenSource? _loopCts;
     private CancellationTokenSource? _delayWakeCts;
+    private CancellationTokenSource? _debounceCts;
     private Task? _loopTask;
 
     public AutoRefreshCoordinator(
         IDeviceRegistry deviceRegistry,
         ISettingsService settingsService,
-        ILogger<AutoRefreshCoordinator> logger)
+        ILogger<AutoRefreshCoordinator> logger,
+        IUsbMonitor? usbMonitor = null)
     {
         _deviceRegistry = deviceRegistry ?? throw new ArgumentNullException(nameof(deviceRegistry));
         _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _usbMonitor = usbMonitor;
 
         _settingsService.SettingsChanged += OnSettingsChanged;
+        if (_usbMonitor is not null)
+        {
+            _usbMonitor.UsbChanged += OnUsbChanged;
+        }
     }
 
     public void Start()
@@ -46,6 +57,7 @@ public sealed class AutoRefreshCoordinator : IAutoRefreshCoordinator
                 return;
             }
 
+            _usbMonitor?.Start();
             _loopCts = new CancellationTokenSource();
             _loopTask = Task.Run(() => RunLoopAsync(_loopCts.Token));
         }
@@ -55,19 +67,33 @@ public sealed class AutoRefreshCoordinator : IAutoRefreshCoordinator
     {
         Task? taskToAwait;
         CancellationTokenSource? ctsToDispose;
+        CancellationTokenSource? debounceToDispose;
 
         lock (_sync)
         {
             ctsToDispose = _loopCts;
+            debounceToDispose = _debounceCts;
             taskToAwait = _loopTask;
             _loopCts = null;
+            _debounceCts = null;
             _loopTask = null;
+        }
+
+        if (debounceToDispose is not null)
+        {
+            await debounceToDispose.CancelAsync().ConfigureAwait(false);
+            debounceToDispose.Dispose();
         }
 
         if (ctsToDispose is not null)
         {
             await ctsToDispose.CancelAsync().ConfigureAwait(false);
             ctsToDispose.Dispose();
+        }
+
+        if (_usbMonitor is not null)
+        {
+            await _usbMonitor.StopAsync().ConfigureAwait(false);
         }
 
         if (taskToAwait is not null)
@@ -86,6 +112,11 @@ public sealed class AutoRefreshCoordinator : IAutoRefreshCoordinator
     public async ValueTask DisposeAsync()
     {
         _settingsService.SettingsChanged -= OnSettingsChanged;
+        if (_usbMonitor is not null)
+        {
+            _usbMonitor.UsbChanged -= OnUsbChanged;
+        }
+
         await StopAsync().ConfigureAwait(false);
     }
 
@@ -95,6 +126,44 @@ public sealed class AutoRefreshCoordinator : IAutoRefreshCoordinator
         {
             _delayWakeCts?.Cancel();
         }
+    }
+
+    private void OnUsbChanged(object? sender, UsbChangeEvent e)
+    {
+        CancellationToken loopToken;
+        CancellationTokenSource debounce;
+
+        lock (_sync)
+        {
+            if (_loopCts is null || _loopCts.IsCancellationRequested)
+            {
+                return;
+            }
+
+            _debounceCts?.Cancel();
+            _debounceCts?.Dispose();
+            debounce = CancellationTokenSource.CreateLinkedTokenSource(_loopCts.Token);
+            _debounceCts = debounce;
+            loopToken = debounce.Token;
+        }
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(UsbEventDebounce, loopToken).ConfigureAwait(false);
+                _logger.LogInformation("USB hot-plug event ({Kind}) triggered immediate device scan.", e.Kind);
+                await _deviceRegistry.RefreshAsync(loopToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                // Coalesced into a newer USB event or shutting down.
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "USB-triggered device refresh encountered an error.");
+            }
+        });
     }
 
     private async Task RunLoopAsync(CancellationToken stoppingToken)
@@ -134,8 +203,8 @@ public sealed class AutoRefreshCoordinator : IAutoRefreshCoordinator
                 continue;
             }
 
-            // Do not repeatedly spawn processes if ADB was not found; wait until user re-detects or updates Settings.
-            if (!_deviceRegistry.ConnectionState.AdbTool.IsAvailable)
+            var conn = _deviceRegistry.ConnectionState;
+            if (!conn.AdbTool.IsAvailable && !conn.FastbootTool.IsAvailable)
             {
                 continue;
             }

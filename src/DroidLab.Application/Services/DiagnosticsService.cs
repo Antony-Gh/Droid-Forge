@@ -4,7 +4,7 @@ using DroidLab.Core.ValueObjects;
 
 namespace DroidLab.Application.Services;
 
-/// <summary>Produces structured, truthful diagnostic findings from the current tool and device state.</summary>
+/// <summary>Produces structured, truthful diagnostic findings from the current tool, USB monitor, mDNS, and device state.</summary>
 public interface IDiagnosticsService
 {
     IReadOnlyList<DeviceDiagnostic> Evaluate(
@@ -55,15 +55,15 @@ public sealed class DiagnosticsService(TimeProvider? timeProvider = null) : IDia
             });
         }
 
-        // 2. Fastboot host engine check
+        // 2. Fastboot host engine check (active in Phase 1.5)
         if (connectionState.FastbootTool.IsAvailable)
         {
             findings.Add(new DeviceDiagnostic
             {
                 Code = "FASTBOOT_AVAILABLE",
-                Title = "Fastboot Binary Detected",
+                Title = "Fastboot Engine Ready",
                 Severity = DiagnosticSeverity.Healthy,
-                Summary = $"Fastboot {connectionState.FastbootTool.Version ?? "unknown"} is detected on the host (device enumeration scheduled for Phase 1.5).",
+                Summary = $"Fastboot {connectionState.FastbootTool.Version ?? "unknown"} is operational for bootloader enumeration and read-only getvar inspection.",
                 TechnicalDetails = connectionState.FastbootTool.Path,
                 CheckedAt = now,
             });
@@ -73,7 +73,7 @@ public sealed class DiagnosticsService(TimeProvider? timeProvider = null) : IDia
             findings.Add(new DeviceDiagnostic
             {
                 Code = "FASTBOOT_UNAVAILABLE",
-                Title = "Fastboot Not Detected",
+                Title = "Fastboot Engine Not Detected",
                 Severity = DiagnosticSeverity.Warning,
                 Summary = connectionState.FastbootTool.Message ?? "Fastboot executable was not found.",
                 Remediation = "Install Android SDK Platform-Tools alongside adb, or configure the fastboot path in Settings.",
@@ -82,8 +82,34 @@ public sealed class DiagnosticsService(TimeProvider? timeProvider = null) : IDia
             });
         }
 
-        // 3. Last scan health
-        if (connectionState.LastScan.Error is { } scanError && connectionState.AdbTool.IsAvailable)
+        // 3. USB Hot-Plug Monitor check
+        findings.Add(new DeviceDiagnostic
+        {
+            Code = connectionState.IsUsbMonitorActive ? "USB_MONITOR_ACTIVE" : "USB_MONITOR_FALLBACK",
+            Title = connectionState.IsUsbMonitorActive ? "Native USB Hot-Plug Monitoring Active" : "USB Discovery Using Periodic Polling",
+            Severity = connectionState.IsUsbMonitorActive ? DiagnosticSeverity.Healthy : DiagnosticSeverity.Info,
+            Summary = connectionState.UsbMonitorDescription,
+            CheckedAt = now,
+        });
+
+        // 4. Wireless mDNS Discovery check
+        if (connectionState.IsMdnsSupported is { } mdnsOk)
+        {
+            findings.Add(new DeviceDiagnostic
+            {
+                Code = mdnsOk ? "MDNS_AVAILABLE" : "MDNS_UNAVAILABLE",
+                Title = mdnsOk ? "Wireless Debugging mDNS Ready" : "Wireless mDNS Discovery Unavailable",
+                Severity = mdnsOk ? DiagnosticSeverity.Healthy : DiagnosticSeverity.Info,
+                Summary = mdnsOk
+                    ? $"ADB mDNS service discovery is active ({connectionState.MdnsVersion ?? "adb discovery"})."
+                    : "Host ADB did not report mDNS discovery; manual IP:port pairing and TCP connection remain available.",
+                CheckedAt = now,
+            });
+        }
+
+        // 5. Last scan health
+        if (connectionState.LastScan.Error is { } scanError
+            && (connectionState.AdbTool.IsAvailable || connectionState.FastbootTool.IsAvailable))
         {
             findings.Add(new DeviceDiagnostic
             {
@@ -97,7 +123,7 @@ public sealed class DiagnosticsService(TimeProvider? timeProvider = null) : IDia
             });
         }
 
-        // 4. Per-device findings
+        // 6. Per-device findings
         foreach (var device in devices)
         {
             var label = maskSerials ? SerialMasker.Mask(device.Serial) : device.Serial;
@@ -133,17 +159,55 @@ public sealed class DiagnosticsService(TimeProvider? timeProvider = null) : IDia
                 case DeviceStatus.NoPermissions:
                     findings.Add(new DeviceDiagnostic
                     {
-                        Code = "DEVICE_NO_PERMISSIONS",
-                        Title = $"Host USB Permission Denied ({label})",
+                        Code = device.Engine == DeviceEngine.Fastboot ? "FASTBOOT_NO_PERMISSIONS" : "DEVICE_NO_PERMISSIONS",
+                        Title = device.Engine == DeviceEngine.Fastboot
+                            ? $"Fastboot USB Access Blocked ({label})"
+                            : $"Host USB Permission Denied ({label})",
                         Severity = DiagnosticSeverity.Error,
-                        Summary = "The host user account does not have permission to open the USB interface.",
-                        Remediation = "On Linux, install udev rules for Android vendor IDs, reload udev, and reconnect the cable.",
+                        Summary = device.Engine == DeviceEngine.Fastboot
+                            ? "A device in Bootloader/Fastboot mode was detected, but the host OS denied USB access or lacks a Fastboot driver."
+                            : "The host user account does not have permission to open the USB interface.",
+                        Remediation = device.Engine == DeviceEngine.Fastboot
+                            ? "On Windows, install the OEM/Google Bootloader (WinUSB) driver in Device Manager. On Linux, add a udev rule for the bootloader USB PID and reconnect."
+                            : "On Linux, install udev rules for Android vendor IDs, reload udev, and reconnect the cable.",
                         TechnicalDetails = device.StateMessage ?? device.RawState,
                         CheckedAt = now,
                     });
                     break;
 
                 case DeviceStatus.Online:
+                    if (device.Mode is DeviceMode.Recovery or DeviceMode.Sideload or DeviceMode.Rescue)
+                    {
+                        findings.Add(new DeviceDiagnostic
+                        {
+                            Code = "DEVICE_RECOVERY_MODE",
+                            Title = $"Device in {device.Mode} Mode ({device.DisplayName})",
+                            Severity = DiagnosticSeverity.Info,
+                            Summary = $"Device is currently running in {device.Mode} mode over ADB. Standard Android OS properties and storage mounts are unavailable until booted into System.",
+                            CheckedAt = now,
+                        });
+                    }
+
+                    if (device.Engine == DeviceEngine.Fastboot)
+                    {
+                        var lockText = device.FastbootInfo?.LockState switch
+                        {
+                            BootloaderLockState.Locked => "Bootloader Locked",
+                            BootloaderLockState.Unlocked => "Bootloader Unlocked",
+                            _ => "Lock state unknown",
+                        };
+                        findings.Add(new DeviceDiagnostic
+                        {
+                            Code = "DEVICE_FASTBOOT_MODE",
+                            Title = $"{device.Mode} Transport Active ({device.DisplayName})",
+                            Severity = device.FastbootInfo?.LockState == BootloaderLockState.Unlocked
+                                ? DiagnosticSeverity.Warning
+                                : DiagnosticSeverity.Info,
+                            Summary = $"Connected via Fastboot ({lockText}, Active slot: {device.FastbootInfo?.CurrentSlot ?? "n/a"}). Read-only inspection and reboot are enabled.",
+                            CheckedAt = now,
+                        });
+                    }
+
                     if (device.Info?.Battery?.Percent is { } pct && pct < 20)
                     {
                         findings.Add(new DeviceDiagnostic
