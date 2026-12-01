@@ -27,6 +27,9 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
     private bool _hasSelectedDevice;
 
     [ObservableProperty]
+    private bool _isSelectedFastboot;
+
+    [ObservableProperty]
     private DeviceCardViewModel? _selectedCard;
 
     [ObservableProperty]
@@ -57,6 +60,18 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
     private string _hardware = "Unavailable";
 
     [ObservableProperty]
+    private string _bootloaderLockDisplay = "Unknown";
+
+    [ObservableProperty]
+    private string _slotDisplay = "Unavailable";
+
+    [ObservableProperty]
+    private string _basebandDisplay = "Unavailable";
+
+    [ObservableProperty]
+    private string _kernelOrBootloaderDisplay = "Unavailable";
+
+    [ObservableProperty]
     private string _buildFingerprint = "Unavailable";
 
     [ObservableProperty]
@@ -72,13 +87,22 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
     private string _storageBreakdown = "Unavailable";
 
     [ObservableProperty]
+    private string _sharedStorageBreakdown = "Unavailable";
+
+    [ObservableProperty]
     private bool _canReboot;
+
+    [ObservableProperty]
+    private bool _canRebootRecoveryOrSideload;
 
     [ObservableProperty]
     private string _rebootHint = string.Empty;
 
     [ObservableProperty]
     private bool _isAdvancedMode;
+
+    [ObservableProperty]
+    private string _propertyInspectorTitle = "Android System Properties (getprop)";
 
     [ObservableProperty]
     private string _propertySearchText = string.Empty;
@@ -185,43 +209,98 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         if (selected is null)
         {
             HasSelectedDevice = false;
+            IsSelectedFastboot = false;
             SelectedCard = null;
             _allProperties = [];
             TotalPropertyCount = 0;
             FilteredProperties.Clear();
             TelemetryWarnings.Clear();
             CanReboot = false;
-            RebootHint = "Select an authorized device to inspect hardware details or execute maintenance reboots.";
+            CanRebootRecoveryOrSideload = false;
+            RebootHint = "Select an online ADB or Fastboot device to inspect hardware details or execute maintenance reboots.";
             OnPropertyChanged(nameof(HasWarnings));
             return;
         }
 
         HasSelectedDevice = true;
+        IsSelectedFastboot = selected.Engine == DeviceEngine.Fastboot;
         SelectedCard = new DeviceCardViewModel(selected, true, mask, adv, _deviceRegistry.SelectDevice);
 
-        var info = selected.Info;
-        Codename = DisplayFormatters.OrUnavailable(info?.DeviceCodename ?? selected.ListingDevice);
-        ProductName = DisplayFormatters.OrUnavailable(info?.ProductName ?? selected.ListingProduct);
-        MarketName = DisplayFormatters.OrUnavailable(info?.MarketName);
-        UserDeviceName = DisplayFormatters.OrUnavailable(info?.UserDeviceName);
-        BuildId = DisplayFormatters.OrUnavailable(info?.BuildId);
-        BuildDisplayId = DisplayFormatters.OrUnavailable(info?.BuildDisplayId);
-        SecurityPatch = DisplayFormatters.OrUnavailable(info?.SecurityPatch);
-        CpuAbi = DisplayFormatters.OrUnavailable(info?.CpuAbi);
-        Hardware = DisplayFormatters.OrUnavailable(info?.Hardware);
-        BuildFingerprint = DisplayFormatters.OrUnavailable(info?.BuildFingerprint);
+        if (selected.Engine == DeviceEngine.Fastboot)
+        {
+            var fb = selected.FastbootInfo;
+            Codename = DisplayFormatters.OrUnavailable(fb?.Product);
+            ProductName = DisplayFormatters.OrUnavailable(fb?.Variant ?? fb?.Product);
+            MarketName = "Unavailable (Fastboot)";
+            UserDeviceName = "Unavailable (Fastboot)";
+            BuildId = "Unavailable (Fastboot)";
+            BuildDisplayId = "Unavailable (Fastboot)";
+            SecurityPatch = "Unavailable (Fastboot)";
+            CpuAbi = "Unavailable (Fastboot)";
+            Hardware = DisplayFormatters.OrUnavailable(fb?.HardwareRevision);
+            BootloaderLockDisplay = fb is null
+                ? "Unknown"
+                : fb.SecureBoot is { } sb
+                    ? $"{fb.LockState} (Secure Boot: {(sb ? "Yes" : "No")})"
+                    : fb.LockState.ToString();
+            SlotDisplay = fb?.CurrentSlot is { } slot
+                ? fb.SlotCount is { } sc ? $"Slot {slot.ToUpperInvariant()} ({sc} slots)" : $"Slot {slot.ToUpperInvariant()}"
+                : "Unavailable";
+            BasebandDisplay = DisplayFormatters.OrUnavailable(fb?.BasebandVersion);
+            KernelOrBootloaderDisplay = DisplayFormatters.OrUnavailable(fb?.BootloaderVersion);
+            BuildFingerprint = "Unavailable in Bootloader mode";
+            BatteryTemperature = "Unavailable";
+            BatteryVoltage = "Unavailable";
+            BatteryTechnology = "Unavailable";
+            StorageBreakdown = "Unavailable in Bootloader mode";
+            SharedStorageBreakdown = "Unavailable in Bootloader mode";
+            PropertyInspectorTitle = "Bootloader Variables (fastboot getvar)";
+            _allProperties = fb?.Variables ?? [];
+        }
+        else
+        {
+            var info = selected.Info;
+            Codename = DisplayFormatters.OrUnavailable(info?.DeviceCodename ?? selected.ListingDevice);
+            ProductName = DisplayFormatters.OrUnavailable(info?.ProductName ?? selected.ListingProduct);
+            MarketName = DisplayFormatters.OrUnavailable(info?.MarketName);
+            UserDeviceName = DisplayFormatters.OrUnavailable(info?.UserDeviceName);
+            BuildId = DisplayFormatters.OrUnavailable(info?.BuildId);
+            BuildDisplayId = DisplayFormatters.OrUnavailable(info?.BuildDisplayId);
+            SecurityPatch = DisplayFormatters.OrUnavailable(info?.SecurityPatch);
+            CpuAbi = DisplayFormatters.OrUnavailable(info?.CpuAbi);
+            Hardware = DisplayFormatters.OrUnavailable(info?.Hardware);
+            BootloaderLockDisplay = info is null
+                ? "Unknown"
+                : info.VerifiedBootState is { } vbs
+                    ? $"{info.LockState} (Verified Boot: {vbs})"
+                    : info.LockState.ToString();
+            SlotDisplay = info?.ActiveSlot is { } slot ? $"Slot {slot.ToUpperInvariant()}" : "Unavailable";
+            BasebandDisplay = DisplayFormatters.OrUnavailable(info?.BasebandVersion);
+            KernelOrBootloaderDisplay = DisplayFormatters.OrUnavailable(info?.KernelVersion);
+            BuildFingerprint = DisplayFormatters.OrUnavailable(info?.BuildFingerprint);
 
-        BatteryTemperature = info?.Battery?.TemperatureCelsius is { } temp ? $"{temp:0.0} °C" : "Unavailable";
-        BatteryVoltage = info?.Battery?.VoltageMillivolts is { } mv ? $"{mv} mV" : "Unavailable";
-        BatteryTechnology = DisplayFormatters.OrUnavailable(info?.Battery?.Technology);
+            BatteryTemperature = info?.Battery?.TemperatureCelsius is { } temp ? $"{temp:0.0} °C" : "Unavailable";
+            BatteryVoltage = info?.Battery?.VoltageMillivolts is { } mv ? $"{mv} mV" : "Unavailable";
+            BatteryTechnology = DisplayFormatters.OrUnavailable(info?.Battery?.Technology);
 
-        StorageBreakdown = info?.Storage is { } st
-            ? $"{st.MountPoint}: {DisplayFormatters.FormatBytes(st.UsedBytes)} used / {DisplayFormatters.FormatBytes(st.AvailableBytes)} free ({DisplayFormatters.FormatBytes(st.TotalBytes)} total)"
-            : "Unavailable";
+            StorageBreakdown = info?.Storage is { } st
+                ? $"{st.MountPoint}: {DisplayFormatters.FormatBytes(st.UsedBytes)} used / {DisplayFormatters.FormatBytes(st.AvailableBytes)} free ({DisplayFormatters.FormatBytes(st.TotalBytes)} total)"
+                : "Unavailable";
+
+            SharedStorageBreakdown = info?.SharedStorage is { } sst
+                ? $"{sst.MountPoint}: {DisplayFormatters.FormatBytes(sst.UsedBytes)} used / {DisplayFormatters.FormatBytes(sst.AvailableBytes)} free ({DisplayFormatters.FormatBytes(sst.TotalBytes)} total)"
+                : "Unavailable";
+
+            PropertyInspectorTitle = "Android System Properties (getprop)";
+            _allProperties = info?.Properties ?? [];
+        }
 
         CanReboot = selected.Capabilities.CanReboot;
+        CanRebootRecoveryOrSideload = selected.Capabilities.CanRebootToRecoveryOrSideload;
         RebootHint = CanReboot
-            ? "Reboot operations require explicit confirmation and target only the selected device via adb -s."
+            ? selected.Engine == DeviceEngine.Fastboot
+                ? "Fastboot device selected: Reboot to System or Bootloader is available via fastboot -s."
+                : "ADB device selected: Reboot operations require explicit confirmation and target only the selected serial via adb -s."
             : $"Maintenance reboot is unavailable while device status is '{selected.Status}'.";
 
         TelemetryWarnings.Clear();
@@ -230,17 +309,15 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
             TelemetryWarnings.Add(selected.InfoError.Message);
         }
 
-        if (info is not null)
+        if (selected.Info is not null)
         {
-            foreach (var warning in info.Warnings)
+            foreach (var warning in selected.Info.Warnings)
             {
                 TelemetryWarnings.Add(warning);
             }
         }
 
         OnPropertyChanged(nameof(HasWarnings));
-
-        _allProperties = info?.Properties ?? [];
         TotalPropertyCount = _allProperties.Count;
         ApplyPropertyFilter();
     }

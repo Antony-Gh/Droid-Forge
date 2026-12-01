@@ -118,6 +118,9 @@ public sealed partial class DashboardViewModel : ViewModelBase, IDisposable
     private string _adbProtocolVersion = "Unavailable";
 
     [ObservableProperty]
+    private string _usbMonitorSummary = "Periodic Polling";
+
+    [ObservableProperty]
     private string _lastScanMetrics = "No scan completed yet";
 
     public DashboardViewModel(
@@ -266,16 +269,18 @@ public sealed partial class DashboardViewModel : ViewModelBase, IDisposable
         IsFastbootReady = state.FastbootTool.IsAvailable;
         FastbootStatusBadge = state.FastbootTool.Status switch
         {
-            ToolStatus.Available => "Detected",
+            ToolStatus.Available => "Ready",
             ToolStatus.NotFound => "Missing",
             ToolStatus.Invalid or ToolStatus.ConfiguredPathInvalid => "Invalid",
             _ => "Checking",
         };
         FastbootVersionSummary = state.FastbootTool.IsAvailable
-            ? $"v{state.FastbootTool.Version} (Phase 1.5 engine)"
-            : state.FastbootTool.Message ?? "Optional in Phase 1";
+            ? $"v{state.FastbootTool.Version} • {state.FastbootDevices} bootloader device(s)"
+            : state.FastbootTool.Message ?? "Not detected";
 
-        ShowAdbUnavailableBanner = state.AdbTool.Status is ToolStatus.NotFound or ToolStatus.Invalid or ToolStatus.ConfiguredPathInvalid;
+        UsbMonitorSummary = state.UsbMonitorDescription;
+
+        ShowAdbUnavailableBanner = !state.AdbTool.IsAvailable && !state.FastbootTool.IsAvailable;
         if (ShowAdbUnavailableBanner)
         {
             AdbBannerTitle = state.AdbTool.Status == ToolStatus.NotFound

@@ -7,32 +7,45 @@ using DroidLab.Desktop.Converters;
 
 namespace DroidLab.Desktop.ViewModels;
 
-/// <summary>Strongly-typed presentation card for a detected <see cref="AndroidDevice"/>.</summary>
+/// <summary>Strongly-typed presentation card for a detected <see cref="AndroidDevice"/> (ADB or Fastboot).</summary>
 public sealed partial class DeviceCardViewModel : ViewModelBase
 {
     private readonly Action<string> _selectDevice;
+    private readonly Func<string, Task>? _disconnectWireless;
 
     public DeviceCardViewModel(
         AndroidDevice device,
         bool isSelected,
         bool maskSerial,
         bool isAdvancedMode,
-        Action<string> selectDevice)
+        Action<string> selectDevice,
+        Func<string, Task>? disconnectWireless = null)
     {
         Device = device ?? throw new ArgumentNullException(nameof(device));
         _isSelected = isSelected;
         _selectDevice = selectDevice ?? throw new ArgumentNullException(nameof(selectDevice));
+        _disconnectWireless = disconnectWireless;
+
+        EngineBadge = device.Engine == DeviceEngine.Fastboot ? "FASTBOOT" : "ADB";
+        IsFastboot = device.Engine == DeviceEngine.Fastboot;
+        IsWireless = device.ConnectionType is ConnectionType.WirelessTcp or ConnectionType.WirelessTls;
 
         DisplayName = device.DisplayName;
         Manufacturer = DisplayFormatters.OrUnavailable(device.Info?.Manufacturer ?? device.Info?.Brand);
-        Model = DisplayFormatters.OrUnavailable(device.Info?.Model ?? device.ListingModel?.Replace('_', ' '));
+        Model = DisplayFormatters.OrUnavailable(
+            device.Info?.Model
+            ?? device.FastbootInfo?.Product
+            ?? device.ListingModel?.Replace('_', ' '));
+
         SerialDisplay = maskSerial ? SerialMasker.Mask(device.Serial) : device.Serial;
 
-        AndroidVersionDisplay = device.Info?.AndroidVersion is { } ver
-            ? device.Info.SdkLevel is { } sdk
-                ? $"Android {ver} (API {sdk})"
-                : $"Android {ver}"
-            : "Unavailable";
+        AndroidVersionDisplay = device.Engine == DeviceEngine.Fastboot
+            ? (device.FastbootInfo?.BootloaderVersion is { } blVer ? $"BL {blVer}" : "Bootloader Mode")
+            : device.Info?.AndroidVersion is { } ver
+                ? device.Info.SdkLevel is { } sdk
+                    ? $"Android {ver} (API {sdk})"
+                    : $"Android {ver}"
+                : "Unavailable";
 
         ConnectionDisplay = device.ConnectionType switch
         {
@@ -49,13 +62,14 @@ public sealed partial class DeviceCardViewModel : ViewModelBase
             DeviceMode.Recovery => "Recovery",
             DeviceMode.Sideload => "ADB Sideload",
             DeviceMode.Bootloader => "Bootloader",
+            DeviceMode.Fastbootd => "Fastbootd (Userspace)",
             DeviceMode.Rescue => "Rescue",
             _ => "Unknown",
         };
 
         StatusDisplay = device.Status switch
         {
-            DeviceStatus.Online => "Authorized",
+            DeviceStatus.Online => device.Engine == DeviceEngine.Fastboot ? "Online (Fastboot)" : "Authorized",
             DeviceStatus.Unauthorized => "Unauthorized",
             DeviceStatus.Authorizing => "Authorizing",
             DeviceStatus.Connecting => "Connecting",
@@ -83,13 +97,19 @@ public sealed partial class DeviceCardViewModel : ViewModelBase
         LastSeenDisplay = DisplayFormatters.FormatTimestamp(device.LastSeen);
         FirstSeenDisplay = DisplayFormatters.FormatTimestamp(device.FirstSeen);
 
-        TechnicalSummary = $"raw={device.RawState} | transport={device.TransportId ?? "n/a"} | usb={device.UsbPath ?? "n/a"} | product={device.ListingProduct ?? "n/a"}";
+        TechnicalSummary = $"engine={device.Engine} | raw={device.RawState} | transport={device.TransportId ?? "n/a"} | usb={device.UsbPath ?? "n/a"} | product={device.ListingProduct ?? "n/a"}";
         ShowAdvanced = isAdvancedMode;
     }
 
     public AndroidDevice Device { get; }
 
     public string Serial => Device.Serial;
+
+    public string EngineBadge { get; }
+
+    public bool IsFastboot { get; }
+
+    public bool IsWireless { get; }
 
     public string DisplayName { get; }
 
@@ -132,4 +152,13 @@ public sealed partial class DeviceCardViewModel : ViewModelBase
 
     [RelayCommand]
     private void Select() => _selectDevice(Device.Serial);
+
+    [RelayCommand]
+    private async Task DisconnectAsync()
+    {
+        if (_disconnectWireless is not null)
+        {
+            await _disconnectWireless(Device.Serial).ConfigureAwait(true);
+        }
+    }
 }

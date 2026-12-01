@@ -11,6 +11,27 @@ using DroidLab.Platform.Abstractions;
 
 namespace DroidLab.Desktop.ViewModels;
 
+public sealed partial class MdnsServiceItemViewModel(
+    MdnsWirelessService service,
+    Action<MdnsWirelessService> applyEndpoint) : ViewModelBase
+{
+    public MdnsWirelessService Service { get; } = service;
+
+    public string InstanceName => Service.InstanceName;
+
+    public string Endpoint => Service.Endpoint;
+
+    public string KindLabel => Service.Kind switch
+    {
+        WirelessServiceKind.TlsPairing => "Pairing Service",
+        WirelessServiceKind.TlsConnect => "Connect Service",
+        _ => Service.ServiceType,
+    };
+
+    [RelayCommand]
+    private void UseEndpoint() => applyEndpoint(Service);
+}
+
 public sealed partial class ConnectionCenterViewModel : ViewModelBase, IDisposable
 {
     private readonly IDeviceRegistry _deviceRegistry;
@@ -54,6 +75,30 @@ public sealed partial class ConnectionCenterViewModel : ViewModelBase, IDisposab
     private bool _isFastbootAvailable;
 
     [ObservableProperty]
+    private string _usbMonitorSummary = string.Empty;
+
+    [ObservableProperty]
+    private string _mdnsSummary = "Checking...";
+
+    [ObservableProperty]
+    private string _pairingEndpointInput = string.Empty;
+
+    [ObservableProperty]
+    private string _pairingCodeInput = string.Empty;
+
+    [ObservableProperty]
+    private string _connectEndpointInput = string.Empty;
+
+    [ObservableProperty]
+    private bool _isWirelessBusy;
+
+    [ObservableProperty]
+    private bool _hasMdnsServices;
+
+    [ObservableProperty]
+    private bool _hasActiveWirelessDevices;
+
+    [ObservableProperty]
     private bool _isAdvancedMode;
 
     public ConnectionCenterViewModel(
@@ -87,6 +132,10 @@ public sealed partial class ConnectionCenterViewModel : ViewModelBase, IDisposab
     public IReadOnlyList<string> PlatformLimitations { get; }
 
     public ObservableCollection<DeviceDiagnostic> Diagnostics { get; } = [];
+
+    public ObservableCollection<MdnsServiceItemViewModel> DiscoveredServices { get; } = [];
+
+    public ObservableCollection<DeviceCardViewModel> ActiveWirelessDevices { get; } = [];
 
     public ObservableCollection<string> SearchedLocations { get; } = [];
 
@@ -133,6 +182,80 @@ public sealed partial class ConnectionCenterViewModel : ViewModelBase, IDisposab
     }
 
     [RelayCommand]
+    private async Task DiscoverWirelessAsync()
+    {
+        IsWirelessBusy = true;
+        try
+        {
+            var (_, outcome) = await _maintenanceService.DiscoverWirelessServicesAsync().ConfigureAwait(true);
+            if (outcome.IsSuccess)
+            {
+                _workspace.Notify($"Discovered {outcome.Value.Count} mDNS Wireless Debugging service(s).", NotificationTone.Info);
+            }
+            else
+            {
+                _workspace.Notify(outcome.Error.Message, NotificationTone.Warning);
+            }
+        }
+        finally
+        {
+            IsWirelessBusy = false;
+        }
+    }
+
+    [RelayCommand]
+    private async Task PairWirelessAsync()
+    {
+        var endpoint = PairingEndpointInput;
+        var code = PairingCodeInput;
+        // Clear ephemeral pairing code from UI state immediately so secrets never linger.
+        PairingCodeInput = string.Empty;
+
+        IsWirelessBusy = true;
+        try
+        {
+            var (_, outcome) = await _maintenanceService.PairWirelessDeviceAsync(endpoint, code).ConfigureAwait(true);
+            if (outcome.IsSuccess)
+            {
+                _workspace.Notify(outcome.Value, NotificationTone.Success);
+            }
+            else
+            {
+                _workspace.Notify(outcome.Error.Message, NotificationTone.Error);
+            }
+        }
+        finally
+        {
+            IsWirelessBusy = false;
+        }
+    }
+
+    [RelayCommand]
+    private async Task ConnectWirelessAsync()
+    {
+        IsWirelessBusy = true;
+        try
+        {
+            var (_, outcome) = await _maintenanceService.ConnectWirelessDeviceAsync(ConnectEndpointInput).ConfigureAwait(true);
+            if (outcome.IsSuccess)
+            {
+                _workspace.Notify(outcome.Value, NotificationTone.Success);
+            }
+            else
+            {
+                _workspace.Notify(outcome.Error.Message, NotificationTone.Error);
+            }
+        }
+        finally
+        {
+            IsWirelessBusy = false;
+        }
+    }
+
+    [RelayCommand]
+    private Task DisconnectTypedEndpointAsync() => DisconnectEndpointCoreAsync(ConnectEndpointInput);
+
+    [RelayCommand]
     private void OpenSettings() => _workspace.NavigateTo(Modules.NavigationSectionId.Settings);
 
     public void Dispose()
@@ -142,11 +265,45 @@ public sealed partial class ConnectionCenterViewModel : ViewModelBase, IDisposab
         _workspace.PrivacyChanged -= OnExternalChanged;
     }
 
+    private async Task DisconnectEndpointCoreAsync(string endpoint)
+    {
+        IsWirelessBusy = true;
+        try
+        {
+            var (_, outcome) = await _maintenanceService.DisconnectWirelessDeviceAsync(endpoint).ConfigureAwait(true);
+            if (outcome.IsSuccess)
+            {
+                _workspace.Notify(outcome.Value, NotificationTone.Info);
+            }
+            else
+            {
+                _workspace.Notify(outcome.Error.Message, NotificationTone.Error);
+            }
+        }
+        finally
+        {
+            IsWirelessBusy = false;
+        }
+    }
+
+    private void ApplyDiscoveredService(MdnsWirelessService service)
+    {
+        if (service.Kind == WirelessServiceKind.TlsPairing)
+        {
+            PairingEndpointInput = service.Endpoint;
+        }
+        else
+        {
+            ConnectEndpointInput = service.Endpoint;
+        }
+    }
+
     private void OnExternalChanged(object? sender, EventArgs e) => _dispatcher.Post(Synchronize);
 
     private void Synchronize()
     {
         var state = _deviceRegistry.ConnectionState;
+        var mask = _workspace.MaskSerialNumbers;
         IsAdvancedMode = _workspace.IsAdvancedMode;
 
         IsAdbAvailable = state.AdbTool.IsAvailable;
@@ -163,8 +320,39 @@ public sealed partial class ConnectionCenterViewModel : ViewModelBase, IDisposab
         FastbootPath = state.FastbootTool.Path ?? "Not resolved";
         FastbootSource = state.FastbootTool.Source.ToString();
 
+        UsbMonitorSummary = state.UsbMonitorDescription;
+        MdnsSummary = state.IsMdnsSupported switch
+        {
+            true => $"Ready ({state.MdnsVersion ?? "adb discovery"})",
+            false => "Unavailable on host ADB",
+            null => "Not checked yet",
+        };
+
+        DiscoveredServices.Clear();
+        foreach (var svc in _deviceRegistry.DiscoveredWirelessServices)
+        {
+            DiscoveredServices.Add(new MdnsServiceItemViewModel(svc, ApplyDiscoveredService));
+        }
+
+        HasMdnsServices = DiscoveredServices.Count > 0;
+
+        ActiveWirelessDevices.Clear();
+        foreach (var dev in _deviceRegistry.Devices.Where(d => d.ConnectionType is ConnectionType.WirelessTcp or ConnectionType.WirelessTls))
+        {
+            var isSel = _deviceRegistry.SelectedDevice is { } sel && string.Equals(sel.Serial, dev.Serial, StringComparison.Ordinal);
+            ActiveWirelessDevices.Add(new DeviceCardViewModel(
+                dev,
+                isSel,
+                mask,
+                IsAdvancedMode,
+                _deviceRegistry.SelectDevice,
+                DisconnectEndpointCoreAsync));
+        }
+
+        HasActiveWirelessDevices = ActiveWirelessDevices.Count > 0;
+
         Diagnostics.Clear();
-        foreach (var diag in _diagnosticsService.Evaluate(state, _deviceRegistry.Devices, _workspace.MaskSerialNumbers))
+        foreach (var diag in _diagnosticsService.Evaluate(state, _deviceRegistry.Devices, mask))
         {
             Diagnostics.Add(diag);
         }

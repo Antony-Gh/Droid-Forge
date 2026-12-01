@@ -39,7 +39,7 @@
         <Border Grid.Column="1" Classes="card">
           <StackPanel Spacing="10">
             <Grid ColumnDefinitions="*,Auto">
-              <TextBlock Classes="h2" Text="Fastboot Engine (Foundation)" />
+              <TextBlock Classes="h2" Text="Fastboot Engine" />
               <Border Grid.Column="1" Classes="badge">
                 <TextBlock FontWeight="SemiBold" Text="{Binding FastbootStatus}" />
               </Border>
@@ -52,11 +52,127 @@
               <TextBlock Classes="muted" Text="Executable Path" />
               <SelectableTextBlock Classes="mono" Text="{Binding FastbootPath}" TextWrapping="Wrap" />
             </StackPanel>
-            <TextBlock Classes="muted" TextWrapping="Wrap"
-                       Text="Fastboot binary detection is active in Phase 1. Bootloader transport enumeration and read-only variable inspection activate in Phase 1.5; partition flashing remains disabled." />
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="12" Margin="0,4,0,0">
+              <StackPanel Spacing="2">
+                <TextBlock Classes="muted" Text="USB Hot-Plug Monitor" />
+                <TextBlock FontSize="12" Text="{Binding UsbMonitorSummary}" TextWrapping="Wrap" />
+              </StackPanel>
+              <StackPanel Grid.Column="1" Spacing="2">
+                <TextBlock Classes="muted" Text="Wireless mDNS Engine" />
+                <TextBlock FontSize="12" Text="{Binding MdnsSummary}" TextWrapping="Wrap" />
+              </StackPanel>
+            </Grid>
           </StackPanel>
         </Border>
       </Grid>
+
+      <!-- Wireless Debugging & Network ADB Center -->
+      <Border Classes="card">
+        <StackPanel Spacing="14">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+            <StackPanel Spacing="2">
+              <TextBlock Classes="h2" Text="Wireless Debugging &amp; Network ADB" />
+              <TextBlock Classes="muted" TextWrapping="Wrap"
+                         Text="Pair Android 11+ devices using a one-time pairing code (Settings &gt; Developer options &gt; Wireless debugging &gt; Pair device with pairing code), or connect to an already paired host:port endpoint. Pairing codes are never stored." />
+            </StackPanel>
+            <Button Grid.Column="1" Classes="secondary"
+                    Content="Scan LAN (mDNS)"
+                    Command="{Binding DiscoverWirelessCommand}"
+                    IsEnabled="{Binding IsAdbAvailable}"
+                    VerticalAlignment="Center" />
+          </Grid>
+
+          <Grid ColumnDefinitions="*,*" ColumnSpacing="16">
+            <!-- Left: Android 11+ Pairing Workflow -->
+            <Border Grid.Column="0" Classes="elevated-card">
+              <StackPanel Spacing="10">
+                <TextBlock Classes="h3" Text="1. Pair New Device (Android 11+)" />
+                <StackPanel Spacing="4">
+                  <TextBlock Classes="muted" Text="Pairing IP:Port (from phone pairing dialog)" />
+                  <TextBox Watermark="e.g. 192.168.1.42:37123" Text="{Binding PairingEndpointInput}" />
+                </StackPanel>
+                <StackPanel Spacing="4">
+                  <TextBlock Classes="muted" Text="6-Digit Pairing Code (ephemeral)" />
+                  <TextBox Watermark="e.g. 482910" PasswordChar="•" Text="{Binding PairingCodeInput}" />
+                </StackPanel>
+                <Button Classes="primary"
+                        Content="Pair Wireless Device"
+                        Command="{Binding PairWirelessCommand}"
+                        IsEnabled="{Binding !IsWirelessBusy}" />
+              </StackPanel>
+            </Border>
+
+            <!-- Right: Connect / Disconnect Endpoint -->
+            <Border Grid.Column="1" Classes="elevated-card">
+              <StackPanel Spacing="10">
+                <TextBlock Classes="h3" Text="2. Connect or Disconnect Endpoint" />
+                <StackPanel Spacing="4">
+                  <TextBlock Classes="muted" Text="Connection IP:Port (from main Wireless debugging screen)" />
+                  <TextBox Watermark="e.g. 192.168.1.42:41555" Text="{Binding ConnectEndpointInput}" />
+                </StackPanel>
+                <WrapPanel Orientation="Horizontal" Margin="0,4,0,0">
+                  <Button Classes="primary"
+                          Content="Connect Endpoint"
+                          Command="{Binding ConnectWirelessCommand}"
+                          IsEnabled="{Binding !IsWirelessBusy}"
+                          Margin="0,0,8,8" />
+                  <Button Classes="secondary"
+                          Content="Disconnect Endpoint"
+                          Command="{Binding DisconnectTypedEndpointCommand}"
+                          IsEnabled="{Binding !IsWirelessBusy}"
+                          Margin="0,0,0,8" />
+                </WrapPanel>
+                <TextBlock Classes="muted" TextWrapping="Wrap"
+                           Text="Requirement: Host and phone must be on the same trusted Wi-Fi/LAN without AP client isolation." />
+              </StackPanel>
+            </Border>
+          </Grid>
+
+          <!-- Discovered mDNS Services -->
+          <StackPanel Spacing="6" IsVisible="{Binding HasMdnsServices}">
+            <TextBlock Classes="section-header" Text="DISCOVERED MDNS WIRELESS SERVICES" />
+            <ItemsControl ItemsSource="{Binding DiscoveredServices}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:MdnsServiceItemViewModel">
+                  <Border Classes="elevated-card" Margin="0,0,0,6">
+                    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12">
+                      <StackPanel Spacing="2">
+                        <TextBlock Classes="h3" Text="{Binding InstanceName}" />
+                        <TextBlock Classes="mono muted" Text="{Binding Endpoint}" />
+                      </StackPanel>
+                      <Border Grid.Column="1" Classes="badge" VerticalAlignment="Center">
+                        <TextBlock FontSize="11" Text="{Binding KindLabel}" />
+                      </Border>
+                      <Button Grid.Column="2" Classes="secondary" Content="Use Endpoint" Command="{Binding UseEndpointCommand}" VerticalAlignment="Center" />
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+
+          <!-- Active Wireless Devices -->
+          <StackPanel Spacing="6" IsVisible="{Binding HasActiveWirelessDevices}">
+            <TextBlock Classes="section-header" Text="ACTIVE WIRELESS CONNECTIONS" />
+            <ItemsControl ItemsSource="{Binding ActiveWirelessDevices}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:DeviceCardViewModel">
+                  <Border Classes="elevated-card" Margin="0,0,0,6">
+                    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12">
+                      <StackPanel Spacing="2">
+                        <TextBlock Classes="h3" Text="{Binding DisplayName}" />
+                        <TextBlock Classes="mono muted" Text="{Binding SerialDisplay}" />
+                      </StackPanel>
+                      <TextBlock Grid.Column="1" Classes="secondary" VerticalAlignment="Center" Text="{Binding ConnectionDisplay}" />
+                      <Button Grid.Column="2" Classes="danger" Content="Disconnect" Command="{Binding DisconnectCommand}" VerticalAlignment="Center" />
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </StackPanel>
+      </Border>
 
       <!-- Structured Diagnostics -->
       <Border Classes="card">
@@ -84,7 +200,7 @@
         </StackPanel>
       </Border>
 
-      <!-- OS Troubleshooting & Wireless ADB Foundation -->
+      <!-- OS Troubleshooting & Platform Limitations -->
       <Grid ColumnDefinitions="*,*" ColumnSpacing="16">
         <Border Grid.Column="0" Classes="card">
           <StackPanel Spacing="8">
@@ -99,33 +215,18 @@
           </StackPanel>
         </Border>
 
-        <StackPanel Grid.Column="1" Spacing="16">
-          <Border Classes="card">
-            <StackPanel Spacing="8">
-              <StackPanel Orientation="Horizontal" Spacing="8">
-                <TextBlock Classes="h2" Text="Wireless ADB" />
-                <Border Classes="badge-purple">
-                  <TextBlock FontSize="11" Text="Phase 1.5 / Phase 6" />
-                </Border>
-              </StackPanel>
-              <TextBlock Classes="secondary" TextWrapping="Wrap"
-                         Text="Devices already paired and connected via 'adb connect' (host:port) or Android 11+ Wireless Debugging (mDNS TLS) are automatically classified and managed in Phase 1. Interactive pairing-code and QR discovery UI arrives in Phase 1.5." />
-            </StackPanel>
-          </Border>
-
-          <Border Classes="card">
-            <StackPanel Spacing="8">
-              <TextBlock Classes="h2" Text="Platform Notes &amp; Limitations" />
-              <ItemsControl ItemsSource="{Binding PlatformLimitations}">
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="x:String">
-                    <TextBlock Classes="secondary" Text="{Binding StringFormat='• {0}'}" TextWrapping="Wrap" Margin="0,0,0,6" />
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-            </StackPanel>
-          </Border>
-        </StackPanel>
+        <Border Grid.Column="1" Classes="card">
+          <StackPanel Spacing="8">
+            <TextBlock Classes="h2" Text="Platform Notes &amp; Limitations" />
+            <ItemsControl ItemsSource="{Binding PlatformLimitations}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="x:String">
+                  <TextBlock Classes="secondary" Text="{Binding StringFormat='• {0}'}" TextWrapping="Wrap" Margin="0,0,0,6" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </Border>
       </Grid>
 
       <!-- Advanced Mode: Tool Search Locations -->

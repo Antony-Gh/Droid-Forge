@@ -151,6 +151,9 @@
                           <StackPanel Spacing="2">
                             <StackPanel Orientation="Horizontal" Spacing="8">
                               <TextBlock Classes="h2" Text="{Binding DisplayName}" />
+                              <Border Classes="badge" Padding="6,1">
+                                <TextBlock FontSize="10" Classes="mono" Text="{Binding EngineBadge}" />
+                              </Border>
                               <Border Classes="badge-purple" IsVisible="{Binding IsSelected}">
                                 <TextBlock FontSize="11" FontWeight="SemiBold" Text="Selected" />
                               </Border>
@@ -318,15 +321,18 @@
             <TextBlock Classes="muted" VerticalAlignment="Center" Text="{Binding LastScanMetrics}" />
           </StackPanel>
 
-          <Grid ColumnDefinitions="160,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="4">
+          <Grid ColumnDefinitions="160,*" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="4">
             <TextBlock Grid.Row="0" Grid.Column="0" Classes="muted" Text="Resolved ADB Binary" />
             <SelectableTextBlock Grid.Row="0" Grid.Column="1" Classes="mono" Text="{Binding AdbExecutablePath}" />
 
             <TextBlock Grid.Row="1" Grid.Column="0" Classes="muted" Text="ADB Protocol Version" />
             <SelectableTextBlock Grid.Row="1" Grid.Column="1" Classes="mono" Text="{Binding AdbProtocolVersion}" />
 
-            <TextBlock Grid.Row="2" Grid.Column="0" Classes="muted" Text="Selected Build Fingerprint" />
-            <SelectableTextBlock Grid.Row="2" Grid.Column="1" Classes="mono" Text="{Binding SelectedBuildFingerprint}" />
+            <TextBlock Grid.Row="2" Grid.Column="0" Classes="muted" Text="USB Hot-Plug Monitor" />
+            <SelectableTextBlock Grid.Row="2" Grid.Column="1" Classes="mono" Text="{Binding UsbMonitorSummary}" />
+
+            <TextBlock Grid.Row="3" Grid.Column="0" Classes="muted" Text="Selected Build Fingerprint" />
+            <SelectableTextBlock Grid.Row="3" Grid.Column="1" Classes="mono" Text="{Binding SelectedBuildFingerprint}" />
           </Grid>
 
           <TextBlock Classes="section-header" Text="LIVE STRUCTURED LOG STREAM" Margin="0,4,0,0" />
