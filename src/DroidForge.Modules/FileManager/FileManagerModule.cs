@@ -10,7 +10,7 @@ public static class FileManagerModule
         Subtitle = "Browse accessible Android shared storage and manage queued file transfers.",
         Group = NavigationGroup.Management,
         Availability = ModuleAvailability.Foundation,
-        RoadmapPhase = "Milestone 2B — Gate 4B",
+        RoadmapPhase = "Milestone 2B — Gate 4C",
         IconKey = "Files",
         ActiveCapabilities =
         [
@@ -18,11 +18,11 @@ public static class FileManagerModule
             "Browse directories with breadcrumb navigation, metadata, and access-state badges",
             "Upload and download files via the persistent transfer queue with explicit conflict policies",
             "Create folders, rename items, and confirmation-gated file/directory deletion via OperationEngine",
+            "Persistent per-device transfer queue UI with live progress, integrity badges, cancellation, retry, and history",
         ],
         PlannedCapabilities =
         [
-            "Persistent per-device transfer queue panel with live progress, cancellation, and retry (Gate 4C)",
-            "Integrated File Manager + Transfer Queue workflow polish (Gate 4D)",
+            "Integrated File Manager + Transfer Queue workflow polish & context menus (Gate 4D)",
             "Physical Android 13 handset release validation (Gate 3.3 release blocker)",
         ],
         SafetyAndPlatformNotes =

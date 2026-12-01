@@ -1,0 +1,752 @@
+using System.Collections.ObjectModel;
+using System.Globalization;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using DroidForge.Application.Services;
+using DroidForge.Core.Entities;
+using DroidForge.Core.Enums;
+using DroidForge.Core.ValueObjects;
+using DroidForge.Desktop.Converters;
+using DroidForge.Desktop.Navigation;
+using DroidForge.Desktop.Services;
+using DroidForge.Modules;
+
+namespace DroidForge.Desktop.ViewModels;
+
+/// <summary>
+/// Observable presentation item for a single persistent <see cref="TransferJob"/>.
+/// Accurately distinguishes all 6 transfer states, honest progress (never reporting 100% prior to
+/// verified completion), observed-only transfer speed, and exact integrity semantics.
+/// </summary>
+public sealed partial class TransferJobItemViewModel : ViewModelBase
+{
+    private readonly Func<Guid, Task> _cancelAction;
+    private readonly Func<Guid, Task> _retryAction;
+
+    // Observed progress sampling for honest speed calculation (never fabricated).
+    private long _lastSpeedSampleBytes;
+    private DateTimeOffset? _lastSpeedSampleTime;
+
+    [ObservableProperty]
+    private TransferJob _job;
+
+    [ObservableProperty]
+    private string _deviceDisplay = string.Empty;
+
+    [ObservableProperty]
+    private string _fileName = string.Empty;
+
+    [ObservableProperty]
+    private string _sourcePath = string.Empty;
+
+    [ObservableProperty]
+    private string _destinationPath = string.Empty;
+
+    [ObservableProperty]
+    private TransferJobState _state;
+
+    [ObservableProperty]
+    private string _stateLabel = "Queued";
+
+    [ObservableProperty]
+    private bool _isQueued;
+
+    [ObservableProperty]
+    private bool _isRunning;
+
+    [ObservableProperty]
+    private bool _isCompleted;
+
+    [ObservableProperty]
+    private bool _isFailed;
+
+    [ObservableProperty]
+    private bool _isCancelled;
+
+    [ObservableProperty]
+    private bool _isInterrupted;
+
+    [ObservableProperty]
+    private double _displayProgressValue;
+
+    [ObservableProperty]
+    private bool _hasDeterminateProgress;
+
+    [ObservableProperty]
+    private bool _showIndeterminateProgress;
+
+    [ObservableProperty]
+    private string _progressPercentDisplay = string.Empty;
+
+    [ObservableProperty]
+    private string _bytesDisplay = string.Empty;
+
+    [ObservableProperty]
+    private string _speedDisplay = string.Empty;
+
+    [ObservableProperty]
+    private TransferIntegrityStatus _integrityStatus;
+
+    [ObservableProperty]
+    private string _integrityBadgeText = string.Empty;
+
+    [ObservableProperty]
+    private bool _isIntegritySizeVerified;
+
+    [ObservableProperty]
+    private bool _isIntegrityHashCalculated;
+
+    [ObservableProperty]
+    private bool _isIntegrityHashVerified;
+
+    [ObservableProperty]
+    private bool _isIntegrityVerificationFailed;
+
+    [ObservableProperty]
+    private string _localSha256 = string.Empty;
+
+    [ObservableProperty]
+    private string _shortSha256Display = string.Empty;
+
+    [ObservableProperty]
+    private string _createdAtDisplay = string.Empty;
+
+    [ObservableProperty]
+    private string _completedAtDisplay = string.Empty;
+
+    [ObservableProperty]
+    private string _errorMessage = string.Empty;
+
+    [ObservableProperty]
+    private string _partialFileState = string.Empty;
+
+    [ObservableProperty]
+    private string _conflictPolicyDisplay = string.Empty;
+
+    public TransferJobItemViewModel(
+        TransferJob job,
+        string deviceDisplay,
+        Func<Guid, Task> cancelAction,
+        Func<Guid, Task> retryAction,
+        DateTimeOffset? observedAt = null)
+    {
+        _job = job ?? throw new ArgumentNullException(nameof(job));
+        _cancelAction = cancelAction ?? throw new ArgumentNullException(nameof(cancelAction));
+        _retryAction = retryAction ?? throw new ArgumentNullException(nameof(retryAction));
+
+        JobId = job.Id;
+        ShortId = job.Id.ToString("N")[..8];
+        DeviceSerial = job.DeviceSerial;
+        Direction = job.Direction;
+        DirectionGlyph = job.Direction == TransferDirection.Upload ? "↑" : "↓";
+        DirectionLabel = job.Direction == TransferDirection.Upload ? "Upload" : "Download";
+
+        ApplyUpdate(job, deviceDisplay, observedAt);
+    }
+
+    public Guid JobId { get; }
+
+    public string ShortId { get; }
+
+    public string DeviceSerial { get; }
+
+    public TransferDirection Direction { get; }
+
+    public string DirectionGlyph { get; }
+
+    public string DirectionLabel { get; }
+
+    public bool HasSpeed => !string.IsNullOrWhiteSpace(SpeedDisplay);
+
+    public bool HasProgressPercent => !string.IsNullOrWhiteSpace(ProgressPercentDisplay);
+
+    public bool HasIntegrityBadge => !string.IsNullOrWhiteSpace(IntegrityBadgeText);
+
+    public bool HasLocalSha256 => !string.IsNullOrWhiteSpace(LocalSha256);
+
+    public bool HasCompletedAt => !string.IsNullOrWhiteSpace(CompletedAtDisplay);
+
+    public bool HasErrorMessage => !string.IsNullOrWhiteSpace(ErrorMessage);
+
+    public bool HasPartialFileState => !string.IsNullOrWhiteSpace(PartialFileState);
+
+    public bool CanCancel => State is TransferJobState.Queued or TransferJobState.Running;
+
+    public bool CanRetry => State is TransferJobState.Failed or TransferJobState.Cancelled or TransferJobState.Interrupted;
+
+    public void ApplyUpdate(TransferJob job, string deviceDisplay, DateTimeOffset? observedAt = null)
+    {
+        ArgumentNullException.ThrowIfNull(job);
+        Job = job;
+        DeviceDisplay = deviceDisplay;
+        SourcePath = job.SourcePath;
+        DestinationPath = job.DestinationPath;
+        FileName = ResolveDisplayFileName(job);
+
+        State = job.State;
+        IsQueued = job.State == TransferJobState.Queued;
+        IsRunning = job.State == TransferJobState.Running;
+        IsCompleted = job.State == TransferJobState.Completed;
+        IsFailed = job.State == TransferJobState.Failed;
+        IsCancelled = job.State == TransferJobState.Cancelled;
+        IsInterrupted = job.State == TransferJobState.Interrupted;
+
+        StateLabel = job.State switch
+        {
+            TransferJobState.Queued => "Queued",
+            TransferJobState.Running => "Running",
+            TransferJobState.Completed => "Completed",
+            TransferJobState.Failed => "Failed",
+            TransferJobState.Cancelled => "Cancelled",
+            TransferJobState.Interrupted => "Interrupted",
+            _ => job.State.ToString(),
+        };
+
+        // Honest progress calculation: NEVER report 100% while Running (bytes may still be flushing/hashing/verifying).
+        if (job.State == TransferJobState.Completed)
+        {
+            var isSkipped = job.PartialFileState?.Contains("Skipped", StringComparison.OrdinalIgnoreCase) == true;
+            HasDeterminateProgress = !isSkipped;
+            ShowIndeterminateProgress = false;
+            DisplayProgressValue = isSkipped ? 0.0 : 100.0;
+            ProgressPercentDisplay = isSkipped ? "Skipped" : "100%";
+        }
+        else if (job.State == TransferJobState.Running)
+        {
+            if (job.TotalBytes is > 0)
+            {
+                var rawPct = (double)job.TransferredBytes * 100.0 / job.TotalBytes.Value;
+                var clampedPct = Math.Clamp(rawPct, 0.0, 99.0);
+                HasDeterminateProgress = true;
+                ShowIndeterminateProgress = false;
+                DisplayProgressValue = clampedPct;
+                ProgressPercentDisplay = rawPct >= 100.0
+                    ? "Verifying (99%)"
+                    : string.Create(CultureInfo.InvariantCulture, $"{clampedPct:0}%");
+            }
+            else
+            {
+                HasDeterminateProgress = false;
+                ShowIndeterminateProgress = true;
+                DisplayProgressValue = 0.0;
+                ProgressPercentDisplay = string.Empty;
+            }
+        }
+        else
+        {
+            HasDeterminateProgress = false;
+            ShowIndeterminateProgress = false;
+            DisplayProgressValue = 0.0;
+            ProgressPercentDisplay = job.TotalBytes is > 0 && job.TransferredBytes > 0
+                ? string.Create(CultureInfo.InvariantCulture, $"{Math.Clamp((double)job.TransferredBytes * 100.0 / job.TotalBytes.Value, 0.0, 99.0):0}%")
+                : string.Empty;
+        }
+
+        BytesDisplay = FormatBytesProgress(job);
+        UpdateObservedSpeed(job, observedAt ?? job.UpdatedAt ?? DateTimeOffset.UtcNow);
+
+        // Honest integrity status presentation: strictly separates SizeVerified, HashCalculated (local), and HashVerified (independent).
+        IntegrityStatus = job.IntegrityStatus;
+        IsIntegritySizeVerified = job.IntegrityStatus == TransferIntegrityStatus.SizeVerified;
+        IsIntegrityHashCalculated = job.IntegrityStatus == TransferIntegrityStatus.HashCalculated;
+        IsIntegrityHashVerified = job.IntegrityStatus == TransferIntegrityStatus.HashVerified;
+        IsIntegrityVerificationFailed = job.IntegrityStatus == TransferIntegrityStatus.VerificationFailed;
+
+        IntegrityBadgeText = job.IntegrityStatus switch
+        {
+            TransferIntegrityStatus.SizeVerified => "Size Verified",
+            TransferIntegrityStatus.HashCalculated => "SHA-256 Calculated (Local)",
+            TransferIntegrityStatus.HashVerified => "SHA-256 Verified",
+            TransferIntegrityStatus.VerificationFailed => "Verification Failed",
+            _ => string.Empty,
+        };
+
+        LocalSha256 = job.LocalSha256 ?? string.Empty;
+        ShortSha256Display = string.IsNullOrWhiteSpace(job.LocalSha256)
+            ? string.Empty
+            : job.LocalSha256.Length > 16
+                ? $"SHA-256: {job.LocalSha256[..16]}…"
+                : $"SHA-256: {job.LocalSha256}";
+
+        CreatedAtDisplay = DisplayFormatters.FormatTimestamp(job.CreatedAt);
+        CompletedAtDisplay = job.CompletedAt.HasValue ? DisplayFormatters.FormatTimestamp(job.CompletedAt) : string.Empty;
+        ErrorMessage = job.ErrorMessage ?? string.Empty;
+        PartialFileState = job.PartialFileState ?? string.Empty;
+        ConflictPolicyDisplay = job.ConflictPolicy switch
+        {
+            TransferConflictPolicy.Skip => "Skip",
+            TransferConflictPolicy.Rename => "Rename",
+            TransferConflictPolicy.OverwriteWithConfirmation => "Overwrite (confirm)",
+            _ => job.ConflictPolicy.ToString(),
+        };
+
+        OnPropertyChanged(nameof(HasSpeed));
+        OnPropertyChanged(nameof(HasProgressPercent));
+        OnPropertyChanged(nameof(HasIntegrityBadge));
+        OnPropertyChanged(nameof(HasLocalSha256));
+        OnPropertyChanged(nameof(HasCompletedAt));
+        OnPropertyChanged(nameof(HasErrorMessage));
+        OnPropertyChanged(nameof(HasPartialFileState));
+        OnPropertyChanged(nameof(CanCancel));
+        OnPropertyChanged(nameof(CanRetry));
+        CancelCommand.NotifyCanExecuteChanged();
+        RetryCommand.NotifyCanExecuteChanged();
+    }
+
+    [RelayCommand(CanExecute = nameof(CanCancel))]
+    private Task CancelAsync() => _cancelAction(JobId);
+
+    [RelayCommand(CanExecute = nameof(CanRetry))]
+    private Task RetryAsync() => _retryAction(JobId);
+
+    private void UpdateObservedSpeed(TransferJob job, DateTimeOffset sampleTime)
+    {
+        if (job.State != TransferJobState.Running)
+        {
+            _lastSpeedSampleTime = null;
+            _lastSpeedSampleBytes = 0;
+            SpeedDisplay = string.Empty;
+            return;
+        }
+
+        if (_lastSpeedSampleTime is null || job.TransferredBytes < _lastSpeedSampleBytes)
+        {
+            _lastSpeedSampleTime = sampleTime;
+            _lastSpeedSampleBytes = job.TransferredBytes;
+            SpeedDisplay = string.Empty;
+            return;
+        }
+
+        var elapsedSec = (sampleTime - _lastSpeedSampleTime.Value).TotalSeconds;
+        var deltaBytes = job.TransferredBytes - _lastSpeedSampleBytes;
+        if (elapsedSec >= 0.25 && deltaBytes > 0)
+        {
+            var bytesPerSec = (long)(deltaBytes / elapsedSec);
+            SpeedDisplay = $"{DisplayFormatters.FormatBytes(bytesPerSec)}/s";
+            _lastSpeedSampleTime = sampleTime;
+            _lastSpeedSampleBytes = job.TransferredBytes;
+        }
+    }
+
+    private static string FormatBytesProgress(TransferJob job)
+    {
+        if (job.TotalBytes is > 0)
+        {
+            return $"{DisplayFormatters.FormatBytes(job.TransferredBytes)} / {DisplayFormatters.FormatBytes(job.TotalBytes.Value)}";
+        }
+
+        if (job.TotalBytes == 0)
+        {
+            return "0 B / 0 B";
+        }
+
+        if (job.TransferredBytes > 0)
+        {
+            return $"{DisplayFormatters.FormatBytes(job.TransferredBytes)} transferred";
+        }
+
+        return job.State == TransferJobState.Queued ? "Waiting in device queue" : "Size unavailable";
+    }
+
+    private static string ResolveDisplayFileName(TransferJob job)
+    {
+        if (job.Direction == TransferDirection.Download && RemotePath.TryCreate(job.SourcePath, out var remote))
+        {
+            return remote.Value.FileName;
+        }
+
+        var name = Path.GetFileName(job.SourcePath);
+        return string.IsNullOrWhiteSpace(name) ? job.SourcePath : name;
+    }
+}
+
+/// <summary>
+/// Presentation-layer ViewModel for DroidForge's persistent transfer queue panel.
+/// Consumes <see cref="ITransferQueueService"/> directly without creating a second queue or touching SQLite.
+/// Prevents duplicate subscriptions on navigation, marshals updates onto the Avalonia UI thread,
+/// bounds rendered collection size, and exposes only service-supported actions.
+/// </summary>
+public sealed partial class TransferQueueViewModel : ViewModelBase, IDisposable
+{
+    public const int MaxDisplayedJobs = 200;
+
+    private readonly ITransferQueueService _transferQueueService;
+    private readonly IDeviceRegistry _deviceRegistry;
+    private readonly IWorkspaceContext _workspace;
+    private readonly IUiDispatcher _dispatcher;
+    private readonly Dictionary<Guid, TransferJobItemViewModel> _itemsById = new();
+
+    private bool _isSubscribed;
+    private bool _disposed;
+
+    [ObservableProperty]
+    private bool _showSelectedDeviceOnly;
+
+    [ObservableProperty]
+    private int _activeCount;
+
+    [ObservableProperty]
+    private int _queuedCount;
+
+    [ObservableProperty]
+    private int _runningCount;
+
+    [ObservableProperty]
+    private int _completedCount;
+
+    [ObservableProperty]
+    private int _attentionCount;
+
+    [ObservableProperty]
+    private string _queueSummaryText = "Idle — no transfers";
+
+    [ObservableProperty]
+    private string _queueErrorMessage = string.Empty;
+
+    public TransferQueueViewModel(
+        ITransferQueueService transferQueueService,
+        IDeviceRegistry deviceRegistry,
+        IWorkspaceContext workspace,
+        IUiDispatcher dispatcher)
+    {
+        _transferQueueService = transferQueueService ?? throw new ArgumentNullException(nameof(transferQueueService));
+        _deviceRegistry = deviceRegistry ?? throw new ArgumentNullException(nameof(deviceRegistry));
+        _workspace = workspace ?? throw new ArgumentNullException(nameof(workspace));
+        _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
+
+        EnsureSubscribed();
+        RefreshFromService();
+    }
+
+    public ObservableCollection<TransferJobItemViewModel> VisibleJobs { get; } = [];
+
+    public bool HasJobs => VisibleJobs.Count > 0;
+
+    public bool HasQueueError => !string.IsNullOrWhiteSpace(QueueErrorMessage);
+
+    public bool HasTerminalJobs => _itemsById.Values.Any(i => i.Job.IsTerminal);
+
+    public bool HasPendingQueuedJobs => QueuedCount > 0;
+
+    /// <summary>
+    /// Idempotent activation hook called when the File Manager page opens or reopens:
+    /// guarantees a single active subscription and refreshes persisted queue state from the service.
+    /// </summary>
+    public void Activate()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        EnsureSubscribed();
+        RefreshFromService();
+    }
+
+    partial void OnShowSelectedDeviceOnlyChanged(bool value) => RebuildVisibleJobs();
+
+    partial void OnQueueErrorMessageChanged(string value) => OnPropertyChanged(nameof(HasQueueError));
+
+    partial void OnQueuedCountChanged(int value)
+    {
+        OnPropertyChanged(nameof(HasPendingQueuedJobs));
+        StartQueuedJobsCommand.NotifyCanExecuteChanged();
+    }
+
+    [RelayCommand(CanExecute = nameof(HasPendingQueuedJobs))]
+    public void StartQueuedJobs()
+    {
+        try
+        {
+            QueueErrorMessage = string.Empty;
+            _transferQueueService.StartQueuedJobs();
+        }
+        catch (Exception ex)
+        {
+            QueueErrorMessage = $"Could not start queued transfers: {ex.Message}";
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(HasTerminalJobs))]
+    public async Task ClearTerminalJobsAsync()
+    {
+        try
+        {
+            QueueErrorMessage = string.Empty;
+            await _transferQueueService.ClearTerminalJobsAsync().ConfigureAwait(true);
+            RefreshFromService();
+        }
+        catch (Exception ex)
+        {
+            QueueErrorMessage = $"Could not clear completed transfer history: {ex.Message}";
+        }
+    }
+
+    [RelayCommand]
+    public void DismissQueueError() => QueueErrorMessage = string.Empty;
+
+    public async Task CancelJobAsync(Guid jobId)
+    {
+        try
+        {
+            QueueErrorMessage = string.Empty;
+            await _transferQueueService.CancelJobAsync(jobId).ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            QueueErrorMessage = $"Could not cancel transfer: {ex.Message}";
+        }
+    }
+
+    public async Task RetryJobAsync(Guid jobId)
+    {
+        try
+        {
+            QueueErrorMessage = string.Empty;
+            var res = await _transferQueueService.RetryJobAsync(jobId).ConfigureAwait(true);
+            if (!res.IsSuccess)
+            {
+                QueueErrorMessage = res.Error.Message;
+            }
+        }
+        catch (Exception ex)
+        {
+            QueueErrorMessage = $"Could not retry transfer: {ex.Message}";
+        }
+    }
+
+    public void RefreshFromService()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        IReadOnlyList<TransferJob> snapshot;
+        try
+        {
+            snapshot = _transferQueueService.Jobs;
+        }
+        catch (Exception ex)
+        {
+            QueueErrorMessage = $"Could not read transfer queue state: {ex.Message}";
+            return;
+        }
+
+        var presentIds = new HashSet<Guid>();
+        foreach (var job in snapshot)
+        {
+            presentIds.Add(job.Id);
+            UpsertItemCore(job);
+        }
+
+        var removed = _itemsById.Keys.Where(id => !presentIds.Contains(id)).ToArray();
+        foreach (var id in removed)
+        {
+            _itemsById.Remove(id);
+        }
+
+        RebuildVisibleJobs();
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        if (_isSubscribed)
+        {
+            _isSubscribed = false;
+            _transferQueueService.JobUpdated -= OnJobUpdated;
+            _deviceRegistry.StateChanged -= OnDeviceOrPrivacyChanged;
+            _workspace.PrivacyChanged -= OnDeviceOrPrivacyChanged;
+            _workspace.SectionChanged -= OnSectionChanged;
+        }
+    }
+
+    private void EnsureSubscribed()
+    {
+        if (_isSubscribed || _disposed)
+        {
+            return;
+        }
+
+        _isSubscribed = true;
+        _transferQueueService.JobUpdated += OnJobUpdated;
+        _deviceRegistry.StateChanged += OnDeviceOrPrivacyChanged;
+        _workspace.PrivacyChanged += OnDeviceOrPrivacyChanged;
+        _workspace.SectionChanged += OnSectionChanged;
+    }
+
+    private void OnJobUpdated(object? sender, TransferJob job)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _dispatcher.Post(() =>
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            var isNew = !_itemsById.ContainsKey(job.Id);
+            var previousState = !isNew ? _itemsById[job.Id].State : (TransferJobState?)null;
+
+            UpsertItemCore(job);
+
+            // Re-sort visible list only when a job is newly added or changes lifecycle state (avoids flicker on byte ticks).
+            if (isNew || previousState != job.State)
+            {
+                RebuildVisibleJobs();
+            }
+            else
+            {
+                UpdateCounters();
+            }
+        });
+    }
+
+    private void OnDeviceOrPrivacyChanged(object? sender, EventArgs e)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _dispatcher.Post(() =>
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            foreach (var item in _itemsById.Values)
+            {
+                item.DeviceDisplay = ResolveDeviceDisplay(item.DeviceSerial);
+            }
+
+            if (ShowSelectedDeviceOnly)
+            {
+                RebuildVisibleJobs();
+            }
+        });
+    }
+
+    private void OnSectionChanged(object? sender, NavigationSectionId section)
+    {
+        if (_disposed || section != NavigationSectionId.FileManager)
+        {
+            return;
+        }
+
+        _dispatcher.Post(() =>
+        {
+            if (!_disposed)
+            {
+                Activate();
+            }
+        });
+    }
+
+    private void UpsertItemCore(TransferJob job)
+    {
+        var deviceDisplay = ResolveDeviceDisplay(job.DeviceSerial);
+        if (_itemsById.TryGetValue(job.Id, out var existing))
+        {
+            existing.ApplyUpdate(job, deviceDisplay);
+        }
+        else
+        {
+            _itemsById[job.Id] = new TransferJobItemViewModel(job, deviceDisplay, CancelJobAsync, RetryJobAsync);
+        }
+    }
+
+    private void RebuildVisibleJobs()
+    {
+        var selectedSerial = ShowSelectedDeviceOnly ? _deviceRegistry.SelectedDevice?.Serial : null;
+
+        var ordered = _itemsById.Values
+            .Where(item => !ShowSelectedDeviceOnly
+                || (!string.IsNullOrWhiteSpace(selectedSerial)
+                    && string.Equals(item.DeviceSerial, selectedSerial, StringComparison.Ordinal)))
+            .OrderBy(item => GetSortPriority(item.State))
+            .ThenByDescending(item => item.Job.UpdatedAt ?? item.Job.CreatedAt)
+            .Take(MaxDisplayedJobs)
+            .ToArray();
+
+        VisibleJobs.Clear();
+        foreach (var item in ordered)
+        {
+            VisibleJobs.Add(item);
+        }
+
+        UpdateCounters();
+    }
+
+    private void UpdateCounters()
+    {
+        var all = _itemsById.Values;
+        var running = 0;
+        var queued = 0;
+        var completed = 0;
+        var attention = 0;
+
+        foreach (var item in all)
+        {
+            switch (item.State)
+            {
+                case TransferJobState.Running:
+                    running++;
+                    break;
+                case TransferJobState.Queued:
+                    queued++;
+                    break;
+                case TransferJobState.Completed:
+                    completed++;
+                    break;
+                case TransferJobState.Failed:
+                case TransferJobState.Interrupted:
+                    attention++;
+                    break;
+            }
+        }
+
+        RunningCount = running;
+        QueuedCount = queued;
+        ActiveCount = running + queued;
+        CompletedCount = completed;
+        AttentionCount = attention;
+
+        QueueSummaryText = all.Count == 0
+            ? "Idle — no transfers"
+            : $"{running} running • {queued} queued • {completed} completed" + (attention > 0 ? $" • {attention} need attention" : string.Empty);
+
+        OnPropertyChanged(nameof(HasJobs));
+        OnPropertyChanged(nameof(HasTerminalJobs));
+        ClearTerminalJobsCommand.NotifyCanExecuteChanged();
+    }
+
+    private string ResolveDeviceDisplay(string serial)
+    {
+        var masked = _workspace.MaskSerialNumbers ? SerialMasker.Mask(serial) : serial;
+        var device = _deviceRegistry.Devices.FirstOrDefault(d => string.Equals(d.Serial, serial, StringComparison.Ordinal));
+        return device is not null ? $"{device.DisplayName} ({masked})" : masked;
+    }
+
+    private static int GetSortPriority(TransferJobState state) => state switch
+    {
+        TransferJobState.Running => 0,
+        TransferJobState.Queued => 1,
+        TransferJobState.Interrupted => 2,
+        TransferJobState.Failed => 3,
+        TransferJobState.Cancelled => 4,
+        TransferJobState.Completed => 5,
+        _ => 6,
+    };
+}

@@ -1,9 +1,10 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:DroidForge.Desktop.ViewModels"
+             xmlns:views="using:DroidForge.Desktop.Views"
              x:Class="DroidForge.Desktop.Views.FileManagerView"
              x:DataType="vm:FileManagerViewModel">
-  <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="12" Margin="0,0,4,12">
+  <Grid RowDefinitions="Auto,Auto,*,Auto,Auto" RowSpacing="10" Margin="0,0,4,12">
 
     <!-- Top Toolbar: Device Identity, Navigation Controls, Operations Bar, Breadcrumbs & Access State -->
     <Border Grid.Row="0" Classes="card" Padding="14,12">
@@ -415,8 +416,11 @@
       </Border>
     </Grid>
 
+    <!-- Persistent Per-Device Transfer Queue Panel -->
+    <views:TransferQueueView Grid.Row="3" DataContext="{Binding TransferQueue}" />
+
     <!-- Bottom Context Footer -->
-    <Border Grid.Row="3" Classes="elevated-card" Padding="12,7">
+    <Border Grid.Row="4" Classes="elevated-card" Padding="12,7">
       <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
         <TextBlock Grid.Column="0" Classes="muted" Text="{Binding StatusSummary}" TextTrimming="CharacterEllipsis" />
         <TextBlock Grid.Column="1"

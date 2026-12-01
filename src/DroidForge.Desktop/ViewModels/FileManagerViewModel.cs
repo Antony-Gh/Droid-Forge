@@ -177,7 +177,8 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
         IDeviceRegistry deviceRegistry,
         IWorkspaceContext workspace,
         IHostFilePicker hostFilePicker,
-        IUiDispatcher dispatcher)
+        IUiDispatcher dispatcher,
+        TransferQueueViewModel? transferQueueViewModel = null)
     {
         _fileManagerService = fileManagerService ?? throw new ArgumentNullException(nameof(fileManagerService));
         _transferQueueService = transferQueueService ?? throw new ArgumentNullException(nameof(transferQueueService));
@@ -185,6 +186,9 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
         _workspace = workspace ?? throw new ArgumentNullException(nameof(workspace));
         _hostFilePicker = hostFilePicker ?? throw new ArgumentNullException(nameof(hostFilePicker));
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
+
+        TransferQueue = transferQueueViewModel
+            ?? new TransferQueueViewModel(_transferQueueService, _deviceRegistry, _workspace, _dispatcher);
 
         ConflictPolicies =
         [
@@ -211,6 +215,8 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
     public ObservableCollection<BreadcrumbSegmentViewModel> Breadcrumbs { get; } = [];
 
     public ObservableCollection<RemoteFileItemViewModel> Entries { get; } = [];
+
+    public TransferQueueViewModel TransferQueue { get; }
 
     public IReadOnlyList<ConflictPolicyOption> ConflictPolicies { get; }
 
@@ -818,6 +824,7 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
 
         CancelAndDisposeActiveLoad();
         CancelAndDisposeActiveOperation();
+        TransferQueue.Dispose();
     }
 
     private async Task ExecuteCreateDirectoryAsync()
