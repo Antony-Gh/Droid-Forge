@@ -157,6 +157,20 @@ public sealed class DatabaseMigrator(ISqliteConnectionFactory connectionFactory,
             """),
     ];
 
+    private static readonly string[] RequiredTransferJobsV1Columns =
+    [
+        "id", "device_serial", "direction", "source_path", "destination_path",
+        "total_bytes", "transferred_bytes", "state", "error_message",
+        "created_at", "completed_at",
+    ];
+
+    private static readonly string[] RequiredTransferJobsV2Columns =
+    [
+        .. RequiredTransferJobsV1Columns,
+        "conflict_policy", "integrity_status", "local_sha256", "expected_sha256",
+        "operation_id", "partial_file_state", "updated_at",
+    ];
+
     public async Task MigrateAsync(CancellationToken cancellationToken = default)
     {
         await using var connection = await connectionFactory.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
@@ -174,6 +188,16 @@ public sealed class DatabaseMigrator(ISqliteConnectionFactory connectionFactory,
         var applied = (await connection.QueryAsync<int>("SELECT version FROM schema_migrations ORDER BY version;").ConfigureAwait(false))
             .ToHashSet();
 
+        if (applied.Count > 0)
+        {
+            var maxApplied = applied.Max();
+            if (maxApplied > LatestVersion)
+            {
+                throw new InvalidOperationException(
+                    $"Database schema version {maxApplied} is newer than supported version {LatestVersion}. Refusing to open or migrate an unrecognized newer schema.");
+            }
+        }
+
         foreach (var migration in Migrations.OrderBy(m => m.Version))
         {
             if (applied.Contains(migration.Version))
@@ -184,7 +208,20 @@ public sealed class DatabaseMigrator(ISqliteConnectionFactory connectionFactory,
             await using var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
             try
             {
+                if (migration.Version == 2)
+                {
+                    await AssertTableHasColumnsAsync(connection, transaction, "transfer_jobs", RequiredTransferJobsV1Columns)
+                        .ConfigureAwait(false);
+                }
+
                 await connection.ExecuteAsync(migration.Sql, transaction: transaction).ConfigureAwait(false);
+
+                if (migration.Version == 2)
+                {
+                    await AssertTableHasColumnsAsync(connection, transaction, "transfer_jobs", RequiredTransferJobsV2Columns)
+                        .ConfigureAwait(false);
+                }
+
                 await connection.ExecuteAsync(
                     "INSERT INTO schema_migrations (version, name, applied_at) VALUES (@Version, @Name, @AppliedAt);",
                     new
@@ -200,9 +237,36 @@ public sealed class DatabaseMigrator(ISqliteConnectionFactory connectionFactory,
             }
             catch
             {
-                await transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
+                await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
                 throw;
             }
+        }
+
+        await AssertTableHasColumnsAsync(connection, transaction: null, "transfer_jobs", RequiredTransferJobsV2Columns)
+            .ConfigureAwait(false);
+    }
+
+    private static async Task AssertTableHasColumnsAsync(
+        Microsoft.Data.Sqlite.SqliteConnection connection,
+        System.Data.Common.DbTransaction? transaction,
+        string tableName,
+        IReadOnlyList<string> requiredColumns)
+    {
+        var actual = (await connection.QueryAsync<string>(
+            $"SELECT name FROM pragma_table_info('{tableName}');",
+            transaction: transaction).ConfigureAwait(false))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        if (actual.Count == 0)
+        {
+            throw new InvalidOperationException($"Required SQLite table '{tableName}' is missing.");
+        }
+
+        var missing = requiredColumns.Where(c => !actual.Contains(c)).ToArray();
+        if (missing.Length > 0)
+        {
+            throw new InvalidOperationException(
+                $"SQLite table '{tableName}' is missing required column(s): {string.Join(", ", missing)}.");
         }
     }
 

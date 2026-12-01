@@ -262,4 +262,89 @@ public sealed class TransferJobRepositoryTests : IDisposable
         Assert.Equal(90, all.Count);
         Assert.All(all, j => Assert.Equal(TransferJobState.Completed, j.State));
     }
+
+    [Fact]
+    public async Task DatabaseMigrator_RejectsCorruptFutureSchemaMissingColumnsAndRollsBackMidMigrationFailure()
+    {
+        // 1. Corrupted database file
+        var corruptDb = Path.Combine(_tempDir, "corrupt.db");
+        await File.WriteAllBytesAsync(corruptDb, "NOT-A-VALID-SQLITE-DATABASE-HEADER"u8.ToArray());
+        var corruptMigrator = new DatabaseMigrator(new SqliteConnectionFactory(corruptDb), NullLogger<DatabaseMigrator>.Instance);
+        await Assert.ThrowsAnyAsync<SqliteException>(() => corruptMigrator.MigrateAsync());
+
+        // 2. Unexpected newer schema version (v99)
+        var futureDb = Path.Combine(_tempDir, "future-v99.db");
+        var futureFactory = new SqliteConnectionFactory(futureDb);
+        await new DatabaseMigrator(futureFactory, NullLogger<DatabaseMigrator>.Instance).MigrateAsync();
+        await using (var conn = await futureFactory.OpenConnectionAsync())
+        {
+            await conn.ExecuteAsync("INSERT INTO schema_migrations (version, name, applied_at) VALUES (99, '099_Future', '2030-01-01T00:00:00Z');");
+        }
+
+        var futureMigrator = new DatabaseMigrator(futureFactory, NullLogger<DatabaseMigrator>.Instance);
+        var futureEx = await Assert.ThrowsAsync<InvalidOperationException>(() => futureMigrator.MigrateAsync());
+        Assert.Contains("newer than supported version", futureEx.Message, StringComparison.OrdinalIgnoreCase);
+
+        // 3. Legacy v1 DB missing required v1 column (source_path) -> rejected cleanly & rolled back!
+        var missingColDb = Path.Combine(_tempDir, "missing-col.db");
+        var missingFactory = new SqliteConnectionFactory(missingColDb);
+        await using (var conn = await missingFactory.OpenConnectionAsync())
+        {
+            await conn.ExecuteAsync("""
+                CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY NOT NULL, name TEXT NOT NULL, applied_at TEXT NOT NULL);
+                INSERT INTO schema_migrations (version, name, applied_at) VALUES (1, '001_InitialFoundation', '2026-11-30T12:00:00Z');
+                CREATE TABLE transfer_jobs (
+                    id TEXT PRIMARY KEY NOT NULL,
+                    device_serial TEXT NOT NULL,
+                    direction TEXT NOT NULL,
+                    destination_path TEXT NOT NULL,
+                    transferred_bytes INTEGER NOT NULL,
+                    state TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+                """);
+        }
+
+        var missingMigrator = new DatabaseMigrator(missingFactory, NullLogger<DatabaseMigrator>.Instance);
+        var missingEx = await Assert.ThrowsAsync<InvalidOperationException>(() => missingMigrator.MigrateAsync());
+        Assert.Contains("source_path", missingEx.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(1, await missingMigrator.GetCurrentVersionAsync());
+
+        // 4. Mid-migration failure (7th ALTER TABLE fails) -> all 6 prior v2 columns roll back cleanly!
+        var rollbackDb = Path.Combine(_tempDir, "rollback.db");
+        var rollbackFactory = new SqliteConnectionFactory(rollbackDb);
+        await using (var conn = await rollbackFactory.OpenConnectionAsync())
+        {
+            await conn.ExecuteAsync("""
+                CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY NOT NULL, name TEXT NOT NULL, applied_at TEXT NOT NULL);
+                INSERT INTO schema_migrations (version, name, applied_at) VALUES (1, '001_InitialFoundation', '2026-11-30T12:00:00Z');
+                CREATE TABLE transfer_jobs (
+                    id TEXT PRIMARY KEY NOT NULL,
+                    device_serial TEXT NOT NULL,
+                    direction TEXT NOT NULL,
+                    source_path TEXT NOT NULL,
+                    destination_path TEXT NOT NULL,
+                    total_bytes INTEGER NULL,
+                    transferred_bytes INTEGER NOT NULL,
+                    state TEXT NOT NULL,
+                    error_message TEXT NULL,
+                    created_at TEXT NOT NULL,
+                    completed_at TEXT NULL,
+                    updated_at TEXT NULL
+                );
+                """);
+        }
+
+        var rollbackMigrator = new DatabaseMigrator(rollbackFactory, NullLogger<DatabaseMigrator>.Instance);
+        await Assert.ThrowsAnyAsync<SqliteException>(() => rollbackMigrator.MigrateAsync());
+        Assert.Equal(1, await rollbackMigrator.GetCurrentVersionAsync());
+
+        await using (var conn = await rollbackFactory.OpenConnectionAsync())
+        {
+            var cols = (await conn.QueryAsync<string>("SELECT name FROM pragma_table_info('transfer_jobs');")).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            Assert.DoesNotContain("conflict_policy", cols);
+            Assert.DoesNotContain("integrity_status", cols);
+            Assert.DoesNotContain("local_sha256", cols);
+        }
+    }
 }

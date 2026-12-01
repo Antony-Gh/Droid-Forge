@@ -71,7 +71,7 @@ public sealed class TransferQueueService(
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
     private readonly TimeSpan _shutdownDrainTimeout = shutdownDrainTimeout ?? TimeSpan.FromSeconds(3);
     private readonly Lock _stateLock = new();
-    private readonly Lock _finalizationLock = new();
+    private readonly ReaderWriterLockSlim _finalizationGate = new(LockRecursionPolicy.NoRecursion);
     private readonly SemaphoreSlim _persistGate = new(1, 1);
     private readonly CancellationTokenSource _shutdownCts = new();
     private readonly Dictionary<Guid, TransferJob> _jobs = new();
@@ -530,11 +530,12 @@ public sealed class TransferQueueService(
         }
 
         // 2. Establish a mutual-exclusion boundary with late worker finalization:
-        // once _shutdownInterruptedSealed is true, no late worker can call File.Move or start/complete remote promotion,
-        // and every still-Running job is sealed as Interrupted both in memory and in SQLite.
+        // workers hold a shared read lock (so unrelated devices never block each other),
+        // while shutdown takes the exclusive write lock once to seal _shutdownInterruptedSealed = true.
         var interruptTime = _timeProvider.GetUtcNow();
-        var sealedAnyRunning = false;
-        lock (_finalizationLock)
+        var sealedInterrupted = new List<TransferJob>();
+        _finalizationGate.EnterWriteLock();
+        try
         {
             _shutdownInterruptedSealed = true;
             lock (_stateLock)
@@ -544,7 +545,6 @@ public sealed class TransferQueueService(
                     var current = _jobs[id];
                     if (current.State == TransferJobState.Running)
                     {
-                        sealedAnyRunning = true;
                         var interrupted = current with
                         {
                             State = TransferJobState.Interrupted,
@@ -554,13 +554,22 @@ public sealed class TransferQueueService(
                             CompletedAt = interruptTime,
                         };
                         _jobs[id] = interrupted;
-                        SignalWaiter(interrupted);
+                        sealedInterrupted.Add(interrupted);
                     }
                 }
             }
         }
+        finally
+        {
+            _finalizationGate.ExitWriteLock();
+        }
 
-        if (sealedAnyRunning)
+        foreach (var interrupted in sealedInterrupted)
+        {
+            SignalWaiter(interrupted);
+        }
+
+        if (sealedInterrupted.Count > 0)
         {
             try
             {
@@ -581,10 +590,11 @@ public sealed class TransferQueueService(
         _jobCancellations.Clear();
         _shutdownCts.Dispose();
 
-        // Only dispose _persistGate when all worker tasks have exited cleanly, avoiding ObjectDisposedException on slow shutdown.
+        // Only dispose synchronization primitives when all worker tasks have exited cleanly, avoiding ObjectDisposedException on slow shutdown.
         if (allDrained)
         {
             _persistGate.Dispose();
+            _finalizationGate.Dispose();
         }
     }
 
@@ -978,12 +988,28 @@ public sealed class TransferQueueService(
                         return Result<TransferJob>.Failure(ErrorCode.ValidationFailed, finalReparseErr ?? "Final destination blocked.");
                     }
 
+                    // Pre-verify full confirmed overwrite identity OUTSIDE _finalizationGate so hashing a large existing
+                    // host file never holds any lock during shutdown or across devices; then re-check O(1) metadata
+                    // (and full hash for small files <= 4 MiB) inside the shared read lock immediately before File.Move.
+                    if (overwriteConfirmed)
+                    {
+                        var preLockIdentity = TryCaptureHostFileIdentity(effectiveDest);
+                        if (preLockIdentity is null || preLockIdentity != confirmedHostTargetIdentity)
+                        {
+                            partialNote = CleanupPartFile(partPath, "destination changed after overwrite confirmation");
+                            return Result<TransferJob>.Failure(
+                                ErrorCode.ValidationFailed,
+                                $"Confirmed overwrite aborted: host destination '{Path.GetFileName(effectiveDest)}' changed or disappeared after confirmation.");
+                        }
+                    }
+
                     // Atomic promotion only after DONE + flush + size check + SHA-256 check!
-                    // Synchronized with DisposeAsync via _finalizationLock so a late worker can NEVER promote a file
-                    // after shutdown has sealed active jobs as Interrupted (or after cancellation).
-                    // For confirmed overwrites, also verify destination identity matches the file the user confirmed.
+                    // Synchronized with DisposeAsync via _finalizationGate (shared read lock across devices, exclusive
+                    // write lock on shutdown) so unrelated devices never block each other while late workers can NEVER
+                    // promote a file after shutdown has sealed active jobs as Interrupted.
                     TransferJob completedSnapshot;
-                    lock (_finalizationLock)
+                    _finalizationGate.EnterReadLock();
+                    try
                     {
                         if (_shutdownInterruptedSealed
                             || Volatile.Read(ref _disposed) != 0
@@ -998,8 +1024,7 @@ public sealed class TransferQueueService(
 
                         if (overwriteConfirmed)
                         {
-                            var currentIdentity = TryCaptureHostFileIdentity(effectiveDest);
-                            if (currentIdentity is null || currentIdentity != confirmedHostTargetIdentity)
+                            if (!MatchesConfirmedHostIdentityFast(effectiveDest, confirmedHostTargetIdentity!))
                             {
                                 partialNote = CleanupPartFile(partPath, "destination changed after overwrite confirmation");
                                 return Result<TransferJob>.Failure(
@@ -1035,7 +1060,7 @@ public sealed class TransferQueueService(
                             CompletedAt = now,
                         };
 
-                        // Record Completed in memory BEFORE releasing _finalizationLock so a concurrent DisposeAsync
+                        // Record Completed in memory BEFORE releasing _finalizationGate so a concurrent DisposeAsync
                         // cannot subsequently mark this already-promoted file as Interrupted.
                         lock (_stateLock)
                         {
@@ -1044,6 +1069,10 @@ public sealed class TransferQueueService(
                                 _jobs[job.Id] = completedSnapshot;
                             }
                         }
+                    }
+                    finally
+                    {
+                        _finalizationGate.ExitReadLock();
                     }
 
                     ctx.LogInfo($"Downloaded '{remoteSource.Value}' ({bytesWritten} B, {integrity}, SHA-256={computedSha256}).");
@@ -1224,7 +1253,8 @@ public sealed class TransferQueueService(
                 await SaveAndPublishAsync(job, CancellationToken.None).ConfigureAwait(false);
 
                 // Synchronized boundary: block starting remote SEND if shutdown has already sealed active jobs as Interrupted.
-                lock (_finalizationLock)
+                _finalizationGate.EnterReadLock();
+                try
                 {
                     if (_shutdownInterruptedSealed
                         || Volatile.Read(ref _disposed) != 0
@@ -1234,6 +1264,10 @@ public sealed class TransferQueueService(
                         partialNote = "Upload aborted before remote write due to shutdown or cancellation.";
                         return Result<TransferJob>.Failure(ErrorCode.Cancelled, "Transfer was cancelled or interrupted before remote upload.");
                     }
+                }
+                finally
+                {
+                    _finalizationGate.ExitReadLock();
                 }
 
                 // For confirmed remote overwrites, re-verify the remote target has not changed or vanished since confirmation.
@@ -1312,7 +1346,8 @@ public sealed class TransferQueueService(
                 ctx.LogInfo($"Uploaded '{effectiveRemote.Value}' ({bytesSent} B, {integrity}, local SHA-256={localSha256}).");
 
                 TransferJob completedUpload;
-                lock (_finalizationLock)
+                _finalizationGate.EnterReadLock();
+                try
                 {
                     if (_shutdownInterruptedSealed)
                     {
@@ -1342,6 +1377,10 @@ public sealed class TransferQueueService(
                             _jobs[job.Id] = completedUpload;
                         }
                     }
+                }
+                finally
+                {
+                    _finalizationGate.ExitReadLock();
                 }
 
                 return Result<TransferJob>.Success(completedUpload);
@@ -1624,6 +1663,38 @@ public sealed class TransferQueueService(
     private static async Task<TransferJob?> WaitWithCancellationAsync(Task<TransferJob> task, CancellationToken cancellationToken)
     {
         return await task.WaitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private static bool MatchesConfirmedHostIdentityFast(string path, HostFileIdentity expected)
+    {
+        try
+        {
+            if (!File.Exists(path))
+            {
+                return false;
+            }
+
+            var info = new FileInfo(path);
+            if (info.Length != expected.Length || new DateTimeOffset(info.LastWriteTimeUtc, TimeSpan.Zero) != expected.LastWriteTimeUtc)
+            {
+                return false;
+            }
+
+            // For files <= 4 MiB, re-verify full SHA-256 directly inside the shared read lock (< 2 ms on SSD)
+            // to catch even same-length, same-mtime-tick replacements; larger files already passed full identity
+            // check immediately prior to acquiring the read lock.
+            if (info.Length <= 4L * 1024 * 1024)
+            {
+                var recheck = TryCaptureHostFileIdentity(path);
+                return recheck == expected;
+            }
+
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private static HostFileIdentity? TryCaptureHostFileIdentity(string path)
