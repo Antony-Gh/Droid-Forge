@@ -252,6 +252,12 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
 
     public bool CanNavigateUp => IsDeviceBrowsable && !IsBusy && CurrentPath is { IsRoot: false };
 
+    public bool HasSelectedEntry => SelectedEntry is not null;
+
+    public bool SelectedIsRegularFile => SelectedEntry is { IsRegularFile: true };
+
+    public bool CanOpenSelected => IsDeviceBrowsable && !IsBusy && SelectedEntry is { CanOpenInBrowser: true };
+
     public bool CanUpload => IsDeviceBrowsable && !IsBusy && !IsOperationRunning && CurrentPath is not null && CurrentCanUpload;
 
     public bool CanDownload => IsDeviceBrowsable && !IsBusy && !IsOperationRunning && SelectedEntry is { IsRegularFile: true };
@@ -498,6 +504,9 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
         MarkSelectedRoot(root);
         await LoadDirectoryInternalAsync(targetSerial, root.Path).ConfigureAwait(true);
     }
+
+    [RelayCommand(CanExecute = nameof(CanOpenSelected))]
+    public Task OpenSelectedAsync() => OpenEntryAsync(SelectedEntry);
 
     public async Task OpenEntryAsync(RemoteFileItemViewModel? item)
     {
@@ -1584,6 +1593,9 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(IsEmptyDirectory));
         OnPropertyChanged(nameof(CanRefresh));
         OnPropertyChanged(nameof(CanNavigateUp));
+        OnPropertyChanged(nameof(HasSelectedEntry));
+        OnPropertyChanged(nameof(SelectedIsRegularFile));
+        OnPropertyChanged(nameof(CanOpenSelected));
         OnPropertyChanged(nameof(CanUpload));
         OnPropertyChanged(nameof(CanDownload));
         OnPropertyChanged(nameof(CanCreateDirectory));
@@ -1591,6 +1603,7 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(CanDelete));
         RefreshCommand.NotifyCanExecuteChanged();
         NavigateUpCommand.NotifyCanExecuteChanged();
+        OpenSelectedCommand.NotifyCanExecuteChanged();
         UploadFileCommand.NotifyCanExecuteChanged();
         DownloadSelectedCommand.NotifyCanExecuteChanged();
         BeginCreateFolderCommand.NotifyCanExecuteChanged();

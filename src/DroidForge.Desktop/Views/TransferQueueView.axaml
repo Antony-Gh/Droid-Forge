@@ -17,13 +17,15 @@
           <CheckBox IsChecked="{Binding ShowSelectedDeviceOnly, Mode=TwoWay}"
                     Content="Selected device only"
                     FontSize="11.5"
-                    VerticalAlignment="Center" />
+                    VerticalAlignment="Center"
+                    AutomationProperties.Name="Filter transfer queue to selected device only" />
           <Button Classes="primary"
                   Content="Start Queued"
                   Padding="10,4"
                   FontSize="11.5"
                   Command="{Binding StartQueuedJobsCommand}"
                   IsVisible="{Binding HasPendingQueuedJobs}"
+                  AutomationProperties.Name="Start persisted queued transfers"
                   ToolTip.Tip="Dispatch persisted queued transfers for execution" />
           <Button Classes="secondary"
                   Content="Clear Finished"
@@ -31,6 +33,7 @@
                   FontSize="11.5"
                   Command="{Binding ClearTerminalJobsCommand}"
                   IsEnabled="{Binding HasTerminalJobs}"
+                  AutomationProperties.Name="Clear finished transfer history"
                   ToolTip.Tip="Remove completed, failed, cancelled, and interrupted jobs from transfer history" />
         </StackPanel>
       </Grid>

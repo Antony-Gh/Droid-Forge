@@ -32,11 +32,13 @@
                     Content="↑ Up"
                     Command="{Binding NavigateUpCommand}"
                     IsEnabled="{Binding CanNavigateUp}"
+                    AutomationProperties.Name="Navigate to parent directory"
                     ToolTip.Tip="Navigate to parent directory (Alt+Up)" />
             <Button Classes="secondary"
                     Content="Refresh"
                     Command="{Binding RefreshCommand}"
                     IsEnabled="{Binding CanRefresh}"
+                    AutomationProperties.Name="Refresh directory listing"
                     ToolTip.Tip="Reload current directory (F5)" />
           </StackPanel>
         </Grid>
@@ -49,25 +51,29 @@
                     Command="{Binding UploadFileCommand}"
                     IsEnabled="{Binding CanUpload}"
                     Margin="0,0,8,0"
+                    AutomationProperties.Name="Upload local file to current directory"
                     ToolTip.Tip="Queue a local file for upload into the current directory" />
             <Button Classes="secondary"
                     Content="Download..."
                     Command="{Binding DownloadSelectedCommand}"
                     IsEnabled="{Binding CanDownload}"
                     Margin="0,0,8,0"
+                    AutomationProperties.Name="Download selected remote file"
                     ToolTip.Tip="Queue the selected remote file for atomic download to a local folder" />
             <Button Classes="secondary"
                     Content="New Folder"
                     Command="{Binding BeginCreateFolderCommand}"
                     IsEnabled="{Binding CanCreateDirectory}"
                     Margin="0,0,8,0"
+                    AutomationProperties.Name="Create new remote folder"
                     ToolTip.Tip="Create a new subdirectory in the current path" />
             <Button Classes="secondary"
                     Content="Rename"
                     Command="{Binding BeginRenameCommand}"
                     IsEnabled="{Binding CanRename}"
                     Margin="0,0,12,0"
-                    ToolTip.Tip="Rename the selected file or directory" />
+                    AutomationProperties.Name="Rename selected remote item"
+                    ToolTip.Tip="Rename the selected file or directory (F2)" />
 
             <!-- Explicit Transfer Conflict Policy Selector -->
             <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
@@ -75,6 +81,7 @@
               <ComboBox ItemsSource="{Binding ConflictPolicies}"
                         SelectedItem="{Binding SelectedConflictPolicyOption, Mode=TwoWay}"
                         MinWidth="156"
+                        AutomationProperties.Name="Transfer conflict policy"
                         ToolTip.Tip="Explicit conflict handling for queued uploads and downloads (never silently overwrites)." />
             </StackPanel>
           </WrapPanel>
@@ -86,6 +93,7 @@
                   Command="{Binding DeleteSelectedCommand}"
                   IsEnabled="{Binding CanDelete}"
                   VerticalAlignment="Center"
+                  AutomationProperties.Name="Delete selected remote item"
                   ToolTip.Tip="Permanently delete the selected remote file or folder (requires explicit confirmation)" />
         </Grid>
 
@@ -234,7 +242,11 @@
     </StackPanel>
 
     <!-- Main Split Workspace: Storage Roots (Left) + Directory Listing (Right) -->
-    <Grid Grid.Row="2" ColumnDefinitions="276,*" ColumnSpacing="14">
+    <Grid Grid.Row="2" MinHeight="180" ColumnSpacing="14">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="256" MinWidth="210" />
+        <ColumnDefinition Width="*" MinWidth="420" />
+      </Grid.ColumnDefinitions>
 
       <!-- Left Pane: Storage Roots -->
       <Border Grid.Column="0" Classes="card" Padding="12">
@@ -321,14 +333,20 @@
       <Border Grid.Column="1" Classes="card" Padding="0">
         <Grid RowDefinitions="Auto,*">
 
-          <!-- Column Headers -->
+            <!-- Column Headers -->
           <Border Grid.Row="0"
                   Background="{DynamicResource ElevatedBgBrush}"
                   BorderBrush="{DynamicResource BorderSubtleBrush}"
                   BorderThickness="0,0,0,1"
                   CornerRadius="10,10,0,0"
                   Padding="14,9">
-            <Grid ColumnDefinitions="*,110,110,164" ColumnSpacing="12">
+            <Grid ColumnSpacing="12">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" MinWidth="160" />
+                <ColumnDefinition Width="96" />
+                <ColumnDefinition Width="96" />
+                <ColumnDefinition Width="152" />
+              </Grid.ColumnDefinitions>
               <TextBlock Grid.Column="0" Classes="section-header" Text="NAME" />
               <TextBlock Grid.Column="1" Classes="section-header" Text="TYPE" />
               <TextBlock Grid.Column="2" Classes="section-header" Text="SIZE" HorizontalAlignment="Right" />
@@ -372,7 +390,7 @@
                          Text="Android denied access to this directory under scoped-storage or SELinux rules." />
             </StackPanel>
 
-            <!-- File & Directory ListBox (Keyboard + Double-Click navigable) -->
+            <!-- File & Directory ListBox (Keyboard + Double-Click + Capability-Aware Context Menu) -->
             <ListBox x:Name="EntriesListBox"
                      ItemsSource="{Binding Entries}"
                      SelectedItem="{Binding SelectedEntry, Mode=TwoWay}"
@@ -380,11 +398,49 @@
                      Background="Transparent"
                      BorderThickness="0"
                      Padding="6"
+                     AutomationProperties.Name="Remote directory entries"
                      DoubleTapped="OnEntriesDoubleTapped"
                      KeyDown="OnEntriesKeyDown">
+              <ListBox.ContextMenu>
+                <ContextMenu>
+                  <MenuItem Header="Open Folder"
+                            Command="{Binding OpenSelectedCommand}"
+                            IsVisible="{Binding CanOpenSelected}"
+                            IsEnabled="{Binding CanOpenSelected}" />
+                  <MenuItem Header="Download..."
+                            Command="{Binding DownloadSelectedCommand}"
+                            IsVisible="{Binding SelectedIsRegularFile}"
+                            IsEnabled="{Binding CanDownload}" />
+                  <MenuItem Header="Upload File Here..."
+                            Command="{Binding UploadFileCommand}"
+                            IsEnabled="{Binding CanUpload}" />
+                  <MenuItem Header="New Folder..."
+                            Command="{Binding BeginCreateFolderCommand}"
+                            IsEnabled="{Binding CanCreateDirectory}" />
+                  <MenuItem Header="Rename..."
+                            Command="{Binding BeginRenameCommand}"
+                            IsVisible="{Binding HasSelectedEntry}"
+                            IsEnabled="{Binding CanRename}" />
+                  <Separator IsVisible="{Binding HasSelectedEntry}" />
+                  <MenuItem Header="{Binding DeleteButtonLabel}"
+                            Command="{Binding DeleteSelectedCommand}"
+                            IsVisible="{Binding HasSelectedEntry}"
+                            IsEnabled="{Binding CanDelete}" />
+                  <Separator />
+                  <MenuItem Header="Refresh"
+                            Command="{Binding RefreshCommand}"
+                            IsEnabled="{Binding CanRefresh}" />
+                </ContextMenu>
+              </ListBox.ContextMenu>
               <ListBox.ItemTemplate>
                 <DataTemplate x:DataType="vm:RemoteFileItemViewModel">
-                  <Grid ColumnDefinitions="*,110,110,164" ColumnSpacing="12" Margin="4,3">
+                  <Grid ColumnSpacing="12" Margin="4,3">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="*" MinWidth="160" />
+                      <ColumnDefinition Width="96" />
+                      <ColumnDefinition Width="96" />
+                      <ColumnDefinition Width="152" />
+                    </Grid.ColumnDefinitions>
                     <Grid Grid.Column="0" ColumnDefinitions="Auto,*" ColumnSpacing="8" VerticalAlignment="Center">
                       <TextBlock Grid.Column="0" Text="{Binding TypeGlyph}" VerticalAlignment="Center" />
                       <TextBlock Grid.Column="1"
