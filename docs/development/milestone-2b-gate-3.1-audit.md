@@ -1,8 +1,8 @@
 # Milestone 2B — Gate 3.1 Transfer Queue Audit Report
 
-**Scope:** Targeted pre-UI audit of the six Gate 3.1 reliability, concurrency, integrity, recovery, and security-boundary checks. No broad refactoring and zero Gate 4 UI code were added.  
-**Build & Automated Test Evidence:** `148 / 148` tests passing in **Debug** and **Release**, `0 Warning(s), 0 Error(s)`.  
-**Physical Hardware Status:** **Pending** — physical Android handset validation (Samsung Android 13 scoped storage, mount quirks, and end-to-end transfer reliability) remains the required next gate before starting Gate 4 UI.
+**Scope:** Targeted pre-UI audit of the six Gate 3.1 reliability, concurrency, integrity, recovery, and security-boundary checks, plus two follow-up race conditions (shutdown-timeout late-worker finalization boundary and confirmed-overwrite destination identity verification). No broad refactoring and zero Gate 4 UI code were added.  
+**Build & Automated Test Evidence:** `150 / 150` tests passing in **Debug** and **Release**, `0 Warning(s), 0 Error(s)`.  
+**Physical Hardware Status:** **Pending (Gate 3.2)** — `adb devices -l` on ADB `37.0.0-14910828` returned `0` attached devices during Gate 3.1; physical Android handset validation on the Samsung Android 13 device remains the required next gate before Gate 4 UI.
 
 ---
 
@@ -55,6 +55,27 @@
 | :--- | :--- | :--- |
 | **Does the transfer service use the same protected-root and mount-capability rules as `FileManagerService`?** | **Real divergence found.** `TransferQueueService` duplicated `FindMountForPath` and only checked `IsProtectedSystemRoot` plus `GetMountsAsync`, omitting `IsSystemReadOnlyHierarchy` and `IsAppSandboxRestricted` enforced by `FileManagerService`. | Extracted shared `AndroidStoragePolicy` (`DroidForge.Core.ValueObjects`) consumed by both `FileManagerService` and `TransferQueueService`, unifying `FindMountForPath`, `IsSystemReadOnlyHierarchy`, `IsAppSandboxRestricted`, `IsScopedStoragePath`, `IsKnownSharedStoragePath`, and `Fat32MaxFileBytes`. |
 | **Are remote paths validated again at the transfer boundary?** | **Strengthened.** Execution paths previously used `DeviceSerial.Create` / `RemotePath.Create` (throwing on corrupt persisted data) and did not re-check `AndroidStoragePolicy` or destination containment for jobs loaded from SQLite after restart. | `ExecuteDownloadJobAsync` and `ExecuteUploadJobAsync` now re-validate `DeviceSerial.TryCreate`, `RemotePath.TryCreate`, `LocalDestinationGuard`, and `AndroidStoragePolicy` at the execution boundary, failing cleanly without touching transport/files. Verified by `Gate2Integration_BlocksAppSandboxAndRevalidatesPersistedPathsAtExecutionBoundary`. |
+
+---
+
+## Additional Follow-Up Edge Cases Closed
+
+### 7. Shutdown Timeout vs. Late Worker Completion (`TransferQueueService`)
+
+- **Risk:** Even though SQLite conditional transitions protect persisted `Interrupted` rows from late updates, an uncoordinated worker returning after the shutdown drain timeout could still invoke `File.Move(...)` or start a remote upload after the application declared the job `Interrupted`.
+- **Fix:** Added a mutual-exclusion synchronization boundary (`_finalizationLock` + `_shutdownInterruptedSealed`):
+  - `DisposeAsync` acquires `_finalizationLock`, sets `_shutdownInterruptedSealed = true`, seals any remaining `Running` jobs in memory as `Interrupted`, and persists `MarkRunningAsInterruptedAsync` only if any were sealed.
+  - Download `File.Move(...)` (and in-memory `Completed` marking) executes inside `_finalizationLock`, refusing promotion and deleting `.droidforge.part` if `_shutdownInterruptedSealed` or cancellation is set.
+  - Upload execution checks `_finalizationLock` before invoking `SendFileAsync` and before marking `Completed`.
+- **Evidence:** `ShutdownTimeout_LateWorkerCannotPromoteDownloadedFileAfterJobDeclaredInterrupted` proves that a worker finishing after a `120 ms` shutdown drain timeout cannot create the final file, deletes `.droidforge.part`, and leaves SQLite `Interrupted`.
+
+### 8. Overwrite Confirmation & Destination Identity (`TransferQueueService`)
+
+- **Risk:** If a user confirmed overwriting file A, and file A disappeared or was replaced by file B at the same path before finalization, a blind `overwrite: true` would destroy file B without confirmation.
+- **Fix:**
+  - **Host downloads:** Snapshots `HostFileIdentity(Length, LastWriteTimeUtc, FingerprintSha256)` (full SHA-256 for files ≤ 128 MiB; head+tail 64 KiB + length hash for > 128 MiB) prior to showing the confirmation prompt, and re-verifies exact identity match inside `_finalizationLock` immediately before `File.Move(..., overwrite: true)`. On mismatch or disappearance, promotion aborts, `.droidforge.part` is deleted, and the new file is preserved untouched.
+  - **Remote uploads:** Snapshots `RemoteFileIdentity(Size, ModifiedAt, Inode)` prior to confirmation and re-runs `StatAsync(..., followSymlinks: false)` right before `SendFileAsync`. On mismatch or disappearance, the upload aborts cleanly before sending any bytes.
+- **Evidence:** `ConfirmedOverwrite_AbortsWithoutOverwritingWhenHostOrRemoteDestinationChangesAfterConfirmation` verifies both host-download and remote-upload replacement races preserve the newly appeared file untouched.
 
 ---
 

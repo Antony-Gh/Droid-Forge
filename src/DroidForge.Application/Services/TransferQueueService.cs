@@ -71,6 +71,7 @@ public sealed class TransferQueueService(
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
     private readonly TimeSpan _shutdownDrainTimeout = shutdownDrainTimeout ?? TimeSpan.FromSeconds(3);
     private readonly Lock _stateLock = new();
+    private readonly Lock _finalizationLock = new();
     private readonly SemaphoreSlim _persistGate = new(1, 1);
     private readonly CancellationTokenSource _shutdownCts = new();
     private readonly Dictionary<Guid, TransferJob> _jobs = new();
@@ -80,6 +81,7 @@ public sealed class TransferQueueService(
     private readonly ConcurrentDictionary<Guid, TaskCompletionSource<TransferJob>> _jobWaiters = new();
 
     private int _disposed;
+    private bool _shutdownInterruptedSealed;
     private int _workersStartedCount;
 
     /// <summary>Total device worker loops started during this service lifetime (for concurrency verification).</summary>
@@ -527,15 +529,48 @@ public sealed class TransferQueueService(
             }
         }
 
-        // 2. Guarantee any still-Running jobs are persisted as Interrupted even if a worker could not finish draining cleanly.
-        try
+        // 2. Establish a mutual-exclusion boundary with late worker finalization:
+        // once _shutdownInterruptedSealed is true, no late worker can call File.Move or start/complete remote promotion,
+        // and every still-Running job is sealed as Interrupted both in memory and in SQLite.
+        var interruptTime = _timeProvider.GetUtcNow();
+        var sealedAnyRunning = false;
+        lock (_finalizationLock)
         {
-            await repository.MarkRunningAsInterruptedAsync(_timeProvider.GetUtcNow(), CancellationToken.None)
-                .ConfigureAwait(false);
+            _shutdownInterruptedSealed = true;
+            lock (_stateLock)
+            {
+                foreach (var id in _jobOrder)
+                {
+                    var current = _jobs[id];
+                    if (current.State == TransferJobState.Running)
+                    {
+                        sealedAnyRunning = true;
+                        var interrupted = current with
+                        {
+                            State = TransferJobState.Interrupted,
+                            ErrorMessage = "Transfer interrupted during application shutdown.",
+                            PartialFileState = "Shutdown sealed active transfer as Interrupted; late finalization blocked.",
+                            UpdatedAt = interruptTime,
+                            CompletedAt = interruptTime,
+                        };
+                        _jobs[id] = interrupted;
+                        SignalWaiter(interrupted);
+                    }
+                }
+            }
         }
-        catch (Exception ex)
+
+        if (sealedAnyRunning)
         {
-            logger.LogWarning(ex, "Failed to persist Interrupted state for active transfers during shutdown.");
+            try
+            {
+                await repository.MarkRunningAsInterruptedAsync(interruptTime, CancellationToken.None)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Failed to persist Interrupted state for active transfers during shutdown.");
+            }
         }
 
         foreach (var cts in _jobCancellations.Values)
@@ -777,6 +812,7 @@ public sealed class TransferQueueService(
         // 3. Explicit host conflict resolution (never silently overwrite).
         var effectiveDest = job.DestinationPath;
         ConfirmationRequest? overwriteConfirmation = null;
+        HostFileIdentity? confirmedHostTargetIdentity = null;
         if (File.Exists(effectiveDest))
         {
             switch (job.ConflictPolicy)
@@ -811,6 +847,12 @@ public sealed class TransferQueueService(
 
                 case TransferConflictPolicy.OverwriteWithConfirmation:
                 {
+                    confirmedHostTargetIdentity = TryCaptureHostFileIdentity(effectiveDest);
+                    if (confirmedHostTargetIdentity is null)
+                    {
+                        return FailJob(job, $"Could not snapshot existing destination '{Path.GetFileName(effectiveDest)}' prior to overwrite confirmation.", "No partial file created.");
+                    }
+
                     overwriteConfirmation = new ConfirmationRequest
                     {
                         Title = "Confirm File Overwrite",
@@ -937,37 +979,75 @@ public sealed class TransferQueueService(
                     }
 
                     // Atomic promotion only after DONE + flush + size check + SHA-256 check!
-                    // Overwrite is allowed ONLY if the user explicitly confirmed replacing an existing file for this job;
-                    // if a new file appeared at effectiveDest between conflict check and promotion without confirmation,
-                    // File.Move(..., overwrite: false) aborts cleanly without overwriting it.
-                    try
+                    // Synchronized with DisposeAsync via _finalizationLock so a late worker can NEVER promote a file
+                    // after shutdown has sealed active jobs as Interrupted (or after cancellation).
+                    // For confirmed overwrites, also verify destination identity matches the file the user confirmed.
+                    TransferJob completedSnapshot;
+                    lock (_finalizationLock)
                     {
-                        File.Move(partPath, effectiveDest, overwrite: overwriteConfirmed);
-                    }
-                    catch (IOException) when (!overwriteConfirmed && File.Exists(effectiveDest))
-                    {
-                        partialNote = CleanupPartFile(partPath, "destination appeared during download");
-                        return Result<TransferJob>.Failure(
-                            ErrorCode.StorageError,
-                            $"Host destination '{Path.GetFileName(effectiveDest)}' appeared while download was in progress; atomic promotion was aborted without overwriting it.");
+                        if (_shutdownInterruptedSealed
+                            || Volatile.Read(ref _disposed) != 0
+                            || _shutdownCts.IsCancellationRequested
+                            || ctx.CancellationToken.IsCancellationRequested)
+                        {
+                            partialNote = CleanupPartFile(partPath, "shutdown/cancellation before finalization");
+                            return Result<TransferJob>.Failure(
+                                ErrorCode.Cancelled,
+                                "Transfer was cancelled or interrupted before atomic file promotion.");
+                        }
+
+                        if (overwriteConfirmed)
+                        {
+                            var currentIdentity = TryCaptureHostFileIdentity(effectiveDest);
+                            if (currentIdentity is null || currentIdentity != confirmedHostTargetIdentity)
+                            {
+                                partialNote = CleanupPartFile(partPath, "destination changed after overwrite confirmation");
+                                return Result<TransferJob>.Failure(
+                                    ErrorCode.ValidationFailed,
+                                    $"Confirmed overwrite aborted: host destination '{Path.GetFileName(effectiveDest)}' changed or disappeared after confirmation.");
+                            }
+                        }
+
+                        try
+                        {
+                            File.Move(partPath, effectiveDest, overwrite: overwriteConfirmed);
+                        }
+                        catch (IOException) when (!overwriteConfirmed && File.Exists(effectiveDest))
+                        {
+                            partialNote = CleanupPartFile(partPath, "destination appeared during download");
+                            return Result<TransferJob>.Failure(
+                                ErrorCode.StorageError,
+                                $"Host destination '{Path.GetFileName(effectiveDest)}' appeared while download was in progress; atomic promotion was aborted without overwriting it.");
+                        }
+
+                        partialNote = "Atomic download completed and promoted from temporary part file.";
+                        var now = _timeProvider.GetUtcNow();
+                        completedSnapshot = job with
+                        {
+                            OperationId = ctx.OperationId,
+                            DestinationPath = effectiveDest,
+                            TransferredBytes = bytesWritten,
+                            State = TransferJobState.Completed,
+                            IntegrityStatus = integrity,
+                            LocalSha256 = computedSha256,
+                            PartialFileState = partialNote,
+                            UpdatedAt = now,
+                            CompletedAt = now,
+                        };
+
+                        // Record Completed in memory BEFORE releasing _finalizationLock so a concurrent DisposeAsync
+                        // cannot subsequently mark this already-promoted file as Interrupted.
+                        lock (_stateLock)
+                        {
+                            if (_jobs.TryGetValue(job.Id, out var existingInMem) && !existingInMem.IsTerminal)
+                            {
+                                _jobs[job.Id] = completedSnapshot;
+                            }
+                        }
                     }
 
-                    partialNote = "Atomic download completed and promoted from temporary part file.";
                     ctx.LogInfo($"Downloaded '{remoteSource.Value}' ({bytesWritten} B, {integrity}, SHA-256={computedSha256}).");
-
-                    var now = _timeProvider.GetUtcNow();
-                    return Result<TransferJob>.Success(job with
-                    {
-                        OperationId = ctx.OperationId,
-                        DestinationPath = effectiveDest,
-                        TransferredBytes = bytesWritten,
-                        State = TransferJobState.Completed,
-                        IntegrityStatus = integrity,
-                        LocalSha256 = computedSha256,
-                        PartialFileState = partialNote,
-                        UpdatedAt = now,
-                        CompletedAt = now,
-                    });
+                    return Result<TransferJob>.Success(completedSnapshot);
                 }
                 catch (OperationCanceledException)
                 {
@@ -1058,6 +1138,7 @@ public sealed class TransferQueueService(
         // 3. Explicit remote conflict resolution (never silently overwrite).
         var effectiveRemote = remoteDest;
         ConfirmationRequest? overwriteConfirmation = null;
+        RemoteFileIdentity? confirmedRemoteIdentity = null;
         var remoteStat = await syncClient.StatAsync(serial, effectiveRemote, followSymlinks: false, jobToken).ConfigureAwait(false);
         if (!remoteStat.IsSuccess)
         {
@@ -1103,6 +1184,7 @@ public sealed class TransferQueueService(
                         return FailJob(job, $"Remote destination '{effectiveRemote.Value}' is a directory and cannot be overwritten by a file.", "No remote file modified.");
                     }
 
+                    confirmedRemoteIdentity = new RemoteFileIdentity(remoteStat.Value.Size, remoteStat.Value.ModifiedAt, remoteStat.Value.Inode);
                     overwriteConfirmation = new ConfirmationRequest
                     {
                         Title = "Confirm Remote File Overwrite",
@@ -1140,6 +1222,42 @@ public sealed class TransferQueueService(
             {
                 job = job with { OperationId = ctx.OperationId, UpdatedAt = _timeProvider.GetUtcNow() };
                 await SaveAndPublishAsync(job, CancellationToken.None).ConfigureAwait(false);
+
+                // Synchronized boundary: block starting remote SEND if shutdown has already sealed active jobs as Interrupted.
+                lock (_finalizationLock)
+                {
+                    if (_shutdownInterruptedSealed
+                        || Volatile.Read(ref _disposed) != 0
+                        || _shutdownCts.IsCancellationRequested
+                        || ctx.CancellationToken.IsCancellationRequested)
+                    {
+                        partialNote = "Upload aborted before remote write due to shutdown or cancellation.";
+                        return Result<TransferJob>.Failure(ErrorCode.Cancelled, "Transfer was cancelled or interrupted before remote upload.");
+                    }
+                }
+
+                // For confirmed remote overwrites, re-verify the remote target has not changed or vanished since confirmation.
+                if (confirmedRemoteIdentity is not null)
+                {
+                    var recheck = await syncClient.StatAsync(serial, effectiveRemote, followSymlinks: false, ctx.CancellationToken)
+                        .ConfigureAwait(false);
+                    if (!recheck.IsSuccess)
+                    {
+                        partialNote = "Could not re-verify remote destination identity before confirmed overwrite.";
+                        return Result<TransferJob>.Failure(recheck.Error);
+                    }
+
+                    var currentRemoteId = recheck.Value.Exists && !recheck.Value.IsDirectory
+                        ? new RemoteFileIdentity(recheck.Value.Size, recheck.Value.ModifiedAt, recheck.Value.Inode)
+                        : null;
+                    if (currentRemoteId != confirmedRemoteIdentity)
+                    {
+                        partialNote = "Confirmed overwrite aborted before sending bytes because remote destination changed.";
+                        return Result<TransferJob>.Failure(
+                            ErrorCode.ValidationFailed,
+                            $"Confirmed overwrite aborted: remote destination '{effectiveRemote.Value}' changed or disappeared after confirmation.");
+                    }
+                }
 
                 var progress = new SyncProgressAdapter(p =>
                 {
@@ -1193,19 +1311,40 @@ public sealed class TransferQueueService(
                 partialNote = "Upload acknowledged with OKAY and remote size verified.";
                 ctx.LogInfo($"Uploaded '{effectiveRemote.Value}' ({bytesSent} B, {integrity}, local SHA-256={localSha256}).");
 
-                var now = _timeProvider.GetUtcNow();
-                return Result<TransferJob>.Success(job with
+                TransferJob completedUpload;
+                lock (_finalizationLock)
                 {
-                    OperationId = ctx.OperationId,
-                    DestinationPath = effectiveRemote.Value,
-                    TransferredBytes = bytesSent,
-                    State = TransferJobState.Completed,
-                    IntegrityStatus = integrity,
-                    LocalSha256 = localSha256,
-                    PartialFileState = partialNote,
-                    UpdatedAt = now,
-                    CompletedAt = now,
-                });
+                    if (_shutdownInterruptedSealed)
+                    {
+                        return Result<TransferJob>.Failure(
+                            ErrorCode.Cancelled,
+                            "Transfer was sealed as Interrupted during shutdown before completion was recorded.");
+                    }
+
+                    var now = _timeProvider.GetUtcNow();
+                    completedUpload = job with
+                    {
+                        OperationId = ctx.OperationId,
+                        DestinationPath = effectiveRemote.Value,
+                        TransferredBytes = bytesSent,
+                        State = TransferJobState.Completed,
+                        IntegrityStatus = integrity,
+                        LocalSha256 = localSha256,
+                        PartialFileState = partialNote,
+                        UpdatedAt = now,
+                        CompletedAt = now,
+                    };
+
+                    lock (_stateLock)
+                    {
+                        if (_jobs.TryGetValue(job.Id, out var existingInMem) && !existingInMem.IsTerminal)
+                        {
+                            _jobs[job.Id] = completedUpload;
+                        }
+                    }
+                }
+
+                return Result<TransferJob>.Success(completedUpload);
             },
         };
 
@@ -1405,7 +1544,7 @@ public sealed class TransferQueueService(
     {
         lock (_stateLock)
         {
-            if (_jobs.TryGetValue(job.Id, out var existing) && existing.IsTerminal)
+            if (_jobs.TryGetValue(job.Id, out var existing) && existing.IsTerminal && !ReferenceEquals(existing, job))
             {
                 // Never allow a late worker write to overwrite an already-terminal job;
                 // retries transition explicitly through RetryJobAsync -> TryRequeueForRetryAsync.
@@ -1486,6 +1625,53 @@ public sealed class TransferQueueService(
     {
         return await task.WaitAsync(cancellationToken).ConfigureAwait(false);
     }
+
+    private static HostFileIdentity? TryCaptureHostFileIdentity(string path)
+    {
+        try
+        {
+            if (!File.Exists(path))
+            {
+                return null;
+            }
+
+            var info = new FileInfo(path);
+            var length = info.Length;
+            var mtime = new DateTimeOffset(info.LastWriteTimeUtc, TimeSpan.Zero);
+
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            string fingerprint;
+            if (length <= 128L * 1024 * 1024)
+            {
+                fingerprint = Convert.ToHexString(SHA256.HashData(fs));
+            }
+            else
+            {
+                const int sampleSize = 64 * 1024;
+                var head = new byte[sampleSize];
+                var tail = new byte[sampleSize];
+                var headRead = fs.Read(head, 0, sampleSize);
+                fs.Seek(Math.Max(0, length - sampleSize), SeekOrigin.Begin);
+                var tailRead = fs.Read(tail, 0, sampleSize);
+
+                using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+                hasher.AppendData(BitConverter.GetBytes(length));
+                hasher.AppendData(head.AsSpan(0, headRead));
+                hasher.AppendData(tail.AsSpan(0, tailRead));
+                fingerprint = Convert.ToHexString(hasher.GetHashAndReset());
+            }
+
+            return new HostFileIdentity(length, mtime, fingerprint);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private sealed record HostFileIdentity(long Length, DateTimeOffset LastWriteTimeUtc, string FingerprintSha256);
+
+    private sealed record RemoteFileIdentity(long Size, DateTimeOffset? ModifiedAt, ulong? Inode);
 
     private sealed record DeviceQueueWorker(Channel<Guid> Channel, Task WorkerTask);
 

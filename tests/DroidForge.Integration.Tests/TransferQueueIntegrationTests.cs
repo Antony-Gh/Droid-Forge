@@ -609,6 +609,125 @@ public sealed class TransferQueueIntegrationTests : IDisposable
         Assert.False(sync.RemoteFiles.ContainsKey(("DEV001", "/vendor/priv-app/injected.bin")));
     }
 
+    [Fact]
+    public async Task ShutdownTimeout_LateWorkerCannotPromoteDownloadedFileAfterJobDeclaredInterrupted()
+    {
+        var payload = Encoding.UTF8.GetBytes("late-worker-payload-must-not-be-promoted");
+        var destPath = Path.Combine(_downloadDir, "late_promote.bin");
+        var workerStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseLateWorker = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var receiveCompleted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var sync = new ProgrammableSyncClient
+        {
+            OnReceiveHook = async (_, _, _) =>
+            {
+                workerStarted.TrySetResult();
+                // Ignore CancellationToken to simulate a blocked I/O call returning AFTER shutdown timed out!
+                await releaseLateWorker.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                receiveCompleted.TrySetResult();
+                return null; // allow ProgrammableSyncClient to finish writing every byte to the .part stream!
+            },
+        };
+        sync.RemoteFiles[("DEV_LATE", "/storage/emulated/0/late_promote.bin")] = payload;
+
+        var harness = await CreateHarnessAsync(sync, shutdownDrainTimeout: TimeSpan.FromMilliseconds(120));
+        var enq = await harness.Queue.EnqueueDownloadAsync("DEV_LATE", RemotePath.Create("/storage/emulated/0/late_promote.bin"), _downloadDir);
+        Assert.True(enq.IsSuccess);
+        await workerStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        // 1. Dispose times out draining and seals the active job as Interrupted.
+        await harness.DisposeAsync();
+        var afterShutdown = await harness.JobRepo.GetAsync(enq.Value.Id);
+        Assert.Equal(TransferJobState.Interrupted, afterShutdown!.State);
+
+        // 2. Release the late worker so it finishes writing bytes and reaches finalization.
+        releaseLateWorker.TrySetResult();
+        await receiveCompleted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await Task.Delay(150);
+
+        // 3. Synchronization boundary MUST have blocked File.Move, deleted .part, and preserved Interrupted!
+        Assert.False(File.Exists(destPath));
+        Assert.Empty(Directory.GetFiles(_downloadDir, "*.droidforge.part"));
+        var finalPersisted = await harness.JobRepo.GetAsync(enq.Value.Id);
+        Assert.Equal(TransferJobState.Interrupted, finalPersisted!.State);
+    }
+
+    [Fact]
+    public async Task ConfirmedOverwrite_AbortsWithoutOverwritingWhenHostOrRemoteDestinationChangesAfterConfirmation()
+    {
+        // --- 1. Host download confirmed overwrite: destination replaced between confirmation and File.Move ---
+        var originalHost = Encoding.UTF8.GetBytes("ORIGINAL-CONFIRMED-V1");
+        var replacedHost = Encoding.UTF8.GetBytes("DIFFERENT-FILE-V2-AFTER-CONFIRM");
+        var remoteBytes = Encoding.UTF8.GetBytes("DOWNLOADED-BYTES");
+        var hostDest = Path.Combine(_downloadDir, "confirmed.txt");
+        await File.WriteAllBytesAsync(hostDest, originalHost);
+
+        var sync = new ProgrammableSyncClient
+        {
+            OnReceiveHook = async (_, _, _) =>
+            {
+                // User already confirmed overwriting ORIGINAL-CONFIRMED-V1; another process replaces it mid-download!
+                File.Delete(hostDest);
+                await File.WriteAllBytesAsync(hostDest, replacedHost);
+                return null;
+            },
+        };
+        sync.RemoteFiles[("DEV001", "/storage/emulated/0/confirmed.txt")] = remoteBytes;
+
+        await using var harness = await CreateHarnessAsync(sync);
+        harness.Confirm.ShouldConfirm = true;
+
+        var dlJob = await harness.Queue.EnqueueDownloadAsync(
+            "DEV001",
+            RemotePath.Create("/storage/emulated/0/confirmed.txt"),
+            _downloadDir,
+            conflictPolicy: TransferConflictPolicy.OverwriteWithConfirmation);
+        Assert.True(dlJob.IsSuccess);
+
+        var dlDone = await harness.Queue.WaitForJobAsync(dlJob.Value.Id);
+        Assert.Equal(TransferJobState.Failed, dlDone!.State);
+        Assert.Equal(1, harness.Confirm.CallCount);
+        Assert.Contains("changed or disappeared after confirmation", dlDone.ErrorMessage ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(replacedHost, await File.ReadAllBytesAsync(hostDest));
+        Assert.Empty(Directory.GetFiles(_downloadDir, "*.droidforge.part"));
+
+        // --- 2. Remote upload confirmed overwrite: remote file changes right after confirmation, before SEND ---
+        var hostUpload = Path.Combine(_tempDir, "upload_confirmed.txt");
+        await File.WriteAllBytesAsync(hostUpload, Encoding.UTF8.GetBytes("UPLOAD-PAYLOAD"));
+
+        var remoteV1 = Encoding.UTF8.GetBytes("REMOTE-V1");
+        var remoteV2 = Encoding.UTF8.GetBytes("REMOTE-V2-CHANGED-BY-OTHER-APP");
+        sync.RemoteFiles[("DEV001", "/storage/emulated/0/Download/upload_confirmed.txt")] = remoteV1;
+
+        var sendInvocations = 0;
+        sync.OnSendHook = (_, _, _) =>
+        {
+            sendInvocations++;
+            return Task.FromResult<Result<long>?>(null);
+        };
+
+        harness.Confirm.OnConfirm = () =>
+        {
+            // Simulate remote file changing between user confirmation and actual ADB Sync SEND!
+            sync.RemoteFiles[("DEV001", "/storage/emulated/0/Download/upload_confirmed.txt")] = remoteV2;
+        };
+
+        var upJob = await harness.Queue.EnqueueUploadAsync(
+            "DEV001",
+            hostUpload,
+            RemotePath.Create("/storage/emulated/0/Download"),
+            conflictPolicy: TransferConflictPolicy.OverwriteWithConfirmation);
+        Assert.True(upJob.IsSuccess);
+
+        var upDone = await harness.Queue.WaitForJobAsync(upJob.Value.Id);
+        Assert.Equal(TransferJobState.Failed, upDone!.State);
+        Assert.Equal(2, harness.Confirm.CallCount);
+        Assert.Equal(0, sendInvocations);
+        Assert.Contains("changed or disappeared after confirmation", upDone.ErrorMessage ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(remoteV2, sync.RemoteFiles[("DEV001", "/storage/emulated/0/Download/upload_confirmed.txt")]);
+    }
+
     private async Task<QueueTestHarness> CreateHarnessAsync(ProgrammableSyncClient sync, TimeSpan? shutdownDrainTimeout = null)
     {
         var factory = new SqliteConnectionFactory(_dbPath);
@@ -653,9 +772,15 @@ public sealed class TransferQueueIntegrationTests : IDisposable
     {
         public bool ShouldConfirm { get; set; } = true;
         public int CallCount { get; private set; }
+        public Action? OnConfirm { get; set; }
         public Task<bool> ConfirmAsync(ConfirmationRequest request, CancellationToken cancellationToken = default)
         {
             CallCount++;
+            if (ShouldConfirm)
+            {
+                OnConfirm?.Invoke();
+            }
+
             return Task.FromResult(ShouldConfirm);
         }
     }
