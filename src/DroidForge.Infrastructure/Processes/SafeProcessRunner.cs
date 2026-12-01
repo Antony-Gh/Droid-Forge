@@ -500,8 +500,9 @@ public sealed class SafeProcessRunner(
                     }
                     else if (ch == '\r')
                     {
+                        var wasCr = lastWasCr;
                         lastWasCr = true;
-                        if (splitOnCarriageReturn)
+                        if (splitOnCarriageReturn && !(wasCr && lineBuffer.Length == 0))
                         {
                             FlushStreamingLine(lineBuffer, onLine);
                         }
