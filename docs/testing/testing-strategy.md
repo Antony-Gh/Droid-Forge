@@ -1,0 +1,10 @@
+# Testing Strategy
+
+DroidLab maintains 6 dedicated xUnit test projects runnable offline in CI without requiring physical Android hardware:
+
+1. **`DroidLab.Core.Tests`**: Validates `DeviceSerial` allowlisting/option-injection rejection, `SerialMasker`, `OperationStateMachine` transitions, `Result<T>` guards, `BatteryInfo` / `StorageInfo` calculations, and `DeviceCapabilities`.
+2. **`DroidLab.Platform.Tests`**: Verifies Windows, Linux, and macOS `IPlatformService` behavior using a deterministic `IPlatformEnvironment` fake, including `.exe` suffixes, `DROIDLAB_DATA_DIR` / `XDG_DATA_HOME` overrides, and rejection of relative `PATH` entries.
+3. **`DroidLab.Application.Tests`**: Exercises `OperationEngine` full lifecycle, confirmation decline handling, timeouts, shared/exclusive `DeviceLockManager` conflict detection, `SettingsValidator`, `ConnectionClassifier`, and `DeviceInfoMapper`.
+4. **`DroidLab.Infrastructure.Tests`**: Tests `AdbParsers` across real-world ADB/Fastboot outputs (including multi-line `getprop`, wrapped `df -k`, and Linux `no permissions` hints), `SafeProcessRunner` security guards and bounded stdout capture, SQLite `DatabaseMigrator` idempotency, Dapper repositories, `JsonSettingsStore` corruption recovery, and `ZipLogExportService` against open log handles.
+5. **`DroidLab.Integration.Tests`**: End-to-end tests across `ToolLocator`, `ToolRegistry`, `AdbClient`, `DeviceRegistryService`, `DeviceMaintenanceService`, `OperationEngine`, and SQLite using a programmable fake process adapter (covering missing ADB, invalid ADB, zero devices, single/multiple devices, explicit `-s <serial>` verification, disconnection session closure, timeouts, malformed output, and permission errors).
+6. **`DroidLab.Desktop.Tests`**: Headless Avalonia UI tests (`Avalonia.Headless.XUnit`) verifying `MainWindow` startup, all 12 navigation sections, multi-device card selection, Normal/Advanced Mode switching without losing context, `getprop` search filtering, and modal confirmation overlay execution.
