@@ -1,0 +1,116 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:DroidForge.Desktop.ViewModels"
+             x:Class="DroidForge.Desktop.Views.LogsHistoryView"
+             x:DataType="vm:LogsHistoryViewModel">
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+    <StackPanel Spacing="16" Margin="0,0,4,16">
+
+      <!-- Toolbar -->
+      <Border Classes="card">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+          <StackPanel Spacing="2">
+            <TextBlock Classes="h2" Text="Operation Audit Trail &amp; Diagnostic Logs" />
+            <SelectableTextBlock Classes="mono muted" Text="{Binding LogDirectoryPath, StringFormat='Log directory: {0}'}" />
+          </StackPanel>
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+            <Button Classes="primary" Content="Export Log Bundle (.zip)" Command="{Binding ExportLogsCommand}" />
+            <Button Classes="danger" Content="Clear Completed History" Command="{Binding ClearHistoryCommand}"
+                    IsEnabled="{Binding HasOperations}" />
+          </StackPanel>
+        </Grid>
+      </Border>
+
+      <!-- Master / Detail Operation History -->
+      <Grid ColumnDefinitions="1.15*,1*" ColumnSpacing="16">
+        <Border Grid.Column="0" Classes="card">
+          <StackPanel Spacing="10">
+            <TextBlock Classes="h2" Text="Recorded Operations" />
+            <TextBlock Classes="muted" IsVisible="{Binding !HasOperations}" Text="No operations recorded yet." />
+
+            <ListBox ItemsSource="{Binding Operations}"
+                     SelectedItem="{Binding SelectedOperation}"
+                     Background="Transparent"
+                     MaxHeight="380"
+                     IsVisible="{Binding HasOperations}">
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:OperationItemViewModel">
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10" Margin="2,4">
+                    <StackPanel Spacing="2">
+                      <TextBlock Classes="h3" Text="{Binding Name}" />
+                      <TextBlock Classes="muted" Text="{Binding TimestampDisplay}" />
+                      <TextBlock Classes="secondary" FontSize="12" Text="{Binding StatusSummary}" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" HorizontalAlignment="Right" Spacing="2">
+                      <TextBlock Classes="mono" FontSize="11.5" Text="{Binding StateLabel}" HorizontalAlignment="Right" />
+                      <TextBlock Classes="muted" Text="{Binding TargetDevice}" HorizontalAlignment="Right" />
+                      <TextBlock Classes="muted" Text="{Binding DurationDisplay}" HorizontalAlignment="Right" />
+                    </StackPanel>
+                  </Grid>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </StackPanel>
+        </Border>
+
+        <Border Grid.Column="1" Classes="card">
+          <StackPanel Spacing="10">
+            <TextBlock Classes="h2" Text="Selected Operation Audit Log" />
+            <TextBlock Classes="muted" IsVisible="{Binding !HasSelectedOperation}" Text="Select an operation to inspect its lifecycle log." />
+
+            <Panel IsVisible="{Binding HasSelectedOperation}">
+              <StackPanel Spacing="8" DataContext="{Binding SelectedOperation}" x:DataType="vm:OperationItemViewModel">
+                <StackPanel Spacing="3">
+                  <TextBlock Classes="h3" Text="{Binding Name}" />
+                  <TextBlock Classes="mono muted"
+                             Text="{Binding IdShort, StringFormat='ID: {0}'}" />
+                  <TextBlock Classes="muted"
+                             Text="{Binding Risk, StringFormat='Risk classification: {0}'}" />
+                </StackPanel>
+
+                <Border Classes="banner-error" IsVisible="{Binding HasTechnicalError}">
+                  <SelectableTextBlock Classes="mono" Text="{Binding TechnicalError}" TextWrapping="Wrap" />
+                </Border>
+
+                <Border Classes="elevated-card" MaxHeight="260">
+                  <ScrollViewer>
+                    <ItemsControl ItemsSource="{Binding FormattedLogs}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="x:String">
+                          <SelectableTextBlock Classes="mono" Text="{Binding}" TextWrapping="Wrap" Margin="0,0,0,4" />
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </ScrollViewer>
+                </Border>
+              </StackPanel>
+            </Panel>
+          </StackPanel>
+        </Border>
+      </Grid>
+
+      <!-- Live Structured Log Stream -->
+      <Border Classes="card">
+        <StackPanel Spacing="10">
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Classes="h2" Text="Live Application Log Buffer" />
+            <Button Grid.Column="1" Classes="secondary" Content="Clear Buffer" Command="{Binding ClearLiveLogViewCommand}" />
+          </Grid>
+
+          <Border Classes="elevated-card" MaxHeight="240">
+            <ScrollViewer>
+              <ItemsControl ItemsSource="{Binding LiveLogs}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="x:String">
+                    <SelectableTextBlock Classes="mono" Text="{Binding}" TextWrapping="Wrap" Margin="0,0,0,3" />
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+          </Border>
+        </StackPanel>
+      </Border>
+
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

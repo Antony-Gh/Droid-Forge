@@ -1,0 +1,29 @@
+namespace DroidForge.Core.Models;
+
+/// <summary>User-configurable application settings, persisted as JSON.</summary>
+public sealed record AppSettings
+{
+    public const int CurrentSchemaVersion = 1;
+
+    public int SchemaVersion { get; init; } = CurrentSchemaVersion;
+
+    /// <summary>Explicit ADB executable path. When set, no other location is used.</summary>
+    public string? AdbPathOverride { get; init; }
+
+    /// <summary>Explicit Fastboot executable path. When set, no other location is used.</summary>
+    public string? FastbootPathOverride { get; init; }
+
+    public bool AutoRefreshEnabled { get; init; } = true;
+
+    public int AutoRefreshIntervalSeconds { get; init; } = 5;
+
+    public int CommandTimeoutSeconds { get; init; } = 20;
+
+    public bool MaskSerialNumbers { get; init; } = true;
+
+    public bool StartInAdvancedMode { get; init; }
+
+    public int LogRetentionDays { get; init; } = 14;
+
+    public int HistoryRetentionDays { get; init; } = 90;
+}

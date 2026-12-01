@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <RootNamespace>DroidForge.Desktop</RootNamespace>
+    <AssemblyName>DroidForge</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <BuiltInComInteropSupport>false</BuiltInComInteropSupport>
+  </PropertyGroup>
+  <ItemGroup>
+    <AvaloniaResource Include="Assets\**" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\DroidForge.Core\DroidForge.Core.csproj" />
+    <ProjectReference Include="..\DroidForge.Application\DroidForge.Application.csproj" />
+    <ProjectReference Include="..\DroidForge.Infrastructure\DroidForge.Infrastructure.csproj" />
+    <ProjectReference Include="..\DroidForge.Platform\DroidForge.Platform.csproj" />
+    <ProjectReference Include="..\DroidForge.Modules\DroidForge.Modules.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia" />
+    <PackageReference Include="Avalonia.Desktop" />
+    <PackageReference Include="Avalonia.Themes.Fluent" />
+    <PackageReference Include="Avalonia.Fonts.Inter" />
+    <PackageReference Include="CommunityToolkit.Mvvm" />
+    <PackageReference Include="Microsoft.Extensions.Hosting" />
+    <PackageReference Include="Serilog.Extensions.Hosting" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="DroidForge.Desktop.Tests" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,44 @@
+using DroidForge.Core.Interfaces;
+using DroidForge.Infrastructure.Adb;
+using DroidForge.Infrastructure.Database;
+using DroidForge.Infrastructure.Fastboot;
+using DroidForge.Infrastructure.Logging;
+using DroidForge.Infrastructure.Processes;
+using DroidForge.Infrastructure.Storage;
+using DroidForge.Infrastructure.Usb;
+using DroidForge.Platform;
+using DroidForge.Platform.Abstractions;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+
+namespace DroidForge.Infrastructure;
+
+public static class DependencyInjection
+{
+    public static IServiceCollection AddDroidForgeInfrastructure(
+        this IServiceCollection services,
+        IPlatformService? platformService = null)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
+        var platform = platformService ?? PlatformServiceFactory.CreateForCurrentPlatform();
+        services.AddSingleton(platform);
+
+        services.AddSingleton<IProcessRunner, SafeProcessRunner>();
+        services.AddSingleton<IToolLocator, ToolLocator>();
+        services.AddSingleton<IToolRegistry, ToolRegistry>();
+        services.AddSingleton<IAdbClient, AdbClient>();
+        services.AddSingleton<IFastbootClient, FastbootClient>();
+        services.AddSingleton<IUsbMonitor>(sp => UsbMonitorFactory.CreateForCurrentPlatform(sp.GetRequiredService<ILoggerFactory>()));
+
+        services.AddSingleton<ISqliteConnectionFactory, SqliteConnectionFactory>();
+        services.AddSingleton<DatabaseMigrator>();
+        services.AddSingleton<IOperationRepository, SqliteOperationRepository>();
+        services.AddSingleton<IDeviceRepository, SqliteDeviceRepository>();
+
+        services.AddSingleton<ISettingsStore, JsonSettingsStore>();
+        services.AddSingleton<ILogExportService, ZipLogExportService>();
+
+        return services;
+    }
+}

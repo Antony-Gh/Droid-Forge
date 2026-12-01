@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Domain models, value objects, results and abstractions. Must not depend on UI or infrastructure. -->
+  <PropertyGroup>
+    <RootNamespace>DroidForge.Core</RootNamespace>
+  </PropertyGroup>
+</Project>

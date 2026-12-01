@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Platform abstraction: OS detection, data directories, tool search locations, driver guidance. -->
+  <PropertyGroup>
+    <RootNamespace>DroidForge.Platform</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\DroidForge.Core\DroidForge.Core.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,61 @@
+using DroidForge.Core.Enums;
+using DroidForge.Core.Models;
+using DroidForge.Core.Results;
+using DroidForge.Core.ValueObjects;
+
+namespace DroidForge.Core.Interfaces;
+
+/// <summary>
+/// Allowlisted ADB operations. There is intentionally no method that accepts arbitrary commands.
+/// Every device-targeted method requires an explicit validated serial, and every wireless method requires a validated endpoint.
+/// </summary>
+public interface IAdbClient
+{
+    /// <summary>Runs <c>adb devices -l</c> and parses the result.</summary>
+    Task<Result<IReadOnlyList<DeviceListEntry>>> ListDevicesAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Runs <c>adb -s SERIAL shell getprop</c>.</summary>
+    Task<Result<IReadOnlyList<DeviceProperty>>> GetPropertiesAsync(DeviceSerial serial, CancellationToken cancellationToken = default);
+
+    /// <summary>Runs <c>adb -s SERIAL shell dumpsys battery</c>.</summary>
+    Task<Result<BatteryInfo>> GetBatteryAsync(DeviceSerial serial, CancellationToken cancellationToken = default);
+
+    /// <summary>Runs <c>adb -s SERIAL shell df -k /data</c> to inspect internal app/user storage.</summary>
+    Task<Result<StorageInfo>> GetStorageAsync(DeviceSerial serial, CancellationToken cancellationToken = default);
+
+    /// <summary>Runs <c>adb -s SERIAL shell df -k /sdcard</c> to inspect accessible shared storage.</summary>
+    Task<Result<StorageInfo>> GetSharedStorageAsync(DeviceSerial serial, CancellationToken cancellationToken = default);
+
+    /// <summary>Runs <c>adb -s SERIAL shell settings get global device_name</c>. Returns null when unset.</summary>
+    Task<Result<string?>> GetUserDeviceNameAsync(DeviceSerial serial, CancellationToken cancellationToken = default);
+
+    /// <summary>Runs <c>adb -s SERIAL shell uname -r</c> to retrieve the Linux kernel release.</summary>
+    Task<Result<string?>> GetKernelVersionAsync(DeviceSerial serial, CancellationToken cancellationToken = default);
+
+    /// <summary>Runs <c>adb -s SERIAL shell cat /proc/uptime</c>.</summary>
+    Task<Result<TimeSpan>> GetUptimeAsync(DeviceSerial serial, CancellationToken cancellationToken = default);
+
+    /// <summary>Runs <c>adb -s SERIAL reboot [mode]</c> for documented reboot targets.</summary>
+    Task<Result> RebootAsync(DeviceSerial serial, RebootMode mode, CancellationToken cancellationToken = default);
+
+    /// <summary>Runs <c>adb mdns check</c> to verify host Wireless Debugging mDNS support.</summary>
+    Task<Result<string>> CheckMdnsAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Runs <c>adb mdns services</c> to discover advertised Android 11+ Wireless Debugging services.</summary>
+    Task<Result<IReadOnlyList<MdnsWirelessService>>> ListMdnsServicesAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Runs <c>adb pair HOST:PORT CODE</c> without storing the ephemeral pairing code.</summary>
+    Task<Result<string>> PairWirelessAsync(NetworkEndpoint endpoint, PairingCode code, CancellationToken cancellationToken = default);
+
+    /// <summary>Runs <c>adb connect HOST:PORT</c> and verifies whether ADB actually established the connection.</summary>
+    Task<Result<string>> ConnectWirelessAsync(NetworkEndpoint endpoint, CancellationToken cancellationToken = default);
+
+    /// <summary>Runs <c>adb disconnect HOST:PORT</c>.</summary>
+    Task<Result<string>> DisconnectWirelessAsync(NetworkEndpoint endpoint, CancellationToken cancellationToken = default);
+
+    /// <summary>Runs <c>adb start-server</c>.</summary>
+    Task<Result> StartServerAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Runs <c>adb kill-server</c>.</summary>
+    Task<Result> KillServerAsync(CancellationToken cancellationToken = default);
+}

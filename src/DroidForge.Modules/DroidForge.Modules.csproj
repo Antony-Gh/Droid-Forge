@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Feature module catalog: availability, roadmap phase, capabilities and safety notes for each section. -->
+  <PropertyGroup>
+    <RootNamespace>DroidForge.Modules</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\DroidForge.Core\DroidForge.Core.csproj" />
+  </ItemGroup>
+</Project>

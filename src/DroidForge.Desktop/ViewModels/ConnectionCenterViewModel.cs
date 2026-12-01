@@ -1,0 +1,366 @@
+using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using DroidForge.Application.Services;
+using DroidForge.Application.UseCases;
+using DroidForge.Core.Enums;
+using DroidForge.Core.Models;
+using DroidForge.Desktop.Navigation;
+using DroidForge.Desktop.Services;
+using DroidForge.Platform.Abstractions;
+
+namespace DroidForge.Desktop.ViewModels;
+
+public sealed partial class MdnsServiceItemViewModel(
+    MdnsWirelessService service,
+    Action<MdnsWirelessService> applyEndpoint) : ViewModelBase
+{
+    public MdnsWirelessService Service { get; } = service;
+
+    public string InstanceName => Service.InstanceName;
+
+    public string Endpoint => Service.Endpoint;
+
+    public string KindLabel => Service.Kind switch
+    {
+        WirelessServiceKind.TlsPairing => "Pairing Service",
+        WirelessServiceKind.TlsConnect => "Connect Service",
+        _ => Service.ServiceType,
+    };
+
+    [RelayCommand]
+    private void UseEndpoint() => applyEndpoint(Service);
+}
+
+public sealed partial class ConnectionCenterViewModel : ViewModelBase, IDisposable
+{
+    private readonly IDeviceRegistry _deviceRegistry;
+    private readonly IDeviceMaintenanceService _maintenanceService;
+    private readonly IDiagnosticsService _diagnosticsService;
+    private readonly IPlatformService _platformService;
+    private readonly IWorkspaceContext _workspace;
+    private readonly IUiDispatcher _dispatcher;
+
+    [ObservableProperty]
+    private string _hostOsSummary = string.Empty;
+
+    [ObservableProperty]
+    private string _adbStatus = string.Empty;
+
+    [ObservableProperty]
+    private string _adbVersion = string.Empty;
+
+    [ObservableProperty]
+    private string _adbPath = string.Empty;
+
+    [ObservableProperty]
+    private string _adbSource = string.Empty;
+
+    [ObservableProperty]
+    private bool _isAdbAvailable;
+
+    [ObservableProperty]
+    private string _fastbootStatus = string.Empty;
+
+    [ObservableProperty]
+    private string _fastbootVersion = string.Empty;
+
+    [ObservableProperty]
+    private string _fastbootPath = string.Empty;
+
+    [ObservableProperty]
+    private string _fastbootSource = string.Empty;
+
+    [ObservableProperty]
+    private bool _isFastbootAvailable;
+
+    [ObservableProperty]
+    private string _usbMonitorSummary = string.Empty;
+
+    [ObservableProperty]
+    private string _mdnsSummary = "Checking...";
+
+    [ObservableProperty]
+    private string _pairingEndpointInput = string.Empty;
+
+    [ObservableProperty]
+    private string _pairingCodeInput = string.Empty;
+
+    [ObservableProperty]
+    private string _connectEndpointInput = string.Empty;
+
+    [ObservableProperty]
+    private bool _isWirelessBusy;
+
+    [ObservableProperty]
+    private bool _hasMdnsServices;
+
+    [ObservableProperty]
+    private bool _hasActiveWirelessDevices;
+
+    [ObservableProperty]
+    private bool _isAdvancedMode;
+
+    public ConnectionCenterViewModel(
+        IDeviceRegistry deviceRegistry,
+        IDeviceMaintenanceService maintenanceService,
+        IDiagnosticsService diagnosticsService,
+        IPlatformService platformService,
+        IWorkspaceContext workspace,
+        IUiDispatcher dispatcher)
+    {
+        _deviceRegistry = deviceRegistry ?? throw new ArgumentNullException(nameof(deviceRegistry));
+        _maintenanceService = maintenanceService ?? throw new ArgumentNullException(nameof(maintenanceService));
+        _diagnosticsService = diagnosticsService ?? throw new ArgumentNullException(nameof(diagnosticsService));
+        _platformService = platformService ?? throw new ArgumentNullException(nameof(platformService));
+        _workspace = workspace ?? throw new ArgumentNullException(nameof(workspace));
+        _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
+
+        HostOsSummary = $"{_platformService.OperatingSystem} — {_platformService.OperatingSystemDescription}";
+        TroubleshootingHints = _platformService.GetConnectionTroubleshootingHints();
+        PlatformLimitations = _platformService.GetKnownLimitations();
+
+        _deviceRegistry.StateChanged += OnExternalChanged;
+        _workspace.ModeChanged += OnExternalChanged;
+        _workspace.PrivacyChanged += OnExternalChanged;
+
+        Synchronize();
+    }
+
+    public IReadOnlyList<string> TroubleshootingHints { get; }
+
+    public IReadOnlyList<string> PlatformLimitations { get; }
+
+    public ObservableCollection<DeviceDiagnostic> Diagnostics { get; } = [];
+
+    public ObservableCollection<MdnsServiceItemViewModel> DiscoveredServices { get; } = [];
+
+    public ObservableCollection<DeviceCardViewModel> ActiveWirelessDevices { get; } = [];
+
+    public ObservableCollection<string> SearchedLocations { get; } = [];
+
+    [RelayCommand]
+    private async Task RedetectToolsAsync()
+    {
+        var (_, outcome) = await _maintenanceService.RedetectToolsAsync().ConfigureAwait(true);
+        if (outcome.IsSuccess)
+        {
+            _workspace.Notify("Platform tools re-evaluated.", NotificationTone.Success);
+        }
+        else
+        {
+            _workspace.Notify(outcome.Error.Message, NotificationTone.Error);
+        }
+    }
+
+    [RelayCommand]
+    private async Task StartAdbServerAsync()
+    {
+        var (_, outcome) = await _maintenanceService.StartAdbServerAsync().ConfigureAwait(true);
+        if (outcome.IsSuccess)
+        {
+            _workspace.Notify("ADB server is running.", NotificationTone.Success);
+        }
+        else
+        {
+            _workspace.Notify(outcome.Error.Message, NotificationTone.Error);
+        }
+    }
+
+    [RelayCommand]
+    private async Task RestartAdbServerAsync()
+    {
+        var (_, outcome) = await _maintenanceService.RestartAdbServerAsync().ConfigureAwait(true);
+        if (outcome.IsSuccess)
+        {
+            _workspace.Notify("ADB server restarted and devices refreshed.", NotificationTone.Success);
+        }
+        else if (outcome.Error.Code != ErrorCode.ConfirmationDeclined)
+        {
+            _workspace.Notify(outcome.Error.Message, NotificationTone.Error);
+        }
+    }
+
+    [RelayCommand]
+    private async Task DiscoverWirelessAsync()
+    {
+        IsWirelessBusy = true;
+        try
+        {
+            var (_, outcome) = await _maintenanceService.DiscoverWirelessServicesAsync().ConfigureAwait(true);
+            if (outcome.IsSuccess)
+            {
+                _workspace.Notify($"Discovered {outcome.Value.Count} mDNS Wireless Debugging service(s).", NotificationTone.Info);
+            }
+            else
+            {
+                _workspace.Notify(outcome.Error.Message, NotificationTone.Warning);
+            }
+        }
+        finally
+        {
+            IsWirelessBusy = false;
+        }
+    }
+
+    [RelayCommand]
+    private async Task PairWirelessAsync()
+    {
+        var endpoint = PairingEndpointInput;
+        var code = PairingCodeInput;
+        // Clear ephemeral pairing code from UI state immediately so secrets never linger.
+        PairingCodeInput = string.Empty;
+
+        IsWirelessBusy = true;
+        try
+        {
+            var (_, outcome) = await _maintenanceService.PairWirelessDeviceAsync(endpoint, code).ConfigureAwait(true);
+            if (outcome.IsSuccess)
+            {
+                _workspace.Notify(outcome.Value, NotificationTone.Success);
+            }
+            else
+            {
+                _workspace.Notify(outcome.Error.Message, NotificationTone.Error);
+            }
+        }
+        finally
+        {
+            IsWirelessBusy = false;
+        }
+    }
+
+    [RelayCommand]
+    private async Task ConnectWirelessAsync()
+    {
+        IsWirelessBusy = true;
+        try
+        {
+            var (_, outcome) = await _maintenanceService.ConnectWirelessDeviceAsync(ConnectEndpointInput).ConfigureAwait(true);
+            if (outcome.IsSuccess)
+            {
+                _workspace.Notify(outcome.Value, NotificationTone.Success);
+            }
+            else
+            {
+                _workspace.Notify(outcome.Error.Message, NotificationTone.Error);
+            }
+        }
+        finally
+        {
+            IsWirelessBusy = false;
+        }
+    }
+
+    [RelayCommand]
+    private Task DisconnectTypedEndpointAsync() => DisconnectEndpointCoreAsync(ConnectEndpointInput);
+
+    [RelayCommand]
+    private void OpenSettings() => _workspace.NavigateTo(Modules.NavigationSectionId.Settings);
+
+    public void Dispose()
+    {
+        _deviceRegistry.StateChanged -= OnExternalChanged;
+        _workspace.ModeChanged -= OnExternalChanged;
+        _workspace.PrivacyChanged -= OnExternalChanged;
+    }
+
+    private async Task DisconnectEndpointCoreAsync(string endpoint)
+    {
+        IsWirelessBusy = true;
+        try
+        {
+            var (_, outcome) = await _maintenanceService.DisconnectWirelessDeviceAsync(endpoint).ConfigureAwait(true);
+            if (outcome.IsSuccess)
+            {
+                _workspace.Notify(outcome.Value, NotificationTone.Info);
+            }
+            else
+            {
+                _workspace.Notify(outcome.Error.Message, NotificationTone.Error);
+            }
+        }
+        finally
+        {
+            IsWirelessBusy = false;
+        }
+    }
+
+    private void ApplyDiscoveredService(MdnsWirelessService service)
+    {
+        if (service.Kind == WirelessServiceKind.TlsPairing)
+        {
+            PairingEndpointInput = service.Endpoint;
+        }
+        else
+        {
+            ConnectEndpointInput = service.Endpoint;
+        }
+    }
+
+    private void OnExternalChanged(object? sender, EventArgs e) => _dispatcher.Post(Synchronize);
+
+    private void Synchronize()
+    {
+        var state = _deviceRegistry.ConnectionState;
+        var mask = _workspace.MaskSerialNumbers;
+        IsAdvancedMode = _workspace.IsAdvancedMode;
+
+        IsAdbAvailable = state.AdbTool.IsAvailable;
+        AdbStatus = state.AdbTool.Status.ToString();
+        AdbVersion = state.AdbTool.Version is { } av
+            ? state.AdbTool.ProtocolVersion is { } pv ? $"{av} (protocol {pv})" : av
+            : "Unavailable";
+        AdbPath = state.AdbTool.Path ?? "Not resolved";
+        AdbSource = state.AdbTool.Source.ToString();
+
+        IsFastbootAvailable = state.FastbootTool.IsAvailable;
+        FastbootStatus = state.FastbootTool.Status.ToString();
+        FastbootVersion = state.FastbootTool.Version ?? "Unavailable";
+        FastbootPath = state.FastbootTool.Path ?? "Not resolved";
+        FastbootSource = state.FastbootTool.Source.ToString();
+
+        UsbMonitorSummary = state.UsbMonitorDescription;
+        MdnsSummary = state.IsMdnsSupported switch
+        {
+            true => $"Ready ({state.MdnsVersion ?? "adb discovery"})",
+            false => "Unavailable on host ADB",
+            null => "Not checked yet",
+        };
+
+        DiscoveredServices.Clear();
+        foreach (var svc in _deviceRegistry.DiscoveredWirelessServices)
+        {
+            DiscoveredServices.Add(new MdnsServiceItemViewModel(svc, ApplyDiscoveredService));
+        }
+
+        HasMdnsServices = DiscoveredServices.Count > 0;
+
+        ActiveWirelessDevices.Clear();
+        foreach (var dev in _deviceRegistry.Devices.Where(d => d.ConnectionType is ConnectionType.WirelessTcp or ConnectionType.WirelessTls))
+        {
+            var isSel = _deviceRegistry.SelectedDevice is { } sel && string.Equals(sel.Serial, dev.Serial, StringComparison.Ordinal);
+            ActiveWirelessDevices.Add(new DeviceCardViewModel(
+                dev,
+                isSel,
+                mask,
+                IsAdvancedMode,
+                _deviceRegistry.SelectDevice,
+                DisconnectEndpointCoreAsync));
+        }
+
+        HasActiveWirelessDevices = ActiveWirelessDevices.Count > 0;
+
+        Diagnostics.Clear();
+        foreach (var diag in _diagnosticsService.Evaluate(state, _deviceRegistry.Devices, mask))
+        {
+            Diagnostics.Add(diag);
+        }
+
+        SearchedLocations.Clear();
+        foreach (var loc in state.AdbTool.SearchedLocations)
+        {
+            SearchedLocations.Add(loc);
+        }
+    }
+}
