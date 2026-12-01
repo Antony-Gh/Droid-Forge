@@ -119,5 +119,33 @@ Sentinel file staged inside the disposable directory prior to disconnect tests: 
 
 | Configuration | Build | Tests Passed | Failed / Skipped |
 | :--- | :--- | :--- | :--- |
-| **Debug** | `0` warnings, `0` errors | `191 / 191` (`Core 81`, `Platform 2`, `Application 16`, `Infrastructure 34`, `Integration 21`, `Desktop 37`) | `0` / `0` |
-| **Release** | `0` warnings, `0` errors | `191 / 191` (`Core 81`, `Platform 2`, `Application 16`, `Infrastructure 34`, `Integration 21`, `Desktop 37`) | `0` / `0` |
+| **Debug** | `0` warnings, `0` errors | `197 / 197` (`Core 81`, `Platform 2`, `Application 16`, `Infrastructure 34`, `Integration 21`, `Desktop 43`) | `0` / `0` |
+| **Release** | `0` warnings, `0` errors | `197 / 197` (`Core 81`, `Platform 2`, `Application 16`, `Infrastructure 34`, `Integration 21`, `Desktop 43`) | `0` / `0` |
+
+---
+
+## 5. Post-Review Discovery Audit: Empty FUSE vs Empty POSIX vs Inaccessible & Indeterminate Guard
+
+To eliminate any risk that zero `DNT2` packets could misclassify a legitimate empty FUSE directory as `Restricted` — or allow an indeterminate state to authorize mutations — we executed a dedicated physical matrix on the S20 FE (`SM-G780F`, Android 13 / SDK 33, `TransportId=7`) and audited `FileManagerService`:
+
+### 5.1 Physical S20 FE 3+ Case Matrix
+
+| Case | Path on S20 FE | Real Mount FS | Raw `LIS2` (`entries` / `sawAnyRaw`) | `FileManagerService` Classification |
+| :--- | :--- | :---: | :---: | :--- |
+| **Case 1:** Readable non-empty FUSE | `/storage/emulated/0` | `fuse` | `entries=14`, `sawAnyRaw=True` | `Access=Accessible`, `CanBrowse=True`, mutations enabled |
+| **Case 2:** Readable genuinely **EMPTY** FUSE | `/storage/emulated/0/DroidForge_Gate33_AuditEmpty_...` | `fuse` | `entries=0`, `sawAnyRaw=False` | **`Access=Accessible`**, `Entries=0`, `CanBrowse=True`, mutations enabled |
+| **Case 2b:** Readable genuinely **EMPTY** POSIX (`f2fs`) | `/data/local/tmp/droidforge_audit_empty_...` | `f2fs` | `entries=0`, **`sawAnyRaw=True`** (emitted `.` & `..`) | **`Access=Accessible`**, `Entries=0`, `CanBrowse=True`, mutations enabled |
+| **Case 2c:** Readable non-empty POSIX (`f2fs`) | `/data/local/tmp` | `f2fs` | `entries=8`, `sawAnyRaw=True` | `Access=Accessible`, `Entries=8` |
+| **Case 3a:** Inaccessible App Sandbox (`f2fs`) | `/data/data` | `f2fs` | `entries=0`, **`sawAnyRaw=False`** | **`Access=Restricted`**, `CanBrowse=False`, all mutations disabled |
+| **Case 3b:** Inaccessible SELinux dir (`f2fs`) | `/data/system` | `f2fs` | `entries=0`, **`sawAnyRaw=False`** | **`Access=Restricted`**, `CanBrowse=False`, all mutations disabled |
+| **Case 3c:** Scoped-storage `sdcardfs` | `/storage/emulated/0/Android/data` | `sdcardfs` | `entries=227`, `sawAnyRaw=True` | `Access=Accessible`, `IsScoped=True`, honest restriction notice |
+
+Cleanup verified immediately after audit: both temporary empty directories deleted (`delFuse=True`, `delPosix=True`), `/storage/emulated/0` count unchanged (`RootBefore=13`, `RootAfter=13`).
+
+### 5.2 Signal Basis & Indeterminate-Access Hardening
+1. **Signal basis (combined mount metadata + wire protocol, NOT zero entries alone):**
+   - On known POSIX non-FUSE mounts (`f2fs`, `ext4`, `sdcardfs`, `tmpfs`, etc.), `readdir()` always emits `.` and `..` on a successful `opendir()` (proven by Case 2b: `entries=0, sawAnyRaw=True`), so `entries=0 && sawAnyRaw=False` establishes silent `adbd` `EACCES`/SELinux denial (`PathAccessState.Restricted`).
+   - On non-scoped FUSE shared storage (`/storage/emulated/0`), FUSE omits `.` and `..` (proven by Case 2: `entries=0, sawAnyRaw=False`), so genuinely empty folders remain `PathAccessState.Accessible`.
+   - When mount metadata is missing (`mount is null`) OR a FUSE-backed scoped-storage directory returns zero entries with `sawAnyRaw=False`, empty vs denied **cannot** be distinguished from `LIS2` alone — `FileManagerService.ClassifyZeroEntryListing` now classifies these honestly as **`PathAccessState.Unverified` (indeterminate)** rather than claiming `Restricted`, with all mutation capabilities `false`.
+2. **Indeterminate never authorizes mutations:** Hardened `FileManagerService.ValidatePathWritableAsync` so both unknown-mount non-shared paths (`mount is null`) and `ZeroEntryClassification.Indeterminate` directories are explicitly rejected with `ErrorCode.PermissionDenied` before any mutation executes (covered by regression tests in `FileManagerServiceTests`).
+3. **Upload Retry Integrity Honesty Clarification:** In production, `TransferQueueService` intentionally records `TransferIntegrityStatus.HashCalculated` (never falsely `HashVerified`) on uploads because ADB Sync provides no remote checksum command; `TransferQueueService` verifies host SHA-256 calculation, device `OKAY`, and remote `Stat` regular-file size match, while the Gate 3.3 physical validation harness additionally verified byte-for-byte remote integrity externally via `adb shell sha256sum`.

@@ -226,6 +226,41 @@ public sealed class FileManagerServiceTests
         Assert.False(delSandboxChildDeny.IsSuccess);
         Assert.Equal(ErrorCode.PermissionDenied, delSandboxChildDeny.Error.Code);
 
+        // 5. FUSE-backed scoped-storage directory with zero packets is classified honestly as Indeterminate (Unverified)
+        //    rather than claiming Restricted OR authorizing mutations!
+        sync.Entries["/storage/emulated/0/Android/data/com.example.empty"] = new()
+        {
+            Name = "com.example.empty",
+            FullPath = "/storage/emulated/0/Android/data/com.example.empty",
+            Mode = AdbSyncEntry.DirectoryMode | 0x1F8u,
+            Errno = 0,
+            IsProtocolV2 = true,
+        };
+        sync.RawPacketOverrides["/storage/emulated/0/Android/data/com.example.empty"] = false;
+
+        var scopedFuseEmpty = await service.ListDirectoryAsync("DEV001", RemotePath.Create("/storage/emulated/0/Android/data/com.example.empty"));
+        Assert.True(scopedFuseEmpty.IsSuccess);
+        Assert.Equal(PathAccessState.Unverified, scopedFuseEmpty.Value.Capability.AccessState);
+        Assert.False(scopedFuseEmpty.Value.Capability.CanUpload);
+        Assert.False(scopedFuseEmpty.Value.Capability.CanCreateDirectory);
+        Assert.False(scopedFuseEmpty.Value.Capability.CanDelete);
+
+        var (_, mkIndeterminateDeny) = await service.CreateDirectoryAsync("DEV001", RemotePath.Create("/storage/emulated/0/Android/data/com.example.empty"), "probe");
+        Assert.False(mkIndeterminateDeny.IsSuccess);
+        Assert.Equal(ErrorCode.PermissionDenied, mkIndeterminateDeny.Error.Code);
+
+        // 6. Unknown mount (when /proc/mounts fails) on non-shared path is Indeterminate (Unverified) and blocks mutations!
+        mutation.FailGetMounts = true;
+        var unknownMountListing = await service.ListDirectoryAsync("DEV001", RemotePath.Create("/data/local/tmp/empty"));
+        Assert.True(unknownMountListing.IsSuccess);
+        Assert.Equal(PathAccessState.Unverified, unknownMountListing.Value.Capability.AccessState);
+        Assert.False(unknownMountListing.Value.Capability.CanCreateDirectory);
+        Assert.False(unknownMountListing.Value.Capability.CanDelete);
+
+        var (_, mkUnknownMountDeny) = await service.CreateDirectoryAsync("DEV001", RemotePath.Create("/data/local/tmp/empty"), "probe");
+        Assert.False(mkUnknownMountDeny.IsSuccess);
+        Assert.Equal(ErrorCode.PermissionDenied, mkUnknownMountDeny.Error.Code);
+
         Assert.Empty(mutation.DeletedDirectories);
         Assert.Empty(mutation.DeletedFiles);
     }
@@ -365,12 +400,18 @@ public sealed class FileManagerServiceTests
     private sealed class FakeMutationClient(FakeSyncClient sync) : IAdbFileMutationClient
     {
         public bool SimulateSilentNoClobberSkip { get; set; }
+        public bool FailGetMounts { get; set; }
         public List<StorageMountInfo> ExtraMounts { get; } = [];
         public List<string> DeletedFiles { get; } = [];
         public List<string> DeletedDirectories { get; } = [];
 
         public Task<Result<IReadOnlyList<StorageMountInfo>>> GetMountsAsync(DeviceSerial serial, CancellationToken cancellationToken = default)
         {
+            if (FailGetMounts)
+            {
+                return Task.FromResult(Result<IReadOnlyList<StorageMountInfo>>.Failure(ErrorCode.CommandFailed, "/proc/mounts unavailable"));
+            }
+
             var mounts = new List<StorageMountInfo>
             {
                 new() { Device = "/dev/block/dm-0", MountPoint = "/", FilesystemType = "ext4", Options = new HashSet<string>(["ro"]) },

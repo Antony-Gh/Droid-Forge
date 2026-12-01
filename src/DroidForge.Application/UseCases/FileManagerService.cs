@@ -236,12 +236,21 @@ public sealed class FileManagerService(
                 "Protected by Android app sandboxing; inaccessible over standard ADB without root or debuggable 'run-as'."));
         }
 
-        if (IsSilentAdbdAccessDenial(mount, isScoped, listing))
+        var zeroEntryClass = ClassifyZeroEntryListing(mount, isScoped, listing);
+        if (zeroEntryClass == ZeroEntryClassification.SilentAccessDenied)
         {
             var reason = isScoped
-                ? "Android scoped storage denied access to this directory (adbd returned no directory entries)."
-                : "Android denied access to this directory (adbd returned no directory entries; protected by Android permissions or SELinux).";
+                ? "Android scoped storage denied access to this directory (adbd returned zero directory entries on a POSIX mount)."
+                : "Android denied access to this directory (adbd returned zero directory entries on a POSIX mount; protected by Android permissions or SELinux).";
             return Result<DirectoryListingResult>.Success(BuildRestrictedListing(path, mount, isScoped, reason));
+        }
+
+        if (zeroEntryClass == ZeroEntryClassification.Indeterminate)
+        {
+            var reason = mount is null
+                ? "Directory access is indeterminate (mount metadata unavailable and adbd returned zero entries). Modifications are disabled."
+                : "Scoped-storage FUSE directory returned zero entries; empty vs access-restricted cannot be distinguished from ADB Sync alone. Modifications are disabled.";
+            return Result<DirectoryListingResult>.Success(BuildIndeterminateListing(path, mount, isScoped, reason, statRes.Value.IsProtocolV2));
         }
 
         var isReadOnly = mount?.IsReadOnly == true || IsSystemReadOnlyHierarchy(path);
@@ -703,7 +712,15 @@ public sealed class FileManagerService(
             }
         }
 
-        if (!IsKnownSharedStoragePath(directoryPath))
+        if (mount is null && !IsKnownSharedStoragePath(directoryPath))
+        {
+            return Result.Failure(
+                ErrorCode.PermissionDenied,
+                $"Mount metadata for '{directoryPath.Value}' could not be verified (indeterminate access); modifications are blocked.");
+        }
+
+        var isScoped = IsScopedStoragePath(directoryPath);
+        if (!IsKnownSharedStoragePath(directoryPath) || isScoped)
         {
             var probe = await syncClient.ListDirectoryWithMetadataAsync(serial, directoryPath, cancellationToken).ConfigureAwait(false);
             if (!probe.IsSuccess && probe.Error.Code == ErrorCode.PermissionDenied)
@@ -711,37 +728,92 @@ public sealed class FileManagerService(
                 return Result.Failure(ErrorCode.PermissionDenied, probe.Error.Message);
             }
 
-            if (probe.IsSuccess && IsSilentAdbdAccessDenial(mount, IsScopedStoragePath(directoryPath), probe.Value))
+            if (probe.IsSuccess)
             {
-                return Result.Failure(
-                    ErrorCode.PermissionDenied,
-                    $"Directory '{directoryPath.Value}' is inaccessible over ADB (protected by Android permissions or SELinux); modifications are blocked.");
+                var zeroEntryClass = ClassifyZeroEntryListing(mount, isScoped, probe.Value);
+                if (zeroEntryClass == ZeroEntryClassification.SilentAccessDenied)
+                {
+                    return Result.Failure(
+                        ErrorCode.PermissionDenied,
+                        $"Directory '{directoryPath.Value}' is inaccessible over ADB (protected by Android permissions or SELinux); modifications are blocked.");
+                }
+
+                if (zeroEntryClass == ZeroEntryClassification.Indeterminate)
+                {
+                    return Result.Failure(
+                        ErrorCode.PermissionDenied,
+                        $"Access to directory '{directoryPath.Value}' is indeterminate (empty vs restricted could not be distinguished); modifications are blocked.");
+                }
             }
         }
 
         return Result.Success();
     }
 
+    private enum ZeroEntryClassification
+    {
+        Normal = 0,
+        SilentAccessDenied,
+        Indeterminate,
+    }
+
     /// <summary>
-    /// Detects AOSP <c>adbd</c>'s silent <c>EACCES</c>/SELinux behavior where <c>LIS2</c>/<c>LIST</c> emits zero
-    /// raw <c>DNT2</c>/<c>DENT</c> packets (not even <c>.</c> or <c>..</c>) followed immediately by <c>DONE</c>.
-    /// Only Android FUSE shared-storage mounts legitimately omit <c>.</c> and <c>..</c> on genuinely empty user folders.
+    /// Classifies an ADB Sync directory listing that returned zero entries and zero raw <c>DENT</c>/<c>DNT2</c>
+    /// packets (not even <c>.</c> or <c>..</c>) using real <c>/proc/mounts</c> filesystem metadata:
+    /// - Known POSIX non-FUSE mounts (<c>f2fs</c>, <c>ext4</c>, <c>sdcardfs</c>, <c>tmpfs</c>, etc.):
+    ///   readable empty directories always emit <c>.</c> and <c>..</c>, so zero raw packets establishes silent <c>adbd</c> <c>EACCES</c>/SELinux denial.
+    /// - Missing mount metadata or FUSE-backed scoped-storage paths:
+    ///   FUSE omits <c>.</c> and <c>..</c>, so empty vs denied cannot be proven from <c>LIS2</c> alone; classified honestly as <see cref="ZeroEntryClassification.Indeterminate"/> (<c>Unverified</c>, mutations blocked).
+    /// - Non-scoped FUSE shared storage (<c>/storage/emulated/0</c>): genuinely empty accessible user directory.
     /// </summary>
-    private static bool IsSilentAdbdAccessDenial(
+    private static ZeroEntryClassification ClassifyZeroEntryListing(
         StorageMountInfo? mount,
         bool isScoped,
         AdbSyncDirectoryListing listing)
     {
         if (listing.Entries.Count > 0 || listing.SawAnyRawEntry != false)
         {
-            return false;
+            return ZeroEntryClassification.Normal;
         }
 
-        var isFuseMount = mount is not null
-            && string.Equals(mount.FilesystemType, "fuse", StringComparison.OrdinalIgnoreCase);
+        if (mount is null)
+        {
+            return ZeroEntryClassification.Indeterminate;
+        }
 
-        return !isFuseMount || isScoped;
+        var isFuseMount = string.Equals(mount.FilesystemType, "fuse", StringComparison.OrdinalIgnoreCase);
+        if (isFuseMount)
+        {
+            return isScoped ? ZeroEntryClassification.Indeterminate : ZeroEntryClassification.Normal;
+        }
+
+        return ZeroEntryClassification.SilentAccessDenied;
     }
+
+    private static DirectoryListingResult BuildIndeterminateListing(
+        RemotePath path,
+        StorageMountInfo? mount,
+        bool isScoped,
+        string reason,
+        bool usedProtocolV2) => new()
+        {
+            Path = path,
+            Entries = [],
+            Capability = new DirectoryCapabilityInfo
+            {
+                Path = path,
+                AccessState = PathAccessState.Unverified,
+                CanBrowse = true,
+                CanCreateDirectory = false,
+                CanUpload = false,
+                CanRename = false,
+                CanDelete = false,
+                IsScopedStoragePath = isScoped,
+                MountInfo = mount,
+                RestrictionNotice = reason,
+            },
+            UsedProtocolV2 = usedProtocolV2,
+        };
 
     private static DirectoryListingResult BuildRestrictedListing(
         RemotePath path,
