@@ -6,15 +6,17 @@ DroidLab is an original, modular, security-focused desktop workstation built wit
 
 ---
 
-## Phase 1 Highlights (v0.1.0)
+## Phase 1 & Phase 1.5 Highlights (v0.1.0)
 
 - **Unified Dual-Mode Workstation**:
   - **Normal Mode** (default): Clean dark interface (`#0B1018` / `#111A27`), clear status badges, multi-device cards, guided empty/unauthorized/offline states, and confirmation-gated quick actions.
-  - **Advanced Mode**: Instant header switch exposing resolved tool binaries, ADB protocol version, transport metadata, searchable `getprop` system property inspector, technical error details, and a live structured log stream—without losing the selected device or current view.
-- **Real ADB Discovery & Multi-Device Engine**:
+  - **Advanced Mode**: Instant header switch exposing resolved tool binaries, ADB protocol version, USB hot-plug monitor status, searchable `getprop` & `fastboot getvar` inspector, technical error details, and a live structured log stream—without losing the selected device or current view.
+- **Unified ADB, Fastboot & Wireless Connection Engine**:
   - Discovers and validates `adb` and `fastboot` across user-configured overrides, bundled `tools/`, `ANDROID_HOME`/`ANDROID_SDK_ROOT`, `PATH`, and standard OS SDK locations.
-  - Enumerates zero, one, or multiple devices (`adb devices -l`), accurately classifying `Online`, `Unauthorized`, `Authorizing`, `Offline`, `Recovery`, `Sideload`, `Bootloader`, and Linux `NoPermissions` states.
-  - Queries hardware identity, Android release, SDK level, security patch, build fingerprint, battery telemetry (`dumpsys battery`), `/data` storage usage (`df -k /data`), user device name, and kernel uptime—representing unavailable fields honestly as `"Unavailable"`.
+  - Enumerates both **ADB** (`adb devices -l`) and **Fastboot** (`fastboot devices -l`) transports, classifying `System`, `Recovery`, `Sideload`, `Rescue`, `Bootloader`, and userspace `Fastbootd` modes alongside `Online`, `Unauthorized`, `Offline`, and `NoPermissions` states.
+  - **Native USB Hot-Plug Monitoring**: Win32 `WM_DEVICECHANGE` (`HWND_MESSAGE`) listener on Windows and `/dev/bus/usb` `inotify` watcher on Linux trigger debounced (400ms) device scans without relying solely on fixed polling.
+  - **Android 11+ Wireless Debugging**: mDNS LAN service discovery (`adb mdns services`), one-time pairing-code workflow (`adb pair` with ephemeral redacted secrets never stored on disk), and verified `adb connect` / `adb disconnect`.
+  - Queries hardware identity, Android release, SDK level, security patch, bootloader lock/verified-boot state, active A/B slot, baseband, kernel release, battery (`dumpsys battery`), `/data` + `/storage/emulated` storage, and read-only Fastboot `getvar` metadata—representing unavailable fields honestly as `"Unavailable"`.
 - **Strict Command & Device Safety**:
   - Executes external binaries strictly via `System.Diagnostics.Process` + `ProcessStartInfo.ArgumentList` (`SafeProcessRunner`), blocking shell intermediaries (`cmd.exe`, `powershell`, `sh`, `bash`), relative paths, and NUL-byte arguments.
   - Every device-targeted command binds explicitly via `-s <serial>` using validated `DeviceSerial` identifiers.

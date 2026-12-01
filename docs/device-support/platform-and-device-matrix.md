@@ -1,18 +1,20 @@
-# OS Support, Driver Requirements & Known Limitations
+# OS Support, Verification Matrix & Known Limitations
 
 ## Host Operating System Matrix
 
-| Capability | Windows 10 / 11 | macOS | Linux |
+| Capability | Windows 10 / 11 | Linux | macOS |
 | :--- | :--- | :--- | :--- |
-| Avalonia UI & Dark Workstation | Supported (Verified on Windows 11 24H2) | Supported via shared code (Not hardware-tested in Phase 1) | Supported via shared code (Not hardware-tested in Phase 1) |
-| ADB Discovery & Enumeration | Supported (`.exe`, SDK, WinGet, PATH) | Supported (`~/Library/Android/sdk`, Homebrew, PATH) | Supported (`~/Android/Sdk`, `/usr/lib/android-sdk`, PATH) |
-| USB Driver / Permissions | Requires OEM USB Driver or Google USB Driver | Native USB access (approve accessory prompt on Apple Silicon) | Requires `udev` rules (`android-udev-rules`) / `plugdev` |
-| `usb:` Port Path in `adb devices -l` | Omitted by Google's Windows `adb.exe` (transport marked `USB (inferred)` in Advanced Mode) | Reported explicitly (`usb:...`) | Reported explicitly (`usb:...`) |
+| Avalonia UI & Dark Workstation | Implemented & Live-Verified (Win 11 `10.0.26100`) | Implemented (CI workflow; not physically run in session) | Implemented (CI workflow; not physically run in session) |
+| ADB & Fastboot Discovery / Enumeration | Implemented & Live-Verified (`37.0.0` / `34.0.5`) | Implemented & Unit-Tested (`IPlatformEnvironment`) | Implemented & Unit-Tested (`IPlatformEnvironment`) |
+| Native USB Hot-Plug Monitoring | Implemented & Live-Verified (`Win32 WM_DEVICECHANGE` + `HWND_MESSAGE`) | Implemented & Temp-Dir Tested (`/dev/bus/usb` `inotify` via `FileSystemWatcher`) | Planned (`PollingFallbackUsbMonitor` active; native `IOKit` planned) |
+| Wireless ADB (`pair`, `connect`, `mdns`) | Implemented; `mdns check`/`services` verified against real `adb.exe` | Implemented (shared managed code) | Implemented (shared managed code) |
 
-## Known Limitations in v0.1.0 (Phase 1)
+## Feature Verification Status (Implemented vs. Tested vs. Planned)
 
-1. **Polling-Based Device Discovery**: Phase 1 uses non-aggressive periodic `adb devices -l` polling (default 5s, configurable 2–300s, paused automatically if ADB is missing). Native OS USB hot-plug notifications (`WM_DEVICECHANGE` / WMI, `IOKit`, `libudev`) are scheduled for Phase 1.5.
-2. **Fastboot Enumeration Deferred to Phase 1.5**: Phase 1 detects and validates the `fastboot` binary and version; bootloader transport enumeration and read-only `fastboot getvar` queries arrive in Phase 1.5.
-3. **Android Scoped Storage & Privacy**: Modern Android restricts unprivileged ADB access to `/data/data` and certain hardware serial properties (`ro.serialno` often returns empty on Android 10+ unless privileged). DroidLab displays unavailable properties honestly as `"Unavailable"`.
-4. **No Flashing or Unlocking in Phase 1**: Partition writes, firmware flashing, and bootloader unlocking are intentionally unimplemented in v0.1.0 per Phase 1 safety rules.
-5. **Cross-Platform Verification**: Phase 1 compilation, automated tests, and live desktop startup were executed and verified on Windows (`Microsoft Windows NT 10.0.26100.0`). macOS and Linux builds are configured in GitHub Actions CI workflows and share 100% of managed code, but were not executed on physical macOS/Linux hosts during this session.
+1. **Implemented & Live-Verified on Windows 11 Host**:
+   - Avalonia dark workstation startup, 12-section navigation, Normal/Advanced Mode switching, modal confirmation service, SQLite v1 migration, Serilog file logging, Win32 `WM_DEVICECHANGE` native USB listener registration/teardown, and real `adb.exe` (`37.0.0`) / `fastboot.exe` (`37.0.0`) discovery, `devices -l`, `mdns check`, and `mdns services` execution.
+2. **Implemented & Automated-Test Verified (Pending Physical Android Handset Validation)**:
+   - Multi-device ADB + Fastboot hydration, `getprop` / `fastboot getvar` variable fallback, Battery/Storage/Kernel telemetry, Wireless `adb pair` / `adb connect` / `adb disconnect` end-to-end device attachment, and confirmation-gated `adb`/`fastboot` device reboots. No physical Android phone was plugged into the development workstation during this session, so handset-specific OEM quirks still require validation with real phones across USB, Fastboot, Recovery, and Wireless Debugging modes.
+3. **Planned (Not Yet Implemented)**:
+   - macOS native `IOKit` USB hot-plug notifications (currently uses periodic polling fallback).
+   - Phase 2 File Manager & Application Manager, Phase 3 Backup & Restore, Phase 4 Repair Center, Phase 5 Firmware Center, Phase 6 Recovery & Unlock Centers, and Phase 7 signed OS installers.

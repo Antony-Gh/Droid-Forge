@@ -1,34 +1,29 @@
-# Packaging Architecture & Phase 1.5 / Phase 2 Implementation Plan
+# Packaging Architecture & Phase 2 Implementation Plan
 
 ## Platform Packaging & Code-Signing Requirements (Phase 7 Preparation)
 
 DroidLab's `DroidLab.Desktop` project is configured for framework-dependent or self-contained publishing via `dotnet publish -r <rid>`:
 
-- **Windows (`win-x64`, `win-arm64`)**:
-  - Publish single-directory or MSIX/MSI installer (`WiX Toolset v5` or MSIX Packaging).
-  - Sign `DroidLab.exe` and installer with an EV / OV Authenticode certificate (`signtool` or Azure Trusted Signing).
-  - Application manifest (`app.manifest`) enforces `requestedExecutionLevel level="asInvoker"`.
-- **macOS (`osx-arm64`, `osx-x64`)**:
-  - Bundle published output into `DroidLab.app/Contents/MacOS` with `Info.plist` and hardened runtime entitlements (`com.apple.security.cs.allow-jit` for CoreCLR).
-  - Sign with Apple `Developer ID Application`, notarize with `xcrun notarytool`, staple ticket, and package into a signed `.dmg`.
-- **Linux (`linux-x64`, `linux-arm64`)**:
-  - Package as `.AppImage` and Debian `.deb` archive declaring `libice6`, `libsm6`, `libfontconfig1`, and recommending `android-sdk-platform-tools` + `udev` rules (`android-udev-rules`).
+- **Windows (`win-x64`, `win-arm64`)**: MSIX/MSI installer (`WiX Toolset v5`), Authenticode signing (`signtool` / Azure Trusted Signing), `asInvoker` manifest.
+- **macOS (`osx-arm64`, `osx-x64`)**: `DroidLab.app` bundle with `Info.plist`, Hardened Runtime entitlements, Apple `Developer ID Application` signature, `notarytool` notarization, and `.dmg`.
+- **Linux (`linux-x64`, `linux-arm64`)**: `.AppImage` and `.deb` package recommending `android-sdk-platform-tools` and `android-udev-rules`.
 
 ---
 
-## Roadmap: Next Phases
+## Completed Milestones
 
-### Phase 1.5 — Connection Engine Expansion
-1. **Fastboot Client (`IFastbootClient`)**: Implement `fastboot devices -l`, bootloader transport classification, and read-only `fastboot -s <serial> getvar` queries (`product`, `variant`, `unlocked`, `slot-count`, `current-slot`).
-2. **USB Monitoring Abstraction (`IUsbMonitor`)**: Event-driven OS notifications behind `DroidLab.Platform` (`WMI`/`WM_DEVICECHANGE` on Windows, `IOKit` on macOS, `udev` netlink on Linux) triggering debounced `IDeviceRegistry.RefreshAsync` instead of fixed-interval polling alone.
-3. **Wireless ADB Pairing UI**: Interactive Android 11+ `adb pair <host:port>` pairing-code dialog and manual `adb connect <host:port>` / `adb disconnect` controls in Connection Center without storing pairing codes on disk.
+- **Phase 1 — Foundation & Working MVP**: Layered .NET 10 solution, Avalonia dark workstation, central `OperationEngine`, SQLite + Dapper migrations, Serilog logging, and core ADB enumeration.
+- **Phase 1.5 — Connection Engine**: Fastboot enumeration & read-only `getvar` inspection (with per-variable fallback), native Windows `WM_DEVICECHANGE` & Linux `/dev/bus/usb` USB hot-plug monitoring with debounced refresh, unified ADB/Fastboot mode classification (`System`, `Recovery`, `Sideload`, `Rescue`, `Bootloader`, `Fastbootd`), Android 11+ Wireless Debugging (`mdns`, `pair`, `connect`, `disconnect`), and expanded connection diagnostics.
 
-### Phase 2 — Device Management (File Manager & Application Manager)
+---
+
+## Next Step: Phase 2 — Device Management (File Manager & Application Manager)
+
 1. **File Manager (`DroidLab.Modules.FileManager`)**:
-   - Browse accessible shared storage (`/storage/emulated/0`) via `adb -s <serial> shell ls -la` / `stat` parser with strict path normalization.
-   - Queued upload (`adb push`) and download (`adb pull`) service backed by `System.Threading.Channels` and SQLite `transfer_jobs` table with byte progress, cancellation, and post-transfer size verification.
-   - Scoped-storage boundary enforcement (explicitly distinguishing shared storage from restricted `/data/data` and system partitions).
+   - Browse accessible shared storage (`/storage/emulated/0`) via structured `ls`/`stat` output parsing with strict path validation.
+   - Multi-item upload (`adb push`) and download (`adb pull`) transfer queue backed by `System.Threading.Channels`, `OperationEngine`, and SQLite `transfer_jobs` persistence with byte progress, cancellation, and size verification.
+   -Create folder, rename, and confirmation-gated file deletion within accessible storage while respecting Android scoped-storage boundaries.
 2. **Application Manager (`DroidLab.Modules.AppManager`)**:
-   - Package inventory (`pm list packages -f -3` / `-s` + `dumpsys package` version metadata) separating user and system apps.
-   - Single APK (`adb install`) and split APK bundle (`adb install-multiple`) installation with accurate failure-reason parsing (`INSTALL_FAILED_*`).
-   - Confirmation-gated app uninstallation and permitted base APK export (`pm path` + `adb pull`).
+   - Enumerate user-installed and system packages (`pm list packages -f` + version inspection) with search/filter controls.
+   - Install single APKs (`adb install`) and split APK bundles (`adb install-multiple`) with progress and `INSTALL_FAILED_*` error translation.
+   - Confirmation-gated application uninstallation (protecting system packages) and base APK export where permitted.
