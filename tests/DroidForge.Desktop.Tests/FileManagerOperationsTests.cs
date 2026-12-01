@@ -490,6 +490,34 @@ public sealed class FileManagerOperationsTests
         vm.TransferQueue.ToggleExpandedCommand.Execute(null);
         Assert.False(vm.TransferQueue.IsExpanded);
         Assert.Equal("▸", vm.TransferQueue.ExpandToggleGlyph);
+
+        // Storage Roots left panel starts minimized to compact icon rail (62px) and expands cleanly (248px)
+        Assert.False(vm.IsRootsPaneExpanded);
+        Assert.Equal(62, vm.RootsPaneWidth);
+        vm.ToggleRootsPaneCommand.Execute(null);
+        Assert.True(vm.IsRootsPaneExpanded);
+        Assert.Equal(248, vm.RootsPaneWidth);
+
+        // Vector icon classification assigns distinct icons per file category
+        var sampleEntries = new (string Name, uint Mode, FileVisualCategory Expected)[]
+        {
+            ("DCIM", AdbSyncEntry.DirectoryMode | 0x1EDu, FileVisualCategory.Folder),
+            ("photo.jpg", AdbSyncEntry.RegularFileMode | 0x1A4u, FileVisualCategory.Image),
+            ("clip.mp4", AdbSyncEntry.RegularFileMode | 0x1A4u, FileVisualCategory.Video),
+            ("track.mp3", AdbSyncEntry.RegularFileMode | 0x1A4u, FileVisualCategory.Audio),
+            ("app.apk", AdbSyncEntry.RegularFileMode | 0x1A4u, FileVisualCategory.Apk),
+            ("backup.zip", AdbSyncEntry.RegularFileMode | 0x1A4u, FileVisualCategory.Archive),
+            ("notes.pdf", AdbSyncEntry.RegularFileMode | 0x1A4u, FileVisualCategory.Document),
+            ("config.json", AdbSyncEntry.RegularFileMode | 0x1A4u, FileVisualCategory.Code),
+            ("sdcard", AdbSyncEntry.SymlinkMode | 0x1FFu, FileVisualCategory.Symlink),
+        };
+        foreach (var (name, mode, expected) in sampleEntries)
+        {
+            var entry = new AdbSyncEntry { Name = name, FullPath = $"/storage/emulated/0/{name}", Mode = mode, IsProtocolV2 = true };
+            var cat = FileManagerIconLibrary.ClassifyEntry(entry);
+            Assert.Equal(expected, cat);
+            Assert.False(string.IsNullOrWhiteSpace(FileManagerIconLibrary.ForCategoryData(cat)));
+        }
     }
 
     private static async Task<(

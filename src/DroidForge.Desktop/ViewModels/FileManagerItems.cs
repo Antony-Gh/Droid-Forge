@@ -4,6 +4,7 @@ using DroidForge.Core.Enums;
 using DroidForge.Core.Models;
 using DroidForge.Core.ValueObjects;
 using DroidForge.Desktop.Converters;
+using DroidForge.Desktop.Services;
 
 namespace DroidForge.Desktop.ViewModels;
 
@@ -34,9 +35,18 @@ public sealed partial class StorageRootItemViewModel : ViewModelBase
         SpaceSummary = entry.Space is { TotalBytes: > 0 } space
             ? $"{DisplayFormatters.FormatBytes(space.AvailableBytes)} free of {DisplayFormatters.FormatBytes(space.TotalBytes)}"
             : string.Empty;
+
+        RootIconData = FileManagerIconLibrary.ForStorageRootData(entry.Kind);
+        CompactToolTip = string.IsNullOrWhiteSpace(SpaceSummary)
+            ? $"{entry.DisplayName}\n{entry.Path.Value} ({AccessBadgeText})"
+            : $"{entry.DisplayName}\n{entry.Path.Value} ({AccessBadgeText})\n{SpaceSummary}";
     }
 
     public StorageRootEntry Entry { get; }
+
+    public string RootIconData { get; }
+
+    public string CompactToolTip { get; }
 
     public string DisplayName => Entry.DisplayName;
 
@@ -152,9 +162,29 @@ public sealed partial class RemoteFileItemViewModel : ViewModelBase
             : "Unavailable";
 
         ExtensionTag = ComputeExtensionTag(entry);
+        VisualCategory = FileManagerIconLibrary.ClassifyEntry(entry);
+        IconData = FileManagerIconLibrary.ForCategoryData(VisualCategory);
     }
 
     public AdbSyncEntry Entry { get; }
+
+    public FileVisualCategory VisualCategory { get; }
+
+    public string IconData { get; }
+
+    public bool IsImageFile => VisualCategory == FileVisualCategory.Image;
+
+    public bool IsVideoFile => VisualCategory == FileVisualCategory.Video;
+
+    public bool IsAudioFile => VisualCategory == FileVisualCategory.Audio;
+
+    public bool IsApkFile => VisualCategory == FileVisualCategory.Apk;
+
+    public bool IsArchiveFile => VisualCategory == FileVisualCategory.Archive;
+
+    public bool IsCodeFile => VisualCategory == FileVisualCategory.Code;
+
+    public bool IsDocumentFile => VisualCategory == FileVisualCategory.Document;
 
     public string Name => Entry.Name;
 

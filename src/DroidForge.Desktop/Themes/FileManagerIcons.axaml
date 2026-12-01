@@ -1,0 +1,23 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:conv="using:DroidForge.Desktop.Converters">
+  <conv:PathDataToGeometryConverter x:Key="PathDataToGeometryConverter" />
+
+  <!-- Crisp 24x24 vector icons for File Manager, Transfer Queue, and Shell Navigation -->
+  <StreamGeometry x:Key="IconPanelLeft">M3,4 H21 C21.55,4 22,4.45 22,5 V19 C22,19.55 21.55,20 21,20 H3 C2.45,20 2,19.55 2,19 V5 C2,4.45 2.45,4 3,4 Z M9,6 V18 H20 V6 H9 Z M4,6 V18 H7 V6 H4 Z</StreamGeometry>
+  <StreamGeometry x:Key="IconArrowUp">M12,4 L5,11 L6.41,12.41 L11,7.83 V20 H13 V7.83 L17.59,12.41 L19,11 L12,4 Z</StreamGeometry>
+  <StreamGeometry x:Key="IconRefresh">M17.65,6.35 C16.2,4.9 14.21,4 12,4 C7.58,4 4.01,7.58 4.01,12 C4.01,16.42 7.58,20 12,20 C15.73,20 18.84,17.45 19.73,14 H17.65 C16.83,16.33 14.61,18 12,18 C8.69,18 6,15.31 6,12 C6,8.69 8.69,6 12,6 C13.66,6 15.14,6.69 16.22,7.78 L13,11 H20 V4 L17.65,6.35 Z</StreamGeometry>
+  <StreamGeometry x:Key="IconUpload">M5,20 H19 V18 H5 V20 Z M11,16 H13 V7.83 L16.59,11.42 L18,10 L12,4 L6,10 L7.41,11.41 L11,7.83 V16 Z</StreamGeometry>
+  <StreamGeometry x:Key="IconDownload">M5,20 H19 V18 H5 V20 Z M19,9 H15 V3 H9 V9 H5 L12,16 L19,9 Z</StreamGeometry>
+  <StreamGeometry x:Key="IconFolderPlus">M10,4 H4 C2.9,4 2,4.9 2,6 V18 C2,19.1 2.9,20 4,20 H20 C21.1,20 22,19.1 22,18 V8 C22,6.9 21.1,6 20,6 H12 L10,4 Z M15,10 H17 V13 H20 V15 H17 V18 H15 V15 H12 V13 H15 V10 Z</StreamGeometry>
+  <StreamGeometry x:Key="IconRename">M3,17.25 V21 H6.75 L17.81,9.94 L14.06,6.19 L3,17.25 Z M20.71,7.04 C21.1,6.65 21.1,6.02 20.71,5.63 L18.37,3.29 C17.98,2.9 17.35,2.9 16.96,3.29 L15.13,5.12 L18.88,8.87 L20.71,7.04 Z</StreamGeometry>
+  <StreamGeometry x:Key="IconTrash">M6,19 C6,20.1 6.9,21 8,21 H16 C17.1,21 18,20.1 18,19 V7 H6 V19 Z M19,4 H15.5 L14.5,3 H9.5 L8.5,4 H5 V6 H19 V4 Z</StreamGeometry>
+  <StreamGeometry x:Key="IconSearch">M15.5,14 H14.71 L14.43,13.73 C15.41,12.59 16,11.11 16,9.5 C16,5.91 13.09,3 9.5,3 C5.91,3 3,5.91 3,9.5 C3,13.09 5.91,16 9.5,16 C11.11,16 12.59,15.41 13.73,14.43 L14,14.71 V15.5 L19,20.49 L20.49,19 L15.5,14 Z M9.5,14 C7.01,14 5,11.99 5,9.5 C5,7.01 7.01,5 9.5,5 C11.99,5 14,7.01 14,9.5 C14,11.99 11.99,14 9.5,14 Z</StreamGeometry>
+  <StreamGeometry x:Key="IconClose">M19,6.41 L17.59,5 L12,10.59 L6.41,5 L5,6.41 L10.59,12 L5,17.59 L6.41,19 L12,13.41 L17.59,19 L19,17.59 L13.41,12 L19,6.41 Z</StreamGeometry>
+  <StreamGeometry x:Key="IconTransferQueue">M6.99,11 L3,15 L6.99,19 V16 H14 V14 H6.99 V11 Z M21,9 L17.01,5 V8 H10 V10 H17.01 V13 L21,9 Z</StreamGeometry>
+  <StreamGeometry x:Key="IconFolder">M10,4 H4 C2.9,4 2,4.9 2,6 V18 C2,19.1 2.9,20 4,20 H20 C21.1,20 22,19.1 22,18 V8 C22,6.9 21.1,6 20,6 H12 L10,4 Z</StreamGeometry>
+  <StreamGeometry x:Key="IconCheckAll">M18,7 L16.59,5.59 L10.25,11.93 L11.66,13.34 L18,7 Z M22.24,5.59 L11.66,16.17 L7.48,12 L6.07,13.41 L11.66,19 L23.66,7 L22.24,5.59 Z M0.41,13.41 L6,19 L7.41,17.59 L1.83,12 L0.41,13.41 Z</StreamGeometry>
+  <StreamGeometry x:Key="IconChevronLeft">M15.41,7.41 L14,6 L8,12 L14,18 L15.41,16.59 L10.83,12 L15.41,7.41 Z</StreamGeometry>
+  <StreamGeometry x:Key="IconChevronRight">M10,6 L8.59,7.41 L13.17,12 L8.59,16.59 L10,18 L16,12 L10,6 Z</StreamGeometry>
+  <StreamGeometry x:Key="IconStorage">M2,20 H22 V16 H2 V20 Z M4,17 H6 V19 H4 V17 Z M2,4 V8 H22 V4 H2 Z M6,7 H4 V5 H6 V7 Z M2,14 H22 V10 H2 V14 Z M4,11 H6 V13 H4 V11 Z</StreamGeometry>
+</ResourceDictionary>

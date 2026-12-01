@@ -81,6 +81,15 @@ public sealed class HeadlessDesktopUiTests : IDisposable
             DataContext = mainVm,
         };
 
+        Assert.Equal(Avalonia.Controls.WindowState.Maximized, window.WindowState);
+        Assert.False(mainVm.IsSidebarCollapsed);
+        Assert.Equal(236, mainVm.SidebarWidth);
+        mainVm.ToggleSidebarCommand.Execute(null);
+        Assert.True(mainVm.IsSidebarCollapsed);
+        Assert.Equal(68, mainVm.SidebarWidth);
+        mainVm.ToggleSidebarCommand.Execute(null);
+        Assert.False(mainVm.IsSidebarCollapsed);
+
         window.Show();
         Dispatcher.UIThread.RunJobs();
 

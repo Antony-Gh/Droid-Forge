@@ -344,9 +344,9 @@
   </Style>
 
   <Style Selector="Border.fm-icon-badge">
-    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="CornerRadius" Value="7" />
     <Setter Property="Width" Value="30" />
-    <Setter Property="Height" Value="24" />
+    <Setter Property="Height" Value="30" />
     <Setter Property="BorderThickness" Value="1" />
     <Setter Property="Background" Value="{DynamicResource ElevatedBgBrush}" />
     <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}" />
@@ -358,9 +358,80 @@
     </Setter>
   </Style>
 
+  <Style Selector="Border.fm-icon-badge > PathIcon">
+    <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+  </Style>
+
   <Style Selector="Border.fm-icon-badge.folder">
     <Setter Property="Background" Value="{DynamicResource PrimaryBlueTintBrush}" />
     <Setter Property="BorderBrush" Value="{DynamicResource PrimaryBlueBrush}" />
+  </Style>
+
+  <Style Selector="Border.fm-icon-badge.folder > PathIcon">
+    <Setter Property="Foreground" Value="{DynamicResource PrimaryBlueBrush}" />
+  </Style>
+
+  <Style Selector="Border.fm-icon-badge.image">
+    <Setter Property="Background" Value="#2222D3EE" />
+    <Setter Property="BorderBrush" Value="{DynamicResource AccentCyanBrush}" />
+  </Style>
+
+  <Style Selector="Border.fm-icon-badge.image > PathIcon">
+    <Setter Property="Foreground" Value="{DynamicResource AccentCyanBrush}" />
+  </Style>
+
+  <Style Selector="Border.fm-icon-badge.video">
+    <Setter Property="Background" Value="{DynamicResource SecondaryPurpleTintBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource SecondaryPurpleBrush}" />
+  </Style>
+
+  <Style Selector="Border.fm-icon-badge.video > PathIcon">
+    <Setter Property="Foreground" Value="{DynamicResource SecondaryPurpleBrush}" />
+  </Style>
+
+  <Style Selector="Border.fm-icon-badge.audio">
+    <Setter Property="Background" Value="{DynamicResource SuccessTintBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource SuccessBrush}" />
+  </Style>
+
+  <Style Selector="Border.fm-icon-badge.audio > PathIcon">
+    <Setter Property="Foreground" Value="{DynamicResource SuccessBrush}" />
+  </Style>
+
+  <Style Selector="Border.fm-icon-badge.apk">
+    <Setter Property="Background" Value="{DynamicResource SuccessTintBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource SuccessBrush}" />
+  </Style>
+
+  <Style Selector="Border.fm-icon-badge.apk > PathIcon">
+    <Setter Property="Foreground" Value="{DynamicResource SuccessBrush}" />
+  </Style>
+
+  <Style Selector="Border.fm-icon-badge.archive">
+    <Setter Property="Background" Value="{DynamicResource WarningTintBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource WarningBrush}" />
+  </Style>
+
+  <Style Selector="Border.fm-icon-badge.archive > PathIcon">
+    <Setter Property="Foreground" Value="{DynamicResource WarningBrush}" />
+  </Style>
+
+  <Style Selector="Border.fm-icon-badge.code">
+    <Setter Property="Background" Value="#2222D3EE" />
+    <Setter Property="BorderBrush" Value="{DynamicResource AccentCyanBrush}" />
+  </Style>
+
+  <Style Selector="Border.fm-icon-badge.code > PathIcon">
+    <Setter Property="Foreground" Value="{DynamicResource AccentCyanBrush}" />
+  </Style>
+
+  <Style Selector="Border.fm-icon-badge.document">
+    <Setter Property="Background" Value="{DynamicResource PrimaryBlueTintBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}" />
+  </Style>
+
+  <Style Selector="Border.fm-icon-badge.document > PathIcon">
+    <Setter Property="Foreground" Value="{DynamicResource PrimaryBlueBrush}" />
   </Style>
 
   <Style Selector="Border.fm-icon-badge.symlink">
@@ -368,9 +439,41 @@
     <Setter Property="BorderBrush" Value="{DynamicResource SecondaryPurpleBrush}" />
   </Style>
 
+  <Style Selector="Border.fm-icon-badge.symlink > PathIcon">
+    <Setter Property="Foreground" Value="{DynamicResource SecondaryPurpleBrush}" />
+  </Style>
+
   <Style Selector="Border.fm-icon-badge.special">
     <Setter Property="Background" Value="{DynamicResource WarningTintBrush}" />
     <Setter Property="BorderBrush" Value="{DynamicResource WarningBrush}" />
+  </Style>
+
+  <Style Selector="Border.fm-icon-badge.special > PathIcon">
+    <Setter Property="Foreground" Value="{DynamicResource WarningBrush}" />
+  </Style>
+
+  <Style Selector="Border.fm-root-rail-tile">
+    <Setter Property="Width" Value="42" />
+    <Setter Property="Height" Value="42" />
+    <Setter Property="CornerRadius" Value="9" />
+    <Setter Property="Background" Value="{DynamicResource ElevatedBgBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}" />
+    <Setter Property="BorderThickness" Value="1.5" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="0:0:0.15" />
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.15" />
+      </Transitions>
+    </Setter>
+  </Style>
+
+  <Style Selector="Border.fm-root-rail-tile:pointerover">
+    <Setter Property="BorderBrush" Value="{DynamicResource PrimaryBlueBrush}" />
+  </Style>
+
+  <Style Selector="Border.fm-root-rail-tile.selected">
+    <Setter Property="Background" Value="{DynamicResource PrimaryBlueTintBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource PrimaryBlueBrush}" />
   </Style>
 
   <Style Selector="Border.fm-empty-medallion">

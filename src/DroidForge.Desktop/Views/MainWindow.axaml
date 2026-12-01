@@ -7,10 +7,11 @@
         x:DataType="vm:MainWindowViewModel"
         Title="DroidForge 0.1.0 — Control. Diagnose. Engineer."
         Icon="avares://DroidForge/Assets/droidforge.ico"
-        Width="1360"
-        Height="860"
-        MinWidth="1040"
-        MinHeight="680"
+        Width="1180"
+        Height="720"
+        MinWidth="920"
+        MinHeight="600"
+        WindowState="Maximized"
         WindowStartupLocation="CenterScreen">
 
   <Window.DataTemplates>
@@ -39,19 +40,25 @@
 
   <Panel>
     <!-- Main Shell Grid -->
-    <Grid ColumnDefinitions="252,*" RowDefinitions="*,32">
+    <Grid ColumnDefinitions="Auto,*" RowDefinitions="*,30">
 
-      <!-- Left Navigation Sidebar -->
+      <!-- Left Navigation Sidebar (Collapsible) -->
       <Border Grid.Row="0" Grid.RowSpan="2" Grid.Column="0"
+              Width="{Binding SidebarWidth}"
               Background="{DynamicResource SidebarBgBrush}"
               BorderBrush="{DynamicResource BorderSubtleBrush}"
               BorderThickness="0,0,1,0"
-              Padding="14,16">
+              Padding="10,12">
+        <Border.Transitions>
+          <Transitions>
+            <DoubleTransition Property="Width" Duration="0:0:0.18" Easing="CubicEaseOut" />
+          </Transitions>
+        </Border.Transitions>
         <Grid RowDefinitions="Auto,*,Auto">
 
-          <!-- Brand Header -->
-          <StackPanel Grid.Row="0" Spacing="4" Margin="4,0,4,16">
-            <StackPanel Orientation="Horizontal" Spacing="10">
+          <!-- Brand Header + Collapse/Expand Toggle -->
+          <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="2,0,2,12">
+            <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
               <Border Width="34" Height="34" CornerRadius="9"
                       Background="#0E1624"
                       BorderBrush="#23344E"
@@ -66,7 +73,7 @@
                   </Canvas>
                 </Viewbox>
               </Border>
-              <StackPanel Spacing="1" VerticalAlignment="Center">
+              <StackPanel Spacing="1" VerticalAlignment="Center" IsVisible="{Binding !IsSidebarCollapsed}">
                 <StackPanel Orientation="Horizontal" Spacing="6">
                   <TextBlock Classes="h2" Text="DroidForge" />
                   <TextBlock Classes="mono muted" VerticalAlignment="Center" FontSize="10.5" Text="0.1.0" />
@@ -74,37 +81,74 @@
                 <TextBlock Classes="muted" FontSize="10.5" Text="Control. Diagnose. Engineer." />
               </StackPanel>
             </StackPanel>
-          </StackPanel>
+
+            <Button Grid.Column="1"
+                    Classes="secondary"
+                    Padding="6,5"
+                    Command="{Binding ToggleSidebarCommand}"
+                    VerticalAlignment="Center"
+                    AutomationProperties.Name="Toggle navigation sidebar"
+                    ToolTip.Tip="{Binding SidebarToggleToolTip}"
+                    IsVisible="{Binding !IsSidebarCollapsed}">
+              <PathIcon Data="{StaticResource IconPanelLeft}" Width="14" Height="14" />
+            </Button>
+          </Grid>
 
           <!-- Navigation List -->
           <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
-            <ItemsControl ItemsSource="{Binding NavigationItems}">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="vm:NavigationItemViewModel">
-                  <StackPanel Spacing="2" Margin="0,0,0,3">
-                    <TextBlock Classes="section-header"
-                               Text="{Binding GroupHeader}"
-                               IsVisible="{Binding ShowGroupHeader}"
-                               Margin="8,10,0,4" />
-                    <Button Classes="nav-item"
-                            Classes.selected="{Binding IsSelected}"
-                            Command="{Binding SelectCommand}">
-                      <Grid ColumnDefinitions="22,*,Auto" ColumnSpacing="8">
-                        <TextBlock Grid.Column="0" Text="{Binding IconGlyph}" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        <TextBlock Grid.Column="1" Text="{Binding Title}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                        <Border Grid.Column="2" Classes="badge" Padding="6,1" IsVisible="{Binding HasStatusBadge}">
-                          <TextBlock FontSize="10" Classes="muted" Text="{Binding StatusBadge}" />
-                        </Border>
-                      </Grid>
-                    </Button>
-                  </StackPanel>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
+            <StackPanel Spacing="4">
+              <Button Classes="secondary"
+                      Padding="6,6"
+                      HorizontalAlignment="Stretch"
+                      HorizontalContentAlignment="Center"
+                      Command="{Binding ToggleSidebarCommand}"
+                      IsVisible="{Binding IsSidebarCollapsed}"
+                      Margin="0,0,0,6"
+                      AutomationProperties.Name="Expand navigation sidebar"
+                      ToolTip.Tip="Expand navigation sidebar">
+                <PathIcon Data="{StaticResource IconPanelLeft}" Width="15" Height="15" />
+              </Button>
+
+              <ItemsControl ItemsSource="{Binding NavigationItems}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:NavigationItemViewModel">
+                    <StackPanel Spacing="2" Margin="0,0,0,3">
+                      <Panel IsVisible="{Binding !$parent[Window].((vm:MainWindowViewModel)DataContext).IsSidebarCollapsed}">
+                        <TextBlock Classes="section-header"
+                                   Text="{Binding GroupHeader}"
+                                   IsVisible="{Binding ShowGroupHeader}"
+                                   Margin="8,8,0,3" />
+                      </Panel>
+                      <Button Classes="nav-item"
+                              Classes.selected="{Binding IsSelected}"
+                              Command="{Binding SelectCommand}"
+                              ToolTip.Tip="{Binding Title}">
+                        <Grid ColumnDefinitions="22,*,Auto" ColumnSpacing="8">
+                          <TextBlock Grid.Column="0" Text="{Binding IconGlyph}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                          <TextBlock Grid.Column="1"
+                                     Text="{Binding Title}"
+                                     VerticalAlignment="Center"
+                                     TextTrimming="CharacterEllipsis"
+                                     IsVisible="{Binding !$parent[Window].((vm:MainWindowViewModel)DataContext).IsSidebarCollapsed}" />
+                          <Panel Grid.Column="2"
+                                 IsVisible="{Binding !$parent[Window].((vm:MainWindowViewModel)DataContext).IsSidebarCollapsed}">
+                            <Border Classes="badge"
+                                    Padding="6,1"
+                                    IsVisible="{Binding HasStatusBadge}">
+                              <TextBlock FontSize="10" Classes="muted" Text="{Binding StatusBadge}" />
+                            </Border>
+                          </Panel>
+                        </Grid>
+                      </Button>
+                    </StackPanel>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
           </ScrollViewer>
 
           <!-- Sidebar Footer -->
-          <Border Grid.Row="2" Classes="elevated-card" Margin="0,12,0,0" Padding="10,8">
+          <Border Grid.Row="2" Classes="elevated-card" Margin="0,10,0,0" Padding="10,8" IsVisible="{Binding !IsSidebarCollapsed}">
             <StackPanel Spacing="2">
               <TextBlock Classes="muted" Text="INTERFACE MODE" />
               <TextBlock Classes="h3" Text="{Binding ModeLabel}" />
@@ -121,24 +165,24 @@
                 Background="{DynamicResource MainBgBrush}"
                 BorderBrush="{DynamicResource BorderSubtleBrush}"
                 BorderThickness="0,0,0,1"
-                Padding="24,14">
-          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
-            <StackPanel Spacing="2" VerticalAlignment="Center">
-              <TextBlock Classes="h1" Text="{Binding CurrentPageTitle}" />
-              <TextBlock Classes="secondary" FontSize="12.5" Text="{Binding CurrentPageSubtitle}" TextTrimming="CharacterEllipsis" />
+                Padding="18,10">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="14">
+            <StackPanel Spacing="1" VerticalAlignment="Center">
+              <TextBlock Classes="h1" FontSize="18" Text="{Binding CurrentPageTitle}" />
+              <TextBlock Classes="secondary" FontSize="12" Text="{Binding CurrentPageSubtitle}" TextTrimming="CharacterEllipsis" />
             </StackPanel>
 
-            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
               <!-- Active Device Context Indicator -->
-              <Border Classes="elevated-card" Padding="10,6" VerticalAlignment="Center">
-                <StackPanel Orientation="Horizontal" Spacing="8">
+              <Border Classes="elevated-card" Padding="10,5" VerticalAlignment="Center">
+                <StackPanel Orientation="Horizontal" Spacing="7">
                   <TextBlock Classes="muted" VerticalAlignment="Center" Text="Target:" />
                   <TextBlock Classes="mono" VerticalAlignment="Center" Text="{Binding ActiveDevicePillText}" />
                 </StackPanel>
               </Border>
 
               <!-- Normal / Advanced Mode Switch -->
-              <Border Classes="elevated-card" Padding="10,4" VerticalAlignment="Center">
+              <Border Classes="elevated-card" Padding="9,3" VerticalAlignment="Center">
                 <ToggleSwitch IsChecked="{Binding IsAdvancedMode}"
                               OnContent="Advanced Mode"
                               OffContent="Normal Mode"
@@ -158,7 +202,7 @@
         <!-- Notification Banner -->
         <Border Grid.Row="1"
                 Classes="banner-info"
-                Margin="24,12,24,0"
+                Margin="16,10,16,0"
                 IsVisible="{Binding HasNotification}">
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
             <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="{Binding NotificationText}" />
@@ -168,7 +212,7 @@
 
         <!-- Active Section Content -->
         <TransitioningContentControl Grid.Row="2"
-                                     Margin="24,16,20,8"
+                                     Margin="16,10,14,6"
                                      Content="{Binding CurrentPage}">
           <TransitioningContentControl.PageTransition>
             <CrossFade Duration="0:0:0.14" />

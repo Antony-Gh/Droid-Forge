@@ -6,6 +6,7 @@
     <ResourceDictionary>
       <ResourceDictionary.MergedDictionaries>
         <ResourceInclude Source="avares://DroidForge/Themes/DroidForgePalette.axaml" />
+        <ResourceInclude Source="avares://DroidForge/Themes/FileManagerIcons.axaml" />
       </ResourceDictionary.MergedDictionaries>
     </ResourceDictionary>
   </Application.Resources>

@@ -183,6 +183,24 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
     [ObservableProperty]
     private bool _sortAscending = true;
 
+    [ObservableProperty]
+    private bool _isRootsPaneExpanded;
+
+    public double RootsPaneWidth => IsRootsPaneExpanded ? 248 : 62;
+
+    public string RootsPaneToggleToolTip => IsRootsPaneExpanded
+        ? "Minimize Storage Roots panel"
+        : "Expand Storage Roots panel";
+
+    partial void OnIsRootsPaneExpandedChanged(bool value)
+    {
+        OnPropertyChanged(nameof(RootsPaneWidth));
+        OnPropertyChanged(nameof(RootsPaneToggleToolTip));
+    }
+
+    [RelayCommand]
+    public void ToggleRootsPane() => IsRootsPaneExpanded = !IsRootsPaneExpanded;
+
     public FileManagerViewModel(
         IFileManagerService fileManagerService,
         ITransferQueueService transferQueueService,

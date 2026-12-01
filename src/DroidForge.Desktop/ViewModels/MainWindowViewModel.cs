@@ -83,6 +83,22 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     [ObservableProperty]
     private bool _hasActiveConfirmation;
 
+    [ObservableProperty]
+    private bool _isSidebarCollapsed;
+
+    public double SidebarWidth => IsSidebarCollapsed ? 68 : 236;
+
+    public string SidebarToggleToolTip => IsSidebarCollapsed ? "Expand navigation sidebar" : "Minimize navigation sidebar";
+
+    partial void OnIsSidebarCollapsedChanged(bool value)
+    {
+        OnPropertyChanged(nameof(SidebarWidth));
+        OnPropertyChanged(nameof(SidebarToggleToolTip));
+    }
+
+    [RelayCommand]
+    public void ToggleSidebar() => IsSidebarCollapsed = !IsSidebarCollapsed;
+
     public MainWindowViewModel(
         IDeviceRegistry deviceRegistry,
         IDeviceMaintenanceService maintenanceService,
