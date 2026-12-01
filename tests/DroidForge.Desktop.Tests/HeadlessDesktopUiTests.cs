@@ -229,12 +229,12 @@ public sealed class HeadlessDesktopUiTests : IDisposable
                 });
             }
 
-            if (args.StartsWith("pair 192.168.1.99:38888 ", StringComparison.Ordinal))
+            if (args == "pair 192.168.1.99:38888" && string.Equals(request.StandardInputText?.Trim(), "654321", StringComparison.Ordinal))
             {
                 return Task.FromResult(new ProcessResult
                 {
                     ExitCode = 0,
-                    StandardOutput = "Successfully paired to 192.168.1.99:38888\n",
+                    StandardOutput = "Enter pairing code: Successfully paired to 192.168.1.99:38888\n",
                 });
             }
 

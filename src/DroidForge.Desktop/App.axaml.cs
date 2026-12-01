@@ -152,6 +152,15 @@ public partial class App : Avalonia.Application
                 // Ignore shutdown cancellation exceptions.
             }
 
+            try
+            {
+                _serviceProvider.GetService<IChildProcessRegistry>()?.TerminateAllAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();
+            }
+            catch
+            {
+                // Best-effort cleanup of any tracked child processes on exit.
+            }
+
             _serviceProvider.Dispose();
             Log.CloseAndFlush();
         }

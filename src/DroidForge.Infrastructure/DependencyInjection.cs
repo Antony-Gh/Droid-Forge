@@ -26,6 +26,7 @@ public static class DependencyInjection
         services.AddSingleton<IRuntimeStoragePaths, RuntimeStoragePaths>();
         services.AddSingleton<ILegacyDataMigrator, LegacyDataMigrator>();
 
+        services.AddSingleton<IChildProcessRegistry, ChildProcessRegistry>();
         services.AddSingleton<IProcessRunner, SafeProcessRunner>();
         services.AddSingleton<IToolLocator, ToolLocator>();
         services.AddSingleton<IToolRegistry, ToolRegistry>();

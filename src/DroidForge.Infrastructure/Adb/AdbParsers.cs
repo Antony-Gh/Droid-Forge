@@ -398,11 +398,12 @@ public static partial class AdbParsers
     public static Result<string> EvaluateWirelessPairOutput(string? combinedOutput)
     {
         var text = (combinedOutput ?? string.Empty).Trim();
-        if (text.Contains("Successfully paired to", StringComparison.OrdinalIgnoreCase))
+        var successIdx = text.IndexOf("Successfully paired to", StringComparison.OrdinalIgnoreCase);
+        if (successIdx >= 0)
         {
-            var summaryLine = text
+            var summaryLine = text[successIdx..]
                 .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                .FirstOrDefault(l => l.Contains("Successfully paired to", StringComparison.OrdinalIgnoreCase))
+                .FirstOrDefault()
                 ?? "Successfully paired.";
             return Result<string>.Success(summaryLine);
         }

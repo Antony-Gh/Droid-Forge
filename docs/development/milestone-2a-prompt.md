@@ -1,4 +1,5 @@
 # DroidForge — Milestone 2A Implementation Prompt & Specification
+
 ## Process Execution Hardening, Device Session Caching & Serialized Operation Persistence
 
 > **Product:** DroidForge (`0.1.0` -> `0.2.0` Foundation) — *Control. Diagnose. Engineer.*
@@ -50,7 +51,7 @@ You are acting as a Principal .NET / Systems Engineer hardening DroidForge's fou
 ## 3. Non-Negotiable Acceptance Criteria
 
 | # | Acceptance Criterion | Verification Method |
-|---|---|---|
+| --- | --- | --- |
 | 1 | Streaming stdout/stderr splits accurately on both `\r` and `\n`, respects `MaxOutputChars`, and terminates cleanly on cancellation/timeout | Unit tests with real child processes (`Infrastructure.Tests`) |
 | 2 | `AdbClient.PairWirelessAsync` passes ONLY `["pair", endpoint]` in `ArgumentList`, delivers `PairingCode` exclusively via stdin, and leaks zero secret bytes to logs/errors/UI | Unit + Integration tests + real `adb.exe` stdin verification |
 | 3 | `RunBinaryAsync` captures exact binary bytes without UTF-8 corruption, enforces `MaxOutputBytes`, and handles cancellation | Unit tests + optional read-only `exec-out screencap -p` PNG header verification |

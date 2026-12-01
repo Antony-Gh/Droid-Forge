@@ -100,7 +100,9 @@ public sealed class Phase15ConnectionIntegrationTests : IDisposable
         var (pairRecord, pairRes) = await maintenance.PairWirelessDeviceAsync("192.168.1.88:39111", secretCode);
         Assert.True(pairRes.IsSuccess);
         Assert.DoesNotContain(pairRecord.Log, l => l.Message.Contains(secretCode, StringComparison.Ordinal));
-        Assert.Contains(runner.AdbCalls, c => c == $"pair 192.168.1.88:39111 {secretCode}");
+        Assert.Contains(runner.AdbCalls, c => c == "pair 192.168.1.88:39111");
+        Assert.DoesNotContain(runner.AdbCalls, c => c.Contains(secretCode, StringComparison.Ordinal));
+        Assert.Equal($"{secretCode}\n", runner.LastStandardInput);
 
         runner.IncludeWirelessDevice = true;
         var (_, connRes) = await maintenance.ConnectWirelessDeviceAsync("192.168.1.88:42555");
@@ -168,6 +170,7 @@ public sealed class Phase15ConnectionIntegrationTests : IDisposable
     {
         public List<string> AdbCalls { get; } = [];
         public List<string> FastbootCalls { get; } = [];
+        public string? LastStandardInput { get; private set; }
         public bool IncludeWirelessDevice { get; set; }
         public string? ExtraUsbSerial { get; set; }
 
@@ -189,12 +192,16 @@ public sealed class Phase15ConnectionIntegrationTests : IDisposable
             lock (AdbCalls)
             {
                 AdbCalls.Add(args);
+                if (request.StandardInputText is not null)
+                {
+                    LastStandardInput = request.StandardInputText;
+                }
             }
 
-            return Task.FromResult(HandleAdb(args));
+            return Task.FromResult(HandleAdb(args, request.StandardInputText));
         }
 
-        private ProcessResult HandleAdb(string args)
+        private ProcessResult HandleAdb(string args, string? stdin)
         {
             if (args == "version")
             {
@@ -215,9 +222,9 @@ public sealed class Phase15ConnectionIntegrationTests : IDisposable
                 };
             }
 
-            if (args.StartsWith("pair 192.168.1.88:39111 ", StringComparison.Ordinal))
+            if (args == "pair 192.168.1.88:39111" && string.Equals(stdin?.Trim(), "918273", StringComparison.Ordinal))
             {
-                return new ProcessResult { ExitCode = 0, StandardOutput = "Successfully paired to 192.168.1.88:39111 [guid=adb-PIXEL-abc]\n" };
+                return new ProcessResult { ExitCode = 0, StandardOutput = "Enter pairing code: Successfully paired to 192.168.1.88:39111 [guid=adb-PIXEL-abc]\n" };
             }
 
             if (args == "connect 192.168.1.88:42555")

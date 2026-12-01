@@ -186,17 +186,20 @@ public sealed class AdbClient(
         PairingCode code,
         CancellationToken cancellationToken = default)
     {
-        // Note: log description omits the pairing code so secrets never enter log streams.
+        // Deliver the ephemeral pairing code exclusively over stdin (never CLI argv) so it never appears
+        // in OS process command-line listings, log streams, or diagnostic dumps.
+        var secret = code.ExposeSecret();
         var result = await ExecuteAdbRawAsync(
-            ["pair", endpoint.Value, code.ExposeSecret()],
+            ["pair", endpoint.Value],
             $"adb pair {endpoint.Value}",
-            cancellationToken).ConfigureAwait(false);
+            cancellationToken,
+            standardInputText: $"{secret}\n").ConfigureAwait(false);
         if (!result.IsSuccess)
         {
             return Result<string>.Failure(result.Error);
         }
 
-        var combined = LogSanitizer.Sanitize(CombineStreams(result.Value).Replace(code.ExposeSecret(), "••••••", StringComparison.Ordinal));
+        var combined = LogSanitizer.Sanitize(CombineStreams(result.Value).Replace(secret, "••••••", StringComparison.Ordinal));
         return AdbParsers.EvaluateWirelessPairOutput(combined);
     }
 
@@ -284,7 +287,8 @@ public sealed class AdbClient(
     private async Task<Result<ProcessResult>> ExecuteAdbRawAsync(
         IReadOnlyList<string> arguments,
         string description,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? standardInputText = null)
     {
         var adbInfo = toolRegistry.Get(ToolKind.Adb);
         if (!adbInfo.IsAvailable || string.IsNullOrWhiteSpace(adbInfo.Path))
@@ -303,6 +307,7 @@ public sealed class AdbClient(
             {
                 FileName = adbInfo.Path,
                 Arguments = arguments,
+                StandardInputText = standardInputText,
                 Timeout = TimeSpan.FromSeconds(timeoutSeconds),
                 MaxOutputChars = 2 * 1024 * 1024,
                 KillEntireProcessTree = false,

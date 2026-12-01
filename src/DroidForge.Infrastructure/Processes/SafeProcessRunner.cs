@@ -9,10 +9,15 @@ namespace DroidForge.Infrastructure.Processes;
 
 /// <summary>
 /// Executes external binaries safely using <see cref="ProcessStartInfo.ArgumentList"/> without shell interpolation,
-/// drains stdout/stderr asynchronously with bounded buffers to prevent deadlocks, and enforces timeouts/cancellation.
+/// supports real-time line streaming (including <c>\r</c> progress updates), sensitive BOM-free UTF-8 stdin delivery,
+/// raw binary stdout capture, bounded stream draining, timeouts/cancellation, and <see cref="ChildProcessRegistry"/> tracking.
 /// </summary>
-public sealed class SafeProcessRunner(ILogger<SafeProcessRunner> logger) : IProcessRunner
+public sealed class SafeProcessRunner(
+    ILogger<SafeProcessRunner> logger,
+    IChildProcessRegistry? childProcessRegistry = null) : IProcessRunner
 {
+    private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
+
     private static readonly HashSet<string> DisallowedShells = new(StringComparer.OrdinalIgnoreCase)
     {
         "cmd",
@@ -26,43 +31,218 @@ public sealed class SafeProcessRunner(ILogger<SafeProcessRunner> logger) : IProc
         "zsh",
     };
 
-    public async Task<ProcessResult> RunAsync(ProcessRequest request, CancellationToken cancellationToken = default)
+    private readonly ChildProcessRegistry? _registry = childProcessRegistry as ChildProcessRegistry;
+
+    public Task<ProcessResult> RunAsync(ProcessRequest request, CancellationToken cancellationToken = default) =>
+        RunTextCoreAsync(request, handlers: null, cancellationToken);
+
+    public Task<ProcessResult> RunStreamingAsync(
+        ProcessRequest request,
+        ProcessStreamHandlers handlers,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(handlers);
+        return RunTextCoreAsync(request, handlers, cancellationToken);
+    }
+
+    public async Task<BinaryProcessResult> RunBinaryAsync(
+        ProcessRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        using var ms = new MemoryStream();
+        var result = await RunBinaryToStreamAsync(request, ms, cancellationToken).ConfigureAwait(false);
+        return result with { StandardOutputBytes = ms.ToArray() };
+    }
+
+    public async Task<BinaryProcessResult> RunBinaryToStreamAsync(
+        ProcessRequest request,
+        Stream destination,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(destination);
+
+        var validationError = ValidateRequest(request, out var executableBaseName);
+        if (validationError is not null)
+        {
+            return new BinaryProcessResult
+            {
+                StartFailed = true,
+                StartError = validationError,
+            };
+        }
+
+        var startInfo = BuildStartInfo(request, redirectStdoutAsText: false);
+        using var process = new Process { StartInfo = startInfo };
+        var stopwatch = Stopwatch.StartNew();
+
+        var startFailure = TryStartProcess(process, executableBaseName, request, stopwatch);
+        if (startFailure is not null)
+        {
+            return new BinaryProcessResult
+            {
+                StartFailed = true,
+                AccessDenied = startFailure.AccessDenied,
+                StartError = startFailure.StartError,
+                Duration = startFailure.Duration,
+            };
+        }
+
+        using var tracked = _registry?.Track(
+            process,
+            executableBaseName,
+            request.LogDescription ?? "binary-command",
+            request.KillEntireProcessTree);
+
+        var maxBytes = Math.Max(1024, request.MaxOutputBytes);
+        var maxErrChars = Math.Max(1024, request.MaxOutputChars);
+
+        var stdinTask = WriteStandardInputAsync(process, request.StandardInputText);
+        var stdoutTask = ReadBinaryBoundedAsync(process.StandardOutput.BaseStream, destination, maxBytes);
+        var stderrTask = ReadTextBoundedAsync(process.StandardError, maxErrChars, null, false, ProcessStreamHandlers.DefaultMaxLineLength);
+
+        var (timedOut, cancelled) = await WaitForExitWithTimeoutAsync(process, request, executableBaseName, cancellationToken)
+            .ConfigureAwait(false);
+
+        await SafeAwaitTaskAsync(stdinTask).ConfigureAwait(false);
+        var (bytesCaptured, stdoutTruncated) = await SafeAwaitBinaryStreamAsync(stdoutTask).ConfigureAwait(false);
+        var (stderr, stderrTruncated) = await SafeAwaitTextStreamAsync(stderrTask).ConfigureAwait(false);
+        stopwatch.Stop();
+
+        var exitCode = TryReadExitCode(process, timedOut, cancelled);
+
+        logger.LogDebug(
+            "Binary process {Executable} ({Description}) finished: ExitCode={ExitCode}, Bytes={Bytes}, Truncated={Truncated}, TimedOut={TimedOut}, Cancelled={Cancelled}, DurationMs={DurationMs}",
+            executableBaseName,
+            request.LogDescription ?? "binary-command",
+            exitCode,
+            bytesCaptured,
+            stdoutTruncated,
+            timedOut,
+            cancelled,
+            stopwatch.Elapsed.TotalMilliseconds);
+
+        return new BinaryProcessResult
+        {
+            ExitCode = exitCode,
+            BytesCaptured = bytesCaptured,
+            StandardOutputTruncated = stdoutTruncated,
+            StandardError = stderr,
+            StandardErrorTruncated = stderrTruncated,
+            Duration = stopwatch.Elapsed,
+            TimedOut = timedOut,
+            Cancelled = cancelled,
+        };
+    }
+
+    private async Task<ProcessResult> RunTextCoreAsync(
+        ProcessRequest request,
+        ProcessStreamHandlers? handlers,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var validationError = ValidateRequest(request, out var executableBaseName);
+        if (validationError is not null)
+        {
+            return new ProcessResult
+            {
+                StartFailed = true,
+                StartError = validationError,
+            };
+        }
+
+        var startInfo = BuildStartInfo(request, redirectStdoutAsText: true);
+        using var process = new Process { StartInfo = startInfo };
+        var stopwatch = Stopwatch.StartNew();
+
+        var startFailure = TryStartProcess(process, executableBaseName, request, stopwatch);
+        if (startFailure is not null)
+        {
+            return startFailure;
+        }
+
+        using var tracked = _registry?.Track(
+            process,
+            executableBaseName,
+            request.LogDescription ?? "command",
+            request.KillEntireProcessTree);
+
+        var maxChars = Math.Max(1024, request.MaxOutputChars);
+        var maxLineLen = Math.Max(256, handlers?.MaxLineLength ?? ProcessStreamHandlers.DefaultMaxLineLength);
+        var splitOnCr = handlers?.SplitOnCarriageReturn ?? false;
+
+        var stdinTask = WriteStandardInputAsync(process, request.StandardInputText);
+        var stdoutTask = ReadTextBoundedAsync(process.StandardOutput, maxChars, handlers?.OnStdoutLine, splitOnCr, maxLineLen);
+        var stderrTask = ReadTextBoundedAsync(process.StandardError, maxChars, handlers?.OnStderrLine, splitOnCr, maxLineLen);
+
+        var (timedOut, cancelled) = await WaitForExitWithTimeoutAsync(process, request, executableBaseName, cancellationToken)
+            .ConfigureAwait(false);
+
+        await SafeAwaitTaskAsync(stdinTask).ConfigureAwait(false);
+        var (stdout, stdoutTruncated) = await SafeAwaitTextStreamAsync(stdoutTask).ConfigureAwait(false);
+        var (stderr, stderrTruncated) = await SafeAwaitTextStreamAsync(stderrTask).ConfigureAwait(false);
+        stopwatch.Stop();
+
+        var exitCode = TryReadExitCode(process, timedOut, cancelled);
+
+        logger.LogDebug(
+            "Process {Executable} ({Description}) finished: ExitCode={ExitCode}, TimedOut={TimedOut}, Cancelled={Cancelled}, DurationMs={DurationMs}",
+            executableBaseName,
+            request.LogDescription ?? "command",
+            exitCode,
+            timedOut,
+            cancelled,
+            stopwatch.Elapsed.TotalMilliseconds);
+
+        return new ProcessResult
+        {
+            ExitCode = exitCode,
+            StandardOutput = stdout,
+            StandardError = stderr,
+            StandardOutputTruncated = stdoutTruncated,
+            StandardErrorTruncated = stderrTruncated,
+            Duration = stopwatch.Elapsed,
+            TimedOut = timedOut,
+            Cancelled = cancelled,
+        };
+    }
+
+    private static string? ValidateRequest(ProcessRequest request, out string executableBaseName)
+    {
+        executableBaseName = string.Empty;
 
         if (string.IsNullOrWhiteSpace(request.FileName)
             || request.FileName.Contains('\0', StringComparison.Ordinal)
             || !Path.IsPathFullyQualified(request.FileName))
         {
-            return new ProcessResult
-            {
-                StartFailed = true,
-                StartError = "Executable path must be a non-empty, fully qualified path.",
-            };
+            return "Executable path must be a non-empty, fully qualified path.";
         }
 
-        var executableBaseName = Path.GetFileName(request.FileName);
+        executableBaseName = Path.GetFileName(request.FileName);
         if (DisallowedShells.Contains(executableBaseName))
         {
-            return new ProcessResult
-            {
-                StartFailed = true,
-                StartError = $"Executing shell intermediary '{executableBaseName}' is prohibited by security policy.",
-            };
+            return $"Executing shell intermediary '{executableBaseName}' is prohibited by security policy.";
         }
 
         foreach (var arg in request.Arguments)
         {
             if (arg is null || arg.Contains('\0', StringComparison.Ordinal))
             {
-                return new ProcessResult
-                {
-                    StartFailed = true,
-                    StartError = "Process arguments must not be null or contain NUL characters.",
-                };
+                return "Process arguments must not be null or contain NUL characters.";
             }
         }
 
+        if (request.StandardInputText is not null && request.StandardInputText.Contains('\0', StringComparison.Ordinal))
+        {
+            return "Standard input text must not contain NUL characters.";
+        }
+
+        return null;
+    }
+
+    private static ProcessStartInfo BuildStartInfo(ProcessRequest request, bool redirectStdoutAsText)
+    {
         var workingDir = request.WorkingDirectory;
         if (string.IsNullOrWhiteSpace(workingDir))
         {
@@ -74,6 +254,7 @@ public sealed class SafeProcessRunner(ILogger<SafeProcessRunner> logger) : IProc
             workingDir = AppContext.BaseDirectory;
         }
 
+        var redirectStdin = request.StandardInputText is not null;
         var startInfo = new ProcessStartInfo
         {
             FileName = request.FileName,
@@ -82,10 +263,19 @@ public sealed class SafeProcessRunner(ILogger<SafeProcessRunner> logger) : IProc
             CreateNoWindow = true,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
-            RedirectStandardInput = false,
-            StandardOutputEncoding = Encoding.UTF8,
-            StandardErrorEncoding = Encoding.UTF8,
+            RedirectStandardInput = redirectStdin,
+            StandardErrorEncoding = Utf8NoBom,
         };
+
+        if (redirectStdoutAsText)
+        {
+            startInfo.StandardOutputEncoding = Utf8NoBom;
+        }
+
+        if (redirectStdin)
+        {
+            startInfo.StandardInputEncoding = Utf8NoBom;
+        }
 
         foreach (var argument in request.Arguments)
         {
@@ -100,9 +290,15 @@ public sealed class SafeProcessRunner(ILogger<SafeProcessRunner> logger) : IProc
             }
         }
 
-        using var process = new Process { StartInfo = startInfo };
-        var stopwatch = Stopwatch.StartNew();
+        return startInfo;
+    }
 
+    private ProcessResult? TryStartProcess(
+        Process process,
+        string executableBaseName,
+        ProcessRequest request,
+        Stopwatch stopwatch)
+    {
         try
         {
             if (!process.Start())
@@ -114,6 +310,8 @@ public sealed class SafeProcessRunner(ILogger<SafeProcessRunner> logger) : IProc
                     Duration = stopwatch.Elapsed,
                 };
             }
+
+            return null;
         }
         catch (Win32Exception ex)
         {
@@ -143,11 +341,14 @@ public sealed class SafeProcessRunner(ILogger<SafeProcessRunner> logger) : IProc
                 Duration = stopwatch.Elapsed,
             };
         }
+    }
 
-        var maxChars = Math.Max(1024, request.MaxOutputChars);
-        var stdoutTask = ReadBoundedAsync(process.StandardOutput, maxChars);
-        var stderrTask = ReadBoundedAsync(process.StandardError, maxChars);
-
+    private async Task<(bool TimedOut, bool Cancelled)> WaitForExitWithTimeoutAsync(
+        Process process,
+        ProcessRequest request,
+        string executableBaseName,
+        CancellationToken cancellationToken)
+    {
         using var timeoutCts = new CancellationTokenSource();
         if (request.Timeout > TimeSpan.Zero && request.Timeout != Timeout.InfiniteTimeSpan)
         {
@@ -169,43 +370,57 @@ public sealed class SafeProcessRunner(ILogger<SafeProcessRunner> logger) : IProc
             TryKill(process, request.KillEntireProcessTree, executableBaseName);
         }
 
-        var (stdout, stdoutTruncated) = await SafeAwaitStreamAsync(stdoutTask).ConfigureAwait(false);
-        var (stderr, stderrTruncated) = await SafeAwaitStreamAsync(stderrTask).ConfigureAwait(false);
-        stopwatch.Stop();
+        return (timedOut, cancelled);
+    }
 
-        int? exitCode = null;
-        if (!timedOut && !cancelled)
+    private static int? TryReadExitCode(Process process, bool timedOut, bool cancelled)
+    {
+        if (timedOut || cancelled)
+        {
+            return null;
+        }
+
+        try
+        {
+            return process.ExitCode;
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    private static async Task WriteStandardInputAsync(Process process, string? inputText)
+    {
+        if (inputText is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await process.StandardInput.WriteAsync(inputText).ConfigureAwait(false);
+            await process.StandardInput.FlushAsync().ConfigureAwait(false);
+        }
+        catch (IOException)
+        {
+            // Child process exited before reading all of stdin (expected for immediate failures).
+        }
+        catch (ObjectDisposedException)
+        {
+            // Stream already closed.
+        }
+        finally
         {
             try
             {
-                exitCode = process.ExitCode;
+                process.StandardInput.Close();
             }
-            catch (InvalidOperationException)
+            catch
             {
-                exitCode = null;
+                // Ignore close errors on already-terminated processes.
             }
         }
-
-        logger.LogDebug(
-            "Process {Executable} ({Description}) finished: ExitCode={ExitCode}, TimedOut={TimedOut}, Cancelled={Cancelled}, DurationMs={DurationMs}",
-            executableBaseName,
-            request.LogDescription ?? "command",
-            exitCode,
-            timedOut,
-            cancelled,
-            stopwatch.Elapsed.TotalMilliseconds);
-
-        return new ProcessResult
-        {
-            ExitCode = exitCode,
-            StandardOutput = stdout,
-            StandardError = stderr,
-            StandardOutputTruncated = stdoutTruncated,
-            StandardErrorTruncated = stderrTruncated,
-            Duration = stopwatch.Elapsed,
-            TimedOut = timedOut,
-            Cancelled = cancelled,
-        };
     }
 
     private void TryKill(Process process, bool entireTree, string executableBaseName)
@@ -227,11 +442,18 @@ public sealed class SafeProcessRunner(ILogger<SafeProcessRunner> logger) : IProc
         }
     }
 
-    private static async Task<(string Content, bool Truncated)> ReadBoundedAsync(StreamReader reader, int maxChars)
+    private static async Task<(string Content, bool Truncated)> ReadTextBoundedAsync(
+        StreamReader reader,
+        int maxChars,
+        Action<string>? onLine,
+        bool splitOnCarriageReturn,
+        int maxLineLength)
     {
         var sb = new StringBuilder(Math.Min(maxChars, 4096));
+        var lineBuffer = onLine is null ? null : new StringBuilder(Math.Min(maxLineLength, 256));
         var buffer = new char[4096];
         var truncated = false;
+        var lastWasCr = false;
 
         while (true)
         {
@@ -258,13 +480,133 @@ public sealed class SafeProcessRunner(ILogger<SafeProcessRunner> logger) : IProc
                     truncated = true;
                 }
             }
+
+            if (onLine is not null && lineBuffer is not null)
+            {
+                for (var i = 0; i < read; i++)
+                {
+                    var ch = buffer[i];
+                    if (ch == '\n')
+                    {
+                        if (lastWasCr && splitOnCarriageReturn)
+                        {
+                            // Already flushed on preceding '\r' of a "\r\n" pair.
+                            lastWasCr = false;
+                            continue;
+                        }
+
+                        lastWasCr = false;
+                        FlushStreamingLine(lineBuffer, onLine);
+                    }
+                    else if (ch == '\r')
+                    {
+                        lastWasCr = true;
+                        if (splitOnCarriageReturn)
+                        {
+                            FlushStreamingLine(lineBuffer, onLine);
+                        }
+                    }
+                    else
+                    {
+                        if (lastWasCr && !splitOnCarriageReturn)
+                        {
+                            // Standalone '\r' followed by non-'\n' when not splitting on CR: keep CR semantics or treat as overwrite.
+                            lastWasCr = false;
+                        }
+                        else
+                        {
+                            lastWasCr = false;
+                        }
+
+                        lineBuffer.Append(ch);
+                        if (lineBuffer.Length >= maxLineLength)
+                        {
+                            FlushStreamingLine(lineBuffer, onLine);
+                        }
+                    }
+                }
+            }
             // Keep reading and discarding when truncated so the child process pipe never blocks.
+        }
+
+        if (onLine is not null && lineBuffer is not null && lineBuffer.Length > 0)
+        {
+            FlushStreamingLine(lineBuffer, onLine);
         }
 
         return (sb.ToString(), truncated);
     }
 
-    private static async Task<(string Content, bool Truncated)> SafeAwaitStreamAsync(Task<(string Content, bool Truncated)> streamTask)
+    private static void FlushStreamingLine(StringBuilder lineBuffer, Action<string> onLine)
+    {
+        var line = lineBuffer.ToString();
+        lineBuffer.Clear();
+        try
+        {
+            onLine(line);
+        }
+        catch
+        {
+            // Never allow a faulty subscriber callback to interrupt pipe draining and deadlock the child process.
+        }
+    }
+
+    private static async Task<(long BytesCaptured, bool Truncated)> ReadBinaryBoundedAsync(
+        Stream source,
+        Stream destination,
+        int maxBytes)
+    {
+        var buffer = new byte[16 * 1024];
+        long captured = 0;
+        var truncated = false;
+
+        while (true)
+        {
+            var read = await source.ReadAsync(buffer, 0, buffer.Length).ConfigureAwait(false);
+            if (read <= 0)
+            {
+                break;
+            }
+
+            if (!truncated)
+            {
+                var remaining = maxBytes - captured;
+                if (read <= remaining)
+                {
+                    await destination.WriteAsync(buffer.AsMemory(0, read)).ConfigureAwait(false);
+                    captured += read;
+                }
+                else
+                {
+                    if (remaining > 0)
+                    {
+                        await destination.WriteAsync(buffer.AsMemory(0, (int)remaining)).ConfigureAwait(false);
+                        captured += remaining;
+                    }
+
+                    truncated = true;
+                }
+            }
+            // Keep draining beyond cap so the child process stdout pipe never deadlocks.
+        }
+
+        return (captured, truncated);
+    }
+
+    private static async Task SafeAwaitTaskAsync(Task task)
+    {
+        try
+        {
+            await task.WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+        }
+        catch
+        {
+            // Best-effort drain completion.
+        }
+    }
+
+    private static async Task<(string Content, bool Truncated)> SafeAwaitTextStreamAsync(
+        Task<(string Content, bool Truncated)> streamTask)
     {
         try
         {
@@ -273,6 +615,19 @@ public sealed class SafeProcessRunner(ILogger<SafeProcessRunner> logger) : IProc
         catch
         {
             return (string.Empty, false);
+        }
+    }
+
+    private static async Task<(long BytesCaptured, bool Truncated)> SafeAwaitBinaryStreamAsync(
+        Task<(long BytesCaptured, bool Truncated)> streamTask)
+    {
+        try
+        {
+            return await streamTask.WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+        }
+        catch
+        {
+            return (0, false);
         }
     }
 }
