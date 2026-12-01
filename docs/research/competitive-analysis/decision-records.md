@@ -1,0 +1,88 @@
+# Architectural Decision Records (Competitive Benchmarking)
+
+> These ADRs document key strategic and architectural decisions resulting from the DroidForge competitive technical intelligence investigation (2026-12-01). They complement existing [adr-001-sqlite-dapper.md](../../architecture/adr-001-sqlite-dapper.md).
+
+---
+
+## ADR-002: Retain C# / .NET 10 / Avalonia UI + Clean Architecture Over WebView/Tauri/Wails/WPF
+
+- **Status:** Accepted
+- **Context:** Inspected competitors use Go+Wails (`ADBKit`), Rust+Tauri (`Droidsmith`, `DroidLink`), Kotlin+Compose (`QADB`), Python+Tkinter (`adb-manager`), and C#+WPF (`ADB-Explorer`).
+- **Decision:** Keep DroidForge's existing C# / `.NET 10` / Avalonia 11.3 / MVVM / SQLite+Dapper architecture as the sole primary platform. Do **not** introduce Electron, Tauri, Wails, React, Rust, or WPF.
+- **Rationale:**
+  - `ADB-Explorer` proves `.NET 10` handles high-performance Android file transfers, binary APK parsing, and multi-device concurrency natively, while its WPF coupling traps it on Windows-only. Avalonia gives DroidForge the same `.NET 10` performance cross-platform.
+  - WebView-based stacks (`ADBKit`, `Droidsmith`, `DroidLink`) require dual-language IPC bindings (`specta`/`wails`), browser memory overhead, and WebView CVE maintenance (e.g., Droidsmith's Tauri `2.11.1` pin for `CVE-2026-42184`).
+  - DroidForge already has a verified 12-project solution with 62 passing tests and zero build warnings.
+- **Consequences:** All adopted capabilities will be implemented idiomatically in C#/.NET 10 inside DroidForge's 6 existing layers.
+
+---
+
+## ADR-003: Strict Clean-Room Independent Implementation & Zero Copyleft / Bundled Binary Contamination
+
+- **Status:** Accepted
+- **Context:** `ADBKit` is **GPL-3.0**; `QADB` bundles precompiled FFmpeg (LGPL/GPL) and `libusb` (LGPL-2.1) DLLs; `ADB-Explorer` embeds LGPLv3, CC BY-SA 3.0, Icons8, and Vecteezy assets plus forked DLLs; `adb-manager` embeds an unlicensed `acbridge.apk`.
+- **Decision:**
+  1. Never copy or port source code from any reference repository — especially `ADBKit` (GPL-3.0). Learn concepts and Android OS protocol mechanics only; write 100% original C# code.
+  2. Never reuse icons, images, or visual assets from any reference repository.
+  3. Never commit third-party precompiled binaries (`adb`, `fastboot`, `scrcpy`, FFmpeg, `libusb`, companion APKs) into DroidForge's repository.
+- **Consequences:** DroidForge preserves a clean, auditable IP posture compatible with either open-source or commercial distribution pending legal counsel's final license selection.
+
+---
+
+## ADR-004: Extend `IProcessRunner` / `SafeProcessRunner` With Streaming, Stdin, Binary Output & `ChildProcessRegistry`
+
+- **Status:** Accepted (Prerequisite for Phase 2)
+- **Context:** DroidForge's `SafeProcessRunner` only supports buffered UTF-8 `RunAsync`. Phase 2 requires real-time `\r`/`\n` progress streaming (`adb push`/`pull`), Phase 2.1 requires continuous Logcat streaming, raw PNG stdout (`exec-out screencap -p`), and managed long-lived child processes (`scrcpy`), and our Stage 1 security audit flagged transient OS cmdline exposure of `PairingCode` in `adb pair <endpoint> <code>`.
+- **Decision:** Extend `IProcessRunner` / `SafeProcessRunner` with:
+  - `RunStreamingAsync` (supporting `\r` and `\n` line flushing for progress and Logcat).
+  - Optional redacted `StandardInputText` piping (to deliver `adb pair` codes via stdin rather than argv).
+  - `RunBinaryAsync` (bounded stream capture for screenshots).
+  - `IChildProcessRegistry` (inspired conceptually by `QADB`'s `ChildProcessRegistry` and `Droidsmith`'s `process_tree.rs`) to track and gracefully terminate all managed child processes on app exit.
+- **Rejected Alternative:** Ad-hoc `Process.Start` calls inside individual modules (violates DroidForge's centralized safety invariants).
+- **Consequences:** Every Phase 2 and Phase 2.1 workflow stays behind `SafeProcessRunner` with zero shell interpolation and zero orphan processes.
+
+---
+
+## ADR-005: Layer Per-Device `ITransferQueueService` Over `OperationEngine` (Single Engine Invariant)
+
+- **Status:** Accepted (Phase 2 File Manager)
+- **Context:** `ADB-Explorer` demonstrates the UX necessity of queuing multiple file transfers with pause/cancel/retry. DroidForge's `DeviceLockManager.TryAcquire` currently rejects concurrent exclusive operations with `OperationConflict`.
+- **Decision:** Build `ITransferQueueService` in `DroidForge.Application` backed by the existing SQLite `transfer_jobs` table. It maintains one FIFO worker queue per `DeviceSerial` and executes each queued transfer item **through the existing `IOperationEngine`**, preserving `DeviceLockManager`, confirmation gating, state transitions, and unified Operation History.
+- **Rejected Alternative:** Creating a separate parallel File Operation Engine (explicitly forbidden by Section 12 architectural rules and causes split audit history).
+- **Consequences:** Multiple transfers to the same device queue smoothly without `OperationConflict`, while transfers to *different* devices execute in parallel.
+
+---
+
+## ADR-006: Two-Stage ADB File Transport — Safe CLI Streaming First (Phase 2), Clean-Room Loopback Sync v2 Protocol Second (Phase 2.1/3)
+
+- **Status:** Accepted
+- **Context:** `ADB-Explorer` uses direct ADB daemon Sync v2 (`LIS2`/`LST2`/`SEND`/`RECV`) over `127.0.0.1:5037` via a forked `AdvancedSharpAdbClient.dll`. `DroidLink` uses a delimiter-framed persistent `adb shell` pool. `Droidsmith` and `ADBKit` use `adb` CLI subprocesses with strict POSIX quoting and streaming stderr progress.
+- **Decision:**
+  - **Phase 2 (`v0.2.0`):** Implement `IAdbFileClient` over `SafeProcessRunner` streaming (`adb push`/`pull`, `ls -la <quoted>/` with mandatory trailing slash per Proof 1, and allowlisted `mkdir -p`, `mv -n`, `rm -f`, `rm -rf` with strict `RemotePath` + `PosixShellEscaper`).
+  - **Phase 2.1 / Phase 3 (`P2`):** Optionally add a small, clean-room C# `AdbDaemonSyncClient` over loopback `127.0.0.1:5037` behind the exact same `IAdbFileClient` interface for 5–10× faster directory browsing and event-driven `host:track-devices-l` — without depending on `AdvancedSharpAdbClient` or forked DLLs.
+- **Rejected Alternative:** Delimiter-framed persistent `adb shell` pool (`DroidLink`) — rejected due to sentinel-collision spoofing, stateful shell corruption, and fragile cancellation.
+- **Consequences:** Fastest path to a rock-solid Phase 2 File Manager with a seamless non-breaking upgrade path to binary Sync v2.
+
+---
+
+## ADR-007: Order-Independent Package Parsing & Bounded Untrusted-ZIP Split-APK Installation
+
+- **Status:** Accepted (Phase 2 App Manager)
+- **Context:** Live hardware Proof 3 on a physical Samsung Galaxy S20 FE (`SM-G780F`, Android 13) revealed that `pm list packages -e -f -U -i` emits `installer=` **before** `uid:` with two spaces, and 44.4% of real packages contain multiple `=` characters in Android 11+ paths (`/data/app/~~...==/...==/base.apk=pkg`). Meanwhile `Droidsmith` (`install.rs`) demonstrated essential security bounds for `.apks`/`.xapk` archive extraction.
+- **Decision:**
+  1. Parse `pm list packages` using an order-independent whitespace tokenizer + `LastIndexOf('=')` for the `apkPath=packageName` body, plus lazy per-package `dumpsys package` inspection.
+  2. Treat all `.apks`/`.xapk` archives as untrusted ZIPs using `.NET System.IO.Compression.ZipArchive` with hard caps (`MaxEntries=4096`, `MaxApkFiles=256`, `MaxTotalBytes=8 GiB`), strict canonical ZIP-slip rejection, isolated temp staging deleted in `finally`, and `adb install-multiple` / `PackageInstaller` session commits.
+  3. Export APKs via direct `adb -s <serial> pull <apk_path> <local>` (never copying via `/sdcard/` as `adb-manager` does).
+- **Consequences:** Eliminates real-world OEM parsing failures and protects host machines against malicious split-APK archives.
+
+---
+
+## ADR-008: Exclude Arbitrary Interactive Shell, Bundled `scrcpy`, and Security-Bypass Workflows From Phase 2
+
+- **Status:** Accepted
+- **Context:** `ADBKit`, `QADB`, `DroidLink`, and `adb-manager` embed interactive terminals; `QADB` bundles `scrcpy`/FFmpeg/`libusb`; some consumer Android tools advertise lock-screen/FRP bypasses.
+- **Decision:**
+  1. Do **not** add an arbitrary interactive shell terminal in Phase 2 (preserves DroidForge's zero-arbitrary-shell-execution guarantee).
+  2. Support `scrcpy` in Phase 2.1 strictly as an **optional externally discovered binary** (`ToolKind.Scrcpy`), never bundled in DroidForge's repository.
+  3. Explicitly reject any Android lock-screen, FRP, Play Protect, or unauthorized security-bypass functionality across all phases.
+- **Consequences:** Keeps DroidForge's security posture, legal surface, and binary footprint clean, professional, and enterprise-trustworthy.
