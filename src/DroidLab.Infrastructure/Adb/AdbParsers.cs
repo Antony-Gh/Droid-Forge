@@ -303,6 +303,143 @@ public static partial class AdbParsers
         return Result<TimeSpan>.Success(TimeSpan.FromSeconds(seconds));
     }
 
+    public static Result<string> ParseMdnsCheck(string? output)
+    {
+        if (string.IsNullOrWhiteSpace(output))
+        {
+            return Result<string>.Failure(ErrorCode.MalformedOutput, "ADB mDNS check returned empty output.");
+        }
+
+        foreach (var rawLine in output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (rawLine.StartsWith('*'))
+            {
+                continue;
+            }
+
+            if (rawLine.Contains("mdns daemon version", StringComparison.OrdinalIgnoreCase))
+            {
+                return Result<string>.Success(rawLine);
+            }
+
+            if (rawLine.StartsWith("ERROR:", StringComparison.OrdinalIgnoreCase))
+            {
+                return Result<string>.Failure(ErrorCode.CommandFailed, rawLine);
+            }
+        }
+
+        return Result<string>.Failure(ErrorCode.MalformedOutput, "Unrecognized adb mdns check output.");
+    }
+
+    public static Result<IReadOnlyList<MdnsWirelessService>> ParseMdnsServices(string? output)
+    {
+        if (string.IsNullOrWhiteSpace(output))
+        {
+            return Result<IReadOnlyList<MdnsWirelessService>>.Failure(
+                ErrorCode.MalformedOutput,
+                "ADB mDNS services output was empty.");
+        }
+
+        var sawHeader = false;
+        var services = new List<MdnsWirelessService>();
+
+        foreach (var rawLine in output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (rawLine.StartsWith('*'))
+            {
+                continue;
+            }
+
+            if (rawLine.StartsWith("List of discovered mdns services", StringComparison.OrdinalIgnoreCase))
+            {
+                sawHeader = true;
+                continue;
+            }
+
+            if (!sawHeader)
+            {
+                continue;
+            }
+
+            var parts = rawLine.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length < 3)
+            {
+                continue;
+            }
+
+            var instance = parts[0];
+            var serviceType = parts[1];
+            var endpoint = parts[2];
+            var kind = serviceType.Contains("_adb-tls-pairing._tcp", StringComparison.OrdinalIgnoreCase)
+                ? WirelessServiceKind.TlsPairing
+                : serviceType.Contains("_adb-tls-connect._tcp", StringComparison.OrdinalIgnoreCase)
+                    ? WirelessServiceKind.TlsConnect
+                    : WirelessServiceKind.Unknown;
+
+            services.Add(new MdnsWirelessService
+            {
+                InstanceName = instance,
+                ServiceType = serviceType,
+                Kind = kind,
+                Endpoint = endpoint,
+            });
+        }
+
+        if (!sawHeader)
+        {
+            return Result<IReadOnlyList<MdnsWirelessService>>.Failure(
+                ErrorCode.MalformedOutput,
+                "ADB mDNS output did not contain 'List of discovered mdns services'.");
+        }
+
+        return Result<IReadOnlyList<MdnsWirelessService>>.Success(services);
+    }
+
+    public static Result<string> EvaluateWirelessPairOutput(string? combinedOutput)
+    {
+        var text = (combinedOutput ?? string.Empty).Trim();
+        if (text.Contains("Successfully paired to", StringComparison.OrdinalIgnoreCase))
+        {
+            var summaryLine = text
+                .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .FirstOrDefault(l => l.Contains("Successfully paired to", StringComparison.OrdinalIgnoreCase))
+                ?? "Successfully paired.";
+            return Result<string>.Success(summaryLine);
+        }
+
+        return Result<string>.Failure(
+            ErrorCode.PairingFailed,
+            "Wireless Debugging pairing failed. Verify the IP:port and 6-digit pairing code shown on the device.",
+            text.Length > 0 ? text : null);
+    }
+
+    public static Result<string> EvaluateWirelessConnectOutput(string? combinedOutput)
+    {
+        var text = (combinedOutput ?? string.Empty).Trim();
+        var hasFailureKeyword = text.Contains("failed to", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("cannot connect", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("unable to connect", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("bad port", StringComparison.OrdinalIgnoreCase);
+
+        if (!hasFailureKeyword
+            && (text.Contains("connected to ", StringComparison.OrdinalIgnoreCase)
+                || text.Contains("already connected to ", StringComparison.OrdinalIgnoreCase)))
+        {
+            var summaryLine = text
+                .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .LastOrDefault(l => !l.StartsWith('*'))
+                ?? "Connected.";
+            return Result<string>.Success(summaryLine);
+        }
+
+        return Result<string>.Failure(
+            ErrorCode.ConnectionRefused,
+            string.IsNullOrWhiteSpace(text)
+                ? "Wireless ADB connection did not succeed."
+                : text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Last(),
+            text.Length > 0 ? text : null);
+    }
+
     private static DeviceListEntry? ParseDeviceLine(string line)
     {
         var firstWs = FindFirstWhitespace(line);

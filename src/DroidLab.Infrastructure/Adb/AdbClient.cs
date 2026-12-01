@@ -71,6 +71,26 @@ public sealed class AdbClient(
         return AdbParsers.ParseStorage(exec.Value.StandardOutput, "/data");
     }
 
+    public async Task<Result<StorageInfo>> GetSharedStorageAsync(
+        DeviceSerial serial,
+        CancellationToken cancellationToken = default)
+    {
+        var exec = await ExecuteDeviceAdbAsync(serial, ["shell", "df", "-k", "/storage/emulated"], "adb shell df -k /storage/emulated", cancellationToken)
+            .ConfigureAwait(false);
+        if (!exec.IsSuccess)
+        {
+            exec = await ExecuteDeviceAdbAsync(serial, ["shell", "df", "-k", "/sdcard"], "adb shell df -k /sdcard", cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        if (!exec.IsSuccess)
+        {
+            return Result<StorageInfo>.Failure(exec.Error);
+        }
+
+        return AdbParsers.ParseStorage(exec.Value.StandardOutput, "/storage/emulated");
+    }
+
     public async Task<Result<string?>> GetUserDeviceNameAsync(
         DeviceSerial serial,
         CancellationToken cancellationToken = default)
@@ -90,6 +110,21 @@ public sealed class AdbClient(
             ? null
             : trimmed;
         return Result<string?>.Success(value);
+    }
+
+    public async Task<Result<string?>> GetKernelVersionAsync(
+        DeviceSerial serial,
+        CancellationToken cancellationToken = default)
+    {
+        var exec = await ExecuteDeviceAdbAsync(serial, ["shell", "uname", "-r"], "adb shell uname -r", cancellationToken)
+            .ConfigureAwait(false);
+        if (!exec.IsSuccess)
+        {
+            return Result<string?>.Failure(exec.Error);
+        }
+
+        var trimmed = exec.Value.StandardOutput.Trim();
+        return Result<string?>.Success(string.IsNullOrWhiteSpace(trimmed) ? null : trimmed);
     }
 
     public async Task<Result<TimeSpan>> GetUptimeAsync(
@@ -124,6 +159,80 @@ public sealed class AdbClient(
         return exec.ToResult();
     }
 
+    public async Task<Result<string>> CheckMdnsAsync(CancellationToken cancellationToken = default)
+    {
+        var exec = await ExecuteAdbAsync(["mdns", "check"], "adb mdns check", cancellationToken).ConfigureAwait(false);
+        if (!exec.IsSuccess)
+        {
+            return Result<string>.Failure(exec.Error);
+        }
+
+        return AdbParsers.ParseMdnsCheck(CombineStreams(exec.Value));
+    }
+
+    public async Task<Result<IReadOnlyList<MdnsWirelessService>>> ListMdnsServicesAsync(CancellationToken cancellationToken = default)
+    {
+        var exec = await ExecuteAdbAsync(["mdns", "services"], "adb mdns services", cancellationToken).ConfigureAwait(false);
+        if (!exec.IsSuccess)
+        {
+            return Result<IReadOnlyList<MdnsWirelessService>>.Failure(exec.Error);
+        }
+
+        return AdbParsers.ParseMdnsServices(exec.Value.StandardOutput);
+    }
+
+    public async Task<Result<string>> PairWirelessAsync(
+        NetworkEndpoint endpoint,
+        PairingCode code,
+        CancellationToken cancellationToken = default)
+    {
+        // Note: log description omits the pairing code so secrets never enter log streams.
+        var result = await ExecuteAdbRawAsync(
+            ["pair", endpoint.Value, code.ExposeSecret()],
+            $"adb pair {endpoint.Value}",
+            cancellationToken).ConfigureAwait(false);
+        if (!result.IsSuccess)
+        {
+            return Result<string>.Failure(result.Error);
+        }
+
+        var combined = LogSanitizer.Sanitize(CombineStreams(result.Value).Replace(code.ExposeSecret(), "••••••", StringComparison.Ordinal));
+        return AdbParsers.EvaluateWirelessPairOutput(combined);
+    }
+
+    public async Task<Result<string>> ConnectWirelessAsync(
+        NetworkEndpoint endpoint,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await ExecuteAdbRawAsync(
+            ["connect", endpoint.Value],
+            $"adb connect {endpoint.Value}",
+            cancellationToken).ConfigureAwait(false);
+        if (!result.IsSuccess)
+        {
+            return Result<string>.Failure(result.Error);
+        }
+
+        return AdbParsers.EvaluateWirelessConnectOutput(LogSanitizer.Sanitize(CombineStreams(result.Value)));
+    }
+
+    public async Task<Result<string>> DisconnectWirelessAsync(
+        NetworkEndpoint endpoint,
+        CancellationToken cancellationToken = default)
+    {
+        var exec = await ExecuteAdbAsync(
+            ["disconnect", endpoint.Value],
+            $"adb disconnect {endpoint.Value}",
+            cancellationToken).ConfigureAwait(false);
+        if (!exec.IsSuccess)
+        {
+            return Result<string>.Failure(exec.Error);
+        }
+
+        var summary = CombineStreams(exec.Value).Trim();
+        return Result<string>.Success(string.IsNullOrWhiteSpace(summary) ? $"Disconnected {endpoint.Value}." : summary);
+    }
+
     public async Task<Result> StartServerAsync(CancellationToken cancellationToken = default)
     {
         var exec = await ExecuteAdbAsync(["start-server"], "adb start-server", cancellationToken).ConfigureAwait(false);
@@ -154,6 +263,25 @@ public sealed class AdbClient(
     }
 
     private async Task<Result<ProcessResult>> ExecuteAdbAsync(
+        IReadOnlyList<string> arguments,
+        string description,
+        CancellationToken cancellationToken)
+    {
+        var raw = await ExecuteAdbRawAsync(arguments, description, cancellationToken).ConfigureAwait(false);
+        if (!raw.IsSuccess)
+        {
+            return raw;
+        }
+
+        if (raw.Value.ExitCode != 0)
+        {
+            return Result<ProcessResult>.Failure(ClassifyCommandFailure(raw.Value, description));
+        }
+
+        return raw;
+    }
+
+    private async Task<Result<ProcessResult>> ExecuteAdbRawAsync(
         IReadOnlyList<string> arguments,
         string description,
         CancellationToken cancellationToken)
@@ -203,13 +331,15 @@ public sealed class AdbClient(
                 LogSanitizer.Sanitize(processResult.StartError));
         }
 
-        if (processResult.ExitCode != 0)
-        {
-            return Result<ProcessResult>.Failure(ClassifyCommandFailure(processResult, description));
-        }
-
         return Result<ProcessResult>.Success(processResult);
     }
+
+    private static string CombineStreams(ProcessResult result) =>
+        string.IsNullOrWhiteSpace(result.StandardError)
+            ? result.StandardOutput
+            : string.IsNullOrWhiteSpace(result.StandardOutput)
+                ? result.StandardError
+                : $"{result.StandardOutput}\n{result.StandardError}";
 
     private static ErrorInfo ClassifyCommandFailure(ProcessResult result, string description)
     {
