@@ -16,6 +16,7 @@ public static class DependencyInjection
         ArgumentNullException.ThrowIfNull(services);
 
         services.AddSingleton<IUiDispatcher>(customDispatcher ?? new AvaloniaUiDispatcher());
+        services.AddSingleton<IHostFilePicker, AvaloniaHostFilePicker>();
         services.AddSingleton<IWorkspaceContext, WorkspaceContext>();
         services.AddSingleton<ModalConfirmationService>();
         services.AddSingleton<IConfirmationService>(sp => sp.GetRequiredService<ModalConfirmationService>());

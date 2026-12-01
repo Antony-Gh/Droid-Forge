@@ -21,7 +21,7 @@ public sealed class FileManagerViewModelTests
         var service = new FakeFileManagerService();
         var registry = new FakeDeviceRegistry();
         var workspace = new WorkspaceContext();
-        using var vm = new FileManagerViewModel(service, registry, workspace, new InlineUiDispatcher());
+        using var vm = new FileManagerViewModel(service, new StubTransferQueueService(), registry, workspace, new StubHostFilePicker(), new InlineUiDispatcher());
 
         Assert.False(vm.HasSelectedDevice);
         Assert.False(vm.IsDeviceBrowsable);
@@ -44,7 +44,7 @@ public sealed class FileManagerViewModelTests
         var workspace = new WorkspaceContext { IsAdvancedMode = false };
         registry.SetDevices(CreateOnlineAdbDevice("DEV_A", "Galaxy S20 FE"));
 
-        using var vm = new FileManagerViewModel(service, registry, workspace, new InlineUiDispatcher());
+        using var vm = new FileManagerViewModel(service, new StubTransferQueueService(), registry, workspace, new StubHostFilePicker(), new InlineUiDispatcher());
 
         Assert.True(vm.IsDeviceBrowsable);
         Assert.True(vm.CanRefresh);
@@ -88,7 +88,7 @@ public sealed class FileManagerViewModelTests
         var workspace = new WorkspaceContext();
         registry.SetDevices(CreateOnlineAdbDevice("DEV_A", "Pixel 9"));
 
-        using var vm = new FileManagerViewModel(service, registry, workspace, new InlineUiDispatcher());
+        using var vm = new FileManagerViewModel(service, new StubTransferQueueService(), registry, workspace, new StubHostFilePicker(), new InlineUiDispatcher());
         await vm.LoadStorageRootsAsync();
 
         var downloadFolder = vm.Entries.Single(e => e.Name == "Download");
@@ -114,7 +114,7 @@ public sealed class FileManagerViewModelTests
         var workspace = new WorkspaceContext();
         registry.SetDevices(CreateOnlineAdbDevice("DEV_A", "Pixel 9"));
 
-        using var vm = new FileManagerViewModel(service, registry, workspace, new InlineUiDispatcher());
+        using var vm = new FileManagerViewModel(service, new StubTransferQueueService(), registry, workspace, new StubHostFilePicker(), new InlineUiDispatcher());
         await vm.LoadStorageRootsAsync();
         await vm.NavigateToPathAsync(RemotePath.Create("/storage/emulated/0/Download"));
 
@@ -133,7 +133,7 @@ public sealed class FileManagerViewModelTests
         var workspace = new WorkspaceContext();
         registry.SetDevices(CreateOnlineAdbDevice("DEV_A", "Pixel 9"));
 
-        using var vm = new FileManagerViewModel(service, registry, workspace, new InlineUiDispatcher());
+        using var vm = new FileManagerViewModel(service, new StubTransferQueueService(), registry, workspace, new StubHostFilePicker(), new InlineUiDispatcher());
         await vm.LoadStorageRootsAsync();
         Assert.Equal(2, vm.Entries.Count);
 
@@ -163,7 +163,7 @@ public sealed class FileManagerViewModelTests
         var workspace = new WorkspaceContext();
         registry.SetDevices(CreateOnlineAdbDevice("DEV_A", "Pixel 9"));
 
-        using var vm = new FileManagerViewModel(service, registry, workspace, new InlineUiDispatcher());
+        using var vm = new FileManagerViewModel(service, new StubTransferQueueService(), registry, workspace, new StubHostFilePicker(), new InlineUiDispatcher());
         await vm.LoadStorageRootsAsync();
         await vm.NavigateToPathAsync(RemotePath.Create("/storage/emulated/0/EmptyDir"));
 
@@ -184,7 +184,7 @@ public sealed class FileManagerViewModelTests
         var workspace = new WorkspaceContext();
         registry.SetDevices(CreateOnlineAdbDevice("DEV_A", "Pixel 9"));
 
-        using var vm = new FileManagerViewModel(service, registry, workspace, new InlineUiDispatcher());
+        using var vm = new FileManagerViewModel(service, new StubTransferQueueService(), registry, workspace, new StubHostFilePicker(), new InlineUiDispatcher());
         await vm.LoadStorageRootsAsync();
 
         Assert.True(vm.HasError);
@@ -214,7 +214,7 @@ public sealed class FileManagerViewModelTests
         var dev = CreateOnlineAdbDevice("DEV_A", "Galaxy S20 FE");
         registry.SetDevices(dev);
 
-        using var vm = new FileManagerViewModel(service, registry, workspace, new InlineUiDispatcher());
+        using var vm = new FileManagerViewModel(service, new StubTransferQueueService(), registry, workspace, new StubHostFilePicker(), new InlineUiDispatcher());
         await vm.LoadStorageRootsAsync();
         Assert.True(vm.IsDeviceBrowsable);
         Assert.Equal(2, vm.Entries.Count);
@@ -261,7 +261,7 @@ public sealed class FileManagerViewModelTests
         registry.SetDevices(devA, devB);
         registry.SelectDevice("DEV_A");
 
-        using var vm = new FileManagerViewModel(service, registry, workspace, new InlineUiDispatcher());
+        using var vm = new FileManagerViewModel(service, new StubTransferQueueService(), registry, workspace, new StubHostFilePicker(), new InlineUiDispatcher());
         var loadATask = vm.LoadStorageRootsAsync();
         await devAStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
@@ -307,7 +307,7 @@ public sealed class FileManagerViewModelTests
         var workspace = new WorkspaceContext();
         registry.SetDevices(CreateOnlineAdbDevice("DEV_A", "Pixel 9"));
 
-        using var vm = new FileManagerViewModel(service, registry, workspace, new InlineUiDispatcher());
+        using var vm = new FileManagerViewModel(service, new StubTransferQueueService(), registry, workspace, new StubHostFilePicker(), new InlineUiDispatcher());
         await vm.LoadStorageRootsAsync();
 
         // Start navigating to /Download (slow), then immediately navigate to /EmptyDir (fast).
@@ -336,7 +336,7 @@ public sealed class FileManagerViewModelTests
         var workspace = new WorkspaceContext { IsAdvancedMode = true };
         registry.SetDevices(CreateOnlineAdbDevice("DEV_A", "Galaxy S20 FE"));
 
-        using var vm = new FileManagerViewModel(service, registry, workspace, new InlineUiDispatcher());
+        using var vm = new FileManagerViewModel(service, new StubTransferQueueService(), registry, workspace, new StubHostFilePicker(), new InlineUiDispatcher());
         await vm.LoadStorageRootsAsync();
 
         // 1. Accessible
@@ -381,7 +381,7 @@ public sealed class FileManagerViewModelTests
         var dev = CreateOnlineAdbDevice("DEV_A", "Pixel 9");
         registry.SetDevices(dev);
 
-        var vm = new FileManagerViewModel(service, registry, workspace, new InlineUiDispatcher());
+        var vm = new FileManagerViewModel(service, new StubTransferQueueService(), registry, workspace, new StubHostFilePicker(), new InlineUiDispatcher());
         vm.Dispose();
 
         // Raising events after Dispose must not throw or mutate state.

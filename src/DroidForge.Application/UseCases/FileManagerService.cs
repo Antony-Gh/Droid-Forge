@@ -471,6 +471,7 @@ public sealed class FileManagerService(
         }
 
         previewLines.Add("Data loss: Permanent. Deleted files on Android shared storage cannot be recovered from a recycle bin.");
+        previewLines.Add("Recursive directory warning: Deleting a directory permanently removes all files and subdirectories inside it (symbolic links are unlinked without following targets).");
 
         var definition = new OperationDefinition<int>
         {

@@ -43,4 +43,23 @@ public partial class FileManagerView : UserControl
             _ = vm.RefreshCommand.ExecuteAsync(null);
         }
     }
+
+    private void OnInlineEditorKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (DataContext is not FileManagerViewModel vm)
+        {
+            return;
+        }
+
+        if (e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            _ = vm.SubmitInlineEditorCommand.ExecuteAsync(null);
+        }
+        else if (e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            vm.CancelInlineEditorCommand.Execute(null);
+        }
+    }
 }

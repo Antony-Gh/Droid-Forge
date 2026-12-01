@@ -181,3 +181,9 @@ public sealed partial class RemoteFileItemViewModel : ViewModelBase
     [RelayCommand]
     private Task OpenAsync() => _openAction(this);
 }
+
+/// <summary>Display option for explicit transfer conflict resolution policies.</summary>
+public sealed record ConflictPolicyOption(TransferConflictPolicy Policy, string DisplayName, string Description)
+{
+    public override string ToString() => DisplayName;
+}

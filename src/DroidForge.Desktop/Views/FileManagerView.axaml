@@ -5,11 +5,11 @@
              x:DataType="vm:FileManagerViewModel">
   <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="12" Margin="0,0,4,12">
 
-    <!-- Top Toolbar: Device Identity, Navigation Controls, Breadcrumbs & Access State -->
+    <!-- Top Toolbar: Device Identity, Navigation Controls, Operations Bar, Breadcrumbs & Access State -->
     <Border Grid.Row="0" Classes="card" Padding="14,12">
-      <Grid RowDefinitions="Auto,Auto" RowSpacing="10">
+      <Grid RowDefinitions="Auto,Auto,Auto" RowSpacing="10">
 
-        <!-- Row 0: Selected Device & Primary Browser Controls -->
+        <!-- Row 0: Selected Device & Primary Navigation -->
         <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="12">
           <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
             <StackPanel Spacing="1">
@@ -40,8 +40,56 @@
           </StackPanel>
         </Grid>
 
-        <!-- Row 1: Breadcrumb Trail & Current Path Access Badge -->
-        <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="10">
+        <!-- Row 1: File Operations Toolbar (Non-destructive left; Destructive separated right) -->
+        <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="12">
+          <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <Button Classes="primary"
+                    Content="Upload File..."
+                    Command="{Binding UploadFileCommand}"
+                    IsEnabled="{Binding CanUpload}"
+                    Margin="0,0,8,0"
+                    ToolTip.Tip="Queue a local file for upload into the current directory" />
+            <Button Classes="secondary"
+                    Content="Download..."
+                    Command="{Binding DownloadSelectedCommand}"
+                    IsEnabled="{Binding CanDownload}"
+                    Margin="0,0,8,0"
+                    ToolTip.Tip="Queue the selected remote file for atomic download to a local folder" />
+            <Button Classes="secondary"
+                    Content="New Folder"
+                    Command="{Binding BeginCreateFolderCommand}"
+                    IsEnabled="{Binding CanCreateDirectory}"
+                    Margin="0,0,8,0"
+                    ToolTip.Tip="Create a new subdirectory in the current path" />
+            <Button Classes="secondary"
+                    Content="Rename"
+                    Command="{Binding BeginRenameCommand}"
+                    IsEnabled="{Binding CanRename}"
+                    Margin="0,0,12,0"
+                    ToolTip.Tip="Rename the selected file or directory" />
+
+            <!-- Explicit Transfer Conflict Policy Selector -->
+            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+              <TextBlock Classes="muted" Text="On conflict:" VerticalAlignment="Center" />
+              <ComboBox ItemsSource="{Binding ConflictPolicies}"
+                        SelectedItem="{Binding SelectedConflictPolicyOption, Mode=TwoWay}"
+                        MinWidth="156"
+                        ToolTip.Tip="Explicit conflict handling for queued uploads and downloads (never silently overwrites)." />
+            </StackPanel>
+          </WrapPanel>
+
+          <!-- Visually separated destructive action -->
+          <Button Grid.Column="1"
+                  Classes="danger"
+                  Content="{Binding DeleteButtonLabel}"
+                  Command="{Binding DeleteSelectedCommand}"
+                  IsEnabled="{Binding CanDelete}"
+                  VerticalAlignment="Center"
+                  ToolTip.Tip="Permanently delete the selected remote file or folder (requires explicit confirmation)" />
+        </Grid>
+
+        <!-- Row 2: Breadcrumb Trail & Current Path Access Badge -->
+        <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="10">
           <Border Classes="elevated-card" Padding="8,5">
             <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
               <StackPanel Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
@@ -104,10 +152,65 @@
       </Grid>
     </Border>
 
-    <!-- Status / Disconnected / Restriction / Error Banners -->
+    <!-- Status, Inline Create/Rename Editor, Operation Feedback, Restriction & Error Banners -->
     <StackPanel Grid.Row="1" Spacing="8">
       <Border Classes="banner-warning" IsVisible="{Binding !IsDeviceBrowsable}">
         <TextBlock TextWrapping="Wrap" Text="{Binding DeviceUnavailableMessage}" />
+      </Border>
+
+      <!-- Inline Non-Modal Create Folder / Rename Input -->
+      <Border Classes="elevated-card" Padding="12,10" IsVisible="{Binding IsInlineEditorOpen}">
+        <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="10">
+          <TextBlock Grid.Column="0" Classes="h3" Text="{Binding InlineEditorPrompt}" VerticalAlignment="Center" />
+          <TextBox Grid.Column="1"
+                   x:Name="InlineEditorTextBox"
+                   Text="{Binding InlineNameInput, Mode=TwoWay}"
+                   Watermark="Enter valid Android file or folder name"
+                   KeyDown="OnInlineEditorKeyDown" />
+          <Button Grid.Column="2"
+                  Classes="primary"
+                  Content="Apply"
+                  Command="{Binding SubmitInlineEditorCommand}"
+                  IsEnabled="{Binding !IsOperationRunning}" />
+          <Button Grid.Column="3"
+                  Classes="secondary"
+                  Content="Cancel"
+                  Command="{Binding CancelInlineEditorCommand}" />
+        </Grid>
+      </Border>
+
+      <!-- Operation Feedback Banner -->
+      <Border Classes="banner-info" IsVisible="{Binding IsOperationFeedbackInfo}">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+          <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="{Binding OperationFeedback}" />
+          <Button Grid.Column="1" Classes="secondary" Content="Dismiss" Command="{Binding DismissOperationFeedbackCommand}" />
+        </Grid>
+      </Border>
+      <Border Classes="banner-success" IsVisible="{Binding IsOperationFeedbackSuccess}">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+          <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="{Binding OperationFeedback}" />
+          <Button Grid.Column="1" Classes="secondary" Content="Dismiss" Command="{Binding DismissOperationFeedbackCommand}" />
+        </Grid>
+      </Border>
+      <Border Classes="banner-warning" IsVisible="{Binding IsOperationFeedbackWarning}">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+          <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="{Binding OperationFeedback}" />
+          <Button Grid.Column="1" Classes="secondary" Content="Dismiss" Command="{Binding DismissOperationFeedbackCommand}" />
+        </Grid>
+      </Border>
+      <Border Classes="banner-error" IsVisible="{Binding IsOperationFeedbackError}">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+          <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="{Binding OperationFeedback}" />
+          <Button Grid.Column="1" Classes="secondary" Content="Dismiss" Command="{Binding DismissOperationFeedbackCommand}" />
+        </Grid>
+      </Border>
+
+      <!-- Explicit Partial-Upload State Warning -->
+      <Border Classes="banner-warning" IsVisible="{Binding HasPartialUploadNotice}">
+        <StackPanel Spacing="2">
+          <TextBlock FontWeight="SemiBold" Text="Remote Partial-Upload Notice" />
+          <TextBlock Classes="secondary" TextWrapping="Wrap" Text="{Binding PartialUploadNotice}" />
+        </StackPanel>
       </Border>
 
       <Border Classes="banner-warning" IsVisible="{Binding HasRestrictionNotice}">
