@@ -9,15 +9,20 @@ public static class FileManagerModule
         ShortTitle = "File Manager",
         Subtitle = "Browse accessible Android shared storage and manage queued file transfers.",
         Group = NavigationGroup.Management,
-        Availability = ModuleAvailability.Planned,
-        RoadmapPhase = "Planned — Phase 2",
+        Availability = ModuleAvailability.Foundation,
+        RoadmapPhase = "Milestone 2B — Gate 4A",
         IconKey = "Files",
+        ActiveCapabilities =
+        [
+            "Discover accessible Android storage roots and mount capability profiles",
+            "Browse directories with breadcrumb navigation, metadata, and access-state badges",
+            "Switch devices safely with cancellation and stale-result suppression",
+        ],
         PlannedCapabilities =
         [
-            "Browse accessible shared storage (/storage/emulated/0) with metadata and search",
-            "Upload and download files and directories with byte-level progress and cancellation",
-            "Multi-item transfer queue backed by the central operation engine",
-            "Create folders, rename items, and confirmation-gated deletion where permitted",
+            "Host file pickers, folder creation, rename, and confirmation-gated deletion (Gate 4B)",
+            "Persistent per-device transfer queue panel with byte-level progress and retry (Gate 4C)",
+            "Physical Android 13 handset release validation (Gate 3.3 release blocker)",
         ],
         SafetyAndPlatformNotes =
         [

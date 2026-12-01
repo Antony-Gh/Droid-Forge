@@ -84,13 +84,17 @@ public sealed class HeadlessDesktopUiTests : IDisposable
         window.Show();
         Dispatcher.UIThread.RunJobs();
 
-        // 1. Verify all 12 navigation sections exist and render real ViewModels
+        // 1. Verify all 12 navigation sections exist and render real ViewModels (including FileManagerViewModel!)
         Assert.Equal(12, mainVm.NavigationItems.Count);
         foreach (var section in Enum.GetValues<NavigationSectionId>())
         {
             mainVm.NavigateTo(section);
             Dispatcher.UIThread.RunJobs();
             Assert.NotNull(mainVm.CurrentPage);
+            if (section == NavigationSectionId.FileManager)
+            {
+                Assert.IsType<FileManagerViewModel>(mainVm.CurrentPage);
+            }
         }
 
         // Return to Dashboard and verify multi-device state (ADB + Fastboot)

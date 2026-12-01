@@ -1,0 +1,327 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:DroidForge.Desktop.ViewModels"
+             x:Class="DroidForge.Desktop.Views.FileManagerView"
+             x:DataType="vm:FileManagerViewModel">
+  <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="12" Margin="0,0,4,12">
+
+    <!-- Top Toolbar: Device Identity, Navigation Controls, Breadcrumbs & Access State -->
+    <Border Grid.Row="0" Classes="card" Padding="14,12">
+      <Grid RowDefinitions="Auto,Auto" RowSpacing="10">
+
+        <!-- Row 0: Selected Device & Primary Browser Controls -->
+        <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="12">
+          <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+            <StackPanel Spacing="1">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <TextBlock Classes="h2" Text="{Binding SelectedDeviceTitle}" />
+                <Border Classes="badge-success" IsVisible="{Binding IsDeviceBrowsable}">
+                  <TextBlock FontSize="11" FontWeight="SemiBold" Text="{Binding DeviceConnectionBadge}" />
+                </Border>
+                <Border Classes="badge-warning" IsVisible="{Binding !IsDeviceBrowsable}">
+                  <TextBlock FontSize="11" FontWeight="SemiBold" Text="{Binding DeviceConnectionBadge}" />
+                </Border>
+              </StackPanel>
+              <TextBlock Classes="mono muted" Text="{Binding SelectedDeviceSubtitle}" TextTrimming="CharacterEllipsis" />
+            </StackPanel>
+          </StackPanel>
+
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+            <Button Classes="secondary"
+                    Content="↑ Up"
+                    Command="{Binding NavigateUpCommand}"
+                    IsEnabled="{Binding CanNavigateUp}"
+                    ToolTip.Tip="Navigate to parent directory (Alt+Up)" />
+            <Button Classes="secondary"
+                    Content="Refresh"
+                    Command="{Binding RefreshCommand}"
+                    IsEnabled="{Binding CanRefresh}"
+                    ToolTip.Tip="Reload current directory (F5)" />
+          </StackPanel>
+        </Grid>
+
+        <!-- Row 1: Breadcrumb Trail & Current Path Access Badge -->
+        <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="10">
+          <Border Classes="elevated-card" Padding="8,5">
+            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+              <StackPanel Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+                <TextBlock Classes="muted"
+                           Text="No directory loaded"
+                           IsVisible="{Binding !HasLoadedDirectory}"
+                           VerticalAlignment="Center"
+                           Margin="4,0" />
+                <ItemsControl ItemsSource="{Binding Breadcrumbs}" IsVisible="{Binding HasLoadedDirectory}">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                      <StackPanel Orientation="Horizontal" Spacing="2" />
+                    </ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:BreadcrumbSegmentViewModel">
+                      <StackPanel Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+                        <Button Classes="card-hit"
+                                Command="{Binding NavigateCommand}"
+                                Padding="6,2"
+                                ToolTip.Tip="{Binding Path.Value}">
+                          <Panel>
+                            <TextBlock Classes="mono secondary"
+                                       Text="{Binding Label}"
+                                       IsVisible="{Binding !IsLast}" />
+                            <TextBlock Classes="mono"
+                                       FontWeight="SemiBold"
+                                       Text="{Binding Label}"
+                                       IsVisible="{Binding IsLast}" />
+                          </Panel>
+                        </Button>
+                        <TextBlock Classes="muted"
+                                   Text="/"
+                                   IsVisible="{Binding ShowSeparator}"
+                                   VerticalAlignment="Center" />
+                      </StackPanel>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </ScrollViewer>
+          </Border>
+
+          <!-- Access State Badge -->
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <Border Classes="badge-success" IsVisible="{Binding IsAccessAccessible}" ToolTip.Tip="Directory is verified accessible.">
+              <TextBlock FontSize="11.5" FontWeight="SemiBold" Text="{Binding AccessBadgeText}" />
+            </Border>
+            <Border Classes="badge-warning" IsVisible="{Binding IsAccessReadOnly}" ToolTip.Tip="Read-only mount or system partition.">
+              <TextBlock FontSize="11.5" FontWeight="SemiBold" Text="{Binding AccessBadgeText}" />
+            </Border>
+            <Border Classes="badge-error" IsVisible="{Binding IsAccessRestricted}" ToolTip.Tip="Access restricted by Android permissions or scoped storage.">
+              <TextBlock FontSize="11.5" FontWeight="SemiBold" Text="{Binding AccessBadgeText}" />
+            </Border>
+            <Border Classes="badge" IsVisible="{Binding IsAccessUnverified}" ToolTip.Tip="Mount capabilities could not be verified.">
+              <TextBlock FontSize="11.5" Classes="muted" Text="{Binding AccessBadgeText}" />
+            </Border>
+          </StackPanel>
+        </Grid>
+      </Grid>
+    </Border>
+
+    <!-- Status / Disconnected / Restriction / Error Banners -->
+    <StackPanel Grid.Row="1" Spacing="8">
+      <Border Classes="banner-warning" IsVisible="{Binding !IsDeviceBrowsable}">
+        <TextBlock TextWrapping="Wrap" Text="{Binding DeviceUnavailableMessage}" />
+      </Border>
+
+      <Border Classes="banner-warning" IsVisible="{Binding HasRestrictionNotice}">
+        <StackPanel Spacing="2">
+          <TextBlock FontWeight="SemiBold" Text="Access &amp; Storage Notice" />
+          <TextBlock Classes="secondary" TextWrapping="Wrap" Text="{Binding RestrictionNotice}" />
+        </StackPanel>
+      </Border>
+
+      <Border Classes="banner-error" IsVisible="{Binding HasError}">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+          <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="{Binding ErrorMessage}" />
+          <Button Grid.Column="1"
+                  Classes="secondary"
+                  Content="Retry"
+                  Command="{Binding RetryCommand}"
+                  IsEnabled="{Binding IsDeviceBrowsable}" />
+        </Grid>
+      </Border>
+    </StackPanel>
+
+    <!-- Main Split Workspace: Storage Roots (Left) + Directory Listing (Right) -->
+    <Grid Grid.Row="2" ColumnDefinitions="276,*" ColumnSpacing="14">
+
+      <!-- Left Pane: Storage Roots -->
+      <Border Grid.Column="0" Classes="card" Padding="12">
+        <Grid RowDefinitions="Auto,*,Auto" RowSpacing="10">
+          <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
+            <TextBlock Classes="section-header" Text="STORAGE ROOTS" VerticalAlignment="Center" />
+            <Button Grid.Column="1"
+                    Classes="secondary"
+                    Content="Reload"
+                    Padding="8,4"
+                    FontSize="11.5"
+                    Command="{Binding LoadStorageRootsCommand}"
+                    IsEnabled="{Binding CanRefresh}" />
+          </Grid>
+
+          <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Spacing="8">
+              <TextBlock Classes="secondary"
+                         IsVisible="{Binding IsLoadingRoots}"
+                         Text="Discovering storage roots..." />
+
+              <TextBlock Classes="secondary"
+                         TextWrapping="Wrap"
+                         IsVisible="{Binding !HasStorageRoots}"
+                         Text="No storage roots loaded. Select an online ADB device to browse available Android storage." />
+
+              <ItemsControl ItemsSource="{Binding StorageRoots}" IsVisible="{Binding HasStorageRoots}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:StorageRootItemViewModel">
+                    <Button Classes="card-hit"
+                            Command="{Binding SelectCommand}"
+                            Margin="0,0,0,8">
+                      <Border Classes="device-card" Classes.selected="{Binding IsSelected}" Padding="11,10">
+                        <StackPanel Spacing="4">
+                          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                            <TextBlock Classes="h3"
+                                       Text="{Binding DisplayName}"
+                                       TextTrimming="CharacterEllipsis"
+                                       ToolTip.Tip="{Binding DisplayName}" />
+                            <Border Grid.Column="1" Classes="badge-success" Padding="6,1" IsVisible="{Binding IsAccessible}">
+                              <TextBlock FontSize="10" Text="{Binding AccessBadgeText}" />
+                            </Border>
+                            <Border Grid.Column="1" Classes="badge-warning" Padding="6,1" IsVisible="{Binding IsReadOnly}">
+                              <TextBlock FontSize="10" Text="{Binding AccessBadgeText}" />
+                            </Border>
+                            <Border Grid.Column="1" Classes="badge-error" Padding="6,1" IsVisible="{Binding IsRestricted}">
+                              <TextBlock FontSize="10" Text="{Binding AccessBadgeText}" />
+                            </Border>
+                            <Border Grid.Column="1" Classes="badge" Padding="6,1" IsVisible="{Binding IsUnverified}">
+                              <TextBlock FontSize="10" Classes="muted" Text="{Binding AccessBadgeText}" />
+                            </Border>
+                          </Grid>
+
+                          <TextBlock Classes="mono muted"
+                                     Text="{Binding PathDisplay}"
+                                     TextTrimming="CharacterEllipsis"
+                                     ToolTip.Tip="{Binding PathDisplay}" />
+                          <TextBlock Classes="muted"
+                                     Text="{Binding MountSummary}"
+                                     IsVisible="{Binding HasMountSummary}"
+                                     TextTrimming="CharacterEllipsis" />
+                          <TextBlock Classes="muted"
+                                     Text="{Binding SpaceSummary}"
+                                     IsVisible="{Binding HasSpaceSummary}"
+                                     TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                      </Border>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </ScrollViewer>
+
+          <Border Grid.Row="2" Classes="elevated-card" Padding="9,7">
+            <TextBlock Classes="muted"
+                       TextWrapping="Wrap"
+                       Text="Respects Android scoped-storage and mount boundaries. Enable Advanced Mode to inspect system roots read-only." />
+          </Border>
+        </Grid>
+      </Border>
+
+      <!-- Right Pane: Directory Listing -->
+      <Border Grid.Column="1" Classes="card" Padding="0">
+        <Grid RowDefinitions="Auto,*">
+
+          <!-- Column Headers -->
+          <Border Grid.Row="0"
+                  Background="{DynamicResource ElevatedBgBrush}"
+                  BorderBrush="{DynamicResource BorderSubtleBrush}"
+                  BorderThickness="0,0,0,1"
+                  CornerRadius="10,10,0,0"
+                  Padding="14,9">
+            <Grid ColumnDefinitions="*,110,110,164" ColumnSpacing="12">
+              <TextBlock Grid.Column="0" Classes="section-header" Text="NAME" />
+              <TextBlock Grid.Column="1" Classes="section-header" Text="TYPE" />
+              <TextBlock Grid.Column="2" Classes="section-header" Text="SIZE" HorizontalAlignment="Right" />
+              <TextBlock Grid.Column="3" Classes="section-header" Text="MODIFIED" />
+            </Grid>
+          </Border>
+
+          <!-- Listing Body / States -->
+          <Panel Grid.Row="1">
+            <!-- Loading State -->
+            <StackPanel VerticalAlignment="Center"
+                        HorizontalAlignment="Center"
+                        Spacing="8"
+                        IsVisible="{Binding IsBusy}">
+              <ProgressBar IsIndeterminate="True" Width="180" Height="4" />
+              <TextBlock Classes="secondary" HorizontalAlignment="Center" Text="{Binding StatusSummary}" />
+            </StackPanel>
+
+            <!-- Empty Directory State -->
+            <StackPanel VerticalAlignment="Center"
+                        HorizontalAlignment="Center"
+                        Spacing="6"
+                        Margin="24"
+                        IsVisible="{Binding IsEmptyDirectory}">
+              <TextBlock Classes="h2" HorizontalAlignment="Center" Text="This directory is empty" />
+              <TextBlock Classes="secondary"
+                         HorizontalAlignment="Center"
+                         Text="No accessible files or subdirectories were reported at this path." />
+            </StackPanel>
+
+            <!-- Restricted Directory State -->
+            <StackPanel VerticalAlignment="Center"
+                        HorizontalAlignment="Center"
+                        Spacing="6"
+                        Margin="24"
+                        IsVisible="{Binding IsAccessRestricted}">
+              <TextBlock Classes="h2" HorizontalAlignment="Center" Text="Directory access restricted" />
+              <TextBlock Classes="secondary"
+                         HorizontalAlignment="Center"
+                         TextWrapping="Wrap"
+                         Text="Android denied access to this directory under scoped-storage or SELinux rules." />
+            </StackPanel>
+
+            <!-- File & Directory ListBox (Keyboard + Double-Click navigable) -->
+            <ListBox x:Name="EntriesListBox"
+                     ItemsSource="{Binding Entries}"
+                     SelectedItem="{Binding SelectedEntry, Mode=TwoWay}"
+                     IsVisible="{Binding HasEntries}"
+                     Background="Transparent"
+                     BorderThickness="0"
+                     Padding="6"
+                     DoubleTapped="OnEntriesDoubleTapped"
+                     KeyDown="OnEntriesKeyDown">
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:RemoteFileItemViewModel">
+                  <Grid ColumnDefinitions="*,110,110,164" ColumnSpacing="12" Margin="4,3">
+                    <Grid Grid.Column="0" ColumnDefinitions="Auto,*" ColumnSpacing="8" VerticalAlignment="Center">
+                      <TextBlock Grid.Column="0" Text="{Binding TypeGlyph}" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="1"
+                                 Text="{Binding Name}"
+                                 VerticalAlignment="Center"
+                                 TextTrimming="CharacterEllipsis"
+                                 ToolTip.Tip="{Binding FullPath}" />
+                    </Grid>
+                    <TextBlock Grid.Column="1"
+                               Classes="secondary"
+                               Text="{Binding TypeLabel}"
+                               VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis" />
+                    <TextBlock Grid.Column="2"
+                               Classes="mono secondary"
+                               Text="{Binding SizeDisplay}"
+                               HorizontalAlignment="Right"
+                               VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="3"
+                               Classes="mono muted"
+                               Text="{Binding ModifiedDisplay}"
+                               VerticalAlignment="Center" />
+                  </Grid>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </Panel>
+        </Grid>
+      </Border>
+    </Grid>
+
+    <!-- Bottom Context Footer -->
+    <Border Grid.Row="3" Classes="elevated-card" Padding="12,7">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+        <TextBlock Grid.Column="0" Classes="muted" Text="{Binding StatusSummary}" TextTrimming="CharacterEllipsis" />
+        <TextBlock Grid.Column="1"
+                   Classes="mono muted"
+                   Text="{Binding CurrentMountSummary}"
+                   IsVisible="{Binding HasMountSummary}"
+                   TextTrimming="CharacterEllipsis" />
+      </Grid>
+    </Border>
+  </Grid>
+</UserControl>

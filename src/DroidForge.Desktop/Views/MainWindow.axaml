@@ -23,6 +23,9 @@
     <DataTemplate DataType="vm:ConnectionCenterViewModel">
       <views:ConnectionCenterView />
     </DataTemplate>
+    <DataTemplate DataType="vm:FileManagerViewModel">
+      <views:FileManagerView />
+    </DataTemplate>
     <DataTemplate DataType="vm:PlannedModuleViewModel">
       <views:PlannedModuleView />
     </DataTemplate>

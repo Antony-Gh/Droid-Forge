@@ -23,6 +23,7 @@ public static class DependencyInjection
         services.AddSingleton<DashboardViewModel>();
         services.AddSingleton<DeviceManagerViewModel>();
         services.AddSingleton<ConnectionCenterViewModel>();
+        services.AddSingleton<FileManagerViewModel>();
         services.AddSingleton<LogsHistoryViewModel>();
         services.AddSingleton<SettingsViewModel>();
         services.AddSingleton<MainWindowViewModel>();

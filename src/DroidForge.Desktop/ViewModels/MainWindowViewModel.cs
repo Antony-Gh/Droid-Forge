@@ -94,6 +94,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         DashboardViewModel dashboardViewModel,
         DeviceManagerViewModel deviceManagerViewModel,
         ConnectionCenterViewModel connectionCenterViewModel,
+        FileManagerViewModel fileManagerViewModel,
         LogsHistoryViewModel logsHistoryViewModel,
         SettingsViewModel settingsViewModel)
     {
@@ -112,6 +113,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             [NavigationSectionId.Dashboard] = dashboardViewModel,
             [NavigationSectionId.DeviceManager] = deviceManagerViewModel,
             [NavigationSectionId.ConnectionCenter] = connectionCenterViewModel,
+            [NavigationSectionId.FileManager] = fileManagerViewModel,
             [NavigationSectionId.LogsAndHistory] = logsHistoryViewModel,
             [NavigationSectionId.Settings] = settingsViewModel,
         };

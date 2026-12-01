@@ -1,0 +1,183 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using DroidForge.Core.Enums;
+using DroidForge.Core.Models;
+using DroidForge.Core.ValueObjects;
+using DroidForge.Desktop.Converters;
+
+namespace DroidForge.Desktop.ViewModels;
+
+/// <summary>Selectable Android storage root item displayed in the File Manager left pane.</summary>
+public sealed partial class StorageRootItemViewModel : ViewModelBase
+{
+    private readonly Func<StorageRootItemViewModel, Task> _selectAction;
+
+    public StorageRootItemViewModel(StorageRootEntry entry, Func<StorageRootItemViewModel, Task> selectAction)
+    {
+        Entry = entry ?? throw new ArgumentNullException(nameof(entry));
+        _selectAction = selectAction ?? throw new ArgumentNullException(nameof(selectAction));
+
+        AccessBadgeText = FormatAccessState(entry.AccessState);
+        KindDisplay = entry.Kind switch
+        {
+            StorageRootKind.InternalShared => "Internal Shared",
+            StorageRootKind.ExternalRemovable => "Removable Media",
+            StorageRootKind.SystemRoot => "System Root",
+            StorageRootKind.AppSandbox => "App Sandbox",
+            _ => "Storage",
+        };
+
+        MountSummary = entry.MountInfo is not null
+            ? $"{entry.MountInfo.FilesystemType} • {(entry.MountInfo.IsReadOnly ? "ro" : "rw")}"
+            : string.Empty;
+
+        SpaceSummary = entry.Space is { TotalBytes: > 0 } space
+            ? $"{DisplayFormatters.FormatBytes(space.AvailableBytes)} free of {DisplayFormatters.FormatBytes(space.TotalBytes)}"
+            : string.Empty;
+    }
+
+    public StorageRootEntry Entry { get; }
+
+    public string DisplayName => Entry.DisplayName;
+
+    public RemotePath Path => Entry.Path;
+
+    public string PathDisplay => Entry.Path.Value;
+
+    public string KindDisplay { get; }
+
+    public PathAccessState AccessState => Entry.AccessState;
+
+    public string AccessBadgeText { get; }
+
+    public bool IsAccessible => AccessState == PathAccessState.Accessible;
+
+    public bool IsReadOnly => AccessState == PathAccessState.ReadOnly;
+
+    public bool IsRestricted => AccessState == PathAccessState.Restricted;
+
+    public bool IsUnverified => AccessState == PathAccessState.Unverified;
+
+    public string MountSummary { get; }
+
+    public bool HasMountSummary => !string.IsNullOrWhiteSpace(MountSummary);
+
+    public string SpaceSummary { get; }
+
+    public bool HasSpaceSummary => !string.IsNullOrWhiteSpace(SpaceSummary);
+
+    public string Notes => Entry.Notes ?? string.Empty;
+
+    public bool HasNotes => !string.IsNullOrWhiteSpace(Notes);
+
+    [ObservableProperty]
+    private bool _isSelected;
+
+    [RelayCommand]
+    private Task SelectAsync() => _selectAction(this);
+
+    public static string FormatAccessState(PathAccessState state) => state switch
+    {
+        PathAccessState.Accessible => "Accessible",
+        PathAccessState.ReadOnly => "Read-Only",
+        PathAccessState.Restricted => "Restricted",
+        _ => "Unverified",
+    };
+}
+
+/// <summary>Clickable ancestor segment in the File Manager breadcrumb bar.</summary>
+public sealed partial class BreadcrumbSegmentViewModel : ViewModelBase
+{
+    private readonly Func<RemotePath, Task> _navigateAction;
+
+    public BreadcrumbSegmentViewModel(string label, RemotePath path, bool isLast, Func<RemotePath, Task> navigateAction)
+    {
+        Label = label;
+        Path = path;
+        IsLast = isLast;
+        _navigateAction = navigateAction ?? throw new ArgumentNullException(nameof(navigateAction));
+    }
+
+    public string Label { get; }
+
+    public RemotePath Path { get; }
+
+    public bool IsLast { get; }
+
+    public bool ShowSeparator => !IsLast;
+
+    [RelayCommand]
+    private Task NavigateAsync() => _navigateAction(Path);
+}
+
+/// <summary>Presentation item for a single remote file, folder, or symlink entry returned by <c>IFileManagerService</c>.</summary>
+public sealed partial class RemoteFileItemViewModel : ViewModelBase
+{
+    private readonly Func<RemoteFileItemViewModel, Task> _openAction;
+
+    public RemoteFileItemViewModel(AdbSyncEntry entry, Func<RemoteFileItemViewModel, Task> openAction)
+    {
+        Entry = entry ?? throw new ArgumentNullException(nameof(entry));
+        _openAction = openAction ?? throw new ArgumentNullException(nameof(openAction));
+
+        TypeGlyph = entry.Kind switch
+        {
+            RemoteFileKind.Directory => "📁",
+            RemoteFileKind.Symlink => "↪",
+            RemoteFileKind.File => "📄",
+            RemoteFileKind.CharacterDevice or RemoteFileKind.BlockDevice => "⚙",
+            RemoteFileKind.Fifo or RemoteFileKind.Socket => "⇄",
+            _ => "•",
+        };
+
+        TypeLabel = entry.Kind switch
+        {
+            RemoteFileKind.Directory => "Folder",
+            RemoteFileKind.Symlink => "Symlink",
+            RemoteFileKind.File => "File",
+            RemoteFileKind.CharacterDevice => "Char Device",
+            RemoteFileKind.BlockDevice => "Block Device",
+            RemoteFileKind.Fifo => "FIFO",
+            RemoteFileKind.Socket => "Socket",
+            _ => "Unknown",
+        };
+
+        // Never fabricate sizes for directories or unknown kinds.
+        SizeDisplay = entry.IsRegularFile
+            ? DisplayFormatters.FormatBytes(entry.Size)
+            : "—";
+
+        ModifiedDisplay = entry.ModifiedAt is not null
+            ? DisplayFormatters.FormatTimestamp(entry.ModifiedAt)
+            : "Unavailable";
+    }
+
+    public AdbSyncEntry Entry { get; }
+
+    public string Name => Entry.Name;
+
+    public string FullPath => Entry.FullPath;
+
+    public RemoteFileKind Kind => Entry.Kind;
+
+    public bool IsDirectory => Entry.IsDirectory;
+
+    public bool IsRegularFile => Entry.IsRegularFile;
+
+    public bool IsSymlink => Entry.IsSymlink;
+
+    public bool CanOpenInBrowser => Entry.IsDirectory || Entry.IsSymlink;
+
+    public string TypeGlyph { get; }
+
+    public string TypeLabel { get; }
+
+    public string SizeDisplay { get; }
+
+    public string ModifiedDisplay { get; }
+
+    public bool IsProtocolV2 => Entry.IsProtocolV2;
+
+    [RelayCommand]
+    private Task OpenAsync() => _openAction(this);
+}
