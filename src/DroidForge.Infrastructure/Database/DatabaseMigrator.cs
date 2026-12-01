@@ -8,7 +8,7 @@ public sealed record SqlMigration(int Version, string Name, string Sql);
 /// <summary>Applies versioned, transactional SQLite schema migrations.</summary>
 public sealed class DatabaseMigrator(ISqliteConnectionFactory connectionFactory, ILogger<DatabaseMigrator> logger)
 {
-    public const int LatestVersion = 1;
+    public const int LatestVersion = 2;
 
     private static readonly IReadOnlyList<SqlMigration> Migrations =
     [
@@ -141,6 +141,19 @@ public sealed class DatabaseMigrator(ISqliteConnectionFactory connectionFactory,
                 summary_json  TEXT NOT NULL,
                 created_at    TEXT NOT NULL
             );
+            """),
+        new(
+            2,
+            "002_TransferQueueIntegrityAndPolicies",
+            """
+            ALTER TABLE transfer_jobs ADD COLUMN conflict_policy    TEXT NOT NULL DEFAULT 'Skip';
+            ALTER TABLE transfer_jobs ADD COLUMN integrity_status   TEXT NOT NULL DEFAULT 'None';
+            ALTER TABLE transfer_jobs ADD COLUMN local_sha256       TEXT NULL;
+            ALTER TABLE transfer_jobs ADD COLUMN expected_sha256    TEXT NULL;
+            ALTER TABLE transfer_jobs ADD COLUMN operation_id       TEXT NULL;
+            ALTER TABLE transfer_jobs ADD COLUMN partial_file_state TEXT NULL;
+            ALTER TABLE transfer_jobs ADD COLUMN updated_at         TEXT NULL;
+            CREATE INDEX IF NOT EXISTS idx_transfer_jobs_device_state ON transfer_jobs(device_serial, state);
             """),
     ];
 

@@ -121,6 +121,12 @@ public partial class App : Avalonia.Application
         var operationEngine = services.GetRequiredService<IOperationEngine>();
         await operationEngine.InitializeAsync().ConfigureAwait(false);
 
+        var transferQueue = services.GetService<ITransferQueueService>();
+        if (transferQueue is not null)
+        {
+            await transferQueue.InitializeAsync().ConfigureAwait(false);
+        }
+
         var toolRegistry = services.GetRequiredService<IToolRegistry>();
         await toolRegistry.DetectAsync().ConfigureAwait(false);
 
@@ -150,6 +156,15 @@ public partial class App : Avalonia.Application
             catch
             {
                 // Ignore shutdown cancellation exceptions.
+            }
+
+            try
+            {
+                _serviceProvider.GetService<ITransferQueueService>()?.DisposeAsync().AsTask().GetAwaiter().GetResult();
+            }
+            catch
+            {
+                // Best-effort shutdown of active transfer queue workers.
             }
 
             try

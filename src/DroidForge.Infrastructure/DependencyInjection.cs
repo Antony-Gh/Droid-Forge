@@ -44,6 +44,7 @@ public static class DependencyInjection
         services.AddSingleton<DatabaseMigrator>();
         services.AddSingleton<IOperationRepository, SqliteOperationRepository>();
         services.AddSingleton<IDeviceRepository, SqliteDeviceRepository>();
+        services.AddSingleton<ITransferJobRepository, SqliteTransferJobRepository>();
 
         services.AddSingleton<ISettingsStore>(sp =>
             new JsonSettingsStore(sp.GetRequiredService<IRuntimeStoragePaths>(), sp.GetRequiredService<ILogger<JsonSettingsStore>>()));
