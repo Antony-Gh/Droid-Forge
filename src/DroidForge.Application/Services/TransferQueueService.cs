@@ -81,6 +81,8 @@ public sealed class TransferQueueService(
     private readonly ConcurrentDictionary<Guid, TaskCompletionSource<TransferJob>> _jobWaiters = new();
 
     private int _disposed;
+    private int _activeApiCalls;
+    private bool _shutdownIntakeSealed;
     private bool _shutdownInterruptedSealed;
     private int _workersStartedCount;
 
@@ -231,14 +233,22 @@ public sealed class TransferQueueService(
             UpdatedAt = now,
         };
 
-        if (Volatile.Read(ref _disposed) != 0)
+        Interlocked.Increment(ref _activeApiCalls);
+        try
         {
-            return Result<TransferJob>.Failure(ErrorCode.Cancelled, "Transfer queue is shutting down and no longer accepts new jobs.");
-        }
+            if (Volatile.Read(ref _disposed) != 0)
+            {
+                return Result<TransferJob>.Failure(ErrorCode.Cancelled, "Transfer queue is shutting down and no longer accepts new jobs.");
+            }
 
-        await SaveAndPublishAsync(job, cancellationToken).ConfigureAwait(false);
-        DispatchToDeviceWorker(job);
-        return Result<TransferJob>.Success(job);
+            await SaveAndPublishAsync(job, cancellationToken).ConfigureAwait(false);
+            DispatchToDeviceWorker(job);
+            return Result<TransferJob>.Success(job);
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _activeApiCalls);
+        }
     }
 
     public async Task<Result<TransferJob>> EnqueueUploadAsync(
@@ -310,14 +320,22 @@ public sealed class TransferQueueService(
             UpdatedAt = now,
         };
 
-        if (Volatile.Read(ref _disposed) != 0)
+        Interlocked.Increment(ref _activeApiCalls);
+        try
         {
-            return Result<TransferJob>.Failure(ErrorCode.Cancelled, "Transfer queue is shutting down and no longer accepts new jobs.");
-        }
+            if (Volatile.Read(ref _disposed) != 0)
+            {
+                return Result<TransferJob>.Failure(ErrorCode.Cancelled, "Transfer queue is shutting down and no longer accepts new jobs.");
+            }
 
-        await SaveAndPublishAsync(job, cancellationToken).ConfigureAwait(false);
-        DispatchToDeviceWorker(job);
-        return Result<TransferJob>.Success(job);
+            await SaveAndPublishAsync(job, cancellationToken).ConfigureAwait(false);
+            DispatchToDeviceWorker(job);
+            return Result<TransferJob>.Success(job);
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _activeApiCalls);
+        }
     }
 
     public async Task<bool> CancelJobAsync(Guid jobId, CancellationToken cancellationToken = default)
@@ -410,31 +428,44 @@ public sealed class TransferQueueService(
             CompletedAt = null,
         };
 
-        await _persistGate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        bool requeued;
+        Interlocked.Increment(ref _activeApiCalls);
         try
         {
-            requeued = await repository.TryRequeueForRetryAsync(retried, cancellationToken).ConfigureAwait(false);
+            if (Volatile.Read(ref _disposed) != 0)
+            {
+                return Result<TransferJob>.Failure(ErrorCode.Cancelled, "Transfer queue is shutting down and no longer accepts retries.");
+            }
+
+            await _persistGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            bool requeued;
+            try
+            {
+                requeued = await repository.TryRequeueForRetryAsync(retried, cancellationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                _persistGate.Release();
+            }
+
+            if (!requeued)
+            {
+                return Result<TransferJob>.Failure(ErrorCode.ValidationFailed, "Transfer job is no longer in a retryable terminal state.");
+            }
+
+            lock (_stateLock)
+            {
+                _jobs[jobId] = retried;
+            }
+
+            _jobWaiters.TryRemove(jobId, out _);
+            JobUpdated?.Invoke(this, retried);
+            DispatchToDeviceWorker(retried);
+            return Result<TransferJob>.Success(retried);
         }
         finally
         {
-            _persistGate.Release();
+            Interlocked.Decrement(ref _activeApiCalls);
         }
-
-        if (!requeued)
-        {
-            return Result<TransferJob>.Failure(ErrorCode.ValidationFailed, "Transfer job is no longer in a retryable terminal state.");
-        }
-
-        lock (_stateLock)
-        {
-            _jobs[jobId] = retried;
-        }
-
-        _jobWaiters.TryRemove(jobId, out _);
-        JobUpdated?.Invoke(this, retried);
-        DispatchToDeviceWorker(retried);
-        return Result<TransferJob>.Success(retried);
     }
 
     public async Task<int> ClearTerminalJobsAsync(CancellationToken cancellationToken = default)
@@ -495,26 +526,37 @@ public sealed class TransferQueueService(
 
     public async ValueTask DisposeAsync()
     {
-        // 1. Stop accepting new enqueues/retries immediately before cancelling or completing workers.
+        // 1. Stop accepting new enqueues/retries immediately and synchronize with any in-flight DispatchToDeviceWorker
+        // via _finalizationGate write lock so no new worker task can spawn after we snapshot active tasks.
         if (Interlocked.Exchange(ref _disposed, 1) != 0)
         {
             return;
         }
 
-        foreach (var lazyWorker in _deviceWorkers.Values)
+        Task[] tasks;
+        _finalizationGate.EnterWriteLock();
+        try
         {
-            if (lazyWorker.IsValueCreated)
+            _shutdownIntakeSealed = true;
+            foreach (var lazyWorker in _deviceWorkers.Values)
             {
-                lazyWorker.Value.Channel.Writer.TryComplete();
+                if (lazyWorker.IsValueCreated)
+                {
+                    lazyWorker.Value.Channel.Writer.TryComplete();
+                }
             }
+
+            tasks = _deviceWorkers.Values
+                .Where(l => l.IsValueCreated)
+                .Select(l => l.Value.WorkerTask)
+                .ToArray();
+        }
+        finally
+        {
+            _finalizationGate.ExitWriteLock();
         }
 
         await _shutdownCts.CancelAsync().ConfigureAwait(false);
-
-        var tasks = _deviceWorkers.Values
-            .Where(l => l.IsValueCreated)
-            .Select(l => l.Value.WorkerTask)
-            .ToArray();
 
         var allDrained = true;
         if (tasks.Length > 0)
@@ -590,44 +632,53 @@ public sealed class TransferQueueService(
         _jobCancellations.Clear();
         _shutdownCts.Dispose();
 
-        // Only dispose synchronization primitives when all worker tasks have exited cleanly, avoiding ObjectDisposedException on slow shutdown.
-        if (allDrained)
+        // NOTE: _persistGate (SemaphoreSlim without AvailableWaitHandle) holds no unmanaged OS handles;
+        // intentionally not disposing it prevents the classic .NET race where Dispose() while a caller is
+        // inside WaitAsync()/Release() causes Release() to throw ObjectDisposedException and hang queued waiters.
+        // Only dispose _finalizationGate when all workers AND in-flight intake calls have exited cleanly.
+        if (allDrained && Volatile.Read(ref _activeApiCalls) == 0)
         {
-            _persistGate.Dispose();
             _finalizationGate.Dispose();
         }
     }
 
     private void DispatchToDeviceWorker(TransferJob job)
     {
-        if (Volatile.Read(ref _disposed) != 0)
+        if (!TryEnterFinalizationReadLock())
         {
             return;
         }
 
-        var jobCts = CancellationTokenSource.CreateLinkedTokenSource(_shutdownCts.Token);
-        if (_jobCancellations.TryRemove(job.Id, out var oldCts))
+        try
         {
-            oldCts.Dispose();
+            if (_shutdownIntakeSealed || _shutdownInterruptedSealed || Volatile.Read(ref _disposed) != 0)
+            {
+                return;
+            }
+
+            var jobCts = CancellationTokenSource.CreateLinkedTokenSource(_shutdownCts.Token);
+            if (_jobCancellations.TryRemove(job.Id, out var oldCts))
+            {
+                oldCts.Dispose();
+            }
+
+            _jobCancellations[job.Id] = jobCts;
+
+            // LazyThreadSafetyMode.ExecutionAndPublication guarantees StartDeviceWorker executes at most once per serial
+            // even under simultaneous concurrent enqueues for the same device.
+            var lazyWorker = _deviceWorkers.GetOrAdd(
+                job.DeviceSerial,
+                static (serial, self) => new Lazy<DeviceQueueWorker>(
+                    () => self.StartDeviceWorker(serial),
+                    LazyThreadSafetyMode.ExecutionAndPublication),
+                this);
+
+            lazyWorker.Value.Channel.Writer.TryWrite(job.Id);
         }
-
-        _jobCancellations[job.Id] = jobCts;
-
-        // LazyThreadSafetyMode.ExecutionAndPublication guarantees StartDeviceWorker executes at most once per serial
-        // even under simultaneous concurrent enqueues for the same device.
-        var lazyWorker = _deviceWorkers.GetOrAdd(
-            job.DeviceSerial,
-            static (serial, self) => new Lazy<DeviceQueueWorker>(
-                () => self.StartDeviceWorker(serial),
-                LazyThreadSafetyMode.ExecutionAndPublication),
-            this);
-
-        if (Volatile.Read(ref _disposed) != 0)
+        finally
         {
-            return;
+            _finalizationGate.ExitReadLock();
         }
-
-        lazyWorker.Value.Channel.Writer.TryWrite(job.Id);
     }
 
     private DeviceQueueWorker StartDeviceWorker(string serial)
@@ -1008,7 +1059,14 @@ public sealed class TransferQueueService(
                     // write lock on shutdown) so unrelated devices never block each other while late workers can NEVER
                     // promote a file after shutdown has sealed active jobs as Interrupted.
                     TransferJob completedSnapshot;
-                    _finalizationGate.EnterReadLock();
+                    if (!TryEnterFinalizationReadLock())
+                    {
+                        partialNote = CleanupPartFile(partPath, "shutdown/cancellation before finalization");
+                        return Result<TransferJob>.Failure(
+                            ErrorCode.Cancelled,
+                            "Transfer was cancelled or interrupted before atomic file promotion.");
+                    }
+
                     try
                     {
                         if (_shutdownInterruptedSealed
@@ -1253,7 +1311,12 @@ public sealed class TransferQueueService(
                 await SaveAndPublishAsync(job, CancellationToken.None).ConfigureAwait(false);
 
                 // Synchronized boundary: block starting remote SEND if shutdown has already sealed active jobs as Interrupted.
-                _finalizationGate.EnterReadLock();
+                if (!TryEnterFinalizationReadLock())
+                {
+                    partialNote = "Upload aborted before remote write due to shutdown or cancellation.";
+                    return Result<TransferJob>.Failure(ErrorCode.Cancelled, "Transfer was cancelled or interrupted before remote upload.");
+                }
+
                 try
                 {
                     if (_shutdownInterruptedSealed
@@ -1346,7 +1409,13 @@ public sealed class TransferQueueService(
                 ctx.LogInfo($"Uploaded '{effectiveRemote.Value}' ({bytesSent} B, {integrity}, local SHA-256={localSha256}).");
 
                 TransferJob completedUpload;
-                _finalizationGate.EnterReadLock();
+                if (!TryEnterFinalizationReadLock())
+                {
+                    return Result<TransferJob>.Failure(
+                        ErrorCode.Cancelled,
+                        "Transfer was sealed as Interrupted during shutdown before completion was recorded.");
+                }
+
                 try
                 {
                     if (_shutdownInterruptedSealed)
@@ -1663,6 +1732,24 @@ public sealed class TransferQueueService(
     private static async Task<TransferJob?> WaitWithCancellationAsync(Task<TransferJob> task, CancellationToken cancellationToken)
     {
         return await task.WaitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private bool TryEnterFinalizationReadLock()
+    {
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            return false;
+        }
+
+        try
+        {
+            _finalizationGate.EnterReadLock();
+            return true;
+        }
+        catch (ObjectDisposedException)
+        {
+            return false;
+        }
     }
 
     private static bool MatchesConfirmedHostIdentityFast(string path, HostFileIdentity expected)

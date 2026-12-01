@@ -728,6 +728,146 @@ public sealed class TransferQueueIntegrationTests : IDisposable
         Assert.Equal(remoteV2, sync.RemoteFiles[("DEV001", "/storage/emulated/0/Download/upload_confirmed.txt")]);
     }
 
+    [Fact]
+    public async Task FinalizationGate_SimultaneousLargeMultiDeviceTransfersFinalizeConcurrentlyWithoutDeadlockOrCorruption()
+    {
+        const int deviceCount = 6;
+        const int filesPerDevice = 2;
+        const int payloadBytes = 2 * 1024 * 1024; // 2 MiB per file -> 24 MiB total concurrent finalization
+
+        var expectedHashes = new Dictionary<string, string>(StringComparer.Ordinal);
+        var arrivedAtFirstWave = 0;
+        var releaseFirstWave = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var sync = new ProgrammableSyncClient
+        {
+            OnReceiveHook = async (_, path, ct) =>
+            {
+                // Synchronize all 6 devices on wave 0 so they hit hash + _finalizationGate + File.Move simultaneously!
+                if (path.EndsWith("_0.bin", StringComparison.Ordinal))
+                {
+                    if (Interlocked.Increment(ref arrivedAtFirstWave) == deviceCount)
+                    {
+                        releaseFirstWave.TrySetResult();
+                    }
+
+                    await releaseFirstWave.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
+                }
+
+                return null;
+            },
+        };
+
+        for (var d = 0; d < deviceCount; d++)
+        {
+            var serial = $"DEV_STRESS_{d}";
+            for (var f = 0; f < filesPerDevice; f++)
+            {
+                var data = new byte[payloadBytes];
+                new Random(1000 + d * 10 + f).NextBytes(data);
+                var remote = $"/storage/emulated/0/Download/stress_d{d}_{f}.bin";
+                sync.RemoteFiles[(serial, remote)] = data;
+                expectedHashes[$"stress_d{d}_{f}.bin"] = Convert.ToHexString(SHA256.HashData(data));
+
+                // Pre-create wave-0 files so all 6 devices simultaneously exercise confirmed-overwrite identity + _finalizationGate!
+                if (f == 0)
+                {
+                    await File.WriteAllBytesAsync(Path.Combine(_downloadDir, $"stress_d{d}_0.bin"), Encoding.UTF8.GetBytes($"old-{d}"));
+                }
+            }
+        }
+
+        await using var harness = await CreateHarnessAsync(sync);
+        harness.Confirm.ShouldConfirm = true;
+
+        var enqueueTasks = new List<Task<Result<TransferJob>>>();
+        for (var d = 0; d < deviceCount; d++)
+        {
+            var serial = $"DEV_STRESS_{d}";
+            for (var f = 0; f < filesPerDevice; f++)
+            {
+                var remote = RemotePath.Create($"/storage/emulated/0/Download/stress_d{d}_{f}.bin");
+                var policy = f == 0 ? TransferConflictPolicy.OverwriteWithConfirmation : TransferConflictPolicy.Skip;
+                enqueueTasks.Add(harness.Queue.EnqueueDownloadAsync(serial, remote, _downloadDir, conflictPolicy: policy));
+            }
+        }
+
+        var enqueued = await Task.WhenAll(enqueueTasks);
+        Assert.All(enqueued, r => Assert.True(r.IsSuccess));
+
+        var completed = await Task.WhenAll(enqueued.Select(r => harness.Queue.WaitForJobAsync(r.Value.Id)));
+        Assert.All(completed, job =>
+        {
+            Assert.NotNull(job);
+            Assert.Equal(TransferJobState.Completed, job!.State);
+            Assert.Equal(TransferIntegrityStatus.HashCalculated, job.IntegrityStatus);
+            var fileName = Path.GetFileName(job.DestinationPath);
+            Assert.Equal(expectedHashes[fileName], job.LocalSha256);
+            Assert.Equal(expectedHashes[fileName], Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(job.DestinationPath))));
+        });
+
+        Assert.Equal(deviceCount, harness.Queue.WorkersStartedCount);
+        Assert.Empty(Directory.GetFiles(_downloadDir, "*.droidforge.part"));
+    }
+
+    [Fact]
+    public async Task FinalizationGate_ConcurrentEnqueuesRacingWithDisposeAsyncNeverThrowOrLeaveRunningRows()
+    {
+        var payload = new byte[64 * 1024];
+        new Random(777).NextBytes(payload);
+
+        for (var round = 0; round < 8; round++)
+        {
+            var roundDb = Path.Combine(_tempDir, $"race-round-{round}.db");
+            var roundDir = Path.Combine(_tempDir, $"race-dl-{round}");
+            Directory.CreateDirectory(roundDir);
+
+            var sync = new ProgrammableSyncClient();
+            for (var i = 0; i < 6; i++)
+            {
+                sync.RemoteFiles[($"DEV_R{round}_{i}", $"/storage/emulated/0/r{i}.bin")] = payload;
+            }
+
+            var factory = new SqliteConnectionFactory(roundDb);
+            await new DatabaseMigrator(factory, NullLogger<DatabaseMigrator>.Instance).MigrateAsync();
+            var opRepo = new SqliteOperationRepository(factory);
+            var jobRepo = new SqliteTransferJobRepository(factory);
+            var engine = new OperationEngine(opRepo, new ToggleConfirmation(), new DeviceLockManager(), NullLogger<OperationEngine>.Instance);
+            await engine.InitializeAsync();
+            var queue = new TransferQueueService(
+                sync,
+                new WritableMountMutationClient(),
+                jobRepo,
+                engine,
+                NullLogger<TransferQueueService>.Instance,
+                shutdownDrainTimeout: TimeSpan.FromMilliseconds(200));
+            await queue.InitializeAsync();
+
+            var startBarrier = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var enqueueTasks = Enumerable.Range(0, 6).Select(i => Task.Run(async () =>
+            {
+                await startBarrier.Task;
+                // Must NEVER throw ObjectDisposedException or LockRecursionException even when racing DisposeAsync!
+                return await queue.EnqueueDownloadAsync($"DEV_R{round}_{i}", RemotePath.Create($"/storage/emulated/0/r{i}.bin"), roundDir);
+            })).ToArray();
+
+            var disposeTask = Task.Run(async () =>
+            {
+                await startBarrier.Task;
+                await Task.Delay(round % 3); // Vary race overlap across rounds (0ms, 1ms, 2ms)
+                await queue.DisposeAsync();
+            });
+
+            startBarrier.TrySetResult();
+            await Task.WhenAll([.. enqueueTasks, disposeTask]);
+            engine.Dispose();
+
+            // After DisposeAsync completes, NO persisted row in SQLite may remain stuck in Running!
+            var persisted = await jobRepo.GetRecentAsync(100);
+            Assert.DoesNotContain(persisted, j => j.State == TransferJobState.Running);
+        }
+    }
+
     private async Task<QueueTestHarness> CreateHarnessAsync(ProgrammableSyncClient sync, TimeSpan? shutdownDrainTimeout = null)
     {
         var factory = new SqliteConnectionFactory(_dbPath);
