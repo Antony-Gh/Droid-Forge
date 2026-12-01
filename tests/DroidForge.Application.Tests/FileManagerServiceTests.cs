@@ -151,6 +151,85 @@ public sealed class FileManagerServiceTests
         Assert.Equal(OperationState.Failed, raceRec.State);
     }
 
+    [Fact]
+    public async Task ListDirectory_SilentZeroPacketAdbdDenial_ReportsRestrictedAndBlocksMutations()
+    {
+        var (service, sync, mutation, _, _) = BuildHarness(confirmOutcome: true);
+
+        // Model real Android 13 S20 FE behavior: /data is rw f2fs, STA2 succeeds (Errno=0) on /data/data & /data/system,
+        // and LIS2 emits zero packets (SawAnyRawEntry=false) because adbd's opendir() hit EACCES/SELinux.
+        mutation.ExtraMounts.Add(new StorageMountInfo
+        {
+            Device = "/dev/block/sda",
+            MountPoint = "/data",
+            FilesystemType = "f2fs",
+            Options = new HashSet<string>(["rw", "seclabel", "nosuid", "nodev"]),
+        });
+
+        sync.Entries["/data/data"] = new() { Name = "data", FullPath = "/data/data", Mode = AdbSyncEntry.DirectoryMode | 0x1F9u, Errno = 0, IsProtocolV2 = true };
+        sync.Entries["/data/system"] = new() { Name = "system", FullPath = "/data/system", Mode = AdbSyncEntry.DirectoryMode | 0x1FDu, Errno = 0, IsProtocolV2 = true };
+        sync.Entries["/data/local/tmp/empty"] = new() { Name = "empty", FullPath = "/data/local/tmp/empty", Mode = AdbSyncEntry.DirectoryMode | 0x1F9u, Errno = 0, IsProtocolV2 = true };
+        sync.Entries["/storage/emulated/0/EmptyUserFolder"] = new() { Name = "EmptyUserFolder", FullPath = "/storage/emulated/0/EmptyUserFolder", Mode = AdbSyncEntry.DirectoryMode | 0x1F8u, Errno = 0, IsProtocolV2 = true };
+
+        sync.RawPacketOverrides["/data/data"] = false;
+        sync.RawPacketOverrides["/data/system"] = false;
+        sync.RawPacketOverrides["/data/local/tmp/empty"] = true;        // f2fs empty dir emits "." and ".."
+        sync.RawPacketOverrides["/storage/emulated/0/EmptyUserFolder"] = false; // Android 13 FUSE omits "." and ".."
+
+        // 1. /data/data must be Restricted (not Accessible) with accurate sandbox notice and zero mutation capabilities.
+        var dataData = await service.ListDirectoryAsync("DEV001", RemotePath.Create("/data/data"));
+        Assert.True(dataData.IsSuccess);
+        Assert.Equal(PathAccessState.Restricted, dataData.Value.Capability.AccessState);
+        Assert.False(dataData.Value.Capability.CanBrowse);
+        Assert.False(dataData.Value.Capability.CanUpload);
+        Assert.False(dataData.Value.Capability.CanCreateDirectory);
+        Assert.False(dataData.Value.Capability.CanDelete);
+        Assert.Contains("sandbox", dataData.Value.Capability.RestrictionNotice ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+
+        // 2. /data/system must be Restricted (not Accessible empty!) with all mutation capabilities disabled.
+        var dataSystem = await service.ListDirectoryAsync("DEV001", RemotePath.Create("/data/system"));
+        Assert.True(dataSystem.IsSuccess);
+        Assert.Equal(PathAccessState.Restricted, dataSystem.Value.Capability.AccessState);
+        Assert.False(dataSystem.Value.Capability.CanBrowse);
+        Assert.False(dataSystem.Value.Capability.CanUpload);
+        Assert.False(dataSystem.Value.Capability.CanCreateDirectory);
+        Assert.False(dataSystem.Value.Capability.CanRename);
+        Assert.False(dataSystem.Value.Capability.CanDelete);
+
+        // 3. Genuinely empty readable directories remain Accessible (both f2fs with "."/".." and FUSE without "."/"..").
+        var emptyPosix = await service.ListDirectoryAsync("DEV001", RemotePath.Create("/data/local/tmp/empty"));
+        Assert.True(emptyPosix.IsSuccess);
+        Assert.Equal(PathAccessState.Accessible, emptyPosix.Value.Capability.AccessState);
+        Assert.Empty(emptyPosix.Value.Entries);
+        Assert.True(emptyPosix.Value.Capability.CanUpload);
+
+        var emptyFuse = await service.ListDirectoryAsync("DEV001", RemotePath.Create("/storage/emulated/0/EmptyUserFolder"));
+        Assert.True(emptyFuse.IsSuccess);
+        Assert.Equal(PathAccessState.Accessible, emptyFuse.Value.Capability.AccessState);
+        Assert.Empty(emptyFuse.Value.Entries);
+        Assert.True(emptyFuse.Value.Capability.CanUpload);
+
+        // 4. Inaccessible directories MUST NEVER be treated as safe to modify or delete.
+        var (_, mkDeny) = await service.CreateDirectoryAsync("DEV001", RemotePath.Create("/data/system"), "probe");
+        Assert.False(mkDeny.IsSuccess);
+        Assert.Equal(ErrorCode.PermissionDenied, mkDeny.Error.Code);
+
+        var (_, delSysDeny) = await service.DeleteAsync("DEV001", [RemotePath.Create("/data/system")]);
+        Assert.False(delSysDeny.IsSuccess);
+        Assert.Equal(ErrorCode.PermissionDenied, delSysDeny.Error.Code);
+
+        var (_, delSandboxRootDeny) = await service.DeleteAsync("DEV001", [RemotePath.Create("/data/data")]);
+        Assert.False(delSandboxRootDeny.IsSuccess);
+        Assert.Equal(ErrorCode.ValidationFailed, delSandboxRootDeny.Error.Code);
+
+        var (_, delSandboxChildDeny) = await service.DeleteAsync("DEV001", [RemotePath.Create("/data/data/com.example.app")]);
+        Assert.False(delSandboxChildDeny.IsSuccess);
+        Assert.Equal(ErrorCode.PermissionDenied, delSandboxChildDeny.Error.Code);
+
+        Assert.Empty(mutation.DeletedDirectories);
+        Assert.Empty(mutation.DeletedFiles);
+    }
+
     private static (
         FileManagerService Service,
         FakeSyncClient Sync,
@@ -209,6 +288,8 @@ public sealed class FileManagerServiceTests
 
     private sealed class FakeSyncClient : IAdbSyncClient
     {
+        public Dictionary<string, bool?> RawPacketOverrides { get; } = new(StringComparer.Ordinal);
+
         public Dictionary<string, AdbSyncEntry> Entries { get; } = new(StringComparer.Ordinal)
         {
             ["/"] = new() { Name = "/", FullPath = "/", Mode = AdbSyncEntry.DirectoryMode | 0x1EDu, IsProtocolV2 = true },
@@ -260,6 +341,20 @@ public sealed class FileManagerServiceTests
             return Task.FromResult(Result<IReadOnlyList<AdbSyncEntry>>.Success([]));
         }
 
+        public async Task<Result<AdbSyncDirectoryListing>> ListDirectoryWithMetadataAsync(DeviceSerial serial, RemotePath path, CancellationToken cancellationToken = default)
+        {
+            var res = await ListDirectoryAsync(serial, path, cancellationToken).ConfigureAwait(false);
+            if (!res.IsSuccess)
+            {
+                return Result<AdbSyncDirectoryListing>.Failure(res.Error);
+            }
+
+            var sawRaw = RawPacketOverrides.TryGetValue(path.Value, out var overrideVal)
+                ? overrideVal
+                : (res.Value.Count > 0 ? true : (bool?)null);
+            return Result<AdbSyncDirectoryListing>.Success(new AdbSyncDirectoryListing(res.Value, sawRaw));
+        }
+
         public Task<Result<long>> SendFileAsync(DeviceSerial serial, Stream localSource, long? totalBytes, RemotePath remoteDestination, uint unixMode = 33188, DateTimeOffset? modifiedAt = null, IProgress<TransferProgress>? progress = null, CancellationToken cancellationToken = default) =>
             Task.FromResult(Result<long>.Success(0));
 
@@ -270,18 +365,20 @@ public sealed class FileManagerServiceTests
     private sealed class FakeMutationClient(FakeSyncClient sync) : IAdbFileMutationClient
     {
         public bool SimulateSilentNoClobberSkip { get; set; }
+        public List<StorageMountInfo> ExtraMounts { get; } = [];
         public List<string> DeletedFiles { get; } = [];
         public List<string> DeletedDirectories { get; } = [];
 
         public Task<Result<IReadOnlyList<StorageMountInfo>>> GetMountsAsync(DeviceSerial serial, CancellationToken cancellationToken = default)
         {
-            IReadOnlyList<StorageMountInfo> mounts =
-            [
+            var mounts = new List<StorageMountInfo>
+            {
                 new() { Device = "/dev/block/dm-0", MountPoint = "/", FilesystemType = "ext4", Options = new HashSet<string>(["ro"]) },
                 new() { Device = "/dev/block/dm-1", MountPoint = "/system", FilesystemType = "ext4", Options = new HashSet<string>(["ro"]) },
                 new() { Device = "/dev/fuse", MountPoint = "/storage/emulated", FilesystemType = "fuse", Options = new HashSet<string>(["rw", "noexec", "noatime"]) },
                 new() { Device = "/dev/block/vold", MountPoint = "/storage/1A2B-3C4D", FilesystemType = "vfat", Options = new HashSet<string>(["rw", "noexec"]) },
-            ];
+            };
+            mounts.AddRange(ExtraMounts);
             return Task.FromResult(Result<IReadOnlyList<StorageMountInfo>>.Success(mounts));
         }
 

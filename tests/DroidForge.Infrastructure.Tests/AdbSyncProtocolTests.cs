@@ -489,6 +489,65 @@ public sealed class AdbSyncProtocolTests
         }
     }
 
+    [Fact]
+    public async Task ListDirectoryWithMetadata_DistinguishesEmptyDirectoryWithDotEntriesFromZeroPacketEacces()
+    {
+        var serial = DeviceSerial.Create("DEV");
+
+        // 1. LIS2 with "." and ".." only (genuinely empty POSIX directory) -> SawAnyRawEntry == true, Entries == [].
+        var emptyWithDotsV2 = new ScriptedAdbSocketFactory(
+            "stat_v2,ls_v2",
+            new Dictionary<string, string>(StringComparer.Ordinal) { ["DEV"] = "stat_v2,ls_v2" },
+            (_, reqId, _, _, resp) =>
+            {
+                if (reqId == AdbSyncProtocol.IdListV2)
+                {
+                    WriteDentV2(resp, ".", AdbSyncEntry.DirectoryMode | 0x1EDu, 0, 1700000000L);
+                    WriteDentV2(resp, "..", AdbSyncEntry.DirectoryMode | 0x1EDu, 0, 1700000000L);
+                    WriteDoneV2(resp);
+                }
+            });
+        var emptyV2Res = await CreateClient(emptyWithDotsV2)
+            .ListDirectoryWithMetadataAsync(serial, RemotePath.Create("/data/local/tmp/empty"));
+        Assert.True(emptyV2Res.IsSuccess);
+        Assert.Empty(emptyV2Res.Value.Entries);
+        Assert.True(emptyV2Res.Value.SawAnyRawEntry);
+
+        // 2. LIS2 returning immediate DONE with zero DNT2 packets (AOSP adbd EACCES/SELinux) -> SawAnyRawEntry == false.
+        var silentDenyV2 = new ScriptedAdbSocketFactory(
+            "stat_v2,ls_v2",
+            new Dictionary<string, string>(StringComparer.Ordinal) { ["DEV"] = "stat_v2,ls_v2" },
+            (_, reqId, _, _, resp) =>
+            {
+                if (reqId == AdbSyncProtocol.IdListV2)
+                {
+                    WriteDoneV2(resp);
+                }
+            });
+        var denyV2Res = await CreateClient(silentDenyV2)
+            .ListDirectoryWithMetadataAsync(serial, RemotePath.Create("/data/system"));
+        Assert.True(denyV2Res.IsSuccess);
+        Assert.Empty(denyV2Res.Value.Entries);
+        Assert.False(denyV2Res.Value.SawAnyRawEntry);
+
+        // 3. v1 LIST returning immediate DONE with zero DENT packets -> SawAnyRawEntry == false.
+        var silentDenyV1 = new ScriptedAdbSocketFactory(
+            "shell_v2",
+            new Dictionary<string, string>(StringComparer.Ordinal) { ["DEV"] = "shell_v2" },
+            (_, reqId, _, _, resp) =>
+            {
+                if (reqId == AdbSyncProtocol.IdListV1)
+                {
+                    WriteDoneV1(resp);
+                }
+            });
+        var denyV1Res = await CreateClient(silentDenyV1)
+            .ListDirectoryWithMetadataAsync(serial, RemotePath.Create("/data/system"));
+        Assert.True(denyV1Res.IsSuccess);
+        Assert.Empty(denyV1Res.Value.Entries);
+        Assert.False(denyV1Res.Value.SawAnyRawEntry);
+    }
+
     private static AdbSyncClient CreateClient(IAdbSocketFactory factory)
     {
         var transport = new AdbDaemonTransport(factory);

@@ -86,3 +86,12 @@ public sealed record AdbSyncEntry
         _ => RemoteFileKind.Unknown,
     };
 }
+
+/// <summary>
+/// Result of an ADB Sync directory listing preserving whether <c>adbd</c> emitted any raw <c>DENT</c>/<c>DNT2</c>
+/// entry packets (including <c>.</c> and <c>..</c>) before <c>DONE</c>. AOSP <c>adbd</c> silently emits zero packets
+/// when <c>opendir()</c> fails with <c>EACCES</c>/SELinux denial rather than sending a <c>FAIL</c> packet.
+/// </summary>
+public sealed record AdbSyncDirectoryListing(
+    IReadOnlyList<AdbSyncEntry> Entries,
+    bool? SawAnyRawEntry = null);

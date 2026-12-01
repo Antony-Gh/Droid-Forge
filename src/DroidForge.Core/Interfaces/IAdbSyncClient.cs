@@ -38,6 +38,23 @@ public interface IAdbSyncClient
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Lists directory entries while preserving whether <c>adbd</c> emitted any raw <c>DENT</c>/<c>DNT2</c>
+    /// packets (including <c>.</c> and <c>..</c>) prior to <c>DONE</c>, enabling detection of silent
+    /// <c>opendir()</c> <c>EACCES</c>/SELinux denials on POSIX mounts.
+    /// </summary>
+    async Task<Result<AdbSyncDirectoryListing>> ListDirectoryWithMetadataAsync(
+        DeviceSerial serial,
+        RemotePath path,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await ListDirectoryAsync(serial, path, cancellationToken).ConfigureAwait(false);
+        return result.IsSuccess
+            ? Result<AdbSyncDirectoryListing>.Success(
+                new AdbSyncDirectoryListing(result.Value, SawAnyRawEntry: result.Value.Count > 0 ? true : null))
+            : Result<AdbSyncDirectoryListing>.Failure(result.Error);
+    }
+
+    /// <summary>
     /// Uploads bytes from <paramref name="localSource"/> to <paramref name="remoteDestination"/> via ADB Sync <c>SEND</c>
     /// using bounded 64 KiB <c>DATA</c> chunks, reporting progress and honoring cancellation.
     /// </summary>

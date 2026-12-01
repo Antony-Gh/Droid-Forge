@@ -128,12 +128,23 @@ public static class AdbSyncProtocol
     public static async Task<IReadOnlyList<AdbSyncEntry>> ListV1Async(
         Stream stream,
         RemotePath directoryPath,
+        CancellationToken cancellationToken = default) =>
+        (await ListV1WithMetadataAsync(stream, directoryPath, cancellationToken).ConfigureAwait(false)).Entries;
+
+    /// <summary>
+    /// Executes ADB Sync v1 <c>LIST</c>, preserving whether any raw <c>DENT</c> packet (including <c>.</c> or <c>..</c>)
+    /// arrived prior to <c>DONE</c>.
+    /// </summary>
+    public static async Task<AdbSyncDirectoryListing> ListV1WithMetadataAsync(
+        Stream stream,
+        RemotePath directoryPath,
         CancellationToken cancellationToken = default)
     {
         await WriteRequestAsync(stream, IdListV1, directoryPath.Value, cancellationToken).ConfigureAwait(false);
 
         var entries = new List<AdbSyncEntry>();
         var header = new byte[DentV1HeaderSize];
+        var sawAnyRawEntry = false;
 
         while (true)
         {
@@ -166,6 +177,7 @@ public static class AdbSyncProtocol
             var nameBytes = new byte[nameLen];
             await ReadExactlyAsync(stream, nameBytes, cancellationToken).ConfigureAwait(false);
             var name = Utf8NoBom.GetString(nameBytes);
+            sawAnyRawEntry = true;
 
             if (name is "." or "..")
             {
@@ -181,11 +193,21 @@ public static class AdbSyncProtocol
             entries.Add(DecodeStatV1(header.AsSpan(0, StatV1PayloadSize), name, fullPath.Value.Value));
         }
 
-        return entries;
+        return new AdbSyncDirectoryListing(entries, SawAnyRawEntry: sawAnyRawEntry);
     }
 
     /// <summary>Executes ADB Sync v2 <c>LIS2</c>, reading <c>DNT2</c> packets until <c>DONE</c>.</summary>
     public static async Task<IReadOnlyList<AdbSyncEntry>> ListV2Async(
+        Stream stream,
+        RemotePath directoryPath,
+        CancellationToken cancellationToken = default) =>
+        (await ListV2WithMetadataAsync(stream, directoryPath, cancellationToken).ConfigureAwait(false)).Entries;
+
+    /// <summary>
+    /// Executes ADB Sync v2 <c>LIS2</c>, preserving whether any raw <c>DNT2</c> packet (including <c>.</c> or <c>..</c>)
+    /// arrived prior to <c>DONE</c>.
+    /// </summary>
+    public static async Task<AdbSyncDirectoryListing> ListV2WithMetadataAsync(
         Stream stream,
         RemotePath directoryPath,
         CancellationToken cancellationToken = default)
@@ -194,6 +216,7 @@ public static class AdbSyncProtocol
 
         var entries = new List<AdbSyncEntry>();
         var header = new byte[DentV2HeaderSize];
+        var sawAnyRawEntry = false;
 
         while (true)
         {
@@ -226,6 +249,7 @@ public static class AdbSyncProtocol
             var nameBytes = new byte[nameLen];
             await ReadExactlyAsync(stream, nameBytes, cancellationToken).ConfigureAwait(false);
             var name = Utf8NoBom.GetString(nameBytes);
+            sawAnyRawEntry = true;
 
             if (name is "." or "..")
             {
@@ -241,7 +265,7 @@ public static class AdbSyncProtocol
             entries.Add(DecodeStatV2(header.AsSpan(0, StatV2PayloadSize), name, fullPath.Value.Value));
         }
 
-        return entries;
+        return new AdbSyncDirectoryListing(entries, SawAnyRawEntry: sawAnyRawEntry);
     }
 
     /// <summary>

@@ -215,7 +215,7 @@ public sealed class FileManagerService(
                 $"Path '{path.Value}' is not a directory.");
         }
 
-        var listRes = await syncClient.ListDirectoryAsync(validatedSerial, path, cancellationToken).ConfigureAwait(false);
+        var listRes = await syncClient.ListDirectoryWithMetadataAsync(validatedSerial, path, cancellationToken).ConfigureAwait(false);
         if (!listRes.IsSuccess)
         {
             if (listRes.Error.Code == ErrorCode.PermissionDenied)
@@ -224,6 +224,24 @@ public sealed class FileManagerService(
             }
 
             return Result<DirectoryListingResult>.Failure(listRes.Error);
+        }
+
+        var listing = listRes.Value;
+        if (IsAppSandboxRestricted(path) && listing.Entries.Count == 0)
+        {
+            return Result<DirectoryListingResult>.Success(BuildRestrictedListing(
+                path,
+                mount,
+                isScoped: false,
+                "Protected by Android app sandboxing; inaccessible over standard ADB without root or debuggable 'run-as'."));
+        }
+
+        if (IsSilentAdbdAccessDenial(mount, isScoped, listing))
+        {
+            var reason = isScoped
+                ? "Android scoped storage denied access to this directory (adbd returned no directory entries)."
+                : "Android denied access to this directory (adbd returned no directory entries; protected by Android permissions or SELinux).";
+            return Result<DirectoryListingResult>.Success(BuildRestrictedListing(path, mount, isScoped, reason));
         }
 
         var isReadOnly = mount?.IsReadOnly == true || IsSystemReadOnlyHierarchy(path);
@@ -235,7 +253,7 @@ public sealed class FileManagerService(
                 : PathAccessState.Accessible;
         var canMutate = accessState == PathAccessState.Accessible && !IsAppSandboxRestricted(path);
 
-        var sorted = listRes.Value
+        var sorted = listing.Entries
             .OrderByDescending(e => e.IsDirectory)
             .ThenBy(e => e.Name, StringComparer.OrdinalIgnoreCase)
             .ToArray();
@@ -518,10 +536,30 @@ public sealed class FileManagerService(
                             $"Deleting protected Android system/storage root '{target.Value}' is strictly prohibited.");
                     }
 
+                    if (IsSystemReadOnlyHierarchy(target) || IsAppSandboxRestricted(target))
+                    {
+                        return Result.Failure(
+                            ErrorCode.PermissionDenied,
+                            $"Deleting protected or sandboxed Android path '{target.Value}' is prohibited.");
+                    }
+
                     var writableCheck = await ValidatePathWritableAsync(validatedSerial, target.Parent, ct).ConfigureAwait(false);
                     if (!writableCheck.IsSuccess)
                     {
                         return writableCheck;
+                    }
+
+                    if (!IsKnownSharedStoragePath(target))
+                    {
+                        var targetStat = await syncClient.StatAsync(validatedSerial, target, followSymlinks: false, ct).ConfigureAwait(false);
+                        if (targetStat.IsSuccess && targetStat.Value.Exists && targetStat.Value.IsDirectory && !targetStat.Value.IsSymlink)
+                        {
+                            var targetWritable = await ValidatePathWritableAsync(validatedSerial, target, ct).ConfigureAwait(false);
+                            if (!targetWritable.IsSuccess)
+                            {
+                                return targetWritable;
+                            }
+                        }
                     }
                 }
 
@@ -645,10 +683,18 @@ public sealed class FileManagerService(
                 $"Path '{directoryPath.Value}' lies within a protected read-only system hierarchy.");
         }
 
+        if (IsAppSandboxRestricted(directoryPath))
+        {
+            return Result.Failure(
+                ErrorCode.PermissionDenied,
+                $"Path '{directoryPath.Value}' lies within Android's private app sandbox and cannot be modified over standard ADB.");
+        }
+
+        StorageMountInfo? mount = null;
         var mountsRes = await mutationClient.GetMountsAsync(serial, cancellationToken).ConfigureAwait(false);
         if (mountsRes.IsSuccess)
         {
-            var mount = FindMountForPath(mountsRes.Value, directoryPath);
+            mount = FindMountForPath(mountsRes.Value, directoryPath);
             if (mount is not null && mount.IsReadOnly)
             {
                 return Result.Failure(
@@ -657,7 +703,44 @@ public sealed class FileManagerService(
             }
         }
 
+        if (!IsKnownSharedStoragePath(directoryPath))
+        {
+            var probe = await syncClient.ListDirectoryWithMetadataAsync(serial, directoryPath, cancellationToken).ConfigureAwait(false);
+            if (!probe.IsSuccess && probe.Error.Code == ErrorCode.PermissionDenied)
+            {
+                return Result.Failure(ErrorCode.PermissionDenied, probe.Error.Message);
+            }
+
+            if (probe.IsSuccess && IsSilentAdbdAccessDenial(mount, IsScopedStoragePath(directoryPath), probe.Value))
+            {
+                return Result.Failure(
+                    ErrorCode.PermissionDenied,
+                    $"Directory '{directoryPath.Value}' is inaccessible over ADB (protected by Android permissions or SELinux); modifications are blocked.");
+            }
+        }
+
         return Result.Success();
+    }
+
+    /// <summary>
+    /// Detects AOSP <c>adbd</c>'s silent <c>EACCES</c>/SELinux behavior where <c>LIS2</c>/<c>LIST</c> emits zero
+    /// raw <c>DNT2</c>/<c>DENT</c> packets (not even <c>.</c> or <c>..</c>) followed immediately by <c>DONE</c>.
+    /// Only Android FUSE shared-storage mounts legitimately omit <c>.</c> and <c>..</c> on genuinely empty user folders.
+    /// </summary>
+    private static bool IsSilentAdbdAccessDenial(
+        StorageMountInfo? mount,
+        bool isScoped,
+        AdbSyncDirectoryListing listing)
+    {
+        if (listing.Entries.Count > 0 || listing.SawAnyRawEntry != false)
+        {
+            return false;
+        }
+
+        var isFuseMount = mount is not null
+            && string.Equals(mount.FilesystemType, "fuse", StringComparison.OrdinalIgnoreCase);
+
+        return !isFuseMount || isScoped;
     }
 
     private static DirectoryListingResult BuildRestrictedListing(

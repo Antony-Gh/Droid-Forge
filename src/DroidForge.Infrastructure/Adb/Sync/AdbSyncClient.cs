@@ -70,22 +70,33 @@ public sealed class AdbSyncClient(
         RemotePath path,
         CancellationToken cancellationToken = default)
     {
+        var result = await ListDirectoryWithMetadataAsync(serial, path, cancellationToken).ConfigureAwait(false);
+        return result.IsSuccess
+            ? Result<IReadOnlyList<AdbSyncEntry>>.Success(result.Value.Entries)
+            : Result<IReadOnlyList<AdbSyncEntry>>.Failure(result.Error);
+    }
+
+    public async Task<Result<AdbSyncDirectoryListing>> ListDirectoryWithMetadataAsync(
+        DeviceSerial serial,
+        RemotePath path,
+        CancellationToken cancellationToken = default)
+    {
         using var timeoutCts = CreateMetadataTimeoutCts(cancellationToken);
         try
         {
             var caps = await transport.NegotiateCapabilitiesAsync(serial, timeoutCts.Token).ConfigureAwait(false);
             await using var session = await transport.OpenSyncSessionAsync(serial, timeoutCts.Token).ConfigureAwait(false);
 
-            var entries = caps.SupportsListV2
-                ? await AdbSyncProtocol.ListV2Async(session.Stream, path, timeoutCts.Token).ConfigureAwait(false)
-                : await AdbSyncProtocol.ListV1Async(session.Stream, path, timeoutCts.Token).ConfigureAwait(false);
+            var listing = caps.SupportsListV2
+                ? await AdbSyncProtocol.ListV2WithMetadataAsync(session.Stream, path, timeoutCts.Token).ConfigureAwait(false)
+                : await AdbSyncProtocol.ListV1WithMetadataAsync(session.Stream, path, timeoutCts.Token).ConfigureAwait(false);
 
             await AdbSyncProtocol.TrySendQuitAsync(session.Stream).ConfigureAwait(false);
-            return Result<IReadOnlyList<AdbSyncEntry>>.Success(entries);
+            return Result<AdbSyncDirectoryListing>.Success(listing);
         }
         catch (Exception ex)
         {
-            return Result<IReadOnlyList<AdbSyncEntry>>.Failure(ClassifyException(ex, $"adb sync list {path.Value}", cancellationToken, timeoutCts));
+            return Result<AdbSyncDirectoryListing>.Failure(ClassifyException(ex, $"adb sync list {path.Value}", cancellationToken, timeoutCts));
         }
     }
 
