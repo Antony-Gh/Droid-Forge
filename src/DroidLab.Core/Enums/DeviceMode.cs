@@ -18,6 +18,9 @@ public enum DeviceMode
     /// <summary>Bootloader / Fastboot mode.</summary>
     Bootloader,
 
+    /// <summary>Userspace fastbootd environment (Android 10+ dynamic partitions).</summary>
+    Fastbootd,
+
     /// <summary>ADB rescue mode (ADB state <c>rescue</c>).</summary>
     Rescue,
 }

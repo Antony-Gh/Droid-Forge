@@ -2,7 +2,7 @@ using DroidLab.Core.Enums;
 
 namespace DroidLab.Core.Models;
 
-/// <summary>Point-in-time summary of host tool availability and connected device states.</summary>
+/// <summary>Point-in-time summary of host tool availability, USB monitor status, mDNS discovery, and connected device states.</summary>
 public sealed record ConnectionState
 {
     public ToolInfo AdbTool { get; init; } = ToolInfo.NotChecked(ToolKind.Adb);
@@ -18,6 +18,18 @@ public sealed record ConnectionState
     public int OfflineDevices { get; init; }
 
     public int PermissionBlockedDevices { get; init; }
+
+    public int FastbootDevices { get; init; }
+
+    public int RecoveryOrSideloadDevices { get; init; }
+
+    public bool IsUsbMonitorActive { get; init; }
+
+    public string UsbMonitorDescription { get; init; } = "Periodic Polling";
+
+    public bool? IsMdnsSupported { get; init; }
+
+    public string? MdnsVersion { get; init; }
 
     public bool IsScanning { get; init; }
 

@@ -43,7 +43,7 @@ public sealed class LinuxPlatformService(IPlatformEnvironment environment) : Pla
 
     public override IReadOnlyList<string> GetKnownLimitations() =>
     [
-        "USB access depends on udev rules; DroidLab never changes system configuration automatically.",
-        "Device hot-plug detection uses periodic ADB polling in this version; udev monitoring is planned.",
+        "USB access for both ADB and Fastboot depends on udev rules; DroidLab never changes system configuration automatically.",
+        "USB hot-plug detection monitors /dev/bus/usb via kernel inotify when accessible, falling back to periodic polling in restricted containers.",
     ];
 }

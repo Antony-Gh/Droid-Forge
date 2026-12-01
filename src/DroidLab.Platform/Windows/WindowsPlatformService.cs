@@ -51,7 +51,7 @@ public sealed class WindowsPlatformService(IPlatformEnvironment environment) : P
 
     public override IReadOnlyList<string> GetKnownLimitations() =>
     [
-        "ADB on Windows does not report the USB port path, so USB connections are inferred from the serial format.",
-        "Device hot-plug detection uses periodic ADB polling in this version; native USB notifications are planned.",
+        "ADB on Windows does not report the USB port path in 'adb devices -l', so USB connections are inferred from the serial format.",
+        "USB hot-plug detection uses a Win32 WM_DEVICECHANGE device-interface listener paired with fallback polling; driver-blocked Fastboot devices still require an OEM/WinUSB bootloader driver.",
     ];
 }

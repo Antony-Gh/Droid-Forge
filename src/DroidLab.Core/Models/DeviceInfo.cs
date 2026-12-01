@@ -1,3 +1,5 @@
+using DroidLab.Core.Enums;
+
 namespace DroidLab.Core.Models;
 
 /// <summary>
@@ -43,9 +45,23 @@ public sealed record DeviceInfo
     /// <summary>The serial reported by the device itself (<c>ro.serialno</c>/<c>ro.boot.serialno</c>), when readable.</summary>
     public string? ReportedSerial { get; init; }
 
+    public BootloaderLockState LockState { get; init; } = BootloaderLockState.Unknown;
+
+    public string? VerifiedBootState { get; init; }
+
+    public bool? OemUnlockSupported { get; init; }
+
+    public string? ActiveSlot { get; init; }
+
+    public string? BasebandVersion { get; init; }
+
+    public string? KernelVersion { get; init; }
+
     public BatteryInfo? Battery { get; init; }
 
     public StorageInfo? Storage { get; init; }
+
+    public StorageInfo? SharedStorage { get; init; }
 
     public TimeSpan? Uptime { get; init; }
 

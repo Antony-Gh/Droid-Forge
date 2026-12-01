@@ -20,4 +20,6 @@ public enum ErrorCode
     ConfirmationDeclined,
     StorageError,
     ValidationFailed,
+    PairingFailed,
+    ConnectionRefused,
 }

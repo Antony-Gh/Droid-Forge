@@ -7,28 +7,27 @@ public static class DeviceManagerModule
         Id = NavigationSectionId.DeviceManager,
         Title = "Device Manager",
         ShortTitle = "Device Manager",
-        Subtitle = "Inspect connected devices, hardware identity, battery, storage, and system properties.",
+        Subtitle = "Unified ADB & Fastboot device inventory, bootloader variables, hardware identity, and mode transitions.",
         Group = NavigationGroup.Overview,
         Availability = ModuleAvailability.Available,
-        RoadmapPhase = "Phase 1 (Active)",
+        RoadmapPhase = "Phase 1.5 (Active)",
         IconKey = "Devices",
         ActiveCapabilities =
         [
-            "Multi-device inventory with connection state, transport classification, and session timestamps",
-            "Hardware, OS version, SDK level, security patch, CPU ABI, and build fingerprint inspection",
-            "Battery health/charge telemetry and /data partition storage breakdown",
-            "Confirmation-gated reboot actions (System, Recovery, Bootloader, Sideload) for authorized devices",
-            "Searchable Android system property inspector (getprop) in Advanced Mode",
+            "Unified ADB + Fastboot inventory classifying System, Recovery, Sideload, Rescue, Bootloader, and Fastbootd modes",
+            "Hardware, OS build, kernel, baseband, active A/B slot, bootloader lock state, battery, and /data + /sdcard storage inspection",
+            "Read-only Fastboot bootloader variable inspection (product, variant, lock state, secure boot, slots, bootloader version)",
+            "Confirmation-gated reboot actions across ADB and Fastboot transports",
+            "Searchable Android getprop and Fastboot getvar inspector in Advanced Mode",
         ],
         PlannedCapabilities =
         [
-            "Fastboot variable inspection and bootloader device enumeration (Phase 1.5)",
-            "Detailed partition table and sensor inventory (Phase 2)",
+            "Detailed sensor and display hardware profile (Phase 2)",
         ],
         SafetyAndPlatformNotes =
         [
-            "Every device command binds explicitly via adb -s <serial> so operations never target an unintended phone.",
-            "Unauthorized or offline devices cannot be queried until USB debugging is authorized on the device screen.",
+            "Every ADB and Fastboot command binds explicitly via -s <serial> so operations never target an unintended device.",
+            "Fastboot integration in Phase 1.5 is strictly read-only plus reboot; partition writes remain disabled.",
         ],
     };
 }

@@ -11,6 +11,8 @@ public sealed record AndroidDevice
 {
     public required string Serial { get; init; }
 
+    public DeviceEngine Engine { get; init; } = DeviceEngine.Adb;
+
     public required DeviceStatus Status { get; init; }
 
     public required DeviceMode Mode { get; init; }
@@ -42,6 +44,9 @@ public sealed record AndroidDevice
     /// <summary>Detailed information, available only after a successful property query on an online device.</summary>
     public DeviceInfo? Info { get; init; }
 
+    /// <summary>Read-only bootloader metadata when enumerated via Fastboot.</summary>
+    public FastbootDeviceInfo? FastbootInfo { get; init; }
+
     /// <summary>The last error encountered while reading device information, if any.</summary>
     public ErrorInfo? InfoError { get; init; }
 
@@ -49,13 +54,14 @@ public sealed record AndroidDevice
 
     public DateTimeOffset LastSeen { get; init; }
 
-    public DeviceCapabilities Capabilities => DeviceCapabilities.For(Status, Mode);
+    public DeviceCapabilities Capabilities => DeviceCapabilities.For(Status, Mode, Engine);
 
     public bool IsConnected => Status is not DeviceStatus.Disconnected;
 
     /// <summary>Best available display name without inventing anything.</summary>
     public string DisplayName =>
         Info?.DisplayName
+        ?? (!string.IsNullOrWhiteSpace(FastbootInfo?.Product) ? $"{FastbootInfo.Product} (Fastboot)" : null)
         ?? (string.IsNullOrWhiteSpace(ListingModel) ? null : ListingModel.Replace('_', ' '))
         ?? Serial;
 }

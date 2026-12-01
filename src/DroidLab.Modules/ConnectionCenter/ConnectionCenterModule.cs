@@ -7,27 +7,22 @@ public static class ConnectionCenterModule
         Id = NavigationSectionId.ConnectionCenter,
         Title = "Connection Center",
         ShortTitle = "Connections",
-        Subtitle = "Platform tool diagnostics, ADB server lifecycle controls, and OS-specific USB troubleshooting.",
+        Subtitle = "ADB & Fastboot engines, USB hot-plug monitor, Android 11+ Wireless Debugging pairing, and diagnostics.",
         Group = NavigationGroup.Overview,
-        Availability = ModuleAvailability.Foundation,
-        RoadmapPhase = "Phase 1 / Phase 1.5",
+        Availability = ModuleAvailability.Available,
+        RoadmapPhase = "Phase 1.5 (Active)",
         IconKey = "Connection",
         ActiveCapabilities =
         [
-            "ADB and Fastboot executable discovery, path verification, and version inspection",
-            "Audited ADB server start and restart controls",
-            "Structured host and device connection diagnostics",
-            "Platform-specific USB driver and udev permission troubleshooting guidance",
-        ],
-        PlannedCapabilities =
-        [
-            "Native OS USB hot-plug event monitoring (Phase 1.5)",
-            "Android 11+ Wireless Debugging pairing code and mDNS discovery workflow (Phase 1.5 / Phase 6)",
-            "Fastboot bootloader transport enumeration (Phase 1.5)",
+            "ADB and Fastboot executable discovery, version verification, and server lifecycle controls",
+            "Native USB hot-plug event monitoring (Windows WM_DEVICECHANGE, Linux /dev/bus/usb inotify) with debounced refresh",
+            "Android 11+ Wireless Debugging pairing code workflow (adb pair), TCP/TLS connect & disconnect, and mDNS service discovery",
+            "Comprehensive host and per-device connection diagnostics with OS-specific driver/udev guidance",
         ],
         SafetyAndPlatformNotes =
         [
-            "Restarting the ADB server briefly interrupts active ADB sessions across all connected devices.",
+            "Wireless Debugging pairing codes are strictly ephemeral and are never written to disk, SQLite, or log files.",
+            "Wireless ADB requires the computer and Android device to share a trusted local network with client isolation disabled.",
         ],
     };
 }
