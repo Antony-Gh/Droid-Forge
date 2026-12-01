@@ -713,58 +713,20 @@ public sealed class FileManagerService(
         return PathAccessState.Accessible;
     }
 
-    private static StorageMountInfo? FindMountForPath(IReadOnlyList<StorageMountInfo> mounts, RemotePath path)
-    {
-        StorageMountInfo? best = null;
-        var bestLen = -1;
-        var target = path.Value;
-
-        foreach (var mount in mounts)
-        {
-            var mp = mount.MountPoint;
-            var matches = mp == "/"
-                || string.Equals(target, mp, StringComparison.Ordinal)
-                || (target.Length > mp.Length && target.StartsWith(mp, StringComparison.Ordinal) && target[mp.Length] == '/');
-            if (matches && mp.Length >= bestLen)
-            {
-                best = mount;
-                bestLen = mp.Length;
-            }
-        }
-
-        return best;
-    }
+    private static StorageMountInfo? FindMountForPath(IReadOnlyList<StorageMountInfo> mounts, RemotePath path) =>
+        AndroidStoragePolicy.FindMountForPath(mounts, path);
 
     private static bool IsKnownSharedStoragePath(RemotePath path) =>
-        string.Equals(path.Value, "/storage/emulated/0", StringComparison.Ordinal)
-        || path.Value.StartsWith("/storage/emulated/0/", StringComparison.Ordinal)
-        || string.Equals(path.Value, "/sdcard", StringComparison.Ordinal)
-        || path.Value.StartsWith("/sdcard/", StringComparison.Ordinal);
+        AndroidStoragePolicy.IsKnownSharedStoragePath(path);
 
     private static bool IsScopedStoragePath(RemotePath path) =>
-        path.Value.StartsWith("/storage/emulated/0/Android/data", StringComparison.OrdinalIgnoreCase)
-        || path.Value.StartsWith("/storage/emulated/0/Android/obb", StringComparison.OrdinalIgnoreCase)
-        || path.Value.StartsWith("/sdcard/Android/data", StringComparison.OrdinalIgnoreCase)
-        || path.Value.StartsWith("/sdcard/Android/obb", StringComparison.OrdinalIgnoreCase)
-        || IsAppSandboxRestricted(path);
+        AndroidStoragePolicy.IsScopedStoragePath(path);
 
     private static bool IsAppSandboxRestricted(RemotePath path) =>
-        string.Equals(path.Value, "/data/data", StringComparison.Ordinal)
-        || path.Value.StartsWith("/data/data/", StringComparison.Ordinal)
-        || string.Equals(path.Value, "/data/user", StringComparison.Ordinal)
-        || path.Value.StartsWith("/data/user/", StringComparison.Ordinal);
+        AndroidStoragePolicy.IsAppSandboxRestricted(path);
 
     private static bool IsSystemReadOnlyHierarchy(RemotePath path) =>
-        string.Equals(path.Value, "/system", StringComparison.Ordinal)
-        || path.Value.StartsWith("/system/", StringComparison.Ordinal)
-        || string.Equals(path.Value, "/vendor", StringComparison.Ordinal)
-        || path.Value.StartsWith("/vendor/", StringComparison.Ordinal)
-        || string.Equals(path.Value, "/product", StringComparison.Ordinal)
-        || path.Value.StartsWith("/product/", StringComparison.Ordinal)
-        || string.Equals(path.Value, "/system_ext", StringComparison.Ordinal)
-        || path.Value.StartsWith("/system_ext/", StringComparison.Ordinal)
-        || string.Equals(path.Value, "/apex", StringComparison.Ordinal)
-        || path.Value.StartsWith("/apex/", StringComparison.Ordinal);
+        AndroidStoragePolicy.IsSystemReadOnlyHierarchy(path);
 
     private static string? BuildRootNotes(PathAccessState state, StorageMountInfo? mount, bool isScopedRoot)
     {

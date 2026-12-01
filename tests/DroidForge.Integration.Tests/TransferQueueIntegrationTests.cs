@@ -362,8 +362,13 @@ public sealed class TransferQueueIntegrationTests : IDisposable
 
         await using var harness = await CreateHarnessAsync(sync);
 
-        // 1. Read-only mount rejection (/system/app is under /system read-only mount).
-        var roJob = await harness.Queue.EnqueueUploadAsync("DEV001", hostFile, RemotePath.Create("/system/app"));
+        // 1a. Protected read-only system hierarchy (/system/app) is rejected immediately via shared AndroidStoragePolicy.
+        var sysJob = await harness.Queue.EnqueueUploadAsync("DEV001", hostFile, RemotePath.Create("/system/app"));
+        Assert.False(sysJob.IsSuccess);
+        Assert.Equal(ErrorCode.PermissionDenied, sysJob.Error.Code);
+
+        // 1b. Non-system read-only mount (/storage/RO-SDCARD mounted ro) is rejected via mount check at execution boundary.
+        var roJob = await harness.Queue.EnqueueUploadAsync("DEV001", hostFile, RemotePath.Create("/storage/RO-SDCARD"));
         Assert.True(roJob.IsSuccess);
         var roDone = await harness.Queue.WaitForJobAsync(roJob.Value.Id);
         Assert.Equal(TransferJobState.Failed, roDone!.State);
@@ -384,7 +389,227 @@ public sealed class TransferQueueIntegrationTests : IDisposable
         Assert.Equal(originalRemote, sync.RemoteFiles[("DEV001", "/storage/emulated/0/Download/doc.txt")]);
     }
 
-    private async Task<QueueTestHarness> CreateHarnessAsync(ProgrammableSyncClient sync)
+    [Fact]
+    public async Task WorkerLifecycle_SimultaneousEnqueuesStartSingleWorkerAndShutdownStopsIntakeAndPersistsInterrupted()
+    {
+        var bytes = Encoding.UTF8.GetBytes("concurrent-enqueue-payload");
+        var sync = new ProgrammableSyncClient();
+        for (var i = 0; i < 12; i++)
+        {
+            sync.RemoteFiles[("DEV_RACE", $"/storage/emulated/0/f{i}.bin")] = bytes;
+        }
+
+        await using (var harness = await CreateHarnessAsync(sync))
+        {
+            var enqueueTasks = Enumerable.Range(0, 12)
+                .Select(i => harness.Queue.EnqueueDownloadAsync("DEV_RACE", RemotePath.Create($"/storage/emulated/0/f{i}.bin"), _downloadDir))
+                .ToArray();
+            var results = await Task.WhenAll(enqueueTasks);
+            Assert.All(results, r => Assert.True(r.IsSuccess));
+
+            foreach (var r in results)
+            {
+                var done = await harness.Queue.WaitForJobAsync(r.Value.Id);
+                Assert.Equal(TransferJobState.Completed, done!.State);
+            }
+
+            // Strictly ONE worker loop created for DEV_RACE despite 12 simultaneous enqueues!
+            Assert.Equal(1, harness.Queue.WorkersStartedCount);
+        }
+
+        // Now verify shutdown stops intake AND persists active stuck Running job as Interrupted even on drain timeout!
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseStuck = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stuckSync = new ProgrammableSyncClient
+        {
+            OnReceiveHook = async (_, _, _) =>
+            {
+                started.TrySetResult();
+                // Intentionally ignore CancellationToken briefly to trigger shutdown drain timeout!
+                await releaseStuck.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                return Result<long>.Failure(ErrorCode.Cancelled, "Released after shutdown.");
+            },
+        };
+        stuckSync.RemoteFiles[("DEV_SHUTDOWN", "/storage/emulated/0/stuck.bin")] = bytes;
+
+        var shutdownHarness = await CreateHarnessAsync(stuckSync, shutdownDrainTimeout: TimeSpan.FromMilliseconds(150));
+        var stuckJob = await shutdownHarness.Queue.EnqueueDownloadAsync("DEV_SHUTDOWN", RemotePath.Create("/storage/emulated/0/stuck.bin"), _downloadDir);
+        Assert.True(stuckJob.IsSuccess);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        // Dispose triggers drain timeout, persists Running -> Interrupted immediately, and stops accepting new jobs.
+        await shutdownHarness.DisposeAsync();
+        releaseStuck.TrySetResult();
+
+        var afterShutdownEnqueue = await shutdownHarness.Queue.EnqueueDownloadAsync("DEV_SHUTDOWN", RemotePath.Create("/storage/emulated/0/stuck.bin"), _downloadDir);
+        Assert.False(afterShutdownEnqueue.IsSuccess);
+        Assert.Equal(ErrorCode.Cancelled, afterShutdownEnqueue.Error.Code);
+
+        var persisted = await shutdownHarness.JobRepo.GetAsync(stuckJob.Value.Id);
+        Assert.NotNull(persisted);
+        Assert.Equal(TransferJobState.Interrupted, persisted!.State);
+    }
+
+    [Fact]
+    public async Task AtomicFinalization_DestinationAppearingMidDownloadWithoutConfirmationAbortsWithoutOverwrite()
+    {
+        var remoteBytes = Encoding.UTF8.GetBytes("REMOTE-DOWNLOAD-DATA");
+        var racingHostBytes = Encoding.UTF8.GetBytes("EXTERNAL-PROCESS-DATA");
+        var destPath = Path.Combine(_downloadDir, "race.txt");
+
+        var sync = new ProgrammableSyncClient
+        {
+            OnReceiveHook = async (_, _, _) =>
+            {
+                // Destination did NOT exist during pre-check (so no overwrite confirmation was asked!),
+                // then appears mid-transfer from another process!
+                await File.WriteAllBytesAsync(destPath, racingHostBytes);
+                return null;
+            },
+        };
+        sync.RemoteFiles[("DEV001", "/storage/emulated/0/race.txt")] = remoteBytes;
+
+        await using var harness = await CreateHarnessAsync(sync);
+        var enq = await harness.Queue.EnqueueDownloadAsync(
+            "DEV001",
+            RemotePath.Create("/storage/emulated/0/race.txt"),
+            _downloadDir,
+            conflictPolicy: TransferConflictPolicy.OverwriteWithConfirmation);
+        Assert.True(enq.IsSuccess);
+
+        var done = await harness.Queue.WaitForJobAsync(enq.Value.Id);
+        Assert.NotNull(done);
+        Assert.Equal(TransferJobState.Failed, done!.State);
+        Assert.Equal(0, harness.Confirm.CallCount);
+        Assert.Equal(racingHostBytes, await File.ReadAllBytesAsync(destPath));
+        Assert.Empty(Directory.GetFiles(_downloadDir, "*.droidforge.part"));
+        Assert.Contains("without overwriting", done.ErrorMessage ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task UploadIntegrity_DisconnectAfterAllDataBeforeOkay_FailsCleanlyAndNeverMarksCompleted()
+    {
+        var payload = Encoding.UTF8.GetBytes("upload-data-dropped-before-okay");
+        var hostSrc = Path.Combine(_tempDir, "drop_okay.bin");
+        await File.WriteAllBytesAsync(hostSrc, payload);
+
+        var sync = new ProgrammableSyncClient
+        {
+            OnSendHook = (_, _, _) =>
+                Task.FromResult<Result<long>?>(Result<long>.Failure(ErrorCode.DeviceOffline, "Stream EOF while waiting for OKAY after DONE.")),
+        };
+
+        await using var harness = await CreateHarnessAsync(sync);
+        var enq = await harness.Queue.EnqueueUploadAsync("DEV001", hostSrc, RemotePath.Create("/storage/emulated/0/Download"));
+        Assert.True(enq.IsSuccess);
+
+        var done = await harness.Queue.WaitForJobAsync(enq.Value.Id);
+        Assert.NotNull(done);
+        Assert.Equal(TransferJobState.Failed, done!.State);
+        Assert.Equal(TransferIntegrityStatus.None, done.IntegrityStatus);
+        Assert.Contains("OKAY", done.PartialFileState ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task CrashRecovery_CleansOrphanPartFilesForInterruptedDownloadsAndRetriesWithoutStaleState()
+    {
+        var freshBytes = Encoding.UTF8.GetBytes("fresh-content-after-recovery");
+        var freshHash = Convert.ToHexString(SHA256.HashData(freshBytes));
+        var staleHash = new string('D', 64);
+
+        var destPath = Path.Combine(_downloadDir, "crashed.bin");
+        var orphanPart = LocalDestinationGuard.BuildAtomicPartPath(destPath, Guid.Parse("a1b2c3d4-0000-0000-0000-000000000000"));
+        var unrelatedUserFile = Path.Combine(_downloadDir, "keep_me.txt");
+        await File.WriteAllBytesAsync(orphanPart, Encoding.UTF8.GetBytes("partial-garbage"));
+        await File.WriteAllTextAsync(unrelatedUserFile, "user-owned-file");
+
+        var factory = new SqliteConnectionFactory(_dbPath);
+        await new DatabaseMigrator(factory, NullLogger<DatabaseMigrator>.Instance).MigrateAsync();
+        var seedRepo = new SqliteTransferJobRepository(factory);
+
+        var crashedId = Guid.NewGuid();
+        await seedRepo.SaveAsync(new TransferJob
+        {
+            Id = crashedId,
+            DeviceSerial = "DEV001",
+            Direction = TransferDirection.Download,
+            SourcePath = "/storage/emulated/0/crashed.bin",
+            DestinationPath = destPath,
+            TotalBytes = 9999,
+            TransferredBytes = 500,
+            State = TransferJobState.Running,
+            LocalSha256 = staleHash,
+            CreatedAt = DateTimeOffset.UtcNow.AddMinutes(-5),
+        });
+
+        var sync = new ProgrammableSyncClient();
+        sync.RemoteFiles[("DEV001", "/storage/emulated/0/crashed.bin")] = freshBytes;
+
+        await using var harness = await CreateHarnessAsync(sync);
+
+        // Orphaned .droidforge.part is deleted safely; unrelated user file untouched; job is Interrupted (not auto-retried).
+        Assert.False(File.Exists(orphanPart));
+        Assert.True(File.Exists(unrelatedUserFile));
+        var recovered = harness.Queue.Jobs.Single(j => j.Id == crashedId);
+        Assert.Equal(TransferJobState.Interrupted, recovered.State);
+        Assert.Contains("Cleaned up 1 orphaned", recovered.PartialFileState ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+
+        // Explicit retry clears stale progress/hashes/size and succeeds cleanly.
+        var retry = await harness.Queue.RetryJobAsync(crashedId);
+        Assert.True(retry.IsSuccess);
+        Assert.Equal(0, retry.Value.TransferredBytes);
+        Assert.Null(retry.Value.LocalSha256);
+        Assert.Null(retry.Value.TotalBytes);
+
+        var done = await harness.Queue.WaitForJobAsync(crashedId);
+        Assert.Equal(TransferJobState.Completed, done!.State);
+        Assert.Equal(freshBytes.Length, done.TotalBytes);
+        Assert.Equal(freshHash, done.LocalSha256);
+        Assert.Equal(freshBytes, await File.ReadAllBytesAsync(destPath));
+    }
+
+    [Fact]
+    public async Task Gate2Integration_BlocksAppSandboxAndRevalidatesPersistedPathsAtExecutionBoundary()
+    {
+        var hostSrc = Path.Combine(_tempDir, "pkg.bin");
+        await File.WriteAllBytesAsync(hostSrc, Encoding.UTF8.GetBytes("test"));
+
+        var sync = new ProgrammableSyncClient();
+        await using (var harness = await CreateHarnessAsync(sync))
+        {
+            // Blocked at enqueue time matching FileManagerService app-sandbox policy.
+            var sandbox = await harness.Queue.EnqueueUploadAsync("DEV001", hostSrc, RemotePath.Create("/data/data/com.example.app"));
+            Assert.False(sandbox.IsSuccess);
+            Assert.Equal(ErrorCode.PermissionDenied, sandbox.Error.Code);
+        }
+
+        // Seed a persisted Queued job directly in SQLite targeting a read-only system hierarchy (/vendor/priv-app)
+        // to verify execution-boundary re-validation rejects it even if it bypassed EnqueueUploadAsync.
+        var factory = new SqliteConnectionFactory(_dbPath);
+        var seedRepo = new SqliteTransferJobRepository(factory);
+        var badId = Guid.NewGuid();
+        await seedRepo.SaveAsync(new TransferJob
+        {
+            Id = badId,
+            DeviceSerial = "DEV001",
+            Direction = TransferDirection.Upload,
+            SourcePath = hostSrc,
+            DestinationPath = "/vendor/priv-app/injected.bin",
+            TotalBytes = 4,
+            State = TransferJobState.Queued,
+            CreatedAt = DateTimeOffset.UtcNow,
+        });
+
+        await using var restartHarness = await CreateHarnessAsync(sync);
+        restartHarness.Queue.StartQueuedJobs();
+        var done = await restartHarness.Queue.WaitForJobAsync(badId);
+        Assert.NotNull(done);
+        Assert.Equal(TransferJobState.Failed, done!.State);
+        Assert.Contains("read-only system hierarchy", done.ErrorMessage ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+        Assert.False(sync.RemoteFiles.ContainsKey(("DEV001", "/vendor/priv-app/injected.bin")));
+    }
+
+    private async Task<QueueTestHarness> CreateHarnessAsync(ProgrammableSyncClient sync, TimeSpan? shutdownDrainTimeout = null)
     {
         var factory = new SqliteConnectionFactory(_dbPath);
         await new DatabaseMigrator(factory, NullLogger<DatabaseMigrator>.Instance).MigrateAsync();
@@ -398,7 +623,8 @@ public sealed class TransferQueueIntegrationTests : IDisposable
             new WritableMountMutationClient(),
             jobRepo,
             engine,
-            NullLogger<TransferQueueService>.Instance);
+            NullLogger<TransferQueueService>.Instance,
+            shutdownDrainTimeout: shutdownDrainTimeout);
         await queue.InitializeAsync();
         return new QueueTestHarness(queue, engine, opRepo, jobRepo, confirm);
     }
@@ -441,6 +667,7 @@ public sealed class TransferQueueIntegrationTests : IDisposable
             IReadOnlyList<StorageMountInfo> mounts =
             [
                 new() { Device = "/dev/block/dm-0", MountPoint = "/system", FilesystemType = "erofs", Options = new HashSet<string>(["ro"]) },
+                new() { Device = "/dev/block/mmcblk1p1", MountPoint = "/storage/RO-SDCARD", FilesystemType = "vfat", Options = new HashSet<string>(["ro"]) },
                 new() { Device = "/dev/fuse", MountPoint = "/storage/emulated", FilesystemType = "fuse", Options = new HashSet<string>(["rw", "noexec"]) },
             ];
             return Task.FromResult(Result<IReadOnlyList<StorageMountInfo>>.Success(mounts));
@@ -457,6 +684,7 @@ public sealed class TransferQueueIntegrationTests : IDisposable
         public ConcurrentDictionary<(string Serial, string Path), byte[]> RemoteFiles { get; } = new();
         public string? SimulateDisconnectBeforeDoneOnPath { get; set; }
         public Func<string, string, CancellationToken, Task<Result<long>?>>? OnReceiveHook { get; set; }
+        public Func<string, string, CancellationToken, Task<Result<long>?>>? OnSendHook { get; set; }
 
         public Task<Result<AdbSyncCapabilities>> GetCapabilitiesAsync(DeviceSerial serial, CancellationToken cancellationToken = default) =>
             Task.FromResult(Result<AdbSyncCapabilities>.Success(new AdbSyncCapabilities(true, true, false, new HashSet<string>(["stat_v2", "ls_v2"]))));
@@ -501,6 +729,16 @@ public sealed class TransferQueueIntegrationTests : IDisposable
             using var ms = new MemoryStream();
             await localSource.CopyToAsync(ms, cancellationToken).ConfigureAwait(false);
             var data = ms.ToArray();
+
+            if (OnSendHook is not null)
+            {
+                var overrideRes = await OnSendHook(serial.Value, remoteDestination.Value, cancellationToken).ConfigureAwait(false);
+                if (overrideRes is not null)
+                {
+                    return overrideRes.Value;
+                }
+            }
+
             RemoteFiles[(serial.Value, remoteDestination.Value)] = data;
             progress?.Report(new TransferProgress(data.Length, totalBytes ?? data.Length, 100.0, null, remoteDestination.FileName));
             return Result<long>.Success(data.Length);

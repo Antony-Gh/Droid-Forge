@@ -150,4 +150,116 @@ public sealed class TransferJobRepositoryTests : IDisposable
         var only = Assert.Single(remaining);
         Assert.Equal(idsByState[TransferJobState.Queued], only.Id);
     }
+
+    [Fact]
+    public async Task SqliteTransferJobRepository_ConditionalGuardsPreventLateOverwriteOfTerminalState()
+    {
+        var dbPath = Path.Combine(_tempDir, "guards.db");
+        var factory = new SqliteConnectionFactory(dbPath);
+        await new DatabaseMigrator(factory, NullLogger<DatabaseMigrator>.Instance).MigrateAsync();
+
+        var repo = new SqliteTransferJobRepository(factory);
+        var t0 = new DateTimeOffset(2026, 12, 1, 12, 0, 0, TimeSpan.Zero);
+        var completedHash = new string('B', 64);
+
+        var job = new TransferJob
+        {
+            Id = Guid.NewGuid(),
+            DeviceSerial = "DEV_GUARD",
+            Direction = TransferDirection.Download,
+            SourcePath = "/storage/emulated/0/a.bin",
+            DestinationPath = Path.Combine(_tempDir, "a.bin"),
+            TotalBytes = 100,
+            TransferredBytes = 0,
+            State = TransferJobState.Queued,
+            CreatedAt = t0,
+        };
+
+        Assert.True(await repo.SaveAsync(job));
+        Assert.True(await repo.SaveAsync(job with { State = TransferJobState.Running, TransferredBytes = 50 }));
+        Assert.True(await repo.SaveAsync(job with
+        {
+            State = TransferJobState.Completed,
+            TransferredBytes = 100,
+            IntegrityStatus = TransferIntegrityStatus.HashCalculated,
+            LocalSha256 = completedHash,
+            CompletedAt = t0.AddSeconds(5),
+        }));
+
+        // Late worker update trying to regress Completed -> Running or Failed MUST be rejected!
+        Assert.False(await repo.SaveAsync(job with { State = TransferJobState.Running, TransferredBytes = 60 }));
+        Assert.False(await repo.SaveAsync(job with { State = TransferJobState.Failed, ErrorMessage = "late stale failure" }));
+        Assert.False(await repo.TryRequeueForRetryAsync(job with { State = TransferJobState.Queued }));
+
+        var persisted = await repo.GetAsync(job.Id);
+        Assert.NotNull(persisted);
+        Assert.Equal(TransferJobState.Completed, persisted!.State);
+        Assert.Equal(completedHash, persisted.LocalSha256);
+        Assert.Equal(100, persisted.TransferredBytes);
+
+        // Retryable terminal job (Interrupted) CAN transition explicitly back to Queued with cleared stale fields.
+        var interrupted = job with
+        {
+            Id = Guid.NewGuid(),
+            State = TransferJobState.Interrupted,
+            TransferredBytes = 42,
+            LocalSha256 = new string('C', 64),
+            ErrorMessage = "Interrupted",
+        };
+        Assert.True(await repo.SaveAsync(interrupted));
+        Assert.True(await repo.TryRequeueForRetryAsync(interrupted with
+        {
+            State = TransferJobState.Queued,
+            TotalBytes = null,
+            PartialFileState = "Re-queued",
+            UpdatedAt = t0.AddMinutes(1),
+        }));
+
+        var requeued = await repo.GetAsync(interrupted.Id);
+        Assert.Equal(TransferJobState.Queued, requeued!.State);
+        Assert.Equal(0, requeued.TransferredBytes);
+        Assert.Null(requeued.LocalSha256);
+        Assert.Null(requeued.ErrorMessage);
+        Assert.Equal(TransferIntegrityStatus.None, requeued.IntegrityStatus);
+    }
+
+    [Fact]
+    public async Task SqliteTransferJobRepository_HandlesConcurrentDeviceQueueWritesUnderWalAndBusyTimeout()
+    {
+        var dbPath = Path.Combine(_tempDir, "concurrent.db");
+        var factory = new SqliteConnectionFactory(dbPath);
+        await new DatabaseMigrator(factory, NullLogger<DatabaseMigrator>.Instance).MigrateAsync();
+
+        var repo = new SqliteTransferJobRepository(factory);
+        var t0 = DateTimeOffset.UtcNow;
+
+        var workers = Enumerable.Range(0, 6).Select(deviceIndex => Task.Run(async () =>
+        {
+            for (var i = 0; i < 15; i++)
+            {
+                var job = new TransferJob
+                {
+                    Id = Guid.NewGuid(),
+                    DeviceSerial = $"DEV_{deviceIndex}",
+                    Direction = TransferDirection.Download,
+                    SourcePath = $"/storage/emulated/0/f_{deviceIndex}_{i}.bin",
+                    DestinationPath = Path.Combine(_tempDir, $"f_{deviceIndex}_{i}.bin"),
+                    TotalBytes = 1024,
+                    TransferredBytes = 0,
+                    State = TransferJobState.Queued,
+                    CreatedAt = t0.AddMilliseconds(deviceIndex * 100 + i),
+                };
+
+                Assert.True(await repo.SaveAsync(job));
+                Assert.True(await repo.SaveAsync(job with { State = TransferJobState.Running, TransferredBytes = 512 }));
+                Assert.True(await repo.SaveAsync(job with { State = TransferJobState.Completed, TransferredBytes = 1024, CompletedAt = t0.AddSeconds(1) }));
+            }
+        })).ToArray();
+
+        await Task.WhenAll(workers);
+
+        var all = await repo.GetRecentAsync(200);
+        Assert.Equal(90, all.Count);
+        Assert.All(all, j => Assert.Equal(TransferJobState.Completed, j.State));
+    }
 }

@@ -65,21 +65,25 @@ public sealed class TransferQueueService(
     ITransferJobRepository repository,
     IOperationEngine operationEngine,
     ILogger<TransferQueueService> logger,
-    TimeProvider? timeProvider = null) : ITransferQueueService
+    TimeProvider? timeProvider = null,
+    TimeSpan? shutdownDrainTimeout = null) : ITransferQueueService
 {
-    private const long Fat32MaxFileBytes = 4_294_967_295L; // 4 GiB - 1
-
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
+    private readonly TimeSpan _shutdownDrainTimeout = shutdownDrainTimeout ?? TimeSpan.FromSeconds(3);
     private readonly Lock _stateLock = new();
     private readonly SemaphoreSlim _persistGate = new(1, 1);
     private readonly CancellationTokenSource _shutdownCts = new();
     private readonly Dictionary<Guid, TransferJob> _jobs = new();
     private readonly List<Guid> _jobOrder = [];
-    private readonly ConcurrentDictionary<string, DeviceQueueWorker> _deviceWorkers = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, Lazy<DeviceQueueWorker>> _deviceWorkers = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<Guid, CancellationTokenSource> _jobCancellations = new();
     private readonly ConcurrentDictionary<Guid, TaskCompletionSource<TransferJob>> _jobWaiters = new();
 
     private int _disposed;
+    private int _workersStartedCount;
+
+    /// <summary>Total device worker loops started during this service lifetime (for concurrency verification).</summary>
+    public int WorkersStartedCount => Volatile.Read(ref _workersStartedCount);
 
     public IReadOnlyList<TransferJob> Jobs
     {
@@ -99,11 +103,29 @@ public sealed class TransferQueueService(
         await _persistGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var recovered = await repository.MarkRunningAsInterruptedAsync(_timeProvider.GetUtcNow(), cancellationToken)
+            var now = _timeProvider.GetUtcNow();
+            var previouslyRunning = await repository.GetByStateAsync(TransferJobState.Running, cancellationToken)
+                .ConfigureAwait(false);
+
+            var recovered = await repository.MarkRunningAsInterruptedAsync(now, cancellationToken)
                 .ConfigureAwait(false);
             if (recovered > 0)
             {
                 logger.LogWarning("Marked {Count} in-flight transfer job(s) from a previous session as Interrupted.", recovered);
+            }
+
+            // Safely identify and remove orphaned .droidforge.part files left behind by interrupted downloads.
+            foreach (var crashedJob in previouslyRunning)
+            {
+                if (crashedJob.Direction == TransferDirection.Download)
+                {
+                    LocalDestinationGuard.TryCleanupOrphanPartFiles(
+                        crashedJob.DestinationPath,
+                        out _,
+                        out var cleanupSummary);
+                    await repository.UpdateInterruptedPartialFileStateAsync(crashedJob.Id, cleanupSummary, now, cancellationToken)
+                        .ConfigureAwait(false);
+                }
             }
 
             var persisted = await repository.GetRecentAsync(500, cancellationToken).ConfigureAwait(false);
@@ -126,6 +148,11 @@ public sealed class TransferQueueService(
 
     public void StartQueuedJobs()
     {
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            return;
+        }
+
         TransferJob[] queued;
         lock (_stateLock)
         {
@@ -150,6 +177,11 @@ public sealed class TransferQueueService(
         string? expectedSha256 = null,
         CancellationToken cancellationToken = default)
     {
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            return Result<TransferJob>.Failure(ErrorCode.Cancelled, "Transfer queue is shutting down and no longer accepts new jobs.");
+        }
+
         if (!DeviceSerial.TryCreate(serial, out var validatedSerial))
         {
             return Result<TransferJob>.Failure(ErrorCode.InvalidArgument, "Target device serial is invalid.");
@@ -197,6 +229,11 @@ public sealed class TransferQueueService(
             UpdatedAt = now,
         };
 
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            return Result<TransferJob>.Failure(ErrorCode.Cancelled, "Transfer queue is shutting down and no longer accepts new jobs.");
+        }
+
         await SaveAndPublishAsync(job, cancellationToken).ConfigureAwait(false);
         DispatchToDeviceWorker(job);
         return Result<TransferJob>.Success(job);
@@ -210,6 +247,11 @@ public sealed class TransferQueueService(
         TransferConflictPolicy conflictPolicy = TransferConflictPolicy.Skip,
         CancellationToken cancellationToken = default)
     {
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            return Result<TransferJob>.Failure(ErrorCode.Cancelled, "Transfer queue is shutting down and no longer accepts new jobs.");
+        }
+
         if (!DeviceSerial.TryCreate(serial, out var validatedSerial))
         {
             return Result<TransferJob>.Failure(ErrorCode.InvalidArgument, "Target device serial is invalid.");
@@ -239,6 +281,16 @@ public sealed class TransferQueueService(
             return Result<TransferJob>.Failure(ErrorCode.ValidationFailed, $"Uploading to protected root '{remoteTarget.Value.Value}' is prohibited.");
         }
 
+        if (AndroidStoragePolicy.IsSystemReadOnlyHierarchy(remoteTarget.Value.Parent))
+        {
+            return Result<TransferJob>.Failure(ErrorCode.PermissionDenied, $"Path '{remoteTarget.Value.Parent.Value}' lies within a protected read-only system hierarchy.");
+        }
+
+        if (AndroidStoragePolicy.IsAppSandboxRestricted(remoteTarget.Value.Parent))
+        {
+            return Result<TransferJob>.Failure(ErrorCode.PermissionDenied, $"Path '{remoteTarget.Value.Parent.Value}' lies within a restricted Android app sandbox.");
+        }
+
         var fileInfo = new FileInfo(hostSourceFile);
         var now = _timeProvider.GetUtcNow();
         var job = new TransferJob
@@ -255,6 +307,11 @@ public sealed class TransferQueueService(
             CreatedAt = now,
             UpdatedAt = now,
         };
+
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            return Result<TransferJob>.Failure(ErrorCode.Cancelled, "Transfer queue is shutting down and no longer accepts new jobs.");
+        }
 
         await SaveAndPublishAsync(job, cancellationToken).ConfigureAwait(false);
         DispatchToDeviceWorker(job);
@@ -315,6 +372,11 @@ public sealed class TransferQueueService(
 
     public async Task<Result<TransferJob>> RetryJobAsync(Guid jobId, CancellationToken cancellationToken = default)
     {
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            return Result<TransferJob>.Failure(ErrorCode.Cancelled, "Transfer queue is shutting down and no longer accepts retries.");
+        }
+
         TransferJob? existing;
         lock (_stateLock)
         {
@@ -335,6 +397,7 @@ public sealed class TransferQueueService(
         var retried = existing with
         {
             State = TransferJobState.Queued,
+            TotalBytes = existing.Direction == TransferDirection.Download ? null : existing.TotalBytes,
             TransferredBytes = 0,
             IntegrityStatus = TransferIntegrityStatus.None,
             LocalSha256 = null,
@@ -345,8 +408,29 @@ public sealed class TransferQueueService(
             CompletedAt = null,
         };
 
+        await _persistGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        bool requeued;
+        try
+        {
+            requeued = await repository.TryRequeueForRetryAsync(retried, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _persistGate.Release();
+        }
+
+        if (!requeued)
+        {
+            return Result<TransferJob>.Failure(ErrorCode.ValidationFailed, "Transfer job is no longer in a retryable terminal state.");
+        }
+
+        lock (_stateLock)
+        {
+            _jobs[jobId] = retried;
+        }
+
         _jobWaiters.TryRemove(jobId, out _);
-        await SaveAndPublishAsync(retried, cancellationToken).ConfigureAwait(false);
+        JobUpdated?.Invoke(this, retried);
         DispatchToDeviceWorker(retried);
         return Result<TransferJob>.Success(retried);
     }
@@ -409,28 +493,49 @@ public sealed class TransferQueueService(
 
     public async ValueTask DisposeAsync()
     {
+        // 1. Stop accepting new enqueues/retries immediately before cancelling or completing workers.
         if (Interlocked.Exchange(ref _disposed, 1) != 0)
         {
             return;
         }
 
-        await _shutdownCts.CancelAsync().ConfigureAwait(false);
-        foreach (var worker in _deviceWorkers.Values)
+        foreach (var lazyWorker in _deviceWorkers.Values)
         {
-            worker.Channel.Writer.TryComplete();
+            if (lazyWorker.IsValueCreated)
+            {
+                lazyWorker.Value.Channel.Writer.TryComplete();
+            }
         }
 
-        var tasks = _deviceWorkers.Values.Select(w => w.WorkerTask).ToArray();
+        await _shutdownCts.CancelAsync().ConfigureAwait(false);
+
+        var tasks = _deviceWorkers.Values
+            .Where(l => l.IsValueCreated)
+            .Select(l => l.Value.WorkerTask)
+            .ToArray();
+
+        var allDrained = true;
         if (tasks.Length > 0)
         {
             try
             {
-                await Task.WhenAll(tasks).WaitAsync(TimeSpan.FromSeconds(3)).ConfigureAwait(false);
+                await Task.WhenAll(tasks).WaitAsync(_shutdownDrainTimeout).ConfigureAwait(false);
             }
             catch
             {
-                // Best-effort worker shutdown.
+                allDrained = false;
             }
+        }
+
+        // 2. Guarantee any still-Running jobs are persisted as Interrupted even if a worker could not finish draining cleanly.
+        try
+        {
+            await repository.MarkRunningAsInterruptedAsync(_timeProvider.GetUtcNow(), CancellationToken.None)
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to persist Interrupted state for active transfers during shutdown.");
         }
 
         foreach (var cts in _jobCancellations.Values)
@@ -440,7 +545,12 @@ public sealed class TransferQueueService(
 
         _jobCancellations.Clear();
         _shutdownCts.Dispose();
-        _persistGate.Dispose();
+
+        // Only dispose _persistGate when all worker tasks have exited cleanly, avoiding ObjectDisposedException on slow shutdown.
+        if (allDrained)
+        {
+            _persistGate.Dispose();
+        }
     }
 
     private void DispatchToDeviceWorker(TransferJob job)
@@ -458,12 +568,26 @@ public sealed class TransferQueueService(
 
         _jobCancellations[job.Id] = jobCts;
 
-        var worker = _deviceWorkers.GetOrAdd(job.DeviceSerial, serial => StartDeviceWorker(serial));
-        worker.Channel.Writer.TryWrite(job.Id);
+        // LazyThreadSafetyMode.ExecutionAndPublication guarantees StartDeviceWorker executes at most once per serial
+        // even under simultaneous concurrent enqueues for the same device.
+        var lazyWorker = _deviceWorkers.GetOrAdd(
+            job.DeviceSerial,
+            static (serial, self) => new Lazy<DeviceQueueWorker>(
+                () => self.StartDeviceWorker(serial),
+                LazyThreadSafetyMode.ExecutionAndPublication),
+            this);
+
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            return;
+        }
+
+        lazyWorker.Value.Channel.Writer.TryWrite(job.Id);
     }
 
     private DeviceQueueWorker StartDeviceWorker(string serial)
     {
+        Interlocked.Increment(ref _workersStartedCount);
         var channel = Channel.CreateUnbounded<Guid>(new UnboundedChannelOptions
         {
             SingleReader = true,
@@ -600,9 +724,28 @@ public sealed class TransferQueueService(
 
     private async Task<TransferJob> ExecuteDownloadJobAsync(TransferJob job, CancellationToken jobToken)
     {
-        var serial = DeviceSerial.Create(job.DeviceSerial);
-        var remoteSource = RemotePath.Create(job.SourcePath);
-        var destDir = Path.GetDirectoryName(job.DestinationPath)!;
+        // Re-validate serial, remote path, and host destination at the transfer execution boundary
+        // (protects against stale or externally modified persisted rows after restart).
+        if (!DeviceSerial.TryCreate(job.DeviceSerial, out var validatedSerial))
+        {
+            return FailJob(job, "Persisted device serial is invalid.", "No partial file created.");
+        }
+
+        if (!RemotePath.TryCreate(job.SourcePath, out var parsedRemoteSource, out var remotePathErr) || parsedRemoteSource.Value.IsRoot)
+        {
+            return FailJob(job, remotePathErr ?? "Persisted remote source path is invalid.", "No partial file created.");
+        }
+
+        var serial = validatedSerial.Value;
+        var remoteSource = parsedRemoteSource.Value;
+        var destDir = Path.GetDirectoryName(job.DestinationPath);
+        var destFileName = Path.GetFileName(job.DestinationPath);
+        string? containErr = null;
+        if (string.IsNullOrWhiteSpace(destDir)
+            || !LocalDestinationGuard.TryResolveContainedPath(destDir, [destFileName], out _, out containErr))
+        {
+            return FailJob(job, containErr ?? "Host destination path failed validation at execution boundary.", "No partial file created.");
+        }
 
         // 1. Re-verify destination containment & reparse-point safety before opening any transport or file.
         if (!LocalDestinationGuard.TryEnsureNoReparsePointEscape(destDir, job.DestinationPath, out var reparseErr))
@@ -689,7 +832,9 @@ public sealed class TransferQueueService(
         }
 
         // 4. Execute atomic download inside central OperationEngine (holds per-device Exclusive lock).
-        var partPath = LocalDestinationGuard.BuildAtomicPartPath(effectiveDest, job.Id);
+        // Use a fresh per-attempt ID so retries can never collide with an old part file from an interrupted attempt.
+        var partPath = LocalDestinationGuard.BuildAtomicPartPath(effectiveDest, Guid.NewGuid());
+        var overwriteConfirmed = overwriteConfirmation is not null;
         string? computedSha256 = null;
         var integrity = TransferIntegrityStatus.None;
         long bytesWritten = 0;
@@ -792,7 +937,21 @@ public sealed class TransferQueueService(
                     }
 
                     // Atomic promotion only after DONE + flush + size check + SHA-256 check!
-                    File.Move(partPath, effectiveDest, overwrite: job.ConflictPolicy == TransferConflictPolicy.OverwriteWithConfirmation);
+                    // Overwrite is allowed ONLY if the user explicitly confirmed replacing an existing file for this job;
+                    // if a new file appeared at effectiveDest between conflict check and promotion without confirmation,
+                    // File.Move(..., overwrite: false) aborts cleanly without overwriting it.
+                    try
+                    {
+                        File.Move(partPath, effectiveDest, overwrite: overwriteConfirmed);
+                    }
+                    catch (IOException) when (!overwriteConfirmed && File.Exists(effectiveDest))
+                    {
+                        partialNote = CleanupPartFile(partPath, "destination appeared during download");
+                        return Result<TransferJob>.Failure(
+                            ErrorCode.StorageError,
+                            $"Host destination '{Path.GetFileName(effectiveDest)}' appeared while download was in progress; atomic promotion was aborted without overwriting it.");
+                    }
+
                     partialNote = "Atomic download completed and promoted from temporary part file.";
                     ctx.LogInfo($"Downloaded '{remoteSource.Value}' ({bytesWritten} B, {integrity}, SHA-256={computedSha256}).");
 
@@ -829,10 +988,36 @@ public sealed class TransferQueueService(
 
     private async Task<TransferJob> ExecuteUploadJobAsync(TransferJob job, CancellationToken jobToken)
     {
-        var serial = DeviceSerial.Create(job.DeviceSerial);
-        var remoteDest = RemotePath.Create(job.DestinationPath);
+        // Re-validate serial, remote path, and protected-root/system-hierarchy policy at the execution boundary.
+        if (!DeviceSerial.TryCreate(job.DeviceSerial, out var validatedSerial))
+        {
+            return FailJob(job, "Persisted device serial is invalid.", "No remote upload started.");
+        }
 
-        if (!File.Exists(job.SourcePath))
+        if (!RemotePath.TryCreate(job.DestinationPath, out var parsedRemoteDest, out var remoteDestErr))
+        {
+            return FailJob(job, remoteDestErr ?? "Persisted remote destination path is invalid.", "No remote upload started.");
+        }
+
+        var serial = validatedSerial.Value;
+        var remoteDest = parsedRemoteDest.Value;
+
+        if (remoteDest.IsProtectedSystemRoot)
+        {
+            return FailJob(job, $"Uploading to protected root '{remoteDest.Value}' is prohibited.", "No remote file modified.");
+        }
+
+        if (AndroidStoragePolicy.IsSystemReadOnlyHierarchy(remoteDest.Parent))
+        {
+            return FailJob(job, $"Path '{remoteDest.Parent.Value}' lies within a protected read-only system hierarchy.", "No remote file modified.");
+        }
+
+        if (AndroidStoragePolicy.IsAppSandboxRestricted(remoteDest.Parent))
+        {
+            return FailJob(job, $"Path '{remoteDest.Parent.Value}' lies within a restricted Android app sandbox.", "No remote file modified.");
+        }
+
+        if (string.IsNullOrWhiteSpace(job.SourcePath) || !Path.IsPathFullyQualified(job.SourcePath) || !File.Exists(job.SourcePath))
         {
             return FailJob(job, "Host source file no longer exists.", "No remote upload started.");
         }
@@ -840,11 +1025,11 @@ public sealed class TransferQueueService(
         var sourceInfo = new FileInfo(job.SourcePath);
         var totalBytes = sourceInfo.Length;
 
-        // 1. Check mount restrictions (read-only mount or FAT32 > 4 GiB limit).
+        // 1. Check mount restrictions using the exact same mount-matching rules as FileManagerService.
         var mountsRes = await mutationClient.GetMountsAsync(serial, jobToken).ConfigureAwait(false);
         if (mountsRes.IsSuccess)
         {
-            var mount = FindMountForPath(mountsRes.Value, remoteDest.Parent);
+            var mount = AndroidStoragePolicy.FindMountForPath(mountsRes.Value, remoteDest.Parent);
             if (mount is not null)
             {
                 if (mount.IsReadOnly)
@@ -852,7 +1037,7 @@ public sealed class TransferQueueService(
                     return FailJob(job, $"Target mount '{mount.MountPoint}' ({mount.FilesystemType}) is mounted read-only.", "No remote file modified.");
                 }
 
-                if (!mount.SupportsFilesOver4Gb && totalBytes > Fat32MaxFileBytes)
+                if (!mount.SupportsFilesOver4Gb && totalBytes > AndroidStoragePolicy.Fat32MaxFileBytes)
                 {
                     return FailJob(job, $"Target mount '{mount.MountPoint}' uses {mount.FilesystemType}, which does not support files larger than 4 GiB.", "No remote file modified.");
                 }
@@ -983,11 +1168,19 @@ public sealed class TransferQueueService(
                 }
 
                 bytesSent = sendRes.Value;
+                if (bytesSent != totalBytes)
+                {
+                    integrity = TransferIntegrityStatus.VerificationFailed;
+                    partialNote = "Host source file size changed during upload; remote file should be treated as inconsistent.";
+                    return Result<TransferJob>.Failure(
+                        ErrorCode.VerificationFailed,
+                        $"Uploaded byte count mismatch: expected {totalBytes} B from host file, sent {bytesSent} B.");
+                }
 
-                // Post-upload size verification via ADB Sync Stat.
+                // Post-upload size and file-kind verification via ADB Sync Stat.
                 var verifyStat = await syncClient.StatAsync(serial, effectiveRemote, followSymlinks: true, ctx.CancellationToken)
                     .ConfigureAwait(false);
-                if (!verifyStat.IsSuccess || !verifyStat.Value.Exists || verifyStat.Value.Size != totalBytes)
+                if (!verifyStat.IsSuccess || !verifyStat.Value.Exists || !verifyStat.Value.IsRegularFile || verifyStat.Value.Size != totalBytes)
                 {
                     integrity = TransferIntegrityStatus.VerificationFailed;
                     partialNote = "Remote size verification failed after upload.";
@@ -1208,32 +1401,17 @@ public sealed class TransferQueueService(
         return null;
     }
 
-    private static StorageMountInfo? FindMountForPath(IReadOnlyList<StorageMountInfo> mounts, RemotePath path)
-    {
-        StorageMountInfo? best = null;
-        var bestLen = -1;
-        var target = path.Value;
-
-        foreach (var mount in mounts)
-        {
-            var mp = mount.MountPoint;
-            var matches = mp == "/"
-                || string.Equals(target, mp, StringComparison.Ordinal)
-                || (target.Length > mp.Length && target.StartsWith(mp, StringComparison.Ordinal) && target[mp.Length] == '/');
-            if (matches && mp.Length >= bestLen)
-            {
-                best = mount;
-                bestLen = mp.Length;
-            }
-        }
-
-        return best;
-    }
-
     private async Task SaveAndPublishAsync(TransferJob job, CancellationToken cancellationToken)
     {
         lock (_stateLock)
         {
+            if (_jobs.TryGetValue(job.Id, out var existing) && existing.IsTerminal)
+            {
+                // Never allow a late worker write to overwrite an already-terminal job;
+                // retries transition explicitly through RetryJobAsync -> TryRequeueForRetryAsync.
+                return;
+            }
+
             if (!_jobs.ContainsKey(job.Id))
             {
                 _jobOrder.Add(job.Id);
@@ -1242,17 +1420,28 @@ public sealed class TransferQueueService(
             _jobs[job.Id] = job;
         }
 
-        await _persistGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        bool saved;
         try
         {
-            await repository.SaveAsync(job, cancellationToken).ConfigureAwait(false);
+            await _persistGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                saved = await repository.SaveAsync(job, cancellationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                _persistGate.Release();
+            }
         }
-        finally
+        catch (ObjectDisposedException) when (Volatile.Read(ref _disposed) != 0)
         {
-            _persistGate.Release();
+            return;
         }
 
-        JobUpdated?.Invoke(this, job);
+        if (saved)
+        {
+            JobUpdated?.Invoke(this, job);
+        }
     }
 
     private void PublishProgressInMemory(Guid jobId, long transferredBytes)

@@ -262,6 +262,98 @@ public static class LocalDestinationGuard
         return $"{validatedDestinationFilePath}.{suffix}{AtomicPartExtension}";
     }
 
+    /// <summary>
+    /// Safely identifies and removes orphaned <c>&lt;dest&gt;.&lt;8hex&gt;.droidforge.part</c> files belonging
+    /// strictly to <paramref name="validatedDestinationFilePath"/> after an interrupted download.
+    /// Never touches the final destination file, unrelated files, or reparse points/symlinks.
+    /// </summary>
+    public static bool TryCleanupOrphanPartFiles(
+        string validatedDestinationFilePath,
+        out int deletedCount,
+        out string summary)
+    {
+        deletedCount = 0;
+        if (string.IsNullOrWhiteSpace(validatedDestinationFilePath) || !Path.IsPathFullyQualified(validatedDestinationFilePath))
+        {
+            summary = "Skipped orphan part cleanup: destination path is not fully qualified.";
+            return false;
+        }
+
+        var dir = Path.GetDirectoryName(validatedDestinationFilePath);
+        var fileName = Path.GetFileName(validatedDestinationFilePath);
+        if (string.IsNullOrWhiteSpace(dir) || string.IsNullOrWhiteSpace(fileName) || !Directory.Exists(dir))
+        {
+            summary = "No orphaned temporary part files found during recovery.";
+            return true;
+        }
+
+        if (!TryEnsureNoReparsePointEscape(dir, validatedDestinationFilePath, out var reparseErr))
+        {
+            summary = $"Skipped orphan part cleanup due to reparse-point check ({reparseErr}).";
+            return false;
+        }
+
+        var prefix = fileName + ".";
+        var expectedLength = prefix.Length + 8 + AtomicPartExtension.Length;
+        var failures = 0;
+
+        try
+        {
+            foreach (var candidate in Directory.EnumerateFiles(dir, $"{prefix}????????{AtomicPartExtension}", SearchOption.TopDirectoryOnly))
+            {
+                var candidateName = Path.GetFileName(candidate);
+                if (candidateName.Length != expectedLength
+                    || !candidateName.StartsWith(prefix, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)
+                    || !candidateName.EndsWith(AtomicPartExtension, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                var hexSpan = candidateName.AsSpan(prefix.Length, 8);
+                var allHex = true;
+                foreach (var ch in hexSpan)
+                {
+                    if (!Uri.IsHexDigit(ch))
+                    {
+                        allHex = false;
+                        break;
+                    }
+                }
+
+                if (!allHex || IsReparsePointOrSymlink(candidate))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    File.Delete(candidate);
+                    deletedCount++;
+                }
+                catch
+                {
+                    failures++;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            summary = $"Warning: could not scan destination directory for orphaned part files ({ex.Message}).";
+            return false;
+        }
+
+        if (failures > 0)
+        {
+            summary = $"Removed {deletedCount} orphaned temporary part file(s); {failures} could not be deleted (file may be in use).";
+            return false;
+        }
+
+        summary = deletedCount > 0
+            ? $"Cleaned up {deletedCount} orphaned temporary part file(s) from interrupted transfer."
+            : "No orphaned temporary part files remained after interruption.";
+        return true;
+    }
+
     private static bool IsReparsePointOrSymlink(string path)
     {
         try

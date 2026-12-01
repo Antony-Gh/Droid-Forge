@@ -9,7 +9,7 @@ namespace DroidForge.Infrastructure.Database;
 /// <summary>Transactional SQLite implementation of <see cref="ITransferJobRepository"/> backed by <c>transfer_jobs</c>.</summary>
 public sealed class SqliteTransferJobRepository(ISqliteConnectionFactory connectionFactory) : ITransferJobRepository
 {
-    public async Task SaveAsync(TransferJob job, CancellationToken cancellationToken = default)
+    public async Task<bool> SaveAsync(TransferJob job, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(job);
 
@@ -17,7 +17,9 @@ public sealed class SqliteTransferJobRepository(ISqliteConnectionFactory connect
         await using var tx = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            await connection.ExecuteAsync(
+            // Conditional upsert: inserts new rows or updates ONLY rows that have not yet reached a terminal state,
+            // guaranteeing that a late worker update can never overwrite a terminal Completed/Failed/Cancelled/Interrupted row.
+            var affected = await connection.ExecuteAsync(
                 """
                 INSERT INTO transfer_jobs (
                     id, device_serial, direction, source_path, destination_path,
@@ -44,7 +46,8 @@ public sealed class SqliteTransferJobRepository(ISqliteConnectionFactory connect
                     expected_sha256    = excluded.expected_sha256,
                     operation_id       = excluded.operation_id,
                     partial_file_state = excluded.partial_file_state,
-                    updated_at         = excluded.updated_at;
+                    updated_at         = excluded.updated_at
+                WHERE transfer_jobs.state NOT IN ('Completed', 'Failed', 'Cancelled', 'Interrupted');
                 """,
                 new
                 {
@@ -70,6 +73,56 @@ public sealed class SqliteTransferJobRepository(ISqliteConnectionFactory connect
                 transaction: tx).ConfigureAwait(false);
 
             await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
+            return affected > 0;
+        }
+        catch
+        {
+            await tx.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    public async Task<bool> TryRequeueForRetryAsync(TransferJob retriedJob, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(retriedJob);
+
+        await using var connection = await connectionFactory.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var tx = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var affected = await connection.ExecuteAsync(
+                """
+                UPDATE transfer_jobs
+                SET destination_path   = @DestinationPath,
+                    total_bytes        = @TotalBytes,
+                    transferred_bytes  = 0,
+                    state              = 'Queued',
+                    error_message      = NULL,
+                    completed_at       = NULL,
+                    conflict_policy    = @ConflictPolicy,
+                    integrity_status   = 'None',
+                    local_sha256       = NULL,
+                    expected_sha256    = @ExpectedSha256,
+                    operation_id       = NULL,
+                    partial_file_state = @PartialFileState,
+                    updated_at         = @UpdatedAt
+                WHERE id = @Id
+                  AND state IN ('Failed', 'Cancelled', 'Interrupted');
+                """,
+                new
+                {
+                    Id = retriedJob.Id.ToString("D"),
+                    retriedJob.DestinationPath,
+                    retriedJob.TotalBytes,
+                    ConflictPolicy = retriedJob.ConflictPolicy.ToString(),
+                    retriedJob.ExpectedSha256,
+                    retriedJob.PartialFileState,
+                    UpdatedAt = (retriedJob.UpdatedAt ?? retriedJob.CreatedAt).ToString("O"),
+                },
+                transaction: tx).ConfigureAwait(false);
+
+            await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
+            return affected > 0;
         }
         catch
         {
@@ -145,6 +198,38 @@ public sealed class SqliteTransferJobRepository(ISqliteConnectionFactory connect
         return rows.Select(Map).ToArray();
     }
 
+    public async Task<IReadOnlyList<TransferJob>> GetByStateAsync(TransferJobState state, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await connectionFactory.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        var rows = await connection.QueryAsync<TransferJobRow>(
+            """
+            SELECT id AS Id,
+                   device_serial AS DeviceSerial,
+                   direction AS Direction,
+                   source_path AS SourcePath,
+                   destination_path AS DestinationPath,
+                   total_bytes AS TotalBytes,
+                   transferred_bytes AS TransferredBytes,
+                   state AS State,
+                   error_message AS ErrorMessage,
+                   created_at AS CreatedAt,
+                   completed_at AS CompletedAt,
+                   conflict_policy AS ConflictPolicy,
+                   integrity_status AS IntegrityStatus,
+                   local_sha256 AS LocalSha256,
+                   expected_sha256 AS ExpectedSha256,
+                   operation_id AS OperationId,
+                   partial_file_state AS PartialFileState,
+                   updated_at AS UpdatedAt
+            FROM transfer_jobs
+            WHERE state = @State
+            ORDER BY created_at ASC;
+            """,
+            new { State = state.ToString() }).ConfigureAwait(false);
+
+        return rows.Select(Map).ToArray();
+    }
+
     public async Task<int> MarkRunningAsInterruptedAsync(DateTimeOffset recoveredAt, CancellationToken cancellationToken = default)
     {
         await using var connection = await connectionFactory.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
@@ -166,6 +251,36 @@ public sealed class SqliteTransferJobRepository(ISqliteConnectionFactory connect
 
             await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
             return affected;
+        }
+        catch
+        {
+            await tx.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    public async Task UpdateInterruptedPartialFileStateAsync(Guid id, string partialFileState, DateTimeOffset updatedAt, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await connectionFactory.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var tx = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await connection.ExecuteAsync(
+                """
+                UPDATE transfer_jobs
+                SET partial_file_state = @PartialFileState,
+                    updated_at = @UpdatedAt
+                WHERE id = @Id AND state = 'Interrupted';
+                """,
+                new
+                {
+                    Id = id.ToString("D"),
+                    PartialFileState = partialFileState,
+                    UpdatedAt = updatedAt.ToString("O"),
+                },
+                transaction: tx).ConfigureAwait(false);
+
+            await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
         }
         catch
         {

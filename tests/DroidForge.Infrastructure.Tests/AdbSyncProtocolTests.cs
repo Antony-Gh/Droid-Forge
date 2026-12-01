@@ -273,6 +273,16 @@ public sealed class AdbSyncProtocolTests
         Assert.Equal(expectedSha256, Convert.ToHexString(SHA256.HashData(downloadStream.ToArray())));
         Assert.NotEmpty(recvReports);
         Assert.Equal(originalBytes.Length, recvReports[^1].BytesTransferred);
+
+        // Verify SEND fails cleanly if device closes stream after receiving all DATA + DONE before sending OKAY!
+        var dropBeforeOkayFactory = new ScriptedAdbSocketFactory(
+            serverFeatures: "stat_v2,ls_v2",
+            deviceFeaturesBySerial: new Dictionary<string, string>(StringComparer.Ordinal) { ["DEV_IO"] = "stat_v2,ls_v2" },
+            syncHandler: (_, _, _, _, _) => { /* intentionally write nothing -> EOF before OKAY */ });
+        using var uploadDropStream = new MemoryStream(originalBytes);
+        var dropRes = await CreateClient(dropBeforeOkayFactory).SendFileAsync(serial, uploadDropStream, originalBytes.Length, remote);
+        Assert.False(dropRes.IsSuccess);
+        Assert.Equal(ErrorCode.MalformedOutput, dropRes.Error.Code);
     }
 
     [Fact]
