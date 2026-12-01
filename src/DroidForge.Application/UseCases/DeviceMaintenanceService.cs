@@ -65,7 +65,7 @@ public sealed class DeviceMaintenanceService(
             ExecuteAsync = async ctx =>
             {
                 ctx.ReportProgress(20, "Enumerating ADB and Fastboot transports...");
-                var res = await deviceRegistry.RefreshAsync(ctx.CancellationToken).ConfigureAwait(false);
+                var res = await deviceRegistry.RefreshAsync(forceFullRefresh: true, ctx.CancellationToken).ConfigureAwait(false);
                 if (res.IsSuccess)
                 {
                     ctx.LogInfo($"Detected {res.Value.Count} connected Android device(s).");
@@ -174,7 +174,8 @@ public sealed class DeviceMaintenanceService(
 
                 ctx.LogInfo("ADB server started.");
                 ctx.ReportProgress(85, "Refreshing connected devices...");
-                var refresh = await deviceRegistry.RefreshAsync(ctx.CancellationToken).ConfigureAwait(false);
+                deviceRegistry.InvalidateCache();
+                var refresh = await deviceRegistry.RefreshAsync(forceFullRefresh: true, ctx.CancellationToken).ConfigureAwait(false);
                 return refresh.ToResult();
             },
         };
@@ -286,6 +287,7 @@ public sealed class DeviceMaintenanceService(
 
                 ctx.LogInfo($"{engine} reboot command ({mode}) accepted by device.");
                 ctx.ReportProgress(85, "Updating device connection state...");
+                deviceRegistry.InvalidateCache(serial);
                 await deviceRegistry.RefreshAsync(ctx.CancellationToken).ConfigureAwait(false);
                 return Result.Success();
             },

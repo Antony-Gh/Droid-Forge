@@ -8,8 +8,8 @@ using Microsoft.Extensions.Logging;
 
 namespace DroidForge.Application.Operations;
 
-/// <summary>Thread-safe implementation of <see cref="IOperationEngine"/>.</summary>
-public sealed class OperationEngine : IOperationEngine
+/// <summary>Thread-safe implementation of <see cref="IOperationEngine"/> with serialized, awaited SQLite persistence.</summary>
+public sealed class OperationEngine : IOperationEngine, IDisposable
 {
     public const int MaxInMemoryOperations = 200;
 
@@ -20,8 +20,12 @@ public sealed class OperationEngine : IOperationEngine
     private readonly TimeProvider _timeProvider;
 
     private readonly Lock _listLock = new();
+    private readonly SemaphoreSlim _persistenceGate = new(1, 1);
     private readonly List<OperationRecord> _operations = [];
     private readonly ConcurrentDictionary<Guid, CancellationTokenSource> _activeCancellations = new();
+
+    private int _persistenceFailureCount;
+    private OperationPersistenceFailure? _lastPersistenceFailure;
 
     public OperationEngine(
         IOperationRepository repository,
@@ -48,12 +52,28 @@ public sealed class OperationEngine : IOperationEngine
         }
     }
 
+    public int PersistenceFailureCount => Volatile.Read(ref _persistenceFailureCount);
+
+    public OperationPersistenceFailure? LastPersistenceFailure
+    {
+        get
+        {
+            lock (_listLock)
+            {
+                return _lastPersistenceFailure;
+            }
+        }
+    }
+
     public event EventHandler<OperationRecord>? OperationUpdated;
 
     public event EventHandler? HistoryCleared;
 
+    public event EventHandler<OperationPersistenceFailure>? PersistenceFailed;
+
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
     {
+        await _persistenceGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             var interrupted = await _repository.MarkInterruptedAsync(_timeProvider.GetUtcNow(), cancellationToken).ConfigureAwait(false);
@@ -71,7 +91,11 @@ public sealed class OperationEngine : IOperationEngine
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to load persisted operation history during initialization.");
+            RecordPersistenceFailure(Guid.Empty, OperationState.Created, ex);
+        }
+        finally
+        {
+            _persistenceGate.Release();
         }
     }
 
@@ -140,7 +164,7 @@ public sealed class OperationEngine : IOperationEngine
         _activeCancellations[id] = linkedCts;
         var timedOutFlag = false;
 
-        PublishAndPersist(record);
+        record = await PublishAndPersistAsync(record, logs).ConfigureAwait(false);
         _logger.LogInformation(
             "Operation {OperationId} ({OperationName}, Category={Category}, Risk={Risk}, Device={MaskedDevice}) created.",
             id,
@@ -154,13 +178,13 @@ public sealed class OperationEngine : IOperationEngine
         {
             // 1. VALIDATING
             record = Transition(record, logs, OperationState.Validating, "Validating prerequisites...");
-            PublishAndPersist(record);
+            record = await PublishAndPersistAsync(record, logs).ConfigureAwait(false);
 
             if (definition.DeviceSerial is not null && !DeviceSerial.IsValid(definition.DeviceSerial))
             {
                 var invalidSerial = new ErrorInfo(ErrorCode.InvalidArgument, "Target device serial is invalid.");
                 record = Fail(record, logs, invalidSerial);
-                await SaveQuietlyAsync(record).ConfigureAwait(false);
+                record = await PublishAndPersistAsync(record, logs).ConfigureAwait(false);
                 return (record, Result<T>.Failure(invalidSerial));
             }
 
@@ -170,7 +194,7 @@ public sealed class OperationEngine : IOperationEngine
                     ErrorCode.OperationConflict,
                     "Another incompatible operation is currently running on the selected device.");
                 record = Fail(record, logs, conflict);
-                await SaveQuietlyAsync(record).ConfigureAwait(false);
+                record = await PublishAndPersistAsync(record, logs).ConfigureAwait(false);
                 return (record, Result<T>.Failure(conflict));
             }
 
@@ -180,7 +204,7 @@ public sealed class OperationEngine : IOperationEngine
                 if (!validation.IsSuccess)
                 {
                     record = Fail(record, logs, validation.Error);
-                    await SaveQuietlyAsync(record).ConfigureAwait(false);
+                    record = await PublishAndPersistAsync(record, logs).ConfigureAwait(false);
                     return (record, Result<T>.Failure(validation.Error));
                 }
             }
@@ -200,14 +224,14 @@ public sealed class OperationEngine : IOperationEngine
             if (confirmationRequest is not null)
             {
                 record = Transition(record, logs, OperationState.WaitingForConfirmation, "Waiting for user confirmation...");
-                PublishAndPersist(record);
+                record = await PublishAndPersistAsync(record, logs).ConfigureAwait(false);
 
                 var confirmed = await _confirmationService.ConfirmAsync(confirmationRequest, linkedCts.Token).ConfigureAwait(false);
                 if (!confirmed)
                 {
                     AppendLog(logs, OperationLogLevel.Warning, "Operation cancelled: user declined confirmation.");
                     record = Transition(record, logs, OperationState.Cancelled, "Cancelled by user", ended: true);
-                    await SaveQuietlyAsync(record).ConfigureAwait(false);
+                    record = await PublishAndPersistAsync(record, logs).ConfigureAwait(false);
                     return (record, Result<T>.Failure(ErrorCode.ConfirmationDeclined, "Operation was cancelled by the user."));
                 }
 
@@ -217,7 +241,7 @@ public sealed class OperationEngine : IOperationEngine
             // 3. RUNNING
             var startTime = _timeProvider.GetUtcNow();
             record = Transition(record with { StartedAt = startTime }, logs, OperationState.Running, "Running...");
-            PublishAndPersist(record);
+            record = await PublishAndPersistAsync(record, logs).ConfigureAwait(false);
 
             var context = new OperationContext(
                 id,
@@ -253,12 +277,12 @@ public sealed class OperationEngine : IOperationEngine
                 if (execution.Error.Code == ErrorCode.Cancelled || linkedCts.IsCancellationRequested && !IsTimeout(definition.Timeout, startTime))
                 {
                     record = Cancel(record, logs, "Operation cancelled.");
-                    await SaveQuietlyAsync(record).ConfigureAwait(false);
+                    record = await PublishAndPersistAsync(record, logs).ConfigureAwait(false);
                     return (record, Result<T>.Failure(ErrorCode.Cancelled, "Operation was cancelled."));
                 }
 
                 record = Fail(record, logs, execution.Error);
-                await SaveQuietlyAsync(record).ConfigureAwait(false);
+                record = await PublishAndPersistAsync(record, logs).ConfigureAwait(false);
                 return (record, execution);
             }
 
@@ -266,13 +290,13 @@ public sealed class OperationEngine : IOperationEngine
             if (definition.VerifyAsync is not null)
             {
                 record = Transition(record, logs, OperationState.Verifying, "Verifying operation outcome...");
-                PublishAndPersist(record);
+                record = await PublishAndPersistAsync(record, logs).ConfigureAwait(false);
 
                 var verification = await definition.VerifyAsync(context, execution.Value).ConfigureAwait(false);
                 if (!verification.IsSuccess)
                 {
                     record = Fail(record, logs, verification.Error);
-                    await SaveQuietlyAsync(record).ConfigureAwait(false);
+                    record = await PublishAndPersistAsync(record, logs).ConfigureAwait(false);
                     return (record, Result<T>.Failure(verification.Error));
                 }
             }
@@ -285,7 +309,7 @@ public sealed class OperationEngine : IOperationEngine
                 OperationState.Completed,
                 "Completed",
                 ended: true);
-            await SaveQuietlyAsync(record).ConfigureAwait(false);
+            record = await PublishAndPersistAsync(record, logs).ConfigureAwait(false);
 
             _logger.LogInformation(
                 "Operation {OperationId} ({OperationName}) completed in {DurationMs} ms.",
@@ -307,12 +331,12 @@ public sealed class OperationEngine : IOperationEngine
                     ErrorCode.Timeout,
                     $"Operation '{definition.Name}' timed out after {definition.Timeout!.Value.TotalSeconds:0.#}s.");
                 record = Fail(record, logs, timeoutError);
-                await SaveQuietlyAsync(record).ConfigureAwait(false);
+                record = await PublishAndPersistAsync(record, logs).ConfigureAwait(false);
                 return (record, Result<T>.Failure(timeoutError));
             }
 
             record = Cancel(record, logs, "Operation was cancelled.");
-            await SaveQuietlyAsync(record).ConfigureAwait(false);
+            record = await PublishAndPersistAsync(record, logs).ConfigureAwait(false);
             return (record, Result<T>.Failure(ErrorCode.Cancelled, "Operation was cancelled."));
         }
         catch (Exception ex)
@@ -320,7 +344,7 @@ public sealed class OperationEngine : IOperationEngine
             _logger.LogError(ex, "Unhandled exception during operation {OperationId} ({OperationName}).", id, definition.Name);
             var unexpected = ErrorInfo.From(ex, ErrorCode.Unexpected, $"Operation '{definition.Name}' failed unexpectedly.");
             record = Fail(record, logs, unexpected);
-            await SaveQuietlyAsync(record).ConfigureAwait(false);
+            record = await PublishAndPersistAsync(record, logs).ConfigureAwait(false);
             return (record, Result<T>.Failure(unexpected));
         }
         finally
@@ -360,14 +384,24 @@ public sealed class OperationEngine : IOperationEngine
 
     public async Task ClearHistoryAsync(CancellationToken cancellationToken = default)
     {
-        await _repository.DeleteAllAsync(cancellationToken).ConfigureAwait(false);
-        lock (_listLock)
+        await _persistenceGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
         {
-            _operations.RemoveAll(o => o.IsTerminal);
-        }
+            await _repository.DeleteAllAsync(cancellationToken).ConfigureAwait(false);
+            lock (_listLock)
+            {
+                _operations.RemoveAll(o => o.IsTerminal);
+            }
 
-        HistoryCleared?.Invoke(this, EventArgs.Empty);
+            HistoryCleared?.Invoke(this, EventArgs.Empty);
+        }
+        finally
+        {
+            _persistenceGate.Release();
+        }
     }
+
+    public void Dispose() => _persistenceGate.Dispose();
 
     private bool IsTimeout(TimeSpan? timeout, DateTimeOffset startedAt) =>
         timeout is { } limit && (_timeProvider.GetUtcNow() - startedAt) >= limit;
@@ -450,22 +484,65 @@ public sealed class OperationEngine : IOperationEngine
         OperationUpdated?.Invoke(this, record);
     }
 
-    private void PublishAndPersist(OperationRecord record)
+    /// <summary>
+    /// Publishes <paramref name="record"/> to in-memory observers and persists it sequentially to durable storage.
+    /// Guarantees strict chronological ordering of SQLite writes and surfaces persistence failures explicitly.
+    /// </summary>
+    private async Task<OperationRecord> PublishAndPersistAsync(OperationRecord record, List<OperationLogEntry> logs)
     {
         PublishInMemory(record);
-        _ = SaveQuietlyAsync(record);
-    }
 
-    private async Task SaveQuietlyAsync(OperationRecord record)
-    {
-        PublishInMemory(record);
+        await _persistenceGate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
         try
         {
             await _repository.SaveAsync(record, CancellationToken.None).ConfigureAwait(false);
+            return record;
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to persist operation {OperationId} to SQLite.", record.Id);
+            RecordPersistenceFailure(record.Id, record.State, ex);
+            lock (_listLock)
+            {
+                AppendLog(logs, OperationLogLevel.Warning, $"Audit persistence warning ({record.State}): {ex.Message}");
+                record = record with { Log = logs.ToArray() };
+            }
+
+            PublishInMemory(record);
+            return record;
+        }
+        finally
+        {
+            _persistenceGate.Release();
+        }
+    }
+
+    private void RecordPersistenceFailure(Guid operationId, OperationState attemptedState, Exception ex)
+    {
+        _logger.LogError(
+            ex,
+            "Failed to persist operation {OperationId} in state {State} to durable storage.",
+            operationId,
+            attemptedState);
+
+        var failure = new OperationPersistenceFailure(
+            operationId,
+            attemptedState,
+            ex.Message,
+            _timeProvider.GetUtcNow());
+
+        Interlocked.Increment(ref _persistenceFailureCount);
+        lock (_listLock)
+        {
+            _lastPersistenceFailure = failure;
+        }
+
+        try
+        {
+            PersistenceFailed?.Invoke(this, failure);
+        }
+        catch (Exception subscriberEx)
+        {
+            _logger.LogWarning(subscriberEx, "PersistenceFailed subscriber threw an unhandled exception.");
         }
     }
 
