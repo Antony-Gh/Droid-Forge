@@ -8,6 +8,11 @@ public sealed class MacOSPlatformService(IPlatformEnvironment environment) : Pla
 {
     public override OperatingSystemKind OperatingSystem => OperatingSystemKind.MacOS;
 
+    protected override bool IsUsableAbsolutePath(string? path) =>
+        !string.IsNullOrWhiteSpace(path)
+        && !path.Contains('\0', StringComparison.Ordinal)
+        && path.StartsWith('/');
+
     protected override string GetDefaultDataDirectory() =>
         Path.Combine(Home, "Library", "Application Support", "DroidLab");
 

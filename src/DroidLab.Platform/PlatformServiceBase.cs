@@ -106,7 +106,7 @@ public abstract class PlatformServiceBase : IPlatformService
         return IsUsableAbsolutePath(overrideDir) ? overrideDir! : GetDefaultDataDirectory();
     }
 
-    protected static bool IsUsableAbsolutePath(string? path) =>
+    protected virtual bool IsUsableAbsolutePath(string? path) =>
         !string.IsNullOrWhiteSpace(path)
         && path.IndexOfAny(Path.GetInvalidPathChars()) < 0
         && Path.IsPathFullyQualified(path);

@@ -8,6 +8,11 @@ public sealed class LinuxPlatformService(IPlatformEnvironment environment) : Pla
 {
     public override OperatingSystemKind OperatingSystem => OperatingSystemKind.Linux;
 
+    protected override bool IsUsableAbsolutePath(string? path) =>
+        !string.IsNullOrWhiteSpace(path)
+        && !path.Contains('\0', StringComparison.Ordinal)
+        && path.StartsWith('/');
+
     protected override string GetDefaultDataDirectory()
     {
         var xdgDataHome = Environment.GetEnvironmentVariable("XDG_DATA_HOME");
