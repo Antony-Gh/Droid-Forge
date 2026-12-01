@@ -19,6 +19,7 @@ public static class DependencyInjection
         services.AddSingleton<IDeviceRegistry, DeviceRegistryService>();
         services.AddSingleton<IDiagnosticsService, DiagnosticsService>();
         services.AddSingleton<IDeviceMaintenanceService, DeviceMaintenanceService>();
+        services.AddSingleton<IFileManagerService, FileManagerService>();
         services.AddSingleton<IAutoRefreshCoordinator, AutoRefreshCoordinator>();
 
         return services;

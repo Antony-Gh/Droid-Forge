@@ -22,4 +22,5 @@ public enum ErrorCode
     ValidationFailed,
     PairingFailed,
     ConnectionRefused,
+    VerificationFailed,
 }

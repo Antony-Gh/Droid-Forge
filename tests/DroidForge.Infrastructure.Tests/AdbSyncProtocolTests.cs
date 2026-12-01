@@ -103,6 +103,20 @@ public sealed class AdbSyncProtocolTests
         var legacyCaps = await legacyClient.GetCapabilitiesAsync(DeviceSerial.Create("DEV_LEGACY"));
         Assert.True(legacyCaps.IsSuccess);
         Assert.Equal(AdbSyncCapabilities.V1Only, legacyCaps.Value);
+
+        // Case 3: Reverse asymmetry — server lacks stat_v2/ls_v2 even though device advertises them -> intersection MUST be V1Only.
+        var oldServerFactory = new ScriptedAdbSocketFactory(
+            serverFeatures: "shell_v2,cmd",
+            deviceFeaturesBySerial: new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["DEV_MODERN"] = "shell_v2,stat_v2,ls_v2,sendrecv_v2",
+            },
+            syncHandler: null);
+        var oldServerCaps = await CreateClient(oldServerFactory).GetCapabilitiesAsync(DeviceSerial.Create("DEV_MODERN"));
+        Assert.True(oldServerCaps.IsSuccess);
+        Assert.False(oldServerCaps.Value.SupportsStatV2);
+        Assert.False(oldServerCaps.Value.SupportsListV2);
+        Assert.False(oldServerCaps.Value.SupportsSendRecvV2);
     }
 
     [Fact]
@@ -401,6 +415,68 @@ public sealed class AdbSyncProtocolTests
         await serverTask;
 
         Assert.Equal("0029", version);
+    }
+
+    [Fact]
+    public async Task SendAndReceive_PartialTransfersAndFinalFailReply_NeverReportSuccess()
+    {
+        var payload = new byte[4096];
+        new Random(42).NextBytes(payload);
+        var serial = DeviceSerial.Create("DEV");
+        var remote = RemotePath.Create("/storage/emulated/0/Download/test.bin");
+
+        // 1. SEND where device responds with FAIL after DONE ("No space left on device") -> MUST fail!
+        var failSendFactory = new ScriptedAdbSocketFactory(
+            "stat_v2,ls_v2",
+            new Dictionary<string, string>(StringComparer.Ordinal) { ["DEV"] = "stat_v2,ls_v2" },
+            (_, reqId, _, _, resp) =>
+            {
+                if (reqId == AdbSyncProtocol.IdSend)
+                {
+                    WriteSyncFail(resp, "No space left on device");
+                }
+            });
+        using (var src = new MemoryStream(payload))
+        {
+            var res = await CreateClient(failSendFactory).SendFileAsync(serial, src, payload.Length, remote);
+            Assert.False(res.IsSuccess);
+            Assert.Equal(ErrorCode.CommandFailed, res.Error.Code);
+        }
+
+        // 2. SEND where socket closes EOF before final OKAY/FAIL -> MUST fail with MalformedOutput!
+        var eofSendFactory = new ScriptedAdbSocketFactory(
+            "stat_v2,ls_v2",
+            new Dictionary<string, string>(StringComparer.Ordinal) { ["DEV"] = "stat_v2,ls_v2" },
+            (_, _, _, _, _) => { /* write nothing -> EOF */ });
+        using (var src = new MemoryStream(payload))
+        {
+            var res = await CreateClient(eofSendFactory).SendFileAsync(serial, src, payload.Length, remote);
+            Assert.False(res.IsSuccess);
+            Assert.Equal(ErrorCode.MalformedOutput, res.Error.Code);
+        }
+
+        // 3. RECV where stream terminates mid-transfer (emits one DATA chunk then EOF without DONE) -> MUST fail!
+        var partialRecvFactory = new ScriptedAdbSocketFactory(
+            "stat_v2,ls_v2",
+            new Dictionary<string, string>(StringComparer.Ordinal) { ["DEV"] = "stat_v2,ls_v2" },
+            (_, reqId, _, _, resp) =>
+            {
+                if (reqId == AdbSyncProtocol.IdRecv)
+                {
+                    var hdr = new byte[8];
+                    Encoding.ASCII.GetBytes("DATA", hdr.AsSpan(0, 4));
+                    BinaryPrimitives.WriteUInt32LittleEndian(hdr.AsSpan(4, 4), 1024u);
+                    resp.Write(hdr);
+                    resp.Write(payload, 0, 1024);
+                    // Deliberately omit DONE packet -> EOF!
+                }
+            });
+        using (var dst = new MemoryStream())
+        {
+            var res = await CreateClient(partialRecvFactory).ReceiveFileAsync(serial, remote, dst, payload.Length);
+            Assert.False(res.IsSuccess);
+            Assert.Equal(ErrorCode.MalformedOutput, res.Error.Code);
+        }
     }
 
     private static AdbSyncClient CreateClient(IAdbSocketFactory factory)
