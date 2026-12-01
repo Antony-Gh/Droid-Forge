@@ -53,15 +53,18 @@
 
 ---
 
-## ADR-006: Two-Stage ADB File Transport — Safe CLI Streaming First (Phase 2), Clean-Room Loopback Sync v2 Protocol Second (Phase 2.1/3)
+## ADR-006: Isolated Clean-Room ADB Sync Protocol Component for File Manager (Milestone 2B)
 
-- **Status:** Accepted
-- **Context:** `ADB-Explorer` uses direct ADB daemon Sync v2 (`LIS2`/`LST2`/`SEND`/`RECV`) over `127.0.0.1:5037` via a forked `AdvancedSharpAdbClient.dll`. `DroidLink` uses a delimiter-framed persistent `adb shell` pool. `Droidsmith` and `ADBKit` use `adb` CLI subprocesses with strict POSIX quoting and streaming stderr progress.
+- **Status:** Accepted (Revised 2026-12-01 following architectural review & live Android 13 proof)
+- **Context:** `ADB-Explorer` demonstrates that talking directly to the local ADB daemon's binary Sync protocol (`LIST`/`LIS2`/`STAT`/`LST2`/`SEND`/`RECV` on `127.0.0.1:5037`) avoids fragile human-readable `ls -la` parsing across Toybox/BusyBox/OEM variations. Our live Samsung Galaxy S20 FE (Android 13) Proof 1 already demonstrated how fragile `ls` parsing is (`ls -la /sdcard` returning a single symlink line instead of directory entries, plus spacing/column differences across Android versions). `DroidLink`'s delimiter-framed persistent `adb shell` pool was also evaluated.
 - **Decision:**
-  - **Phase 2 (`v0.2.0`):** Implement `IAdbFileClient` over `SafeProcessRunner` streaming (`adb push`/`pull`, `ls -la <quoted>/` with mandatory trailing slash per Proof 1, and allowlisted `mkdir -p`, `mv -n`, `rm -f`, `rm -rf` with strict `RemotePath` + `PosixShellEscaper`).
-  - **Phase 2.1 / Phase 3 (`P2`):** Optionally add a small, clean-room C# `AdbDaemonSyncClient` over loopback `127.0.0.1:5037` behind the exact same `IAdbFileClient` interface for 5–10× faster directory browsing and event-driven `host:track-devices-l` — without depending on `AdvancedSharpAdbClient` or forked DLLs.
-- **Rejected Alternative:** Delimiter-framed persistent `adb shell` pool (`DroidLink`) — rejected due to sentinel-collision spoofing, stateful shell corruption, and fragile cancellation.
-- **Consequences:** Fastest path to a rock-solid Phase 2 File Manager with a seamless non-breaking upgrade path to binary Sync v2.
+  1. Build the **ADB Sync protocol client** (`IAdbSyncClient` / `AdbSyncClient`) as its own **isolated, clean-room C# component** in `DroidForge.Infrastructure/Adb/Sync/` over loopback `127.0.0.1:5037` (honoring `ANDROID_ADB_SERVER_PORT`), supporting `STAT`/`LST2`, `LIST`/`LIS2`, `SEND`, and `RECV` with progress and cancellation — without depending on `AdvancedSharpAdbClient` or any forked DLLs.
+  2. Do **not** build the Milestone 2B File Manager around parsing human-readable `ls` output. Restrict device shell usage strictly to canonical, POSIX-quoted, allowlisted filesystem mutations (`mkdir -p`, `mv -n`, `rm -f`, `rm -rf`) and read-only mount inspection (`/proc/mounts`).
+- **Rejected Alternatives:**
+  - Parsing human-readable `ls -la` as the primary File Manager backend (too fragile across OEM Toybox/BusyBox versions, locales, and symlink roots).
+  - Delimiter-framed persistent `adb shell` pool (`DroidLink`) — rejected due to sentinel-collision spoofing, stateful shell corruption, and fragile cancellation.
+  - Taking a dependency on forked `AdvancedSharpAdbClient.dll` — rejected due to upstream `stat_v2` bugs and binary fork maintenance burden.
+- **Consequences:** Milestone 2B delivers fast, reliable, locale-independent directory browsing and structured file stat metadata from day one, cleanly isolated behind `IAdbSyncClient`.
 
 ---
 
