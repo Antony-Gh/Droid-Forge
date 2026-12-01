@@ -23,6 +23,8 @@ public static class DependencyInjection
 
         var platform = platformService ?? PlatformServiceFactory.CreateForCurrentPlatform();
         services.AddSingleton(platform);
+        services.AddSingleton<IRuntimeStoragePaths, RuntimeStoragePaths>();
+        services.AddSingleton<ILegacyDataMigrator, LegacyDataMigrator>();
 
         services.AddSingleton<IProcessRunner, SafeProcessRunner>();
         services.AddSingleton<IToolLocator, ToolLocator>();
@@ -31,12 +33,14 @@ public static class DependencyInjection
         services.AddSingleton<IFastbootClient, FastbootClient>();
         services.AddSingleton<IUsbMonitor>(sp => UsbMonitorFactory.CreateForCurrentPlatform(sp.GetRequiredService<ILoggerFactory>()));
 
-        services.AddSingleton<ISqliteConnectionFactory, SqliteConnectionFactory>();
+        services.AddSingleton<ISqliteConnectionFactory>(sp =>
+            new SqliteConnectionFactory(sp.GetRequiredService<IRuntimeStoragePaths>()));
         services.AddSingleton<DatabaseMigrator>();
         services.AddSingleton<IOperationRepository, SqliteOperationRepository>();
         services.AddSingleton<IDeviceRepository, SqliteDeviceRepository>();
 
-        services.AddSingleton<ISettingsStore, JsonSettingsStore>();
+        services.AddSingleton<ISettingsStore>(sp =>
+            new JsonSettingsStore(sp.GetRequiredService<IRuntimeStoragePaths>(), sp.GetRequiredService<ILogger<JsonSettingsStore>>()));
         services.AddSingleton<ILogExportService, ZipLogExportService>();
 
         return services;

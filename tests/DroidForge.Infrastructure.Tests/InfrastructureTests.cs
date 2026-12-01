@@ -257,7 +257,7 @@ public sealed class InfrastructureTests : IDisposable
         {
             var platform = PlatformServiceFactory.CreateForCurrentPlatform();
             Directory.CreateDirectory(platform.LogDirectory);
-            var activeLog = Path.Combine(platform.LogDirectory, "droidlab-20261201.log");
+            var activeLog = Path.Combine(platform.LogDirectory, "droidforge-20261201.log");
             await using var openWriter = new FileStream(activeLog, FileMode.Create, FileAccess.Write, FileShare.ReadWrite);
             await using var sw = new StreamWriter(openWriter);
             await sw.WriteLineAsync("2026-12-01 [INF] Active log line");

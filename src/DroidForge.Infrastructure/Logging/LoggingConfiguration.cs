@@ -24,7 +24,7 @@ public static class LoggingConfiguration
         try
         {
             Directory.CreateDirectory(platformService.LogDirectory);
-            var logFilePattern = Path.Combine(platformService.LogDirectory, "droidlab-.log");
+            var logFilePattern = Path.Combine(platformService.LogDirectory, "droidforge-.log");
             config = config.WriteTo.File(
                 path: logFilePattern,
                 rollingInterval: RollingInterval.Day,

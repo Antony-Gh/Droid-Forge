@@ -1,3 +1,4 @@
+using DroidForge.Infrastructure.Storage;
 using DroidForge.Platform.Abstractions;
 using Microsoft.Data.Sqlite;
 
@@ -12,41 +13,47 @@ public interface ISqliteConnectionFactory
 
 public sealed class SqliteConnectionFactory : ISqliteConnectionFactory
 {
-    private readonly string _connectionString;
+    private readonly Func<string> _databasePathProvider;
+
+    public SqliteConnectionFactory(IRuntimeStoragePaths runtimeStoragePaths)
+    {
+        ArgumentNullException.ThrowIfNull(runtimeStoragePaths);
+        _databasePathProvider = () => runtimeStoragePaths.EffectiveDatabasePath;
+    }
 
     public SqliteConnectionFactory(IPlatformService platformService)
-        : this((platformService ?? throw new ArgumentNullException(nameof(platformService))).DatabasePath)
     {
+        ArgumentNullException.ThrowIfNull(platformService);
+        _databasePathProvider = () => platformService.DatabasePath;
     }
 
     public SqliteConnectionFactory(string databasePath)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(databasePath);
-        DatabasePath = databasePath;
+        _databasePathProvider = () => databasePath;
+    }
+
+    public string DatabasePath => _databasePathProvider();
+
+    public async Task<SqliteConnection> OpenConnectionAsync(CancellationToken cancellationToken = default)
+    {
+        var dbPath = DatabasePath;
+        var dir = Path.GetDirectoryName(dbPath);
+        if (!string.IsNullOrWhiteSpace(dir))
+        {
+            Directory.CreateDirectory(dir);
+        }
 
         var builder = new SqliteConnectionStringBuilder
         {
-            DataSource = databasePath,
+            DataSource = dbPath,
             Mode = SqliteOpenMode.ReadWriteCreate,
             ForeignKeys = true,
             Pooling = true,
             DefaultTimeout = 5,
         };
 
-        _connectionString = builder.ToString();
-    }
-
-    public string DatabasePath { get; }
-
-    public async Task<SqliteConnection> OpenConnectionAsync(CancellationToken cancellationToken = default)
-    {
-        var dir = Path.GetDirectoryName(DatabasePath);
-        if (!string.IsNullOrWhiteSpace(dir))
-        {
-            Directory.CreateDirectory(dir);
-        }
-
-        var connection = new SqliteConnection(_connectionString);
+        var connection = new SqliteConnection(builder.ToString());
         await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
 
         await using var pragma = connection.CreateCommand();

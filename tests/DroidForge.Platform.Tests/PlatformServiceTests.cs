@@ -11,11 +11,11 @@ namespace DroidForge.Platform.Tests;
 public sealed class PlatformServiceTests
 {
     [Fact]
-    public void WindowsPlatformService_UsesExeSuffixAndRejectsRelativePathEntries()
+    public void WindowsPlatformService_UsesDroidForgeDataDirWithLegacyDroidLabFallbackAndRejectsRelativePath()
     {
         var env = new FakePlatformEnvironment
         {
-            ApplicationBaseDirectory = @"C:\App\DroidLab",
+            ApplicationBaseDirectory = @"C:\App\DroidForge",
             PathListSeparator = ';',
             Variables =
             {
@@ -34,7 +34,9 @@ public sealed class PlatformServiceTests
 
         Assert.Equal(OperatingSystemKind.Windows, service.OperatingSystem);
         Assert.Equal("adb.exe", service.GetExecutableFileName("adb"));
-        Assert.Equal(@"C:\Users\Test\AppData\Local\DroidLab", service.ApplicationDataDirectory);
+        Assert.Equal(@"C:\Users\Test\AppData\Local\DroidForge", service.ApplicationDataDirectory);
+        Assert.Equal(@"C:\Users\Test\AppData\Local\DroidLab", service.LegacyApplicationDataDirectory);
+        Assert.EndsWith("droidforge.db", service.DatabasePath, StringComparison.OrdinalIgnoreCase);
 
         var locations = service.GetToolSearchLocations(ToolKind.Adb);
         Assert.DoesNotContain(locations, l => l.Directory.Contains("relative", StringComparison.OrdinalIgnoreCase));
@@ -44,11 +46,11 @@ public sealed class PlatformServiceTests
     }
 
     [Fact]
-    public void LinuxAndMacOSPlatformServices_UseBareExecutableNamesAndRespectOverrides()
+    public void LinuxAndMacOSPlatformServices_SupportPrimaryAndLegacyDataDirectoryOverrides()
     {
         var linuxEnv = new FakePlatformEnvironment
         {
-            ApplicationBaseDirectory = "/opt/droidlab",
+            ApplicationBaseDirectory = "/opt/droidforge",
             PathListSeparator = ':',
             Variables =
             {
@@ -62,15 +64,19 @@ public sealed class PlatformServiceTests
 
         var linux = new LinuxPlatformService(linuxEnv);
         Assert.Equal("adb", linux.GetExecutableFileName("adb"));
+        Assert.EndsWith("droidforge", linux.ApplicationDataDirectory, StringComparison.Ordinal);
+        Assert.EndsWith("droidlab", linux.LegacyApplicationDataDirectory ?? string.Empty, StringComparison.Ordinal);
         Assert.Contains("udev", string.Join(" ", linux.GetConnectionTroubleshootingHints()), StringComparison.OrdinalIgnoreCase);
 
-        var macEnv = new FakePlatformEnvironment
+        // Primary DROIDFORGE_DATA_DIR override takes precedence over legacy DROIDLAB_DATA_DIR
+        var macEnvPrimary = new FakePlatformEnvironment
         {
             ApplicationBaseDirectory = "/Applications/DroidForge.app/Contents/MacOS",
             PathListSeparator = ':',
             Variables =
             {
-                [PlatformServiceBase.DataDirectoryOverrideVariable] = "/Volumes/Work/DroidLabData",
+                [PlatformServiceBase.DataDirectoryOverrideVariable] = "/Volumes/Work/DroidForgeData",
+                [PlatformServiceBase.LegacyDataDirectoryOverrideVariable] = "/Volumes/Work/OldDroidLabData",
             },
             SpecialFolders =
             {
@@ -78,9 +84,30 @@ public sealed class PlatformServiceTests
             },
         };
 
-        var mac = new MacOSPlatformService(macEnv);
-        Assert.Equal("fastboot", mac.GetExecutableFileName("fastboot"));
-        Assert.Equal("/Volumes/Work/DroidLabData", mac.ApplicationDataDirectory);
+        var macPrimary = new MacOSPlatformService(macEnvPrimary);
+        Assert.Equal("fastboot", macPrimary.GetExecutableFileName("fastboot"));
+        Assert.Equal("/Volumes/Work/DroidForgeData", macPrimary.ApplicationDataDirectory);
+        Assert.False(macPrimary.UsingLegacyEnvironmentOverride);
+        Assert.Null(macPrimary.LegacyApplicationDataDirectory);
+
+        // Legacy DROIDLAB_DATA_DIR override remains honored when DROIDFORGE_DATA_DIR is absent
+        var macEnvLegacy = new FakePlatformEnvironment
+        {
+            ApplicationBaseDirectory = "/Applications/DroidForge.app/Contents/MacOS",
+            PathListSeparator = ':',
+            Variables =
+            {
+                [PlatformServiceBase.LegacyDataDirectoryOverrideVariable] = "/Volumes/Work/OldDroidLabData",
+            },
+            SpecialFolders =
+            {
+                [Environment.SpecialFolder.UserProfile] = "/Users/alex",
+            },
+        };
+
+        var macLegacy = new MacOSPlatformService(macEnvLegacy);
+        Assert.Equal("/Volumes/Work/OldDroidLabData", macLegacy.ApplicationDataDirectory);
+        Assert.True(macLegacy.UsingLegacyEnvironmentOverride);
     }
 
     private sealed class FakePlatformEnvironment : IPlatformEnvironment

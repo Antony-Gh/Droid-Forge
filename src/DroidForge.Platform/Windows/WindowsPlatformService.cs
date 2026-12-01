@@ -13,6 +13,9 @@ public sealed class WindowsPlatformService(IPlatformEnvironment environment) : P
     protected override StringComparer PathComparer => StringComparer.OrdinalIgnoreCase;
 
     protected override string GetDefaultDataDirectory() =>
+        Path.Combine(Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData), "DroidForge");
+
+    protected override string GetLegacyDefaultDataDirectory() =>
         Path.Combine(Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData), "DroidLab");
 
     protected override IEnumerable<string> GetDefaultSdkPlatformToolsDirectories()

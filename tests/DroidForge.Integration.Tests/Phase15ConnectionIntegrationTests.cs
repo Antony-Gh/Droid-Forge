@@ -279,7 +279,7 @@ public sealed class Phase15ConnectionIntegrationTests : IDisposable
         public string OperatingSystemDescription => "Integration Host";
         public string ApplicationDataDirectory => dataDir;
         public string LogDirectory => Path.Combine(dataDir, "logs");
-        public string DatabasePath => Path.Combine(dataDir, "droidlab.db");
+        public string DatabasePath => Path.Combine(dataDir, "droidforge.db");
         public string SettingsPath => Path.Combine(dataDir, "settings.json");
 
         public string GetExecutableFileName(string baseName) =>

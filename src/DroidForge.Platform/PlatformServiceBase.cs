@@ -4,18 +4,26 @@ using DroidForge.Platform.Abstractions;
 
 namespace DroidForge.Platform;
 
-/// <summary>Shared logic for all platform implementations.</summary>
+/// <summary>Shared logic for all platform implementations, including legacy DroidLab data discovery.</summary>
 public abstract class PlatformServiceBase : IPlatformService
 {
-    /// <summary>Environment variable that overrides the data directory (portable installs, tests).</summary>
-    public const string DataDirectoryOverrideVariable = "DROIDLAB_DATA_DIR";
+    /// <summary>Primary environment variable overriding the per-user data directory.</summary>
+    public const string DataDirectoryOverrideVariable = "DROIDFORGE_DATA_DIR";
 
-    private readonly Lazy<string> _dataDirectory;
+    /// <summary>Legacy pre-rebranding environment variable honored as a fallback for existing installations.</summary>
+    public const string LegacyDataDirectoryOverrideVariable = "DROIDLAB_DATA_DIR";
+
+    public const string PrimaryDatabaseFileName = "droidforge.db";
+
+    /// <summary>Legacy pre-rebranding database filename checked to avoid duplicate database creation.</summary>
+    public const string LegacyDatabaseFileName = "droidlab.db";
+
+    private readonly Lazy<(string Directory, bool FromLegacyEnv, bool HasExplicitOverride)> _dataDirectoryInfo;
 
     protected PlatformServiceBase(IPlatformEnvironment environment)
     {
         Environment = environment ?? throw new ArgumentNullException(nameof(environment));
-        _dataDirectory = new Lazy<string>(ResolveDataDirectory);
+        _dataDirectoryInfo = new Lazy<(string, bool, bool)>(ResolveDataDirectory);
     }
 
     protected IPlatformEnvironment Environment { get; }
@@ -24,11 +32,30 @@ public abstract class PlatformServiceBase : IPlatformService
 
     public virtual string OperatingSystemDescription => RuntimeInformation.OSDescription;
 
-    public string ApplicationDataDirectory => _dataDirectory.Value;
+    public string ApplicationDataDirectory => _dataDirectoryInfo.Value.Directory;
+
+    public string? LegacyApplicationDataDirectory =>
+        _dataDirectoryInfo.Value.HasExplicitOverride ? null : GetLegacyDefaultDataDirectory();
+
+    public bool UsingLegacyEnvironmentOverride => _dataDirectoryInfo.Value.FromLegacyEnv;
 
     public string LogDirectory => Path.Combine(ApplicationDataDirectory, "logs");
 
-    public string DatabasePath => Path.Combine(ApplicationDataDirectory, "droidlab.db");
+    public string DatabasePath
+    {
+        get
+        {
+            var primary = Path.Combine(ApplicationDataDirectory, PrimaryDatabaseFileName);
+            if (File.Exists(primary))
+            {
+                return primary;
+            }
+
+            // If an explicit/existing directory already holds droidlab.db and no droidforge.db, reuse it to avoid duplicates.
+            var legacyInSameDir = Path.Combine(ApplicationDataDirectory, LegacyDatabaseFileName);
+            return File.Exists(legacyInSameDir) ? legacyInSameDir : primary;
+        }
+    }
 
     public string SettingsPath => Path.Combine(ApplicationDataDirectory, "settings.json");
 
@@ -79,8 +106,11 @@ public abstract class PlatformServiceBase : IPlatformService
 
     public abstract IReadOnlyList<string> GetKnownLimitations();
 
-    /// <summary>The default per-user data directory for this platform.</summary>
+    /// <summary>The default per-user DroidForge data directory for this platform.</summary>
     protected abstract string GetDefaultDataDirectory();
+
+    /// <summary>The legacy pre-rebranding per-user DroidLab data directory for safe migration.</summary>
+    protected abstract string GetLegacyDefaultDataDirectory();
 
     protected abstract IEnumerable<string> GetDefaultSdkPlatformToolsDirectories();
 
@@ -100,10 +130,21 @@ public abstract class PlatformServiceBase : IPlatformService
         "If the device is offline, unplug and reconnect it, or restart the ADB server from the Connection Center.",
     ];
 
-    private string ResolveDataDirectory()
+    private (string Directory, bool FromLegacyEnv, bool HasExplicitOverride) ResolveDataDirectory()
     {
-        var overrideDir = Environment.GetEnvironmentVariable(DataDirectoryOverrideVariable);
-        return IsUsableAbsolutePath(overrideDir) ? overrideDir! : GetDefaultDataDirectory();
+        var primaryOverride = Environment.GetEnvironmentVariable(DataDirectoryOverrideVariable);
+        if (IsUsableAbsolutePath(primaryOverride))
+        {
+            return (primaryOverride!, false, true);
+        }
+
+        var legacyOverride = Environment.GetEnvironmentVariable(LegacyDataDirectoryOverrideVariable);
+        if (IsUsableAbsolutePath(legacyOverride))
+        {
+            return (legacyOverride!, true, true);
+        }
+
+        return (GetDefaultDataDirectory(), false, false);
     }
 
     protected virtual bool IsUsableAbsolutePath(string? path) =>

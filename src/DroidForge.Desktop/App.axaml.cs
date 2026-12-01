@@ -11,6 +11,7 @@ using DroidForge.Desktop.Views;
 using DroidForge.Infrastructure;
 using DroidForge.Infrastructure.Database;
 using DroidForge.Infrastructure.Logging;
+using DroidForge.Infrastructure.Storage;
 using DroidForge.Platform;
 using DroidForge.Platform.Abstractions;
 using Microsoft.Extensions.DependencyInjection;
@@ -82,10 +83,24 @@ public partial class App : Avalonia.Application
         var logger = services.GetRequiredService<ILoggerFactory>().CreateLogger("DroidForge.Startup");
         logger.LogInformation("DroidForge 0.1.0 initializing...");
 
+        var workspace = services.GetRequiredService<IWorkspaceContext>();
+        var legacyMigrator = services.GetService<ILegacyDataMigrator>();
+        if (legacyMigrator is not null)
+        {
+            var migration = await legacyMigrator.EnsureMigratedAsync().ConfigureAwait(false);
+            if (migration.Status == DataMigrationStatus.Migrated && !string.IsNullOrWhiteSpace(migration.UserMessage))
+            {
+                workspace.Notify(migration.UserMessage, NotificationTone.Info);
+            }
+            else if (migration.Status == DataMigrationStatus.FallbackToLegacy && !string.IsNullOrWhiteSpace(migration.UserMessage))
+            {
+                workspace.Notify(migration.UserMessage, NotificationTone.Warning);
+            }
+        }
+
         var settingsService = services.GetRequiredService<ISettingsService>();
         await settingsService.InitializeAsync().ConfigureAwait(false);
 
-        var workspace = services.GetRequiredService<IWorkspaceContext>();
         workspace.MaskSerialNumbers = settingsService.Current.MaskSerialNumbers;
         workspace.IsAdvancedMode = settingsService.Current.StartInAdvancedMode;
 

@@ -17,6 +17,13 @@ public sealed class LinuxPlatformService(IPlatformEnvironment environment) : Pla
     {
         var xdgDataHome = Environment.GetEnvironmentVariable("XDG_DATA_HOME");
         var root = IsUsableAbsolutePath(xdgDataHome) ? xdgDataHome! : Path.Combine(Home, ".local", "share");
+        return Path.Combine(root, "droidforge");
+    }
+
+    protected override string GetLegacyDefaultDataDirectory()
+    {
+        var xdgDataHome = Environment.GetEnvironmentVariable("XDG_DATA_HOME");
+        var root = IsUsableAbsolutePath(xdgDataHome) ? xdgDataHome! : Path.Combine(Home, ".local", "share");
         return Path.Combine(root, "droidlab");
     }
 
