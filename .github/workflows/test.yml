@@ -19,8 +19,8 @@ jobs:
         with:
           global-json-file: global.json
       - name: Restore
-        run: dotnet restore DroidLab.sln
+        run: dotnet restore DroidForge.sln
       - name: Build
-        run: dotnet build DroidLab.sln --configuration Release --no-restore
+        run: dotnet build DroidForge.sln --configuration Release --no-restore
       - name: Test
-        run: dotnet test DroidLab.sln --configuration Release --no-build --verbosity normal
+        run: dotnet test DroidForge.sln --configuration Release --no-build --verbosity normal

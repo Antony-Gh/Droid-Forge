@@ -1,6 +1,6 @@
 # Bundled ADB Directory
 
-DroidLab resolves `adb` in the following order unless an explicit path override is configured in **Settings**:
+DroidForge resolves `adb` in the following order unless an explicit path override is configured in **Settings**:
 
 1. `<AppBaseDirectory>/tools/adb/` (or `tools/platform-tools/`)
 2. `ANDROID_HOME/platform-tools` and `ANDROID_SDK_ROOT/platform-tools`

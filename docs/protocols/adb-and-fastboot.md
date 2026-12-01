@@ -2,7 +2,7 @@
 
 ## Official Platform Tools Policy
 
-DroidLab communicates with Android devices exclusively through official Google **Android SDK Platform-Tools** (`adb` and `fastboot`) executed via `SafeProcessRunner` (`ProcessStartInfo.ArgumentList`).
+DroidForge communicates with Android devices exclusively through official Google **Android SDK Platform-Tools** (`adb` and `fastboot`) executed via `SafeProcessRunner` (`ProcessStartInfo.ArgumentList`).
 
 ### Allowlisted ADB Operations (`IAdbClient`)
 
@@ -32,4 +32,4 @@ DroidLab communicates with Android devices exclusively through official Google *
 | `GetBootloaderInfoAsync` | `["-s", serial, "getvar", "all"]` (with per-variable fallback) | Read-only inspection of `product`, `variant`, `version-bootloader`, `unlocked`, `secure`, `current-slot`, `slot-count`, `is-userspace`, `serialno` across `stderr`/`stdout` |
 | `RebootAsync` | `["-s", serial, "reboot"]` / `["-s", serial, "reboot", "bootloader"]` | Reboot Fastboot device to System or Bootloader |
 
-Partition flashing, erasing, and bootloader unlocking remain intentionally excluded in Phase 1.5.
+Partition flashing, erasing, and bootloader unlocking remain intentionally excluded until Phase 5/6.

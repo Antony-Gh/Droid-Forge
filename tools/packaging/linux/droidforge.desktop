@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=DroidForge
+GenericName=Android Engineering Workstation
+Comment=Control. Diagnose. Engineer. Cross-platform Android device management, diagnostics, maintenance, and engineering workstation.
+Exec=DroidForge
+Icon=droidforge
+Terminal=false
+Categories=Development;Utility;System;
+StartupWMClass=DroidForge

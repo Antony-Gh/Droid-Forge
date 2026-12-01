@@ -16,9 +16,9 @@ jobs:
         with:
           global-json-file: global.json
       - name: Publish win-x64
-        run: dotnet publish src/DroidLab.Desktop/DroidLab.Desktop.csproj -c Release -r win-x64 --self-contained false -o publish/win-x64
+        run: dotnet publish src/DroidForge.Desktop/DroidForge.Desktop.csproj -c Release -r win-x64 --self-contained false -o publish/win-x64
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: droidlab-win-x64
+          name: droidforge-win-x64
           path: publish/win-x64

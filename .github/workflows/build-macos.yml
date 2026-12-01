@@ -16,9 +16,9 @@ jobs:
         with:
           global-json-file: global.json
       - name: Publish osx-arm64
-        run: dotnet publish src/DroidLab.Desktop/DroidLab.Desktop.csproj -c Release -r osx-arm64 --self-contained false -o publish/osx-arm64
+        run: dotnet publish src/DroidForge.Desktop/DroidForge.Desktop.csproj -c Release -r osx-arm64 --self-contained false -o publish/osx-arm64
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: droidlab-osx-arm64
+          name: droidforge-osx-arm64
           path: publish/osx-arm64
