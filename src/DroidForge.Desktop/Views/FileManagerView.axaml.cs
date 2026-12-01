@@ -15,21 +15,30 @@ public partial class FileManagerView : UserControl
     {
         InitializeComponent();
         DataContextChanged += OnDataContextChanged;
+        AttachedToVisualTree += OnAttachedToVisualTree;
         DetachedFromVisualTree += OnDetachedFromVisualTree;
     }
 
     private void OnDataContextChanged(object? sender, EventArgs e)
     {
         DetachObservedViewModel();
-        if (DataContext is FileManagerViewModel vm)
+        AttachObservedViewModel();
+    }
+
+    private void OnAttachedToVisualTree(object? sender, VisualTreeAttachmentEventArgs e) =>
+        AttachObservedViewModel();
+
+    private void OnDetachedFromVisualTree(object? sender, VisualTreeAttachmentEventArgs e) =>
+        DetachObservedViewModel();
+
+    private void AttachObservedViewModel()
+    {
+        if (_observedViewModel is null && DataContext is FileManagerViewModel vm)
         {
             _observedViewModel = vm;
             _observedViewModel.PropertyChanged += OnViewModelPropertyChanged;
         }
     }
-
-    private void OnDetachedFromVisualTree(object? sender, VisualTreeAttachmentEventArgs e) =>
-        DetachObservedViewModel();
 
     private void DetachObservedViewModel()
     {
