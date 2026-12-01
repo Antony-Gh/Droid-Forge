@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="DroidForge geometric emblem">
+  <defs>
+    <linearGradient id="df-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#111B2B" />
+      <stop offset="100%" stop-color="#090D14" />
+    </linearGradient>
+    <linearGradient id="df-primary" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#22D3EE" />
+      <stop offset="52%" stop-color="#2997FF" />
+      <stop offset="100%" stop-color="#7C5CFF" />
+    </linearGradient>
+    <linearGradient id="df-accent" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0%" stop-color="#2997FF" />
+      <stop offset="100%" stop-color="#22D3EE" />
+    </linearGradient>
+  </defs>
+
+  <!-- Outer chamfered graphite chassis -->
+  <rect x="12" y="12" width="232" height="232" rx="52" fill="url(#df-bg)" stroke="#23344E" stroke-width="6" />
+
+  <!-- Subtle precision corner ticks -->
+  <path d="M56 32 H84 M172 224 H200" stroke="#22D3EE" stroke-opacity="0.35" stroke-width="4" stroke-linecap="round" />
+
+  <!-- Angular geometric DF / forged nexus monogram -->
+  <!-- Left structural spine + upper forged beam -->
+  <path d="M68 62 H164 L188 86 L166 108 H104 V194 L68 172 Z" fill="url(#df-primary)" />
+
+  <!-- Interlocked precision crossbar & lower engineering chevron -->
+  <path d="M118 122 H188 L168 152 H118 Z" fill="url(#df-accent)" />
+  <path d="M118 164 H152 L176 194 H118 Z" fill="#7C5CFF" />
+
+  <!-- Telemetry spark node -->
+  <polygon points="184,162 198,176 184,190 170,176" fill="#22D3EE" />
+</svg>

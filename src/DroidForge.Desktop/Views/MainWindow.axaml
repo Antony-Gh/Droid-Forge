@@ -5,7 +5,8 @@
         xmlns:views="using:DroidForge.Desktop.Views"
         x:Class="DroidForge.Desktop.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
-        Title="DroidForge 0.1.0 — Android Management &amp; Servicing Workstation"
+        Title="DroidForge 0.1.0 — Control. Diagnose. Engineer."
+        Icon="avares://DroidForge/Assets/droidforge.ico"
         Width="1360"
         Height="860"
         MinWidth="1040"
@@ -46,15 +47,28 @@
         <Grid RowDefinitions="Auto,*,Auto">
 
           <!-- Brand Header -->
-          <StackPanel Grid.Row="0" Spacing="4" Margin="6,0,6,16">
+          <StackPanel Grid.Row="0" Spacing="4" Margin="4,0,4,16">
             <StackPanel Orientation="Horizontal" Spacing="10">
-              <Border Width="28" Height="28" CornerRadius="7" Background="{DynamicResource PrimaryBlueBrush}">
-                <TextBlock Text="DL" FontWeight="Bold" Foreground="#FFFFFF"
-                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+              <Border Width="34" Height="34" CornerRadius="9"
+                      Background="#0E1624"
+                      BorderBrush="#23344E"
+                      BorderThickness="1"
+                      Padding="5">
+                <Viewbox Stretch="Uniform">
+                  <Canvas Width="256" Height="256">
+                    <Path Data="M68,62 H164 L188,86 L166,108 H104 V194 L68,172 Z" Fill="#2997FF" />
+                    <Path Data="M118,122 H188 L168,152 H118 Z" Fill="#22D3EE" />
+                    <Path Data="M118,164 H152 L176,194 H118 Z" Fill="#7C5CFF" />
+                    <Path Data="M184,162 L198,176 L184,190 L170,176 Z" Fill="#22D3EE" />
+                  </Canvas>
+                </Viewbox>
               </Border>
-              <StackPanel Spacing="0" VerticalAlignment="Center">
-                <TextBlock Classes="h2" Text="DroidForge" />
-                <TextBlock Classes="muted" Text="Workstation v0.1.0" />
+              <StackPanel Spacing="1" VerticalAlignment="Center">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <TextBlock Classes="h2" Text="DroidForge" />
+                  <TextBlock Classes="mono muted" VerticalAlignment="Center" FontSize="10.5" Text="0.1.0" />
+                </StackPanel>
+                <TextBlock Classes="muted" FontSize="10.5" Text="Control. Diagnose. Engineer." />
               </StackPanel>
             </StackPanel>
           </StackPanel>

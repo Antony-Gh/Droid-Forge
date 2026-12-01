@@ -84,7 +84,7 @@ public sealed partial class LogsHistoryViewModel : ViewModelBase, IDisposable
             var exportDir = Path.Combine(_platformService.ApplicationDataDirectory, "exports");
             Directory.CreateDirectory(exportDir);
             var timestamp = DateTimeOffset.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
-            var targetFile = Path.Combine(exportDir, $"droidlab-logs-{timestamp}.zip");
+            var targetFile = Path.Combine(exportDir, $"droidforge-logs-{timestamp}.zip");
 
             var count = await _logExportService.ExportAsync(targetFile).ConfigureAwait(true);
             _workspace.Notify($"Exported {count} log file(s) to {targetFile}.", NotificationTone.Success);

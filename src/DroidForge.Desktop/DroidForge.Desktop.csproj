@@ -3,6 +3,8 @@
     <OutputType>WinExe</OutputType>
     <RootNamespace>DroidForge.Desktop</RootNamespace>
     <AssemblyName>DroidForge</AssemblyName>
+    <ApplicationIcon>Assets\droidforge.ico</ApplicationIcon>
+    <Description>DroidForge is a cross-platform Android device management, diagnostics, maintenance, and engineering workstation.</Description>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     <BuiltInComInteropSupport>false</BuiltInComInteropSupport>

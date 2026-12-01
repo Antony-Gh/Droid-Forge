@@ -2,21 +2,22 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
   <ResourceDictionary.ThemeDictionaries>
     <ResourceDictionary x:Key="Dark">
-      <!-- Authoritative DroidLab Dark Workstation Palette -->
-      <Color x:Key="MainBgColor">#0B1018</Color>
-      <Color x:Key="SidebarBgColor">#0D131D</Color>
-      <Color x:Key="CardBgColor">#111A27</Color>
-      <Color x:Key="ElevatedBgColor">#151F2D</Color>
-      <Color x:Key="BorderColor">#202D3C</Color>
-      <Color x:Key="PrimaryBlueColor">#3182F6</Color>
-      <Color x:Key="PrimaryBlueHoverColor">#4A93F8</Color>
-      <Color x:Key="SecondaryPurpleColor">#6955ED</Color>
-      <Color x:Key="SuccessColor">#55D49A</Color>
-      <Color x:Key="WarningColor">#F1BD60</Color>
-      <Color x:Key="ErrorColor">#E76A75</Color>
-      <Color x:Key="TextPrimaryColor">#E6EDF5</Color>
-      <Color x:Key="TextSecondaryColor">#91A2B7</Color>
-      <Color x:Key="TextMutedColor">#64768D</Color>
+      <!-- DroidForge Futuristic Graphite Workstation Palette -->
+      <Color x:Key="MainBgColor">#090D14</Color>
+      <Color x:Key="SidebarBgColor">#0C111B</Color>
+      <Color x:Key="CardBgColor">#101724</Color>
+      <Color x:Key="ElevatedBgColor">#151F30</Color>
+      <Color x:Key="BorderColor">#1F2D42</Color>
+      <Color x:Key="PrimaryBlueColor">#2997FF</Color>
+      <Color x:Key="PrimaryBlueHoverColor">#4AA9FF</Color>
+      <Color x:Key="AccentCyanColor">#22D3EE</Color>
+      <Color x:Key="SecondaryPurpleColor">#7C5CFF</Color>
+      <Color x:Key="SuccessColor">#34D399</Color>
+      <Color x:Key="WarningColor">#FBBF24</Color>
+      <Color x:Key="ErrorColor">#F87171</Color>
+      <Color x:Key="TextPrimaryColor">#E8EFF8</Color>
+      <Color x:Key="TextSecondaryColor">#93A5BC</Color>
+      <Color x:Key="TextMutedColor">#647892</Color>
 
       <SolidColorBrush x:Key="MainBgBrush" Color="{StaticResource MainBgColor}" />
       <SolidColorBrush x:Key="SidebarBgBrush" Color="{StaticResource SidebarBgColor}" />
@@ -25,43 +26,45 @@
       <SolidColorBrush x:Key="BorderSubtleBrush" Color="{StaticResource BorderColor}" />
       <SolidColorBrush x:Key="PrimaryBlueBrush" Color="{StaticResource PrimaryBlueColor}" />
       <SolidColorBrush x:Key="PrimaryBlueHoverBrush" Color="{StaticResource PrimaryBlueHoverColor}" />
-      <SolidColorBrush x:Key="PrimaryBlueTintBrush" Color="#223182F6" />
+      <SolidColorBrush x:Key="PrimaryBlueTintBrush" Color="#222997FF" />
+      <SolidColorBrush x:Key="AccentCyanBrush" Color="{StaticResource AccentCyanColor}" />
       <SolidColorBrush x:Key="SecondaryPurpleBrush" Color="{StaticResource SecondaryPurpleColor}" />
-      <SolidColorBrush x:Key="SecondaryPurpleTintBrush" Color="#246955ED" />
+      <SolidColorBrush x:Key="SecondaryPurpleTintBrush" Color="#247C5CFF" />
       <SolidColorBrush x:Key="SuccessBrush" Color="{StaticResource SuccessColor}" />
-      <SolidColorBrush x:Key="SuccessTintBrush" Color="#2255D49A" />
+      <SolidColorBrush x:Key="SuccessTintBrush" Color="#2234D399" />
       <SolidColorBrush x:Key="WarningBrush" Color="{StaticResource WarningColor}" />
-      <SolidColorBrush x:Key="WarningTintBrush" Color="#22F1BD60" />
+      <SolidColorBrush x:Key="WarningTintBrush" Color="#22FBBF24" />
       <SolidColorBrush x:Key="ErrorBrush" Color="{StaticResource ErrorColor}" />
-      <SolidColorBrush x:Key="ErrorTintBrush" Color="#24E76A75" />
+      <SolidColorBrush x:Key="ErrorTintBrush" Color="#24F87171" />
       <SolidColorBrush x:Key="TextPrimaryBrush" Color="{StaticResource TextPrimaryColor}" />
       <SolidColorBrush x:Key="TextSecondaryBrush" Color="{StaticResource TextSecondaryColor}" />
       <SolidColorBrush x:Key="TextMutedBrush" Color="{StaticResource TextMutedColor}" />
-      <SolidColorBrush x:Key="ModalBackdropBrush" Color="#B8060A10" />
+      <SolidColorBrush x:Key="ModalBackdropBrush" Color="#B805080E" />
     </ResourceDictionary>
 
     <ResourceDictionary x:Key="Light">
       <!-- Forward-compatible Light Theme tokens -->
       <SolidColorBrush x:Key="MainBgBrush" Color="#F4F7FB" />
-      <SolidColorBrush x:Key="SidebarBgBrush" Color="#EAEFF6" />
+      <SolidColorBrush x:Key="SidebarBgBrush" Color="#EAF0F7" />
       <SolidColorBrush x:Key="CardBgBrush" Color="#FFFFFF" />
-      <SolidColorBrush x:Key="ElevatedBgBrush" Color="#F0F4FA" />
-      <SolidColorBrush x:Key="BorderSubtleBrush" Color="#D5DFEC" />
-      <SolidColorBrush x:Key="PrimaryBlueBrush" Color="#236EE0" />
-      <SolidColorBrush x:Key="PrimaryBlueHoverBrush" Color="#1A5CC4" />
-      <SolidColorBrush x:Key="PrimaryBlueTintBrush" Color="#1F236EE0" />
-      <SolidColorBrush x:Key="SecondaryPurpleBrush" Color="#5A45DF" />
-      <SolidColorBrush x:Key="SecondaryPurpleTintBrush" Color="#1F5A45DF" />
-      <SolidColorBrush x:Key="SuccessBrush" Color="#1F9D68" />
-      <SolidColorBrush x:Key="SuccessTintBrush" Color="#1F1F9D68" />
-      <SolidColorBrush x:Key="WarningBrush" Color="#C28114" />
-      <SolidColorBrush x:Key="WarningTintBrush" Color="#1FC28114" />
-      <SolidColorBrush x:Key="ErrorBrush" Color="#CC3B48" />
-      <SolidColorBrush x:Key="ErrorTintBrush" Color="#1FCC3B48" />
-      <SolidColorBrush x:Key="TextPrimaryBrush" Color="#121A26" />
-      <SolidColorBrush x:Key="TextSecondaryBrush" Color="#4D5E74" />
-      <SolidColorBrush x:Key="TextMutedBrush" Color="#75869C" />
-      <SolidColorBrush x:Key="ModalBackdropBrush" Color="#880B1018" />
+      <SolidColorBrush x:Key="ElevatedBgBrush" Color="#EFF4FA" />
+      <SolidColorBrush x:Key="BorderSubtleBrush" Color="#D2DDEB" />
+      <SolidColorBrush x:Key="PrimaryBlueBrush" Color="#0F74E0" />
+      <SolidColorBrush x:Key="PrimaryBlueHoverBrush" Color="#0B5FBB" />
+      <SolidColorBrush x:Key="PrimaryBlueTintBrush" Color="#1F0F74E0" />
+      <SolidColorBrush x:Key="AccentCyanBrush" Color="#0891B2" />
+      <SolidColorBrush x:Key="SecondaryPurpleBrush" Color="#6546EA" />
+      <SolidColorBrush x:Key="SecondaryPurpleTintBrush" Color="#1F6546EA" />
+      <SolidColorBrush x:Key="SuccessBrush" Color="#059669" />
+      <SolidColorBrush x:Key="SuccessTintBrush" Color="#1F059669" />
+      <SolidColorBrush x:Key="WarningBrush" Color="#D97706" />
+      <SolidColorBrush x:Key="WarningTintBrush" Color="#1FD97706" />
+      <SolidColorBrush x:Key="ErrorBrush" Color="#DC2626" />
+      <SolidColorBrush x:Key="ErrorTintBrush" Color="#1FDC2626" />
+      <SolidColorBrush x:Key="TextPrimaryBrush" Color="#0F172A" />
+      <SolidColorBrush x:Key="TextSecondaryBrush" Color="#475569" />
+      <SolidColorBrush x:Key="TextMutedBrush" Color="#64748B" />
+      <SolidColorBrush x:Key="ModalBackdropBrush" Color="#88090D14" />
     </ResourceDictionary>
   </ResourceDictionary.ThemeDictionaries>
 

@@ -4,6 +4,7 @@ using DroidForge.Application.Services;
 using DroidForge.Application.UseCases;
 using DroidForge.Core.Models;
 using DroidForge.Desktop.Navigation;
+using DroidForge.Infrastructure.Storage;
 using DroidForge.Platform.Abstractions;
 
 namespace DroidForge.Desktop.ViewModels;
@@ -51,17 +52,19 @@ public sealed partial class SettingsViewModel : ViewModelBase
         ISettingsService settingsService,
         IDeviceMaintenanceService maintenanceService,
         IPlatformService platformService,
-        IWorkspaceContext workspace)
+        IWorkspaceContext workspace,
+        IRuntimeStoragePaths? runtimeStoragePaths = null)
     {
         _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
         _maintenanceService = maintenanceService ?? throw new ArgumentNullException(nameof(maintenanceService));
         ArgumentNullException.ThrowIfNull(platformService);
         _workspace = workspace ?? throw new ArgumentNullException(nameof(workspace));
 
-        DataDirectoryPath = platformService.ApplicationDataDirectory;
-        DatabaseFilePath = platformService.DatabasePath;
-        SettingsFilePath = platformService.SettingsPath;
-        LogsDirectoryPath = platformService.LogDirectory;
+        DataDirectoryPath = runtimeStoragePaths?.EffectiveDataDirectory ?? platformService.ApplicationDataDirectory;
+        DatabaseFilePath = runtimeStoragePaths?.EffectiveDatabasePath ?? platformService.DatabasePath;
+        SettingsFilePath = runtimeStoragePaths?.EffectiveSettingsPath ?? platformService.SettingsPath;
+        LogsDirectoryPath = runtimeStoragePaths?.EffectiveLogDirectory ?? platformService.LogDirectory;
+        UsingLegacyStorageFallback = runtimeStoragePaths?.UsingLegacyFallback ?? false;
 
         LoadFromCurrent(_settingsService.Current);
     }
@@ -73,6 +76,17 @@ public sealed partial class SettingsViewModel : ViewModelBase
     public string SettingsFilePath { get; }
 
     public string LogsDirectoryPath { get; }
+
+    public bool UsingLegacyStorageFallback { get; }
+
+    public string ProductVersion => "DroidForge 0.1.0";
+
+    public string ProductTagline => "Control. Diagnose. Engineer.";
+
+    public string ProductDescription =>
+        "DroidForge is a cross-platform Android device management, diagnostics, maintenance, and engineering workstation.";
+
+    public string ProvisionalAppId => "io.droidforge.workstation.provisional (provisional)";
 
     [RelayCommand]
     private async Task SaveSettingsAsync()

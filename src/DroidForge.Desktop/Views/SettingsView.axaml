@@ -15,7 +15,7 @@
         <StackPanel Spacing="12">
           <TextBlock Classes="h2" Text="Android Platform Tools" />
           <TextBlock Classes="secondary" TextWrapping="Wrap"
-                     Text="Leave blank to let DroidLab discover official ADB and Fastboot binaries automatically across bundled, Android SDK, and PATH directories. When an explicit path is set, only that path is used." />
+                     Text="Leave blank to let DroidForge discover official ADB and Fastboot binaries automatically across bundled, Android SDK, and PATH directories. When an explicit path is set, only that path is used." />
 
           <StackPanel Spacing="4">
             <TextBlock Classes="h3" Text="ADB Executable Path Override" />
@@ -94,6 +94,10 @@
       <Border Classes="card">
         <StackPanel Spacing="6">
           <TextBlock Classes="h2" Text="Local Data Locations" />
+          <Border Classes="banner-warning" IsVisible="{Binding UsingLegacyStorageFallback}" Margin="0,2,0,4">
+            <TextBlock Classes="secondary" TextWrapping="Wrap"
+                       Text="Running in legacy compatibility mode: DroidForge is safely using existing DroidLab data in place." />
+          </Border>
           <TextBlock Classes="muted" Text="Application Data Directory" />
           <SelectableTextBlock Classes="mono" Text="{Binding DataDirectoryPath}" />
           <TextBlock Classes="muted" Text="SQLite Database" />
@@ -103,6 +107,36 @@
           <TextBlock Classes="muted" Text="Diagnostic Logs" />
           <SelectableTextBlock Classes="mono" Text="{Binding LogsDirectoryPath}" />
         </StackPanel>
+      </Border>
+
+      <!-- About DroidForge -->
+      <Border Classes="card">
+        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="16">
+          <Border Grid.Column="0" Width="56" Height="56" CornerRadius="14"
+                  Background="#0E1624" BorderBrush="#23344E" BorderThickness="1.5"
+                  Padding="8" VerticalAlignment="Top">
+            <Viewbox Stretch="Uniform">
+              <Canvas Width="256" Height="256">
+                <Path Data="M68,62 H164 L188,86 L166,108 H104 V194 L68,172 Z" Fill="#2997FF" />
+                <Path Data="M118,122 H188 L168,152 H118 Z" Fill="#22D3EE" />
+                <Path Data="M118,164 H152 L176,194 H118 Z" Fill="#7C5CFF" />
+                <Path Data="M184,162 L198,176 L184,190 L170,176 Z" Fill="#22D3EE" />
+              </Canvas>
+            </Viewbox>
+          </Border>
+
+          <StackPanel Grid.Column="1" Spacing="5">
+            <StackPanel Orientation="Horizontal" Spacing="10">
+              <TextBlock Classes="h2" Text="{Binding ProductVersion}" />
+              <Border Classes="badge-purple">
+                <TextBlock FontSize="11" FontWeight="SemiBold" Text="{Binding ProductTagline}" />
+              </Border>
+            </StackPanel>
+            <TextBlock Classes="secondary" TextWrapping="Wrap" Text="{Binding ProductDescription}" />
+            <TextBlock Classes="mono muted" Text="{Binding ProvisionalAppId, StringFormat='Application ID: {0}'}" />
+            <TextBlock Classes="muted" Text="License: MIT — Built with .NET 10, Avalonia UI, SQLite, and official Android Platform-Tools." />
+          </StackPanel>
+        </Grid>
       </Border>
 
     </StackPanel>
