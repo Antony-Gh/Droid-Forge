@@ -136,6 +136,6 @@ public readonly partial record struct NetworkEndpoint
     [GeneratedRegex(@"^[A-Za-z0-9](?:[A-Za-z0-9.\-]*[A-Za-z0-9])?$", RegexOptions.CultureInvariant)]
     private static partial Regex HostnameOrIpv4Pattern();
 
-    [GeneratedRegex(@"^[0-9A-Fa-f:%]+$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^[0-9A-Fa-f:.]+(?:%[A-Za-z0-9_.\-]+)?$", RegexOptions.CultureInvariant)]
     private static partial Regex Ipv6InnerPattern();
 }

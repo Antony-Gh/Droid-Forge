@@ -45,6 +45,7 @@ public sealed class HeadlessDesktopUiTests : IDisposable
         _fakeBinDir = Path.Combine(_tempDir, "bin");
         Directory.CreateDirectory(_fakeBinDir);
         File.WriteAllText(Path.Combine(_fakeBinDir, OperatingSystem.IsWindows() ? "adb.exe" : "adb"), "mock");
+        File.WriteAllText(Path.Combine(_fakeBinDir, OperatingSystem.IsWindows() ? "fastboot.exe" : "fastboot"), "mock");
     }
 
     public void Dispose()
@@ -92,13 +93,13 @@ public sealed class HeadlessDesktopUiTests : IDisposable
             Assert.NotNull(mainVm.CurrentPage);
         }
 
-        // Return to Dashboard and verify multi-device state
+        // Return to Dashboard and verify multi-device state (ADB + Fastboot)
         mainVm.NavigateTo(NavigationSectionId.Dashboard);
         Dispatcher.UIThread.RunJobs();
 
         var dashboardVm = Assert.IsType<DashboardViewModel>(mainVm.CurrentPage);
-        Assert.Equal(2, dashboardVm.ConnectedCount);
-        Assert.Equal(2, dashboardVm.DeviceCards.Count);
+        Assert.Equal(3, dashboardVm.ConnectedCount);
+        Assert.Equal(3, dashboardVm.DeviceCards.Count);
         Assert.Equal("Pixel 9", dashboardVm.SelectedDeviceCard?.DisplayName);
 
         // 2. Select second device (unauthorized) and switch to Advanced Mode without losing selection
@@ -112,12 +113,38 @@ public sealed class HeadlessDesktopUiTests : IDisposable
         Assert.True(dashboardVm.IsAdvancedMode);
         Assert.Equal("UNAUTH778899", sp.GetRequiredService<IDeviceRegistry>().SelectedDevice?.Serial);
 
-        // Reselect online device and verify DeviceManager property filter in Advanced Mode
-        dashboardVm.DeviceCards[0].SelectCommand.Execute(null);
+        // Select Fastboot device and verify Fastboot variable inspector & reboot button gating
+        dashboardVm.DeviceCards[2].SelectCommand.Execute(null);
         mainVm.NavigateTo(NavigationSectionId.DeviceManager);
         Dispatcher.UIThread.RunJobs();
 
         var deviceMgrVm = Assert.IsType<DeviceManagerViewModel>(mainVm.CurrentPage);
+        Assert.True(deviceMgrVm.IsSelectedFastboot);
+        Assert.True(deviceMgrVm.CanReboot);
+        Assert.False(deviceMgrVm.CanRebootRecoveryOrSideload);
+        Assert.Contains("fastboot getvar", deviceMgrVm.PropertyInspectorTitle, StringComparison.OrdinalIgnoreCase);
+
+        // Verify Wireless Pairing in Connection Center immediately wipes ephemeral pairing code from UI
+        mainVm.NavigateTo(NavigationSectionId.ConnectionCenter);
+        Dispatcher.UIThread.RunJobs();
+        var connVm = Assert.IsType<ConnectionCenterViewModel>(mainVm.CurrentPage);
+        await connVm.DiscoverWirelessCommand.ExecuteAsync(null);
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(connVm.HasMdnsServices);
+        connVm.DiscoveredServices[0].UseEndpointCommand.Execute(null);
+        Assert.Equal("192.168.1.99:38888", connVm.PairingEndpointInput);
+        connVm.PairingCodeInput = "654321";
+        await connVm.PairWirelessCommand.ExecuteAsync(null);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(string.Empty, connVm.PairingCodeInput);
+
+        // Reselect online ADB device and verify DeviceManager property filter in Advanced Mode
+        mainVm.NavigateTo(NavigationSectionId.Dashboard);
+        Dispatcher.UIThread.RunJobs();
+        dashboardVm.DeviceCards[0].SelectCommand.Execute(null);
+        mainVm.NavigateTo(NavigationSectionId.DeviceManager);
+        Dispatcher.UIThread.RunJobs();
+
         Assert.True(deviceMgrVm.TotalPropertyCount >= 3);
         deviceMgrVm.PropertySearchText = "Pixel 9";
         Dispatcher.UIThread.RunJobs();
@@ -157,13 +184,57 @@ public sealed class HeadlessDesktopUiTests : IDisposable
 
         public Task<ProcessResult> RunAsync(ProcessRequest request, CancellationToken cancellationToken = default)
         {
+            var exe = Path.GetFileNameWithoutExtension(request.FileName).ToLowerInvariant();
             var args = string.Join(' ', request.Arguments);
+
+            if (exe == "fastboot")
+            {
+                return Task.FromResult(args switch
+                {
+                    "--version" => new ProcessResult { ExitCode = 0, StandardOutput = "fastboot version 37.0.0\n" },
+                    "devices -l" => new ProcessResult { ExitCode = 0, StandardOutput = "FBDEV001\tfastboot usb:1-3\n" },
+                    "-s FBDEV001 getvar all" => new ProcessResult
+                    {
+                        ExitCode = 0,
+                        StandardError = "(bootloader) product: tokay\n(bootloader) unlocked: no\nFinished. Total time: 0.01s\n",
+                    },
+                    _ => new ProcessResult { ExitCode = 1 },
+                });
+            }
+
             if (args == "version")
             {
                 return Task.FromResult(new ProcessResult
                 {
                     ExitCode = 0,
                     StandardOutput = "Android Debug Bridge version 1.0.41\nVersion 35.0.2\n",
+                });
+            }
+
+            if (args == "mdns check")
+            {
+                return Task.FromResult(new ProcessResult
+                {
+                    ExitCode = 0,
+                    StandardOutput = "mdns daemon version [adb discovery 0.0.0]\n",
+                });
+            }
+
+            if (args == "mdns services")
+            {
+                return Task.FromResult(new ProcessResult
+                {
+                    ExitCode = 0,
+                    StandardOutput = "List of discovered mdns services\nadb-TOKAY\t_adb-tls-pairing._tcp.\t192.168.1.99:38888\n",
+                });
+            }
+
+            if (args.StartsWith("pair 192.168.1.99:38888 ", StringComparison.Ordinal))
+            {
+                return Task.FromResult(new ProcessResult
+                {
+                    ExitCode = 0,
+                    StandardOutput = "Successfully paired to 192.168.1.99:38888\n",
                 });
             }
 

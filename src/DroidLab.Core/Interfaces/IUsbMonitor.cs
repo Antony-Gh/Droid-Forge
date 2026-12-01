@@ -3,7 +3,7 @@ using DroidLab.Core.Models;
 namespace DroidLab.Core.Interfaces;
 
 /// <summary>Cross-platform USB hot-plug event source used to trigger immediate device re-enumeration without aggressive polling.</summary>
-public interface IUsbMonitor : IAsyncDisposable
+public interface IUsbMonitor : IDisposable, IAsyncDisposable
 {
     bool IsNativeMonitoringActive { get; }
 

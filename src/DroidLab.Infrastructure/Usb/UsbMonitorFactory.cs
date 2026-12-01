@@ -21,6 +21,8 @@ public sealed class PollingFallbackUsbMonitor(string reason = "Periodic Polling"
 
     public Task StopAsync() => Task.CompletedTask;
 
+    public void Dispose() { }
+
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }
 

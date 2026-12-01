@@ -95,6 +95,8 @@ public sealed class WindowsUsbMonitor(ILogger<WindowsUsbMonitor> logger, TimePro
         }
     }
 
+    public void Dispose() => StopAsync().GetAwaiter().GetResult();
+
     public async ValueTask DisposeAsync() => await StopAsync().ConfigureAwait(false);
 
     private void RunMessagePump(ManualResetEventSlim startedSignal)

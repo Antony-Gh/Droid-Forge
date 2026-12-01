@@ -89,6 +89,15 @@ public sealed class AdbPipelineIntegrationTests : IDisposable
                 };
             }
 
+            if (args == "mdns check")
+            {
+                return new ProcessResult
+                {
+                    ExitCode = 0,
+                    StandardOutput = "mdns daemon version [adb discovery 0.0.0]\n",
+                };
+            }
+
             if (args == "devices -l")
             {
                 return new ProcessResult { ExitCode = 0, StandardOutput = deviceListOutput };
@@ -208,6 +217,15 @@ public sealed class AdbPipelineIntegrationTests : IDisposable
                 {
                     ExitCode = 0,
                     StandardOutput = "Android Debug Bridge version 1.0.41\nVersion 35.0.2\n",
+                };
+            }
+
+            if (args == "mdns check")
+            {
+                return new ProcessResult
+                {
+                    ExitCode = 0,
+                    StandardOutput = "mdns daemon version [adb discovery 0.0.0]\n",
                 };
             }
 

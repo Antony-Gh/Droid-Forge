@@ -83,6 +83,8 @@ public sealed class LinuxUsbMonitor(
         return Task.CompletedTask;
     }
 
+    public void Dispose() => _ = StopAsync();
+
     public ValueTask DisposeAsync() => new(StopAsync());
 
     private void OnNodeCreated(object sender, FileSystemEventArgs e) =>

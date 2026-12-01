@@ -8,7 +8,7 @@ namespace DroidLab.Application.Services;
 /// Coordinates native USB hot-plug notifications (<see cref="IUsbMonitor"/>) with debounced device scans
 /// and gentle background reconciliation polling driven by <see cref="ISettingsService"/>.
 /// </summary>
-public interface IAutoRefreshCoordinator : IAsyncDisposable
+public interface IAutoRefreshCoordinator : IDisposable, IAsyncDisposable
 {
     void Start();
 
@@ -107,6 +107,17 @@ public sealed class AutoRefreshCoordinator : IAutoRefreshCoordinator
                 // Expected during shutdown.
             }
         }
+    }
+
+    public void Dispose()
+    {
+        _settingsService.SettingsChanged -= OnSettingsChanged;
+        if (_usbMonitor is not null)
+        {
+            _usbMonitor.UsbChanged -= OnUsbChanged;
+        }
+
+        StopAsync().GetAwaiter().GetResult();
     }
 
     public async ValueTask DisposeAsync()
