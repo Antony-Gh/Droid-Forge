@@ -1,0 +1,74 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:DroidLab.Desktop.ViewModels"
+             x:Class="DroidLab.Desktop.Views.PlannedModuleView"
+             x:DataType="vm:PlannedModuleViewModel">
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+    <StackPanel Spacing="16" Margin="0,0,4,16">
+
+      <Border Classes="card">
+        <StackPanel Spacing="10">
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <Border Classes="badge-purple">
+              <TextBlock FontWeight="SemiBold" Text="{Binding RoadmapPhase}" />
+            </Border>
+            <TextBlock Classes="muted" VerticalAlignment="Center" Text="Module Architecture Registered — Not Yet Enabled" />
+          </StackPanel>
+
+          <TextBlock Classes="h1" Text="{Binding Title}" />
+          <TextBlock Classes="secondary" TextWrapping="Wrap" Text="{Binding Subtitle}" />
+
+          <Border Classes="elevated-card" Margin="0,4,0,0">
+            <TextBlock Classes="mono" TextWrapping="Wrap" Text="{Binding SelectedDeviceReadiness}" />
+          </Border>
+        </StackPanel>
+      </Border>
+
+      <Border Classes="card" IsVisible="{Binding HasActiveCapabilities}">
+        <StackPanel Spacing="8">
+          <TextBlock Classes="h2" Text="Foundation Available Today (Phase 1)" />
+          <ItemsControl ItemsSource="{Binding ActiveCapabilities}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="x:String">
+                <TextBlock Classes="secondary" Text="{Binding StringFormat='• {0}'}" TextWrapping="Wrap" Margin="0,0,0,5" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </Border>
+
+      <Border Classes="card">
+        <StackPanel Spacing="8">
+          <TextBlock Classes="h2" Text="Planned Engineering Scope" />
+          <ItemsControl ItemsSource="{Binding PlannedCapabilities}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="x:String">
+                <TextBlock Classes="secondary" Text="{Binding StringFormat='• {0}'}" TextWrapping="Wrap" Margin="0,0,0,6" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </Border>
+
+      <Border Classes="banner-warning" IsVisible="{Binding HasSafetyNotes}">
+        <StackPanel Spacing="6">
+          <TextBlock Classes="h3" Text="Safety, Security &amp; Android Platform Boundaries" />
+          <ItemsControl ItemsSource="{Binding SafetyAndPlatformNotes}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="x:String">
+                <TextBlock Classes="secondary" Text="{Binding StringFormat='• {0}'}" TextWrapping="Wrap" Margin="0,0,0,4" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </Border>
+
+      <StackPanel Orientation="Horizontal" Spacing="10">
+        <Button Classes="primary" Content="Return to Dashboard" Command="{Binding OpenDashboardCommand}" />
+        <Button Classes="secondary" Content="Open Device Manager" Command="{Binding OpenDeviceManagerCommand}" />
+        <Button Classes="secondary" Content="Open Connection Center" Command="{Binding OpenConnectionCenterCommand}" />
+      </StackPanel>
+
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

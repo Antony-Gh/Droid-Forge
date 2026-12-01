@@ -1,0 +1,190 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:DroidLab.Desktop.ViewModels"
+             xmlns:models="using:DroidLab.Core.Models"
+             x:Class="DroidLab.Desktop.Views.DeviceManagerView"
+             x:DataType="vm:DeviceManagerViewModel">
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+    <Grid ColumnDefinitions="340,*" ColumnSpacing="16" Margin="0,0,4,16">
+
+      <!-- Left: Device Selector List -->
+      <Border Grid.Column="0" Classes="card">
+        <StackPanel Spacing="12">
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Classes="h2" Text="Detected Devices" VerticalAlignment="Center" />
+            <Button Grid.Column="1" Classes="secondary" Content="Scan" Command="{Binding RefreshCommand}" />
+          </Grid>
+
+          <TextBlock Classes="secondary" IsVisible="{Binding !HasDevices}" TextWrapping="Wrap"
+                     Text="No connected devices. Connect a device over USB and click Scan." />
+
+          <ItemsControl ItemsSource="{Binding Devices}" IsVisible="{Binding HasDevices}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:DeviceCardViewModel">
+                <Button Classes="card-hit" Command="{Binding SelectCommand}" Margin="0,0,0,8">
+                  <Border Classes="device-card" Classes.selected="{Binding IsSelected}">
+                    <StackPanel Spacing="4">
+                      <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock Classes="h3" Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Grid.Column="1" Classes="muted" Text="{Binding StatusDisplay}" />
+                      </Grid>
+                      <TextBlock Classes="mono muted" Text="{Binding SerialDisplay}" />
+                      <TextBlock Classes="muted" Text="{Binding AndroidVersionDisplay}" />
+                    </StackPanel>
+                  </Border>
+                </Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </Border>
+
+      <!-- Right: Detailed Hardware, Build, Telemetry & System Properties -->
+      <StackPanel Grid.Column="1" Spacing="16">
+        <Border Classes="card" IsVisible="{Binding !HasSelectedDevice}">
+          <TextBlock Classes="secondary" Text="Select a connected Android device to inspect its hardware identity, battery, storage, and system properties." />
+        </Border>
+
+        <StackPanel Spacing="16" IsVisible="{Binding HasSelectedDevice}">
+
+          <!-- Identity & Build Sheet -->
+          <Border Classes="card">
+            <StackPanel Spacing="12">
+              <StackPanel Spacing="2" DataContext="{Binding SelectedCard}">
+                <StackPanel Orientation="Horizontal" Spacing="10" x:DataType="vm:DeviceCardViewModel">
+                  <TextBlock Classes="h1" Text="{Binding DisplayName}" />
+                  <Border Classes="badge">
+                    <TextBlock FontSize="11.5" Text="{Binding StatusDisplay}" />
+                  </Border>
+                </StackPanel>
+                <TextBlock Classes="secondary" x:DataType="vm:DeviceCardViewModel"
+                           Text="{Binding FirstSeenDisplay, StringFormat='First recorded: {0}'}" />
+              </StackPanel>
+
+              <UniformGrid Columns="3">
+                <StackPanel Spacing="2" Margin="0,0,12,10">
+                  <TextBlock Classes="muted" Text="Market Name" />
+                  <TextBlock Text="{Binding MarketName}" />
+                </StackPanel>
+                <StackPanel Spacing="2" Margin="0,0,12,10">
+                  <TextBlock Classes="muted" Text="User Device Name" />
+                  <TextBlock Text="{Binding UserDeviceName}" />
+                </StackPanel>
+                <StackPanel Spacing="2" Margin="0,0,0,10">
+                  <TextBlock Classes="muted" Text="Codename / Board" />
+                  <TextBlock Classes="mono" Text="{Binding Codename}" />
+                </StackPanel>
+
+                <StackPanel Spacing="2" Margin="0,0,12,10">
+                  <TextBlock Classes="muted" Text="Product Name" />
+                  <TextBlock Classes="mono" Text="{Binding ProductName}" />
+                </StackPanel>
+                <StackPanel Spacing="2" Margin="0,0,12,10">
+                  <TextBlock Classes="muted" Text="CPU ABI" />
+                  <TextBlock Classes="mono" Text="{Binding CpuAbi}" />
+                </StackPanel>
+                <StackPanel Spacing="2" Margin="0,0,0,10">
+                  <TextBlock Classes="muted" Text="Hardware Platform" />
+                  <TextBlock Classes="mono" Text="{Binding Hardware}" />
+                </StackPanel>
+
+                <StackPanel Spacing="2" Margin="0,0,12,10">
+                  <TextBlock Classes="muted" Text="Build ID" />
+                  <TextBlock Classes="mono" Text="{Binding BuildId}" />
+                </StackPanel>
+                <StackPanel Spacing="2" Margin="0,0,12,10">
+                  <TextBlock Classes="muted" Text="Display Build" />
+                  <TextBlock Classes="mono" Text="{Binding BuildDisplayId}" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+                <StackPanel Spacing="2" Margin="0,0,0,10">
+                  <TextBlock Classes="muted" Text="Security Patch" />
+                  <TextBlock Classes="mono" Text="{Binding SecurityPatch}" />
+                </StackPanel>
+
+                <StackPanel Spacing="2" Margin="0,0,12,0">
+                  <TextBlock Classes="muted" Text="Battery Temp" />
+                  <TextBlock Text="{Binding BatteryTemperature}" />
+                </StackPanel>
+                <StackPanel Spacing="2" Margin="0,0,12,0">
+                  <TextBlock Classes="muted" Text="Battery Voltage" />
+                  <TextBlock Text="{Binding BatteryVoltage}" />
+                </StackPanel>
+                <StackPanel Spacing="2">
+                  <TextBlock Classes="muted" Text="Battery Chemistry" />
+                  <TextBlock Text="{Binding BatteryTechnology}" />
+                </StackPanel>
+              </UniformGrid>
+
+              <StackPanel Spacing="2">
+                <TextBlock Classes="muted" Text="User Data Partition (/data)" />
+                <TextBlock Classes="mono" Text="{Binding StorageBreakdown}" />
+              </StackPanel>
+
+              <StackPanel Spacing="2">
+                <TextBlock Classes="muted" Text="Build Fingerprint" />
+                <SelectableTextBlock Classes="mono" Text="{Binding BuildFingerprint}" TextWrapping="Wrap" />
+              </StackPanel>
+
+              <Border Classes="banner-warning" IsVisible="{Binding HasWarnings}">
+                <ItemsControl ItemsSource="{Binding TelemetryWarnings}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="x:String">
+                      <TextBlock Classes="secondary" Text="{Binding}" TextWrapping="Wrap" />
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </Border>
+            </StackPanel>
+          </Border>
+
+          <!-- Authorized Reboot Maintenance -->
+          <Border Classes="card">
+            <StackPanel Spacing="10">
+              <TextBlock Classes="h2" Text="Authorized Power &amp; Mode Transitions" />
+              <TextBlock Classes="muted" Text="{Binding RebootHint}" TextWrapping="Wrap" />
+              <WrapPanel Orientation="Horizontal">
+                <Button Classes="secondary" Content="Reboot System" Command="{Binding RebootSystemCommand}"
+                        IsEnabled="{Binding CanReboot}" Margin="0,0,8,8" />
+                <Button Classes="secondary" Content="Reboot to Recovery" Command="{Binding RebootRecoveryCommand}"
+                        IsEnabled="{Binding CanReboot}" Margin="0,0,8,8" />
+                <Button Classes="secondary" Content="Reboot to Bootloader" Command="{Binding RebootBootloaderCommand}"
+                        IsEnabled="{Binding CanReboot}" Margin="0,0,8,8" />
+                <Button Classes="secondary" Content="Reboot to Sideload" Command="{Binding RebootSideloadCommand}"
+                        IsEnabled="{Binding CanReboot}" Margin="0,0,8,8" />
+              </WrapPanel>
+            </StackPanel>
+          </Border>
+
+          <!-- Advanced Mode: Searchable getprop Inspector -->
+          <Border Classes="card" IsVisible="{Binding IsAdvancedMode}">
+            <StackPanel Spacing="10">
+              <Grid ColumnDefinitions="*,260" ColumnSpacing="12">
+                <StackPanel Spacing="2">
+                  <TextBlock Classes="h2" Text="Android System Properties (getprop)" />
+                  <TextBlock Classes="muted" Text="{Binding TotalPropertyCount, StringFormat='Total properties retrieved: {0} (showing up to 400 matching rows)'}" />
+                </StackPanel>
+                <TextBox Grid.Column="1" Watermark="Filter property key or value..." Text="{Binding PropertySearchText}" VerticalAlignment="Center" />
+              </Grid>
+
+              <Border Classes="elevated-card" MaxHeight="360">
+                <ScrollViewer>
+                  <ItemsControl ItemsSource="{Binding FilteredProperties}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="models:DeviceProperty">
+                        <Grid ColumnDefinitions="280,*" ColumnSpacing="12" Margin="0,0,0,4">
+                          <SelectableTextBlock Grid.Column="0" Classes="mono" Foreground="{DynamicResource TextSecondaryBrush}" Text="{Binding Key}" />
+                          <SelectableTextBlock Grid.Column="1" Classes="mono" Text="{Binding Value}" TextWrapping="Wrap" />
+                        </Grid>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </ScrollViewer>
+              </Border>
+            </StackPanel>
+          </Border>
+
+        </StackPanel>
+      </StackPanel>
+    </Grid>
+  </ScrollViewer>
+</UserControl>

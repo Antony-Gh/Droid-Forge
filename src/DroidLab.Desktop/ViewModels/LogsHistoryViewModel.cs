@@ -1,0 +1,173 @@
+using System.Collections.ObjectModel;
+using System.Globalization;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using DroidLab.Application.Operations;
+using DroidLab.Application.Services;
+using DroidLab.Core.Entities;
+using DroidLab.Core.Enums;
+using DroidLab.Core.Interfaces;
+using DroidLab.Core.Models;
+using DroidLab.Desktop.Navigation;
+using DroidLab.Desktop.Services;
+using DroidLab.Platform.Abstractions;
+
+namespace DroidLab.Desktop.ViewModels;
+
+public sealed partial class LogsHistoryViewModel : ViewModelBase, IDisposable
+{
+    private readonly IOperationEngine _operationEngine;
+    private readonly ILiveLogBuffer _liveLogBuffer;
+    private readonly ILogExportService _logExportService;
+    private readonly IConfirmationService _confirmationService;
+    private readonly IPlatformService _platformService;
+    private readonly IWorkspaceContext _workspace;
+    private readonly IUiDispatcher _dispatcher;
+
+    [ObservableProperty]
+    private OperationItemViewModel? _selectedOperation;
+
+    [ObservableProperty]
+    private bool _hasOperations;
+
+    [ObservableProperty]
+    private bool _hasSelectedOperation;
+
+    [ObservableProperty]
+    private bool _isAdvancedMode;
+
+    [ObservableProperty]
+    private string _logDirectoryPath;
+
+    public LogsHistoryViewModel(
+        IOperationEngine operationEngine,
+        ILiveLogBuffer liveLogBuffer,
+        ILogExportService logExportService,
+        IConfirmationService confirmationService,
+        IPlatformService platformService,
+        IWorkspaceContext workspace,
+        IUiDispatcher dispatcher)
+    {
+        _operationEngine = operationEngine ?? throw new ArgumentNullException(nameof(operationEngine));
+        _liveLogBuffer = liveLogBuffer ?? throw new ArgumentNullException(nameof(liveLogBuffer));
+        _logExportService = logExportService ?? throw new ArgumentNullException(nameof(logExportService));
+        _confirmationService = confirmationService ?? throw new ArgumentNullException(nameof(confirmationService));
+        _platformService = platformService ?? throw new ArgumentNullException(nameof(platformService));
+        _workspace = workspace ?? throw new ArgumentNullException(nameof(workspace));
+        _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
+
+        _logDirectoryPath = _logExportService.LogDirectory;
+
+        _operationEngine.OperationUpdated += OnOperationUpdated;
+        _operationEngine.HistoryCleared += OnExternalChanged;
+        _liveLogBuffer.EntryAdded += OnLogAdded;
+        _liveLogBuffer.Cleared += OnExternalChanged;
+        _workspace.ModeChanged += OnExternalChanged;
+        _workspace.PrivacyChanged += OnExternalChanged;
+
+        SynchronizeOperations();
+        SynchronizeLiveLogs();
+    }
+
+    public ObservableCollection<OperationItemViewModel> Operations { get; } = [];
+
+    public ObservableCollection<string> LiveLogs { get; } = [];
+
+    partial void OnSelectedOperationChanged(OperationItemViewModel? value) =>
+        HasSelectedOperation = value is not null;
+
+    [RelayCommand]
+    private async Task ExportLogsAsync()
+    {
+        try
+        {
+            var exportDir = Path.Combine(_platformService.ApplicationDataDirectory, "exports");
+            Directory.CreateDirectory(exportDir);
+            var timestamp = DateTimeOffset.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
+            var targetFile = Path.Combine(exportDir, $"droidlab-logs-{timestamp}.zip");
+
+            var count = await _logExportService.ExportAsync(targetFile).ConfigureAwait(true);
+            _workspace.Notify($"Exported {count} log file(s) to {targetFile}.", NotificationTone.Success);
+        }
+        catch (Exception ex)
+        {
+            _workspace.Notify($"Failed to export logs: {ex.Message}", NotificationTone.Error);
+        }
+    }
+
+    [RelayCommand]
+    private async Task ClearHistoryAsync()
+    {
+        var confirmed = await _confirmationService.ConfirmAsync(new ConfirmationRequest
+        {
+            Title = "Clear Operation History",
+            Message = "Delete all completed, failed, and cancelled operation records from local SQLite history?",
+            Risk = RiskLevel.Low,
+            DataLossPossible = false,
+            ConfirmButtonText = "Clear History",
+            Details =
+            [
+                "Running operations are not affected.",
+                "Diagnostic log files on disk are preserved until their configured retention period expires.",
+            ],
+        }).ConfigureAwait(true);
+
+        if (!confirmed)
+        {
+            return;
+        }
+
+        await _operationEngine.ClearHistoryAsync().ConfigureAwait(true);
+        _workspace.Notify("Cleared completed operation history.", NotificationTone.Success);
+    }
+
+    [RelayCommand]
+    private void ClearLiveLogView() => _liveLogBuffer.Clear();
+
+    public void Dispose()
+    {
+        _operationEngine.OperationUpdated -= OnOperationUpdated;
+        _operationEngine.HistoryCleared -= OnExternalChanged;
+        _liveLogBuffer.EntryAdded -= OnLogAdded;
+        _liveLogBuffer.Cleared -= OnExternalChanged;
+        _workspace.ModeChanged -= OnExternalChanged;
+        _workspace.PrivacyChanged -= OnExternalChanged;
+    }
+
+    private void OnOperationUpdated(object? sender, OperationRecord e) => _dispatcher.Post(SynchronizeOperations);
+
+    private void OnLogAdded(object? sender, LiveLogEntry e) => _dispatcher.Post(SynchronizeLiveLogs);
+
+    private void OnExternalChanged(object? sender, EventArgs e) => _dispatcher.Post(() =>
+    {
+        SynchronizeOperations();
+        SynchronizeLiveLogs();
+    });
+
+    private void SynchronizeOperations()
+    {
+        IsAdvancedMode = _workspace.IsAdvancedMode;
+        var mask = _workspace.MaskSerialNumbers;
+        var prevId = SelectedOperation?.Id;
+
+        Operations.Clear();
+        foreach (var op in _operationEngine.Operations)
+        {
+            Operations.Add(new OperationItemViewModel(op, mask, IsAdvancedMode, _operationEngine.CancelOperation));
+        }
+
+        HasOperations = Operations.Count > 0;
+        SelectedOperation = prevId is not null
+            ? Operations.FirstOrDefault(o => o.Id == prevId.Value) ?? Operations.FirstOrDefault()
+            : Operations.FirstOrDefault();
+    }
+
+    private void SynchronizeLiveLogs()
+    {
+        LiveLogs.Clear();
+        foreach (var entry in _liveLogBuffer.Entries.Take(150))
+        {
+            LiveLogs.Add($"[{entry.Timestamp.ToLocalTime():HH:mm:ss.fff}] [{entry.Severity}] ({entry.Source}) {entry.Message}");
+        }
+    }
+}

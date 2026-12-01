@@ -1,0 +1,149 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:DroidLab.Desktop.ViewModels"
+             xmlns:models="using:DroidLab.Core.Models"
+             x:Class="DroidLab.Desktop.Views.ConnectionCenterView"
+             x:DataType="vm:ConnectionCenterViewModel">
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+    <StackPanel Spacing="16" Margin="0,0,4,16">
+
+      <!-- Host Tool Engines -->
+      <Grid ColumnDefinitions="*,*" ColumnSpacing="16">
+        <Border Grid.Column="0" Classes="card">
+          <StackPanel Spacing="10">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Classes="h2" Text="Android Debug Bridge (ADB)" />
+              <Border Grid.Column="1" Classes="badge">
+                <TextBlock FontWeight="SemiBold" Text="{Binding AdbStatus}" />
+              </Border>
+            </Grid>
+            <StackPanel Spacing="4">
+              <TextBlock Classes="muted" Text="Version" />
+              <TextBlock Classes="mono" Text="{Binding AdbVersion}" />
+              <TextBlock Classes="muted" Text="Discovery Source" />
+              <TextBlock Text="{Binding AdbSource}" />
+              <TextBlock Classes="muted" Text="Executable Path" />
+              <SelectableTextBlock Classes="mono" Text="{Binding AdbPath}" TextWrapping="Wrap" />
+            </StackPanel>
+            <WrapPanel Orientation="Horizontal" Margin="0,4,0,0">
+              <Button Classes="primary" Content="Re-detect Tools" Command="{Binding RedetectToolsCommand}" Margin="0,0,8,8" />
+              <Button Classes="secondary" Content="Start Server" Command="{Binding StartAdbServerCommand}"
+                      IsEnabled="{Binding IsAdbAvailable}" Margin="0,0,8,8" />
+              <Button Classes="secondary" Content="Restart Server" Command="{Binding RestartAdbServerCommand}"
+                      IsEnabled="{Binding IsAdbAvailable}" Margin="0,0,8,8" />
+              <Button Classes="secondary" Content="Configure Path" Command="{Binding OpenSettingsCommand}" Margin="0,0,0,8" />
+            </WrapPanel>
+          </StackPanel>
+        </Border>
+
+        <Border Grid.Column="1" Classes="card">
+          <StackPanel Spacing="10">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Classes="h2" Text="Fastboot Engine (Foundation)" />
+              <Border Grid.Column="1" Classes="badge">
+                <TextBlock FontWeight="SemiBold" Text="{Binding FastbootStatus}" />
+              </Border>
+            </Grid>
+            <StackPanel Spacing="4">
+              <TextBlock Classes="muted" Text="Version" />
+              <TextBlock Classes="mono" Text="{Binding FastbootVersion}" />
+              <TextBlock Classes="muted" Text="Discovery Source" />
+              <TextBlock Text="{Binding FastbootSource}" />
+              <TextBlock Classes="muted" Text="Executable Path" />
+              <SelectableTextBlock Classes="mono" Text="{Binding FastbootPath}" TextWrapping="Wrap" />
+            </StackPanel>
+            <TextBlock Classes="muted" TextWrapping="Wrap"
+                       Text="Fastboot binary detection is active in Phase 1. Bootloader transport enumeration and read-only variable inspection activate in Phase 1.5; partition flashing remains disabled." />
+          </StackPanel>
+        </Border>
+      </Grid>
+
+      <!-- Structured Diagnostics -->
+      <Border Classes="card">
+        <StackPanel Spacing="10">
+          <TextBlock Classes="h2" Text="Live Connection Diagnostics" />
+          <TextBlock Classes="muted" Text="{Binding HostOsSummary}" />
+
+          <ItemsControl ItemsSource="{Binding Diagnostics}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="models:DeviceDiagnostic">
+                <Border Classes="elevated-card" Margin="0,0,0,8">
+                  <StackPanel Spacing="4">
+                    <Grid ColumnDefinitions="*,Auto">
+                      <TextBlock Classes="h3" Text="{Binding Title}" />
+                      <TextBlock Grid.Column="1" Classes="mono muted" Text="{Binding Severity}" />
+                    </Grid>
+                    <TextBlock Classes="secondary" Text="{Binding Summary}" TextWrapping="Wrap" />
+                    <TextBlock Classes="muted" Text="{Binding Remediation}" TextWrapping="Wrap"
+                               IsVisible="{Binding Remediation, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                  </StackPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </Border>
+
+      <!-- OS Troubleshooting & Wireless ADB Foundation -->
+      <Grid ColumnDefinitions="*,*" ColumnSpacing="16">
+        <Border Grid.Column="0" Classes="card">
+          <StackPanel Spacing="8">
+            <TextBlock Classes="h2" Text="USB &amp; Driver Troubleshooting" />
+            <ItemsControl ItemsSource="{Binding TroubleshootingHints}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="x:String">
+                  <TextBlock Classes="secondary" Text="{Binding StringFormat='• {0}'}" TextWrapping="Wrap" Margin="0,0,0,6" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </Border>
+
+        <StackPanel Grid.Column="1" Spacing="16">
+          <Border Classes="card">
+            <StackPanel Spacing="8">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <TextBlock Classes="h2" Text="Wireless ADB" />
+                <Border Classes="badge-purple">
+                  <TextBlock FontSize="11" Text="Phase 1.5 / Phase 6" />
+                </Border>
+              </StackPanel>
+              <TextBlock Classes="secondary" TextWrapping="Wrap"
+                         Text="Devices already paired and connected via 'adb connect' (host:port) or Android 11+ Wireless Debugging (mDNS TLS) are automatically classified and managed in Phase 1. Interactive pairing-code and QR discovery UI arrives in Phase 1.5." />
+            </StackPanel>
+          </Border>
+
+          <Border Classes="card">
+            <StackPanel Spacing="8">
+              <TextBlock Classes="h2" Text="Platform Notes &amp; Limitations" />
+              <ItemsControl ItemsSource="{Binding PlatformLimitations}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="x:String">
+                    <TextBlock Classes="secondary" Text="{Binding StringFormat='• {0}'}" TextWrapping="Wrap" Margin="0,0,0,6" />
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </Grid>
+
+      <!-- Advanced Mode: Tool Search Locations -->
+      <Border Classes="card" IsVisible="{Binding IsAdvancedMode}">
+        <StackPanel Spacing="8">
+          <TextBlock Classes="h2" Text="Evaluated Tool Search Directories (Priority Order)" />
+          <Border Classes="elevated-card">
+            <ItemsControl ItemsSource="{Binding SearchedLocations}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="x:String">
+                  <SelectableTextBlock Classes="mono" Text="{Binding}" Margin="0,0,0,3" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </Border>
+        </StackPanel>
+      </Border>
+
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

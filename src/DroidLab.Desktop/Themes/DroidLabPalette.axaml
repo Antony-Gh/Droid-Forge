@@ -1,0 +1,70 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <ResourceDictionary.ThemeDictionaries>
+    <ResourceDictionary x:Key="Dark">
+      <!-- Authoritative DroidLab Dark Workstation Palette -->
+      <Color x:Key="MainBgColor">#0B1018</Color>
+      <Color x:Key="SidebarBgColor">#0D131D</Color>
+      <Color x:Key="CardBgColor">#111A27</Color>
+      <Color x:Key="ElevatedBgColor">#151F2D</Color>
+      <Color x:Key="BorderColor">#202D3C</Color>
+      <Color x:Key="PrimaryBlueColor">#3182F6</Color>
+      <Color x:Key="PrimaryBlueHoverColor">#4A93F8</Color>
+      <Color x:Key="SecondaryPurpleColor">#6955ED</Color>
+      <Color x:Key="SuccessColor">#55D49A</Color>
+      <Color x:Key="WarningColor">#F1BD60</Color>
+      <Color x:Key="ErrorColor">#E76A75</Color>
+      <Color x:Key="TextPrimaryColor">#E6EDF5</Color>
+      <Color x:Key="TextSecondaryColor">#91A2B7</Color>
+      <Color x:Key="TextMutedColor">#64768D</Color>
+
+      <SolidColorBrush x:Key="MainBgBrush" Color="{StaticResource MainBgColor}" />
+      <SolidColorBrush x:Key="SidebarBgBrush" Color="{StaticResource SidebarBgColor}" />
+      <SolidColorBrush x:Key="CardBgBrush" Color="{StaticResource CardBgColor}" />
+      <SolidColorBrush x:Key="ElevatedBgBrush" Color="{StaticResource ElevatedBgColor}" />
+      <SolidColorBrush x:Key="BorderSubtleBrush" Color="{StaticResource BorderColor}" />
+      <SolidColorBrush x:Key="PrimaryBlueBrush" Color="{StaticResource PrimaryBlueColor}" />
+      <SolidColorBrush x:Key="PrimaryBlueHoverBrush" Color="{StaticResource PrimaryBlueHoverColor}" />
+      <SolidColorBrush x:Key="PrimaryBlueTintBrush" Color="#223182F6" />
+      <SolidColorBrush x:Key="SecondaryPurpleBrush" Color="{StaticResource SecondaryPurpleColor}" />
+      <SolidColorBrush x:Key="SecondaryPurpleTintBrush" Color="#246955ED" />
+      <SolidColorBrush x:Key="SuccessBrush" Color="{StaticResource SuccessColor}" />
+      <SolidColorBrush x:Key="SuccessTintBrush" Color="#2255D49A" />
+      <SolidColorBrush x:Key="WarningBrush" Color="{StaticResource WarningColor}" />
+      <SolidColorBrush x:Key="WarningTintBrush" Color="#22F1BD60" />
+      <SolidColorBrush x:Key="ErrorBrush" Color="{StaticResource ErrorColor}" />
+      <SolidColorBrush x:Key="ErrorTintBrush" Color="#24E76A75" />
+      <SolidColorBrush x:Key="TextPrimaryBrush" Color="{StaticResource TextPrimaryColor}" />
+      <SolidColorBrush x:Key="TextSecondaryBrush" Color="{StaticResource TextSecondaryColor}" />
+      <SolidColorBrush x:Key="TextMutedBrush" Color="{StaticResource TextMutedColor}" />
+      <SolidColorBrush x:Key="ModalBackdropBrush" Color="#B8060A10" />
+    </ResourceDictionary>
+
+    <ResourceDictionary x:Key="Light">
+      <!-- Forward-compatible Light Theme tokens -->
+      <SolidColorBrush x:Key="MainBgBrush" Color="#F4F7FB" />
+      <SolidColorBrush x:Key="SidebarBgBrush" Color="#EAEFF6" />
+      <SolidColorBrush x:Key="CardBgBrush" Color="#FFFFFF" />
+      <SolidColorBrush x:Key="ElevatedBgBrush" Color="#F0F4FA" />
+      <SolidColorBrush x:Key="BorderSubtleBrush" Color="#D5DFEC" />
+      <SolidColorBrush x:Key="PrimaryBlueBrush" Color="#236EE0" />
+      <SolidColorBrush x:Key="PrimaryBlueHoverBrush" Color="#1A5CC4" />
+      <SolidColorBrush x:Key="PrimaryBlueTintBrush" Color="#1F236EE0" />
+      <SolidColorBrush x:Key="SecondaryPurpleBrush" Color="#5A45DF" />
+      <SolidColorBrush x:Key="SecondaryPurpleTintBrush" Color="#1F5A45DF" />
+      <SolidColorBrush x:Key="SuccessBrush" Color="#1F9D68" />
+      <SolidColorBrush x:Key="SuccessTintBrush" Color="#1F1F9D68" />
+      <SolidColorBrush x:Key="WarningBrush" Color="#C28114" />
+      <SolidColorBrush x:Key="WarningTintBrush" Color="#1FC28114" />
+      <SolidColorBrush x:Key="ErrorBrush" Color="#CC3B48" />
+      <SolidColorBrush x:Key="ErrorTintBrush" Color="#1FCC3B48" />
+      <SolidColorBrush x:Key="TextPrimaryBrush" Color="#121A26" />
+      <SolidColorBrush x:Key="TextSecondaryBrush" Color="#4D5E74" />
+      <SolidColorBrush x:Key="TextMutedBrush" Color="#75869C" />
+      <SolidColorBrush x:Key="ModalBackdropBrush" Color="#880B1018" />
+    </ResourceDictionary>
+  </ResourceDictionary.ThemeDictionaries>
+
+  <FontFamily x:Key="SansFontFamily">fonts:Inter#Inter, Segoe UI, Inter, sans-serif</FontFamily>
+  <FontFamily x:Key="MonoFontFamily">Cascadia Mono, JetBrains Mono, Consolas, Menlo, monospace</FontFamily>
+</ResourceDictionary>

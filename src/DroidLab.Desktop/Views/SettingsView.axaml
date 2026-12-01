@@ -1,0 +1,110 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:DroidLab.Desktop.ViewModels"
+             x:Class="DroidLab.Desktop.Views.SettingsView"
+             x:DataType="vm:SettingsViewModel">
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+    <StackPanel Spacing="16" MaxWidth="920" HorizontalAlignment="Left" Margin="0,0,4,16">
+
+      <Border Classes="banner-error" IsVisible="{Binding HasValidationError}">
+        <TextBlock Text="{Binding ValidationError}" TextWrapping="Wrap" />
+      </Border>
+
+      <!-- Platform Tool Paths -->
+      <Border Classes="card">
+        <StackPanel Spacing="12">
+          <TextBlock Classes="h2" Text="Android Platform Tools" />
+          <TextBlock Classes="secondary" TextWrapping="Wrap"
+                     Text="Leave blank to let DroidLab discover official ADB and Fastboot binaries automatically across bundled, Android SDK, and PATH directories. When an explicit path is set, only that path is used." />
+
+          <StackPanel Spacing="4">
+            <TextBlock Classes="h3" Text="ADB Executable Path Override" />
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+              <TextBox Watermark="Absolute path to adb / adb.exe (optional)" Text="{Binding AdbPathOverride}" />
+              <Button Grid.Column="1" Classes="secondary" Content="Clear" Command="{Binding ClearAdbOverrideCommand}" />
+            </Grid>
+          </StackPanel>
+
+          <StackPanel Spacing="4">
+            <TextBlock Classes="h3" Text="Fastboot Executable Path Override" />
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+              <TextBox Watermark="Absolute path to fastboot / fastboot.exe (optional)" Text="{Binding FastbootPathOverride}" />
+              <Button Grid.Column="1" Classes="secondary" Content="Clear" Command="{Binding ClearFastbootOverrideCommand}" />
+            </Grid>
+          </StackPanel>
+        </StackPanel>
+      </Border>
+
+      <!-- Scanning, Timeouts & Privacy -->
+      <Border Classes="card">
+        <StackPanel Spacing="14">
+          <TextBlock Classes="h2" Text="Connection, Privacy &amp; Interface Preferences" />
+
+          <CheckBox IsChecked="{Binding AutoRefreshEnabled}" Content="Enable periodic background ADB device scanning" />
+
+          <Grid ColumnDefinitions="260,160,*" ColumnSpacing="12">
+            <TextBlock VerticalAlignment="Center" Text="Auto-refresh interval (seconds)" />
+            <NumericUpDown Grid.Column="1" Minimum="2" Maximum="300" Increment="1" FormatString="0"
+                           Value="{Binding AutoRefreshIntervalSeconds}" />
+            <TextBlock Grid.Column="2" Classes="muted" VerticalAlignment="Center" Text="2–300 seconds" />
+          </Grid>
+
+          <Grid ColumnDefinitions="260,160,*" ColumnSpacing="12">
+            <TextBlock VerticalAlignment="Center" Text="ADB command timeout (seconds)" />
+            <NumericUpDown Grid.Column="1" Minimum="3" Maximum="300" Increment="1" FormatString="0"
+                           Value="{Binding CommandTimeoutSeconds}" />
+            <TextBlock Grid.Column="2" Classes="muted" VerticalAlignment="Center" Text="3–300 seconds" />
+          </Grid>
+
+          <CheckBox IsChecked="{Binding MaskSerialNumbers}"
+                    Content="Mask device serial numbers in UI cards and headers (recommended for screen sharing)" />
+
+          <CheckBox IsChecked="{Binding StartInAdvancedMode}"
+                    Content="Start DroidLab in Advanced Mode by default" />
+        </StackPanel>
+      </Border>
+
+      <!-- Data Retention -->
+      <Border Classes="card">
+        <StackPanel Spacing="12">
+          <TextBlock Classes="h2" Text="Local Retention Policy" />
+
+          <Grid ColumnDefinitions="260,160,*" ColumnSpacing="12">
+            <TextBlock VerticalAlignment="Center" Text="Log file retention (days)" />
+            <NumericUpDown Grid.Column="1" Minimum="1" Maximum="365" Increment="1" FormatString="0"
+                           Value="{Binding LogRetentionDays}" />
+            <TextBlock Grid.Column="2" Classes="muted" VerticalAlignment="Center" Text="1–365 days" />
+          </Grid>
+
+          <Grid ColumnDefinitions="260,160,*" ColumnSpacing="12">
+            <TextBlock VerticalAlignment="Center" Text="Operation history retention (days)" />
+            <NumericUpDown Grid.Column="1" Minimum="1" Maximum="3650" Increment="5" FormatString="0"
+                           Value="{Binding HistoryRetentionDays}" />
+            <TextBlock Grid.Column="2" Classes="muted" VerticalAlignment="Center" Text="1–3650 days" />
+          </Grid>
+
+          <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,6,0,0">
+            <Button Classes="primary" Content="Save &amp; Apply Settings" Command="{Binding SaveSettingsCommand}" />
+            <Button Classes="secondary" Content="Reset Form to Defaults" Command="{Binding ResetDefaultsCommand}" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+
+      <!-- Storage Locations -->
+      <Border Classes="card">
+        <StackPanel Spacing="6">
+          <TextBlock Classes="h2" Text="Local Data Locations" />
+          <TextBlock Classes="muted" Text="Application Data Directory" />
+          <SelectableTextBlock Classes="mono" Text="{Binding DataDirectoryPath}" />
+          <TextBlock Classes="muted" Text="SQLite Database" />
+          <SelectableTextBlock Classes="mono" Text="{Binding DatabaseFilePath}" />
+          <TextBlock Classes="muted" Text="Settings File" />
+          <SelectableTextBlock Classes="mono" Text="{Binding SettingsFilePath}" />
+          <TextBlock Classes="muted" Text="Diagnostic Logs" />
+          <SelectableTextBlock Classes="mono" Text="{Binding LogsDirectoryPath}" />
+        </StackPanel>
+      </Border>
+
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>
