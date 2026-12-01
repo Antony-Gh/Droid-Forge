@@ -386,6 +386,57 @@ public sealed class FileManagerWorkflowIntegrationTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task EndToEnd_MultiSelectBatchDownloadAndConfirmedBatchDelete_WorkThroughRealStack()
+    {
+        var remote = new ControlledRemoteDeviceFs();
+        remote.SeedDirectory("DEV_A", "/storage/emulated/0");
+        remote.SeedDirectory("DEV_A", "/storage/emulated/0/BatchFolder");
+        var dataA = Encoding.UTF8.GetBytes("batch-file-alpha");
+        var dataB = Encoding.UTF8.GetBytes("batch-file-beta-payload");
+        remote.SeedFile("DEV_A", "/storage/emulated/0/alpha.txt", dataA);
+        remote.SeedFile("DEV_A", "/storage/emulated/0/beta.txt", dataB);
+        remote.SeedFile("DEV_A", "/storage/emulated/0/BatchFolder/inner.txt", Encoding.UTF8.GetBytes("nested"));
+
+        await using var harness = await CreateRealStackHarnessAsync(remote);
+        harness.Registry.SetDevices(MakeOnlineAdbDevice("DEV_A", "Galaxy S20 FE"));
+        await harness.Vm.LoadStorageRootsAsync();
+        Assert.Equal(3, harness.Vm.Entries.Count);
+
+        // Select all 3 items (1 folder + 2 files) and execute batch download
+        harness.Vm.SelectAllCommand.Execute(null);
+        Assert.Equal(3, harness.Vm.SelectedCount);
+
+        var dlDir = Path.Combine(_tempDir, "batch_dl");
+        Directory.CreateDirectory(dlDir);
+        harness.Picker.NextDestinationFolder = dlDir;
+        await harness.Vm.DownloadSelectedCommand.ExecuteAsync(null);
+
+        Assert.Equal(2, harness.QueueService.Jobs.Count);
+        foreach (var job in harness.QueueService.Jobs)
+        {
+            var done = await harness.QueueService.WaitForJobAsync(job.Id);
+            Assert.NotNull(done);
+            Assert.Equal(TransferJobState.Completed, done.State);
+            Assert.Equal(TransferIntegrityStatus.HashCalculated, done.IntegrityStatus);
+        }
+
+        Assert.Equal(dataA, await File.ReadAllBytesAsync(Path.Combine(dlDir, "alpha.txt")));
+        Assert.Equal(dataB, await File.ReadAllBytesAsync(Path.Combine(dlDir, "beta.txt")));
+
+        // Now execute confirmation-gated batch delete across all 3 selected items (1 folder + 2 files)
+        var deleteTask = harness.Vm.DeleteSelectedCommand.ExecuteAsync(null);
+        var prompt = await WaitForConfirmationPromptAsync(harness.Confirmation);
+        Assert.Contains("3 selected items", prompt.Message, StringComparison.OrdinalIgnoreCase);
+        prompt.ConfirmCommand.Execute(null);
+        await deleteTask;
+
+        Assert.Empty(harness.Vm.Entries);
+        Assert.False(remote.Exists("DEV_A", "/storage/emulated/0/alpha.txt"));
+        Assert.False(remote.Exists("DEV_A", "/storage/emulated/0/beta.txt"));
+        Assert.False(remote.Exists("DEV_A", "/storage/emulated/0/BatchFolder"));
+    }
+
     private static async Task<ConfirmationPromptViewModel> WaitForConfirmationPromptAsync(ModalConfirmationService confirmation)
     {
         for (var i = 0; i < 100; i++)

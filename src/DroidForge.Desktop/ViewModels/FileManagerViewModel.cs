@@ -8,6 +8,7 @@ using DroidForge.Core.Entities;
 using DroidForge.Core.Enums;
 using DroidForge.Core.Models;
 using DroidForge.Core.ValueObjects;
+using DroidForge.Desktop.Converters;
 using DroidForge.Desktop.Navigation;
 using DroidForge.Desktop.Services;
 using DroidForge.Modules;
@@ -31,6 +32,7 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
     private readonly IUiDispatcher _dispatcher;
 
     private readonly ConcurrentDictionary<Guid, string> _trackedJobNames = new();
+    private readonly List<RemoteFileItemViewModel> _allDirectoryEntries = [];
 
     private CancellationTokenSource? _activeLoadCts;
     private CancellationTokenSource? _activeOperationCts;
@@ -41,6 +43,7 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
     private DeviceEngine? _lastObservedEngine;
     private bool _lastAdvancedMode;
     private bool _hasAttemptedLoadForDevice;
+    private bool _isSyncingSelection;
     private bool _disposed;
 
     // Captured target snapshot for inline Create Folder / Rename so changing device/folder cannot redirect them.
@@ -171,6 +174,15 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
     [ObservableProperty]
     private string _partialUploadNotice = string.Empty;
 
+    [ObservableProperty]
+    private string _searchQuery = string.Empty;
+
+    [ObservableProperty]
+    private FileSortColumn _sortColumn = FileSortColumn.Name;
+
+    [ObservableProperty]
+    private bool _sortAscending = true;
+
     public FileManagerViewModel(
         IFileManagerService fileManagerService,
         ITransferQueueService transferQueueService,
@@ -216,6 +228,8 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
 
     public ObservableCollection<RemoteFileItemViewModel> Entries { get; } = [];
 
+    public ObservableCollection<RemoteFileItemViewModel> SelectedEntries { get; } = [];
+
     public TransferQueueViewModel TransferQueue { get; }
 
     public IReadOnlyList<ConflictPolicyOption> ConflictPolicies { get; }
@@ -227,6 +241,20 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
     public bool HasStorageRoots => StorageRoots.Count > 0;
 
     public bool HasEntries => Entries.Count > 0;
+
+    public int TotalDirectoryEntryCount => _allDirectoryEntries.Count;
+
+    public bool HasSearchQuery => !string.IsNullOrWhiteSpace(SearchQuery);
+
+    public bool IsFilteredEmpty =>
+        IsDeviceBrowsable
+        && HasLoadedDirectory
+        && !IsBusy
+        && !HasError
+        && !IsAccessRestricted
+        && HasSearchQuery
+        && _allDirectoryEntries.Count > 0
+        && Entries.Count == 0;
 
     public bool HasRestrictionNotice => !string.IsNullOrWhiteSpace(RestrictionNotice);
 
@@ -246,33 +274,127 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
         && !IsBusy
         && !HasError
         && !IsAccessRestricted
-        && Entries.Count == 0;
+        && _allDirectoryEntries.Count == 0;
 
     public bool CanRefresh => IsDeviceBrowsable && !IsBusy;
 
     public bool CanNavigateUp => IsDeviceBrowsable && !IsBusy && CurrentPath is { IsRoot: false };
 
-    public bool HasSelectedEntry => SelectedEntry is not null;
+    public int SelectedCount => SelectedEntries.Count;
 
-    public bool SelectedIsRegularFile => SelectedEntry is { IsRegularFile: true };
+    public bool HasSelectedEntry => SelectedEntries.Count > 0;
 
-    public bool CanOpenSelected => IsDeviceBrowsable && !IsBusy && SelectedEntry is { CanOpenInBrowser: true };
+    public bool HasSelection => SelectedEntries.Count > 0;
+
+    public bool HasMultipleSelected => SelectedEntries.Count > 1;
+
+    public bool HasSingleSelected => SelectedEntries.Count == 1;
+
+    public int SelectedFileCount => SelectedEntries.Count(e => e.IsRegularFile);
+
+    public int SelectedFolderCount => SelectedEntries.Count(e => e.IsDirectory);
+
+    public bool SelectedIsRegularFile => SelectedFileCount > 0;
+
+    public bool HasDownloadableSelection => SelectedFileCount > 0;
+
+    public bool AllVisibleSelected => Entries.Count > 0 && Entries.All(e => e.IsSelected);
+
+    public bool CanSelectAll => IsDeviceBrowsable && !IsBusy && Entries.Count > 0;
+
+    public string SelectionSummaryText
+    {
+        get
+        {
+            if (SelectedEntries.Count == 0)
+            {
+                return string.Empty;
+            }
+
+            var files = 0;
+            var folders = 0;
+            var links = 0;
+            long totalFileBytes = 0;
+            foreach (var item in SelectedEntries)
+            {
+                if (item.IsRegularFile)
+                {
+                    files++;
+                    totalFileBytes += item.SizeBytes;
+                }
+                else if (item.IsDirectory)
+                {
+                    folders++;
+                }
+                else
+                {
+                    links++;
+                }
+            }
+
+            var parts = new List<string>(3);
+            if (files > 0)
+            {
+                parts.Add(files == 1 ? "1 file" : $"{files} files");
+            }
+
+            if (folders > 0)
+            {
+                parts.Add(folders == 1 ? "1 folder" : $"{folders} folders");
+            }
+
+            if (links > 0)
+            {
+                parts.Add(links == 1 ? "1 link" : $"{links} links");
+            }
+
+            var detail = string.Join(", ", parts);
+            if (files > 0)
+            {
+                detail = $"{detail} • {DisplayFormatters.FormatBytes(totalFileBytes)}";
+            }
+
+            return $"{SelectedEntries.Count} selected ({detail})";
+        }
+    }
+
+    public string NameSortGlyph => SortColumn == FileSortColumn.Name ? (SortAscending ? "▲" : "▼") : string.Empty;
+
+    public string TypeSortGlyph => SortColumn == FileSortColumn.Type ? (SortAscending ? "▲" : "▼") : string.Empty;
+
+    public string SizeSortGlyph => SortColumn == FileSortColumn.Size ? (SortAscending ? "▲" : "▼") : string.Empty;
+
+    public string ModifiedSortGlyph => SortColumn == FileSortColumn.Modified ? (SortAscending ? "▲" : "▼") : string.Empty;
+
+    public bool CanOpenSelected => IsDeviceBrowsable && !IsBusy && SelectedEntries.Count == 1 && SelectedEntry is { CanOpenInBrowser: true };
 
     public bool CanUpload => IsDeviceBrowsable && !IsBusy && !IsOperationRunning && CurrentPath is not null && CurrentCanUpload;
 
-    public bool CanDownload => IsDeviceBrowsable && !IsBusy && !IsOperationRunning && SelectedEntry is { IsRegularFile: true };
+    public bool CanDownload => IsDeviceBrowsable && !IsBusy && !IsOperationRunning && SelectedFileCount > 0;
 
     public bool CanCreateDirectory => IsDeviceBrowsable && !IsBusy && !IsOperationRunning && CurrentPath is not null && CurrentCanCreateDirectory;
 
-    public bool CanRename => IsDeviceBrowsable && !IsBusy && !IsOperationRunning && SelectedEntry is not null && CurrentCanRename;
+    public bool CanRename => IsDeviceBrowsable && !IsBusy && !IsOperationRunning && SelectedEntries.Count == 1 && SelectedEntry is not null && CurrentCanRename;
 
-    public bool CanDelete => IsDeviceBrowsable && !IsBusy && !IsOperationRunning && SelectedEntry is not null && CurrentCanDelete;
+    public bool CanDelete => IsDeviceBrowsable && !IsBusy && !IsOperationRunning && SelectedEntries.Count > 0 && CurrentCanDelete;
 
-    public string DeleteButtonLabel => SelectedEntry switch
+    public string DownloadButtonLabel => SelectedFileCount switch
     {
-        { IsDirectory: true } => "Delete Folder...",
-        { IsRegularFile: true } => "Delete File...",
-        { IsSymlink: true } => "Delete Link...",
+        > 1 => $"Download {SelectedFileCount} Files...",
+        1 when SelectedEntries.Count > 1 => "Download 1 File...",
+        _ => "Download...",
+    };
+
+    public string DeleteButtonLabel => SelectedEntries.Count switch
+    {
+        > 1 => $"Delete {SelectedEntries.Count} Items...",
+        1 => SelectedEntry switch
+        {
+            { IsDirectory: true } => "Delete Folder...",
+            { IsRegularFile: true } => "Delete File...",
+            { IsSymlink: true } => "Delete Link...",
+            _ => "Delete...",
+        },
         _ => "Delete...",
     };
 
@@ -290,8 +412,147 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
 
     partial void OnSelectedEntryChanged(RemoteFileItemViewModel? value)
     {
-        OnPropertyChanged(nameof(DeleteButtonLabel));
+        if (!_isSyncingSelection)
+        {
+            if (value is null)
+            {
+                if (SelectedEntries.Count <= 1)
+                {
+                    SetSelection([]);
+                }
+            }
+            else if (SelectedEntries.Count != 1 || !ReferenceEquals(SelectedEntries[0], value))
+            {
+                SetSelection([value]);
+            }
+        }
+
+        NotifySelectionStateChanged();
         NotifyComputedStateChanged();
+    }
+
+    partial void OnSearchQueryChanged(string value)
+    {
+        OnPropertyChanged(nameof(HasSearchQuery));
+        ApplyFilterAndSort(preserveSelection: true);
+    }
+
+    partial void OnSortColumnChanged(FileSortColumn value)
+    {
+        NotifySortGlyphsChanged();
+        ApplyFilterAndSort(preserveSelection: true);
+    }
+
+    partial void OnSortAscendingChanged(bool value)
+    {
+        NotifySortGlyphsChanged();
+        ApplyFilterAndSort(preserveSelection: true);
+    }
+
+    /// <summary>Synchronizes the full multi-selection set (used by ListBox multi-select, checkboxes, and batch commands).</summary>
+    public void SetSelection(IEnumerable<RemoteFileItemViewModel> items)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+
+        var distinct = new List<RemoteFileItemViewModel>();
+        var seen = new HashSet<RemoteFileItemViewModel>();
+        foreach (var item in items)
+        {
+            if (item is not null && Entries.Contains(item) && seen.Add(item))
+            {
+                distinct.Add(item);
+            }
+        }
+
+        _isSyncingSelection = true;
+        try
+        {
+            SelectedEntries.Clear();
+            foreach (var item in distinct)
+            {
+                SelectedEntries.Add(item);
+            }
+
+            foreach (var entry in _allDirectoryEntries)
+            {
+                entry.IsSelected = seen.Contains(entry);
+            }
+
+            SelectedEntry = distinct.Count > 0 ? distinct[0] : null;
+        }
+        finally
+        {
+            _isSyncingSelection = false;
+        }
+
+        NotifySelectionStateChanged();
+        NotifyComputedStateChanged();
+    }
+
+    /// <summary>Toggles selection for a single file/folder item without clearing other selected items.</summary>
+    public void ToggleEntrySelection(RemoteFileItemViewModel? item)
+    {
+        if (item is null || !Entries.Contains(item))
+        {
+            return;
+        }
+
+        var next = SelectedEntries.ToList();
+        if (!next.Remove(item))
+        {
+            next.Add(item);
+        }
+
+        SetSelection(next);
+    }
+
+    [RelayCommand(CanExecute = nameof(CanSelectAll))]
+    public void SelectAll()
+    {
+        if (!CanSelectAll)
+        {
+            return;
+        }
+
+        SetSelection(Entries);
+    }
+
+    [RelayCommand(CanExecute = nameof(HasSelection))]
+    public void ClearSelection() => SetSelection([]);
+
+    [RelayCommand(CanExecute = nameof(CanSelectAll))]
+    public void ToggleSelectAll()
+    {
+        if (AllVisibleSelected)
+        {
+            SetSelection([]);
+        }
+        else
+        {
+            SetSelection(Entries);
+        }
+    }
+
+    [RelayCommand]
+    public void ClearSearch() => SearchQuery = string.Empty;
+
+    [RelayCommand]
+    public void SortBy(string? columnName)
+    {
+        if (!Enum.TryParse<FileSortColumn>(columnName, ignoreCase: true, out var column))
+        {
+            return;
+        }
+
+        if (SortColumn == column)
+        {
+            SortAscending = !SortAscending;
+        }
+        else
+        {
+            SortColumn = column;
+            SortAscending = column != FileSortColumn.Modified && column != FileSortColumn.Size;
+        }
     }
 
     partial void OnIsCreatingFolderChanged(bool value) => OnPropertyChanged(nameof(IsInlineEditorOpen));
@@ -558,11 +819,16 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
         var opToken = BeginOperation();
         try
         {
-            var pickedFile = await _hostFilePicker.PickFileForUploadAsync(
-                $"Upload file to {capturedDirectory.Value}",
+            var pickedFiles = await _hostFilePicker.PickFilesForUploadAsync(
+                $"Upload file(s) to {capturedDirectory.Value}",
                 opToken).ConfigureAwait(true);
 
-            if (string.IsNullOrWhiteSpace(pickedFile))
+            var validFiles = pickedFiles
+                .Where(f => !string.IsNullOrWhiteSpace(f))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+
+            if (validFiles.Length == 0)
             {
                 SetOperationFeedback("Upload cancelled (no local file selected).", isWarning: false, isError: false, isSuccess: false);
                 return;
@@ -575,30 +841,66 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
                 return;
             }
 
-            var enqueueResult = await _transferQueueService.EnqueueUploadAsync(
-                capturedSerial,
-                pickedFile,
-                capturedDirectory.Value,
-                conflictPolicy: capturedPolicy,
-                cancellationToken: opToken).ConfigureAwait(true);
+            var queuedJobs = new List<TransferJob>(validFiles.Length);
+            var errors = new List<string>();
 
-            if (!enqueueResult.IsSuccess)
+            foreach (var hostFile in validFiles)
             {
-                SetOperationFeedback($"Upload could not be queued: {enqueueResult.Error.Message}", isWarning: false, isError: true, isSuccess: false);
+                opToken.ThrowIfCancellationRequested();
+                var enqueueResult = await _transferQueueService.EnqueueUploadAsync(
+                    capturedSerial,
+                    hostFile,
+                    capturedDirectory.Value,
+                    conflictPolicy: capturedPolicy,
+                    cancellationToken: opToken).ConfigureAwait(true);
+
+                if (!enqueueResult.IsSuccess)
+                {
+                    errors.Add(enqueueResult.Error.Message);
+                    continue;
+                }
+
+                var job = enqueueResult.Value;
+                queuedJobs.Add(job);
+                _trackedJobNames[job.Id] = Path.GetFileName(job.SourcePath);
+            }
+
+            if (queuedJobs.Count == 0)
+            {
+                var firstError = errors.FirstOrDefault() ?? "Upload could not be queued.";
+                SetOperationFeedback($"Upload could not be queued: {firstError}", isWarning: false, isError: true, isSuccess: false);
                 return;
             }
 
-            var job = enqueueResult.Value;
-            var fileName = Path.GetFileName(job.SourcePath);
-            _trackedJobNames[job.Id] = fileName;
             PartialUploadNotice = string.Empty;
 
             // Never claim completion at enqueue time — report queued state honestly until TransferQueueService confirms Completed!
-            SetOperationFeedback(
-                $"Upload queued: '{fileName}' → '{job.DestinationPath}' (Conflict policy: {capturedPolicy}).",
-                isWarning: false,
-                isError: false,
-                isSuccess: false);
+            if (queuedJobs.Count == 1 && errors.Count == 0)
+            {
+                var job = queuedJobs[0];
+                var fileName = Path.GetFileName(job.SourcePath);
+                SetOperationFeedback(
+                    $"Upload queued: '{fileName}' → '{job.DestinationPath}' (Conflict policy: {capturedPolicy}).",
+                    isWarning: false,
+                    isError: false,
+                    isSuccess: false);
+            }
+            else if (errors.Count == 0)
+            {
+                SetOperationFeedback(
+                    $"Queued {queuedJobs.Count} files for upload → '{capturedDirectory.Value.Value}' (Conflict policy: {capturedPolicy}).",
+                    isWarning: false,
+                    isError: false,
+                    isSuccess: false);
+            }
+            else
+            {
+                SetOperationFeedback(
+                    $"Queued {queuedJobs.Count} of {validFiles.Length} files for upload ({errors.Count} rejected: {errors[0]}).",
+                    isWarning: true,
+                    isError: false,
+                    isSuccess: false);
+            }
         }
         catch (OperationCanceledException)
         {
@@ -619,26 +921,44 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
     {
         var capturedSerial = _activeDeviceSerial;
         var capturedDirectory = CurrentPath;
-        var capturedEntry = SelectedEntry;
+        var capturedSelection = SelectedEntries.ToArray();
         var capturedPolicy = SelectedConflictPolicy;
 
-        if (!CanDownload || string.IsNullOrWhiteSpace(capturedSerial) || capturedDirectory is null || capturedEntry is null)
+        if (!CanDownload || string.IsNullOrWhiteSpace(capturedSerial) || capturedDirectory is null || capturedSelection.Length == 0)
         {
             return;
         }
 
-        if (!RemotePath.TryCreate(capturedEntry.FullPath, out var remoteSource))
+        var downloadableEntries = capturedSelection.Where(e => e.IsRegularFile).ToArray();
+        var skippedNonFiles = capturedSelection.Length - downloadableEntries.Length;
+        if (downloadableEntries.Length == 0)
         {
-            SetOperationFeedback($"Cannot download invalid remote path '{capturedEntry.FullPath}'.", isWarning: false, isError: true, isSuccess: false);
+            SetOperationFeedback("Select at least one regular file to download (folder downloads are not yet supported).", isWarning: true, isError: false, isSuccess: false);
             return;
+        }
+
+        var validatedSources = new List<(RemoteFileItemViewModel Item, RemotePath Path)>(downloadableEntries.Length);
+        foreach (var entry in downloadableEntries)
+        {
+            if (!RemotePath.TryCreate(entry.FullPath, out var remoteSource))
+            {
+                SetOperationFeedback($"Cannot download invalid remote path '{entry.FullPath}'.", isWarning: false, isError: true, isSuccess: false);
+                return;
+            }
+
+            validatedSources.Add((entry, remoteSource.Value));
         }
 
         CloseInlineEditor();
         var opToken = BeginOperation();
         try
         {
+            var pickerTitle = validatedSources.Count == 1
+                ? $"Download '{validatedSources[0].Item.Name}' to folder"
+                : $"Download {validatedSources.Count} selected files to folder";
+
             var destinationFolder = await _hostFilePicker.PickDestinationFolderAsync(
-                $"Download '{capturedEntry.Name}' to folder",
+                pickerTitle,
                 opToken).ConfigureAwait(true);
 
             if (string.IsNullOrWhiteSpace(destinationFolder))
@@ -654,27 +974,66 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
                 return;
             }
 
-            var enqueueResult = await _transferQueueService.EnqueueDownloadAsync(
-                capturedSerial,
-                remoteSource.Value,
-                destinationFolder,
-                conflictPolicy: capturedPolicy,
-                cancellationToken: opToken).ConfigureAwait(true);
+            var queuedJobs = new List<(string Name, TransferJob Job)>(validatedSources.Count);
+            var errors = new List<string>();
 
-            if (!enqueueResult.IsSuccess)
+            foreach (var (item, remoteSource) in validatedSources)
             {
-                SetOperationFeedback($"Download could not be queued: {enqueueResult.Error.Message}", isWarning: false, isError: true, isSuccess: false);
+                opToken.ThrowIfCancellationRequested();
+                var enqueueResult = await _transferQueueService.EnqueueDownloadAsync(
+                    capturedSerial,
+                    remoteSource,
+                    destinationFolder,
+                    conflictPolicy: capturedPolicy,
+                    cancellationToken: opToken).ConfigureAwait(true);
+
+                if (!enqueueResult.IsSuccess)
+                {
+                    errors.Add(enqueueResult.Error.Message);
+                    continue;
+                }
+
+                var job = enqueueResult.Value;
+                queuedJobs.Add((item.Name, job));
+                _trackedJobNames[job.Id] = item.Name;
+            }
+
+            if (queuedJobs.Count == 0)
+            {
+                var firstError = errors.FirstOrDefault() ?? "Download could not be queued.";
+                SetOperationFeedback($"Download could not be queued: {firstError}", isWarning: false, isError: true, isSuccess: false);
                 return;
             }
 
-            var job = enqueueResult.Value;
-            _trackedJobNames[job.Id] = capturedEntry.Name;
+            var skippedSuffix = skippedNonFiles > 0
+                ? $" ({skippedNonFiles} selected folder/link item(s) skipped — folder downloads are not yet supported)."
+                : ".";
 
-            SetOperationFeedback(
-                $"Download queued: '{capturedEntry.Name}' → '{job.DestinationPath}' (Conflict policy: {capturedPolicy}).",
-                isWarning: false,
-                isError: false,
-                isSuccess: false);
+            if (queuedJobs.Count == 1 && errors.Count == 0 && skippedNonFiles == 0)
+            {
+                var (name, job) = queuedJobs[0];
+                SetOperationFeedback(
+                    $"Download queued: '{name}' → '{job.DestinationPath}' (Conflict policy: {capturedPolicy}).",
+                    isWarning: false,
+                    isError: false,
+                    isSuccess: false);
+            }
+            else if (errors.Count == 0)
+            {
+                SetOperationFeedback(
+                    $"Queued {queuedJobs.Count} file(s) for download → '{destinationFolder}' (Conflict policy: {capturedPolicy}){skippedSuffix}",
+                    isWarning: skippedNonFiles > 0,
+                    isError: false,
+                    isSuccess: false);
+            }
+            else
+            {
+                SetOperationFeedback(
+                    $"Queued {queuedJobs.Count} of {validatedSources.Count} file(s) for download ({errors.Count} rejected: {errors[0]}){skippedSuffix}",
+                    isWarning: true,
+                    isError: false,
+                    isSuccess: false);
+            }
         }
         catch (OperationCanceledException)
         {
@@ -745,18 +1104,28 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
     {
         var capturedSerial = _activeDeviceSerial;
         var capturedDirectory = CurrentPath;
-        var capturedEntry = SelectedEntry;
+        var capturedEntries = SelectedEntries.ToArray();
 
-        if (!CanDelete || string.IsNullOrWhiteSpace(capturedSerial) || capturedDirectory is null || capturedEntry is null)
+        if (!CanDelete || string.IsNullOrWhiteSpace(capturedSerial) || capturedDirectory is null || capturedEntries.Length == 0)
         {
             return;
         }
 
-        if (!RemotePath.TryCreate(capturedEntry.FullPath, out var targetPath))
+        var targetPaths = new List<RemotePath>(capturedEntries.Length);
+        foreach (var entry in capturedEntries)
         {
-            SetOperationFeedback($"Cannot delete invalid remote path '{capturedEntry.FullPath}'.", isWarning: false, isError: true, isSuccess: false);
-            return;
+            if (!RemotePath.TryCreate(entry.FullPath, out var targetPath))
+            {
+                SetOperationFeedback($"Cannot delete invalid remote path '{entry.FullPath}'.", isWarning: false, isError: true, isSuccess: false);
+                return;
+            }
+
+            targetPaths.Add(targetPath.Value);
         }
+
+        var targetDescription = capturedEntries.Length == 1
+            ? $"'{capturedEntries[0].Name}'"
+            : $"{capturedEntries.Length} selected items";
 
         CloseInlineEditor();
         var opToken = BeginOperation();
@@ -768,21 +1137,21 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
                 return;
             }
 
-            // Routed through FileManagerService -> OperationEngine + ModalConfirmationService (explicit confirmation required!).
-            var (_, outcome) = await _fileManagerService.DeleteAsync(capturedSerial, [targetPath.Value], opToken)
+            // Routed through FileManagerService -> OperationEngine + ModalConfirmationService (single confirmation covering all selected targets!).
+            var (_, outcome) = await _fileManagerService.DeleteAsync(capturedSerial, targetPaths, opToken)
                 .ConfigureAwait(true);
 
             if (!outcome.IsSuccess)
             {
                 if (outcome.Error.Code == ErrorCode.ConfirmationDeclined)
                 {
-                    SetOperationFeedback($"Deletion cancelled — '{capturedEntry.Name}' was preserved.", isWarning: false, isError: false, isSuccess: false);
+                    SetOperationFeedback($"Deletion cancelled — {targetDescription} {(capturedEntries.Length == 1 ? "was" : "were")} preserved.", isWarning: false, isError: false, isSuccess: false);
                     return;
                 }
 
                 if (outcome.Error.Code == ErrorCode.Cancelled)
                 {
-                    SetOperationFeedback($"Deletion of '{capturedEntry.Name}' was cancelled.", isWarning: true, isError: false, isSuccess: false);
+                    SetOperationFeedback($"Deletion of {targetDescription} was cancelled.", isWarning: true, isError: false, isSuccess: false);
                     return;
                 }
 
@@ -790,7 +1159,10 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
                 return;
             }
 
-            SetOperationFeedback($"Deleted '{capturedEntry.Name}' from device.", isWarning: false, isError: false, isSuccess: true);
+            var successMessage = capturedEntries.Length == 1
+                ? $"Deleted '{capturedEntries[0].Name}' from device."
+                : $"Deleted {outcome.Value} item(s) from device.";
+            SetOperationFeedback(successMessage, isWarning: false, isError: false, isSuccess: true);
             await RefreshIfStillViewingAsync(capturedSerial, capturedDirectory.Value).ConfigureAwait(true);
         }
         catch (OperationCanceledException)
@@ -1187,23 +1559,32 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
                 }
 
                 var listing = result.Value;
+                var navigatedToDifferentDir = CurrentPath != listing.Path;
                 CurrentPath = listing.Path;
                 HasLoadedDirectory = true;
-                SelectedEntry = null;
 
                 ApplyCapability(listing.Capability);
                 RebuildBreadcrumbs(listing.Path);
                 UpdateSelectedRootForPath(listing.Path);
 
-                Entries.Clear();
+                _allDirectoryEntries.Clear();
                 foreach (var entry in listing.Entries)
                 {
-                    Entries.Add(new RemoteFileItemViewModel(entry, OpenEntryAsync));
+                    _allDirectoryEntries.Add(new RemoteFileItemViewModel(entry, OpenEntryAsync));
+                }
+
+                if (navigatedToDifferentDir && !string.IsNullOrEmpty(SearchQuery))
+                {
+                    SearchQuery = string.Empty;
+                }
+                else
+                {
+                    ApplyFilterAndSort(preserveSelection: false);
                 }
 
                 StatusSummary = listing.Capability.AccessState == PathAccessState.Restricted
                     ? $"Access restricted for {listing.Path.Value}"
-                    : $"{Entries.Count} item(s) • {(listing.UsedProtocolV2 ? "ADB Sync v2" : "ADB Sync v1")}";
+                    : $"{_allDirectoryEntries.Count} item(s) • {(listing.UsedProtocolV2 ? "ADB Sync v2" : "ADB Sync v1")}";
 
                 NotifyComputedStateChanged();
             }).ConfigureAwait(false);
@@ -1512,13 +1893,86 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
         ResetDirectoryCapabilities();
         CurrentAccessState = PathAccessState.Unverified;
         CurrentPath = null;
+        SearchQuery = string.Empty;
+        _allDirectoryEntries.Clear();
+        SelectedEntries.Clear();
         SelectedEntry = null;
         SelectedRoot = null;
         StorageRoots.Clear();
         Breadcrumbs.Clear();
         Entries.Clear();
         StatusSummary = HasSelectedDevice ? DeviceUnavailableMessage : "No device selected";
+        NotifySelectionStateChanged();
         NotifyComputedStateChanged();
+    }
+
+    private void ApplyFilterAndSort(bool preserveSelection)
+    {
+        var previousSelectedPaths = preserveSelection
+            ? SelectedEntries.Select(e => e.FullPath).ToHashSet(StringComparer.Ordinal)
+            : null;
+
+        var query = SearchQuery.Trim();
+        IEnumerable<RemoteFileItemViewModel> filtered = string.IsNullOrEmpty(query)
+            ? _allDirectoryEntries
+            : _allDirectoryEntries.Where(e => e.Name.Contains(query, StringComparison.OrdinalIgnoreCase));
+
+        IOrderedEnumerable<RemoteFileItemViewModel> ordered = SortColumn switch
+        {
+            FileSortColumn.Type => SortAscending
+                ? filtered.OrderBy(e => e.TypeLabel, StringComparer.OrdinalIgnoreCase).ThenBy(e => e.Name, StringComparer.OrdinalIgnoreCase)
+                : filtered.OrderByDescending(e => e.TypeLabel, StringComparer.OrdinalIgnoreCase).ThenBy(e => e.Name, StringComparer.OrdinalIgnoreCase),
+            FileSortColumn.Size => SortAscending
+                ? filtered.OrderByDescending(e => e.IsDirectory).ThenBy(e => e.SizeBytes).ThenBy(e => e.Name, StringComparer.OrdinalIgnoreCase)
+                : filtered.OrderByDescending(e => e.IsDirectory).ThenByDescending(e => e.SizeBytes).ThenBy(e => e.Name, StringComparer.OrdinalIgnoreCase),
+            FileSortColumn.Modified => SortAscending
+                ? filtered.OrderByDescending(e => e.IsDirectory).ThenBy(e => e.ModifiedAt ?? DateTimeOffset.MinValue).ThenBy(e => e.Name, StringComparer.OrdinalIgnoreCase)
+                : filtered.OrderByDescending(e => e.IsDirectory).ThenByDescending(e => e.ModifiedAt ?? DateTimeOffset.MinValue).ThenBy(e => e.Name, StringComparer.OrdinalIgnoreCase),
+            _ => SortAscending
+                ? filtered.OrderByDescending(e => e.IsDirectory).ThenBy(e => e.Name, StringComparer.OrdinalIgnoreCase)
+                : filtered.OrderByDescending(e => e.IsDirectory).ThenByDescending(e => e.Name, StringComparer.OrdinalIgnoreCase),
+        };
+
+        var visible = ordered.ToArray();
+        Entries.Clear();
+        foreach (var item in visible)
+        {
+            Entries.Add(item);
+        }
+
+        if (previousSelectedPaths is { Count: > 0 })
+        {
+            SetSelection(visible.Where(i => previousSelectedPaths.Contains(i.FullPath)));
+        }
+        else
+        {
+            SetSelection([]);
+        }
+    }
+
+    private void NotifySelectionStateChanged()
+    {
+        OnPropertyChanged(nameof(SelectedCount));
+        OnPropertyChanged(nameof(HasSelectedEntry));
+        OnPropertyChanged(nameof(HasSelection));
+        OnPropertyChanged(nameof(HasMultipleSelected));
+        OnPropertyChanged(nameof(HasSingleSelected));
+        OnPropertyChanged(nameof(SelectedFileCount));
+        OnPropertyChanged(nameof(SelectedFolderCount));
+        OnPropertyChanged(nameof(SelectedIsRegularFile));
+        OnPropertyChanged(nameof(HasDownloadableSelection));
+        OnPropertyChanged(nameof(AllVisibleSelected));
+        OnPropertyChanged(nameof(SelectionSummaryText));
+        OnPropertyChanged(nameof(DownloadButtonLabel));
+        OnPropertyChanged(nameof(DeleteButtonLabel));
+    }
+
+    private void NotifySortGlyphsChanged()
+    {
+        OnPropertyChanged(nameof(NameSortGlyph));
+        OnPropertyChanged(nameof(TypeSortGlyph));
+        OnPropertyChanged(nameof(SizeSortGlyph));
+        OnPropertyChanged(nameof(ModifiedSortGlyph));
     }
 
     private (long Generation, CancellationToken Token) BeginNewLoad()
@@ -1590,11 +2044,25 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(IsBusy));
         OnPropertyChanged(nameof(HasStorageRoots));
         OnPropertyChanged(nameof(HasEntries));
+        OnPropertyChanged(nameof(TotalDirectoryEntryCount));
         OnPropertyChanged(nameof(IsEmptyDirectory));
+        OnPropertyChanged(nameof(IsFilteredEmpty));
         OnPropertyChanged(nameof(CanRefresh));
         OnPropertyChanged(nameof(CanNavigateUp));
+        OnPropertyChanged(nameof(CanSelectAll));
+        OnPropertyChanged(nameof(AllVisibleSelected));
         OnPropertyChanged(nameof(HasSelectedEntry));
+        OnPropertyChanged(nameof(HasSelection));
+        OnPropertyChanged(nameof(HasMultipleSelected));
+        OnPropertyChanged(nameof(HasSingleSelected));
+        OnPropertyChanged(nameof(SelectedCount));
+        OnPropertyChanged(nameof(SelectedFileCount));
+        OnPropertyChanged(nameof(SelectedFolderCount));
         OnPropertyChanged(nameof(SelectedIsRegularFile));
+        OnPropertyChanged(nameof(HasDownloadableSelection));
+        OnPropertyChanged(nameof(SelectionSummaryText));
+        OnPropertyChanged(nameof(DownloadButtonLabel));
+        OnPropertyChanged(nameof(DeleteButtonLabel));
         OnPropertyChanged(nameof(CanOpenSelected));
         OnPropertyChanged(nameof(CanUpload));
         OnPropertyChanged(nameof(CanDownload));
@@ -1603,6 +2071,9 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(CanDelete));
         RefreshCommand.NotifyCanExecuteChanged();
         NavigateUpCommand.NotifyCanExecuteChanged();
+        SelectAllCommand.NotifyCanExecuteChanged();
+        ClearSelectionCommand.NotifyCanExecuteChanged();
+        ToggleSelectAllCommand.NotifyCanExecuteChanged();
         OpenSelectedCommand.NotifyCanExecuteChanged();
         UploadFileCommand.NotifyCanExecuteChanged();
         DownloadSelectedCommand.NotifyCanExecuteChanged();

@@ -12,6 +12,13 @@ public interface IHostFilePicker
     /// <summary>Prompts the user to select a single local host file to upload. Returns <c>null</c> if cancelled.</summary>
     Task<string?> PickFileForUploadAsync(string title, CancellationToken cancellationToken = default);
 
+    /// <summary>Prompts the user to select one or more local host files to upload. Returns empty list if cancelled.</summary>
+    async Task<IReadOnlyList<string>> PickFilesForUploadAsync(string title, CancellationToken cancellationToken = default)
+    {
+        var single = await PickFileForUploadAsync(title, cancellationToken).ConfigureAwait(false);
+        return string.IsNullOrWhiteSpace(single) ? [] : [single];
+    }
+
     /// <summary>Prompts the user to select a local host destination directory for downloads. Returns <c>null</c> if cancelled.</summary>
     Task<string?> PickDestinationFolderAsync(string title, CancellationToken cancellationToken = default);
 }
@@ -20,26 +27,48 @@ public sealed class AvaloniaHostFilePicker : IHostFilePicker
 {
     public async Task<string?> PickFileForUploadAsync(string title, CancellationToken cancellationToken = default)
     {
+        var files = await PickFilesCoreAsync(title, allowMultiple: false, cancellationToken).ConfigureAwait(true);
+        return files.Count > 0 ? files[0] : null;
+    }
+
+    public Task<IReadOnlyList<string>> PickFilesForUploadAsync(string title, CancellationToken cancellationToken = default) =>
+        PickFilesCoreAsync(title, allowMultiple: true, cancellationToken);
+
+    private static async Task<IReadOnlyList<string>> PickFilesCoreAsync(
+        string title,
+        bool allowMultiple,
+        CancellationToken cancellationToken)
+    {
         cancellationToken.ThrowIfCancellationRequested();
         var provider = ResolveStorageProvider();
         if (provider is null || !provider.CanOpen)
         {
-            return null;
+            return [];
         }
 
         var files = await provider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
             Title = title,
-            AllowMultiple = false,
+            AllowMultiple = allowMultiple,
         }).ConfigureAwait(true);
 
         cancellationToken.ThrowIfCancellationRequested();
         if (files is null || files.Count == 0)
         {
-            return null;
+            return [];
         }
 
-        return files[0].TryGetLocalPath();
+        var resolved = new List<string>(files.Count);
+        foreach (var file in files)
+        {
+            var localPath = file.TryGetLocalPath();
+            if (!string.IsNullOrWhiteSpace(localPath))
+            {
+                resolved.Add(localPath);
+            }
+        }
+
+        return resolved;
     }
 
     public async Task<string?> PickDestinationFolderAsync(string title, CancellationToken cancellationToken = default)

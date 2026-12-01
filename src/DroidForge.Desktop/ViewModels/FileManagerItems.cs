@@ -150,6 +150,8 @@ public sealed partial class RemoteFileItemViewModel : ViewModelBase
         ModifiedDisplay = entry.ModifiedAt is not null
             ? DisplayFormatters.FormatTimestamp(entry.ModifiedAt)
             : "Unavailable";
+
+        ExtensionTag = ComputeExtensionTag(entry);
     }
 
     public AdbSyncEntry Entry { get; }
@@ -166,11 +168,19 @@ public sealed partial class RemoteFileItemViewModel : ViewModelBase
 
     public bool IsSymlink => Entry.IsSymlink;
 
+    public bool IsSpecialEntry => !Entry.IsDirectory && !Entry.IsRegularFile && !Entry.IsSymlink;
+
     public bool CanOpenInBrowser => Entry.IsDirectory || Entry.IsSymlink;
+
+    public long SizeBytes => Entry.IsRegularFile ? Entry.Size : 0;
+
+    public DateTimeOffset? ModifiedAt => Entry.ModifiedAt;
 
     public string TypeGlyph { get; }
 
     public string TypeLabel { get; }
+
+    public string ExtensionTag { get; }
 
     public string SizeDisplay { get; }
 
@@ -178,8 +188,46 @@ public sealed partial class RemoteFileItemViewModel : ViewModelBase
 
     public bool IsProtocolV2 => Entry.IsProtocolV2;
 
+    [ObservableProperty]
+    private bool _isSelected;
+
     [RelayCommand]
     private Task OpenAsync() => _openAction(this);
+
+    private static string ComputeExtensionTag(AdbSyncEntry entry)
+    {
+        if (entry.IsDirectory)
+        {
+            return "DIR";
+        }
+
+        if (entry.IsSymlink)
+        {
+            return "LNK";
+        }
+
+        if (!entry.IsRegularFile)
+        {
+            return "DEV";
+        }
+
+        var ext = System.IO.Path.GetExtension(entry.Name).TrimStart('.');
+        if (string.IsNullOrWhiteSpace(ext))
+        {
+            return "FILE";
+        }
+
+        return ext.Length > 4 ? ext[..4].ToUpperInvariant() : ext.ToUpperInvariant();
+    }
+}
+
+/// <summary>Sortable columns in the File Manager directory listing.</summary>
+public enum FileSortColumn
+{
+    Name = 0,
+    Type,
+    Size,
+    Modified,
 }
 
 /// <summary>Display option for explicit transfer conflict resolution policies.</summary>

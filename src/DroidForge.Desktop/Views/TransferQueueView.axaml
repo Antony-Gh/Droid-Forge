@@ -6,10 +6,31 @@
   <Border Classes="card" Padding="12">
     <Grid RowDefinitions="Auto,Auto,*" RowSpacing="8">
 
-      <!-- Queue Header Bar -->
+      <!-- Collapsible Queue Header Bar with Live Status Pills -->
       <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="12">
-        <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <Button Classes="secondary"
+                  Padding="7,3"
+                  FontSize="11"
+                  Content="{Binding ExpandToggleGlyph}"
+                  Command="{Binding ToggleExpandedCommand}"
+                  AutomationProperties.Name="Toggle transfer queue panel"
+                  ToolTip.Tip="{Binding ExpandToggleLabel}" />
           <TextBlock Classes="section-header" Text="TRANSFER QUEUE" VerticalAlignment="Center" />
+
+          <Border Classes="badge-purple" Padding="7,1" IsVisible="{Binding HasRunningJobs}">
+            <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+              <Ellipse Classes="fm-pulse-dot" Fill="{DynamicResource SecondaryPurpleBrush}" VerticalAlignment="Center" />
+              <TextBlock FontSize="10.5" FontWeight="SemiBold" Text="{Binding RunningCount, StringFormat='{}{0} running'}" />
+            </StackPanel>
+          </Border>
+          <Border Classes="badge-warning" Padding="7,1" IsVisible="{Binding HasAttentionJobs}">
+            <TextBlock FontSize="10.5" FontWeight="SemiBold" Text="{Binding AttentionCount, StringFormat='{}{0} attention'}" />
+          </Border>
+          <Border Classes="badge-success" Padding="7,1" IsVisible="{Binding HasCompletedJobs}">
+            <TextBlock FontSize="10.5" FontWeight="SemiBold" Text="{Binding CompletedCount, StringFormat='{}{0} done'}" />
+          </Border>
+
           <TextBlock Classes="muted" Text="{Binding QueueSummaryText}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
         </StackPanel>
 
@@ -39,20 +60,20 @@
       </Grid>
 
       <!-- Queue Error Banner -->
-      <Border Grid.Row="1" Classes="banner-error" Padding="10,8" IsVisible="{Binding HasQueueError}">
+      <Border Grid.Row="1" Classes="banner-error fm-slide-in" Padding="10,8" IsVisible="{Binding HasQueueError}">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
           <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="{Binding QueueErrorMessage}" />
           <Button Grid.Column="1" Classes="secondary" Padding="8,3" Content="Dismiss" Command="{Binding DismissQueueErrorCommand}" />
         </Grid>
       </Border>
 
-      <!-- Queue Jobs Body -->
-      <Panel Grid.Row="2">
+      <!-- Queue Jobs Body (Collapsible with smooth slide-in cards) -->
+      <Panel Grid.Row="2" IsVisible="{Binding IsExpanded}">
         <TextBlock Classes="secondary"
                    IsVisible="{Binding !HasJobs}"
                    VerticalAlignment="Center"
                    HorizontalAlignment="Center"
-                   Margin="12"
+                   Margin="10"
                    Text="No transfer jobs in queue. Upload or download files to track persistent per-device transfers here." />
 
         <ScrollViewer IsVisible="{Binding HasJobs}"
@@ -61,7 +82,7 @@
           <ItemsControl ItemsSource="{Binding VisibleJobs}">
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:TransferJobItemViewModel">
-                <Border Classes="elevated-card" Padding="10,8" Margin="0,0,0,6">
+                <Border Classes="elevated-card fm-slide-in" Padding="10,8" Margin="0,0,0,6">
                   <Grid RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="4">
 
                     <!-- Row 0: Direction, Filename, Short ID, Device, State Badge & Actions -->
@@ -93,7 +114,10 @@
                           <TextBlock FontSize="11" Classes="muted" Text="{Binding StateLabel}" />
                         </Border>
                         <Border Classes="badge-purple" Padding="7,2" IsVisible="{Binding IsRunning}">
-                          <TextBlock FontSize="11" FontWeight="SemiBold" Text="{Binding StateLabel}" />
+                          <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                            <Ellipse Classes="fm-pulse-dot" Fill="{DynamicResource SecondaryPurpleBrush}" VerticalAlignment="Center" />
+                            <TextBlock FontSize="11" FontWeight="SemiBold" Text="{Binding StateLabel}" />
+                          </StackPanel>
                         </Border>
                         <Border Classes="badge-success" Padding="7,2" IsVisible="{Binding IsCompleted}">
                           <TextBlock FontSize="11" FontWeight="SemiBold" Text="{Binding StateLabel}" />
@@ -141,17 +165,18 @@
                                  ToolTip.Tip="{Binding DestinationPath}" />
                     </Grid>
 
-                    <!-- Row 2: Progress, Bytes, Observed Speed, Integrity Status & Timestamps -->
+                    <!-- Row 2: Smooth Progress, Bytes, Observed Speed, Integrity Status & Timestamps -->
                     <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="10">
                       <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                        <ProgressBar Width="110"
+                        <ProgressBar Classes="fm-smooth"
+                                     Width="120"
                                      Height="5"
                                      Minimum="0"
                                      Maximum="100"
                                      Value="{Binding DisplayProgressValue}"
                                      IsVisible="{Binding HasDeterminateProgress}"
                                      VerticalAlignment="Center" />
-                        <ProgressBar Width="110"
+                        <ProgressBar Width="120"
                                      Height="5"
                                      IsIndeterminate="True"
                                      IsVisible="{Binding ShowIndeterminateProgress}"

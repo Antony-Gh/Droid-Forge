@@ -324,6 +324,174 @@ public sealed class FileManagerOperationsTests
         Assert.False(vm.CanDelete);
     }
 
+    [Fact]
+    public async Task MultiSelect_ToggleSelectAllClearAndCapabilityGating_BehavesCorrectly()
+    {
+        var (vm, fmService, _, _, _) = await CreateLoadedHarnessAsync();
+        using var _ = vm;
+
+        fmService.ExtraEntries.Add(new AdbSyncEntry { Name = "photo.jpg", FullPath = "/storage/emulated/0/photo.jpg", Mode = AdbSyncEntry.RegularFileMode | 0x1A4u, Size = 2048, ModifiedAt = DateTimeOffset.UtcNow, IsProtocolV2 = true });
+        await vm.RefreshCommand.ExecuteAsync(null);
+        Assert.Equal(3, vm.Entries.Count);
+
+        var folder = vm.Entries.Single(e => e.Name == "Download");
+        var file1 = vm.Entries.Single(e => e.Name == "readme.txt");
+        var file2 = vm.Entries.Single(e => e.Name == "photo.jpg");
+
+        // Toggle multiple items individually via checkbox-style selection
+        vm.ToggleEntrySelection(folder);
+        Assert.Equal(1, vm.SelectedCount);
+        Assert.True(folder.IsSelected);
+        Assert.True(vm.CanRename);
+        Assert.True(vm.CanOpenSelected);
+        Assert.False(vm.CanDownload);
+        Assert.Equal("Delete Folder...", vm.DeleteButtonLabel);
+
+        vm.ToggleEntrySelection(file1);
+        Assert.Equal(2, vm.SelectedCount);
+        Assert.True(vm.HasMultipleSelected);
+        Assert.True(folder.IsSelected && file1.IsSelected);
+        Assert.False(vm.CanRename);          // Rename disabled for multi-select
+        Assert.False(vm.CanOpenSelected);    // Open disabled for multi-select
+        Assert.True(vm.CanDownload);         // 1 file selected -> downloadable!
+        Assert.True(vm.CanDelete);
+        Assert.Equal("Download 1 File...", vm.DownloadButtonLabel);
+        Assert.Equal("Delete 2 Items...", vm.DeleteButtonLabel);
+        Assert.Contains("2 selected", vm.SelectionSummaryText, StringComparison.Ordinal);
+
+        // Select All selects every visible entry
+        vm.SelectAllCommand.Execute(null);
+        Assert.Equal(3, vm.SelectedCount);
+        Assert.True(vm.AllVisibleSelected);
+        Assert.True(file2.IsSelected);
+        Assert.Equal("Download 2 Files...", vm.DownloadButtonLabel);
+        Assert.Equal("Delete 3 Items...", vm.DeleteButtonLabel);
+
+        // Clear Selection empties selection cleanly
+        vm.ClearSelectionCommand.Execute(null);
+        Assert.Equal(0, vm.SelectedCount);
+        Assert.False(vm.HasSelection);
+        Assert.Null(vm.SelectedEntry);
+        Assert.All(vm.Entries, e => Assert.False(e.IsSelected));
+    }
+
+    [Fact]
+    public async Task MultiSelect_BatchDelete_SendsAllSelectedFilesAndFoldersInSingleConfirmedOperation()
+    {
+        var (vm, fmService, _, _, _) = await CreateLoadedHarnessAsync();
+        using var _ = vm;
+
+        fmService.ExtraEntries.Add(new AdbSyncEntry { Name = "Archive", FullPath = "/storage/emulated/0/Archive", Mode = AdbSyncEntry.DirectoryMode | 0x1EDu, Size = 4096, IsProtocolV2 = true });
+        await vm.RefreshCommand.ExecuteAsync(null);
+
+        vm.SelectAllCommand.Execute(null);
+        Assert.Equal(3, vm.SelectedCount);
+
+        // 1. Declined confirmation preserves all 3 selected items with plural feedback
+        fmService.NextDeleteFailure = new ErrorInfo(ErrorCode.ConfirmationDeclined, "User declined.");
+        await vm.DeleteSelectedCommand.ExecuteAsync(null);
+        Assert.Empty(fmService.DeletedBatches);
+        Assert.Contains("3 selected items", vm.OperationFeedback, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("preserved", vm.OperationFeedback, StringComparison.OrdinalIgnoreCase);
+
+        // 2. Confirmed batch delete sends all 3 paths (2 folders + 1 file) in ONE DeleteAsync call
+        fmService.NextDeleteFailure = null;
+        await vm.DeleteSelectedCommand.ExecuteAsync(null);
+        var batch = Assert.Single(fmService.DeletedBatches);
+        Assert.Equal("DEV_A", batch.Serial);
+        Assert.Equal(3, batch.Paths.Count);
+        Assert.Contains(batch.Paths, p => p.Value == "/storage/emulated/0/Download");
+        Assert.Contains(batch.Paths, p => p.Value == "/storage/emulated/0/Archive");
+        Assert.Contains(batch.Paths, p => p.Value == "/storage/emulated/0/readme.txt");
+        Assert.True(vm.IsOperationFeedbackSuccess);
+        Assert.Contains("Deleted 3 item(s)", vm.OperationFeedback, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task MultiSelect_BatchDownload_QueuesAllSelectedFilesAndHonestlyReportsSkippedFolders()
+    {
+        var (vm, fmService, queue, _, picker) = await CreateLoadedHarnessAsync();
+        using var _ = vm;
+
+        fmService.ExtraEntries.Add(new AdbSyncEntry { Name = "notes.md", FullPath = "/storage/emulated/0/notes.md", Mode = AdbSyncEntry.RegularFileMode | 0x1A4u, Size = 512, IsProtocolV2 = true });
+        await vm.RefreshCommand.ExecuteAsync(null);
+
+        // Select all 3 items (1 folder + 2 regular files)
+        vm.SelectAllCommand.Execute(null);
+        vm.SelectedConflictPolicyOption = vm.ConflictPolicies.Single(p => p.Policy == TransferConflictPolicy.Rename);
+        picker.NextDestinationFolder = @"E:\batch_downloads";
+
+        await vm.DownloadSelectedCommand.ExecuteAsync(null);
+
+        Assert.Equal(2, queue.EnqueuedDownloads.Count);
+        Assert.Contains(queue.EnqueuedDownloads, d => d.RemoteSource.Value == "/storage/emulated/0/readme.txt" && d.Policy == TransferConflictPolicy.Rename);
+        Assert.Contains(queue.EnqueuedDownloads, d => d.RemoteSource.Value == "/storage/emulated/0/notes.md" && d.Policy == TransferConflictPolicy.Rename);
+        Assert.True(vm.IsOperationFeedbackWarning);
+        Assert.Contains("Queued 2 file(s)", vm.OperationFeedback, StringComparison.Ordinal);
+        Assert.Contains("skipped", vm.OperationFeedback, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task MultiFileUpload_QueuesAllPickedLocalFilesThroughPersistentQueue()
+    {
+        var (vm, _, queue, _, picker) = await CreateLoadedHarnessAsync();
+        using var _ = vm;
+
+        picker.NextUploadFiles = [@"E:\host\a.bin", @"E:\host\b.bin", @"E:\host\c.bin"];
+        vm.SelectedConflictPolicyOption = vm.ConflictPolicies.Single(p => p.Policy == TransferConflictPolicy.Rename);
+
+        await vm.UploadFileCommand.ExecuteAsync(null);
+
+        Assert.Equal(3, queue.EnqueuedUploads.Count);
+        Assert.All(queue.EnqueuedUploads, u => Assert.Equal(TransferConflictPolicy.Rename, u.Policy));
+        Assert.False(vm.IsOperationFeedbackSuccess); // Queued only, never falsely completed
+        Assert.Contains("Queued 3 files", vm.OperationFeedback, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task SearchFilterAndSort_PreservesVisibleSelectionAndSupportsCollapsibleTransferQueue()
+    {
+        var (vm, fmService, _, _, _) = await CreateLoadedHarnessAsync();
+        using var _ = vm;
+
+        fmService.ExtraEntries.Add(new AdbSyncEntry { Name = "zeta.log", FullPath = "/storage/emulated/0/zeta.log", Mode = AdbSyncEntry.RegularFileMode | 0x1A4u, Size = 8192, IsProtocolV2 = true });
+        await vm.RefreshCommand.ExecuteAsync(null);
+
+        var readme = vm.Entries.Single(e => e.Name == "readme.txt");
+        vm.ToggleEntrySelection(readme);
+        Assert.Equal(1, vm.SelectedCount);
+
+        // Filter matching readme.txt keeps it visible and selected
+        vm.SearchQuery = "read";
+        Assert.Single(vm.Entries);
+        Assert.Equal("readme.txt", vm.Entries[0].Name);
+        Assert.Equal(1, vm.SelectedCount);
+        Assert.False(vm.IsFilteredEmpty);
+
+        // Non-matching filter shows IsFilteredEmpty without misreporting directory as empty
+        vm.SearchQuery = "nonexistent_xyz";
+        Assert.Empty(vm.Entries);
+        Assert.True(vm.IsFilteredEmpty);
+        Assert.False(vm.IsEmptyDirectory);
+
+        vm.ClearSearchCommand.Execute(null);
+        Assert.Equal(3, vm.Entries.Count);
+
+        // Sort by Size descending puts larger file (zeta.log 8192) before readme.txt (1024), folders grouped first
+        vm.SortByCommand.Execute("Size");
+        Assert.Equal(FileSortColumn.Size, vm.SortColumn);
+        Assert.False(vm.SortAscending);
+        Assert.Equal("Download", vm.Entries[0].Name);
+        Assert.Equal("zeta.log", vm.Entries[1].Name);
+        Assert.Equal("readme.txt", vm.Entries[2].Name);
+
+        // Transfer Queue collapse/expand toggle works cleanly
+        Assert.True(vm.TransferQueue.IsExpanded);
+        vm.TransferQueue.ToggleExpandedCommand.Execute(null);
+        Assert.False(vm.TransferQueue.IsExpanded);
+        Assert.Equal("▸", vm.TransferQueue.ExpandToggleGlyph);
+    }
+
     private static async Task<(
         FileManagerViewModel Vm,
         OpsFakeFileManagerService FmService,
@@ -410,6 +578,7 @@ public sealed class FileManagerOperationsTests
         public List<(string Serial, string Parent, string Name)> CreatedDirectories { get; } = [];
         public List<(string Serial, string Source, string NewName)> RenamedItems { get; } = [];
         public List<(string Serial, IReadOnlyList<RemotePath> Paths)> DeletedBatches { get; } = [];
+        public List<AdbSyncEntry> ExtraEntries { get; } = [];
 
         public Task<Result<IReadOnlyList<StorageRootEntry>>> DiscoverStorageRootsAsync(string serial, bool includeAdvancedRoots = false, CancellationToken cancellationToken = default)
         {
@@ -454,15 +623,18 @@ public sealed class FileManagerOperationsTests
                 }));
             }
 
+            var entries = new List<AdbSyncEntry>
+            {
+                new() { Name = "Download", FullPath = "/storage/emulated/0/Download", Mode = AdbSyncEntry.DirectoryMode | 0x1EDu, Size = 4096, ModifiedAt = now, IsProtocolV2 = true },
+                new() { Name = "readme.txt", FullPath = "/storage/emulated/0/readme.txt", Mode = AdbSyncEntry.RegularFileMode | 0x1A4u, Size = 1024, ModifiedAt = now, IsProtocolV2 = true },
+            };
+            entries.AddRange(ExtraEntries);
+
             return Task.FromResult(Result<DirectoryListingResult>.Success(new DirectoryListingResult
             {
                 Path = path,
                 UsedProtocolV2 = true,
-                Entries =
-                [
-                    new AdbSyncEntry { Name = "Download", FullPath = "/storage/emulated/0/Download", Mode = AdbSyncEntry.DirectoryMode | 0x1EDu, Size = 4096, ModifiedAt = now, IsProtocolV2 = true },
-                    new AdbSyncEntry { Name = "readme.txt", FullPath = "/storage/emulated/0/readme.txt", Mode = AdbSyncEntry.RegularFileMode | 0x1A4u, Size = 1024, ModifiedAt = now, IsProtocolV2 = true },
-                ],
+                Entries = entries,
                 Capability = new DirectoryCapabilityInfo
                 {
                     Path = path,
@@ -536,12 +708,24 @@ public sealed class FileManagerOperationsTests
 internal sealed class StubHostFilePicker : IHostFilePicker
 {
     public string? NextUploadFile { get; set; }
+    public IReadOnlyList<string>? NextUploadFiles { get; set; }
     public string? NextDestinationFolder { get; set; }
     public Func<CancellationToken, Task<string?>>? OnPickUploadHook { get; set; }
     public Func<CancellationToken, Task<string?>>? OnPickDownloadHook { get; set; }
 
     public Task<string?> PickFileForUploadAsync(string title, CancellationToken cancellationToken = default) =>
         OnPickUploadHook is not null ? OnPickUploadHook(cancellationToken) : Task.FromResult(NextUploadFile);
+
+    public async Task<IReadOnlyList<string>> PickFilesForUploadAsync(string title, CancellationToken cancellationToken = default)
+    {
+        if (NextUploadFiles is not null)
+        {
+            return NextUploadFiles;
+        }
+
+        var single = await PickFileForUploadAsync(title, cancellationToken).ConfigureAwait(false);
+        return string.IsNullOrWhiteSpace(single) ? [] : [single];
+    }
 
     public Task<string?> PickDestinationFolderAsync(string title, CancellationToken cancellationToken = default) =>
         OnPickDownloadHook is not null ? OnPickDownloadHook(cancellationToken) : Task.FromResult(NextDestinationFolder);

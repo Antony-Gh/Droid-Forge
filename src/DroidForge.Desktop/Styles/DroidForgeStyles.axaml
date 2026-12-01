@@ -80,17 +80,25 @@
     <Setter Property="BorderThickness" Value="1.5" />
     <Setter Property="CornerRadius" Value="10" />
     <Setter Property="Padding" Value="14" />
+    <Setter Property="RenderTransformOrigin" Value="0.5,0.5" />
+    <Setter Property="RenderTransform" Value="scale(1)" />
     <Setter Property="Transitions">
       <Transitions>
-        <BrushTransition Property="BorderBrush" Duration="0:0:0.15" />
-        <BrushTransition Property="Background" Duration="0:0:0.15" />
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.16" />
+        <BrushTransition Property="Background" Duration="0:0:0.16" />
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.14" Easing="CubicEaseOut" />
       </Transitions>
     </Setter>
   </Style>
 
-  <Style Selector="Border.device-card.selected">
+  <Style Selector="Border.device-card:pointerover">
     <Setter Property="BorderBrush" Value="{DynamicResource PrimaryBlueBrush}" />
     <Setter Property="Background" Value="{DynamicResource ElevatedBgBrush}" />
+  </Style>
+
+  <Style Selector="Border.device-card.selected">
+    <Setter Property="BorderBrush" Value="{DynamicResource PrimaryBlueBrush}" />
+    <Setter Property="Background" Value="{DynamicResource PrimaryBlueTintBrush}" />
   </Style>
 
   <Style Selector="Border.elevated-card">
@@ -181,11 +189,24 @@
     <Setter Property="Padding" Value="14,7" />
     <Setter Property="FontWeight" Value="SemiBold" />
     <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="RenderTransformOrigin" Value="0.5,0.5" />
+    <Setter Property="RenderTransform" Value="scale(1)" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="0:0:0.14" />
+        <DoubleTransition Property="Opacity" Duration="0:0:0.14" />
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.10" Easing="CubicEaseOut" />
+      </Transitions>
+    </Setter>
   </Style>
 
   <Style Selector="Button.primary:pointerover /template/ ContentPresenter">
     <Setter Property="Background" Value="{DynamicResource PrimaryBlueHoverBrush}" />
     <Setter Property="Foreground" Value="#FFFFFF" />
+  </Style>
+
+  <Style Selector="Button.primary:pressed">
+    <Setter Property="RenderTransform" Value="scale(0.97)" />
   </Style>
 
   <Style Selector="Button.secondary">
@@ -197,6 +218,24 @@
     <Setter Property="Padding" Value="12,7" />
     <Setter Property="FontWeight" Value="Medium" />
     <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="RenderTransformOrigin" Value="0.5,0.5" />
+    <Setter Property="RenderTransform" Value="scale(1)" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="0:0:0.14" />
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.14" />
+        <DoubleTransition Property="Opacity" Duration="0:0:0.14" />
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.10" Easing="CubicEaseOut" />
+      </Transitions>
+    </Setter>
+  </Style>
+
+  <Style Selector="Button.secondary:pointerover /template/ ContentPresenter">
+    <Setter Property="BorderBrush" Value="{DynamicResource PrimaryBlueBrush}" />
+  </Style>
+
+  <Style Selector="Button.secondary:pressed">
+    <Setter Property="RenderTransform" Value="scale(0.97)" />
   </Style>
 
   <Style Selector="Button.danger">
@@ -208,6 +247,24 @@
     <Setter Property="Padding" Value="12,7" />
     <Setter Property="FontWeight" Value="SemiBold" />
     <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="RenderTransformOrigin" Value="0.5,0.5" />
+    <Setter Property="RenderTransform" Value="scale(1)" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="0:0:0.14" />
+        <DoubleTransition Property="Opacity" Duration="0:0:0.14" />
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.10" Easing="CubicEaseOut" />
+      </Transitions>
+    </Setter>
+  </Style>
+
+  <Style Selector="Button.danger:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource ErrorBrush}" />
+    <Setter Property="Foreground" Value="#FFFFFF" />
+  </Style>
+
+  <Style Selector="Button.danger:pressed">
+    <Setter Property="RenderTransform" Value="scale(0.97)" />
   </Style>
 
   <Style Selector="Button.nav-item">
@@ -241,5 +298,172 @@
     <Setter Property="Background" Value="{DynamicResource ElevatedBgBrush}" />
     <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}" />
     <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.15" />
+      </Transitions>
+    </Setter>
+  </Style>
+
+  <!-- File Manager Enhanced UI, Multi-Select Row Styles & Smooth Native Animations -->
+  <Style Selector="Border.fm-slide-in">
+    <Setter Property="RenderTransformOrigin" Value="0.5,0.5" />
+    <Style.Animations>
+      <Animation Duration="0:0:0.20" Easing="CubicEaseOut" FillMode="Forward">
+        <KeyFrame Cue="0%">
+          <Setter Property="Opacity" Value="0" />
+          <Setter Property="TranslateTransform.Y" Value="-6" />
+        </KeyFrame>
+        <KeyFrame Cue="100%">
+          <Setter Property="Opacity" Value="1" />
+          <Setter Property="TranslateTransform.Y" Value="0" />
+        </KeyFrame>
+      </Animation>
+    </Style.Animations>
+  </Style>
+
+  <Style Selector="Border.fm-selection-bar">
+    <Setter Property="Background" Value="{DynamicResource PrimaryBlueTintBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource PrimaryBlueBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="9" />
+    <Setter Property="Padding" Value="12,8" />
+    <Setter Property="RenderTransformOrigin" Value="0.5,0.5" />
+    <Style.Animations>
+      <Animation Duration="0:0:0.18" Easing="CubicEaseOut" FillMode="Forward">
+        <KeyFrame Cue="0%">
+          <Setter Property="Opacity" Value="0" />
+          <Setter Property="TranslateTransform.Y" Value="-5" />
+        </KeyFrame>
+        <KeyFrame Cue="100%">
+          <Setter Property="Opacity" Value="1" />
+          <Setter Property="TranslateTransform.Y" Value="0" />
+        </KeyFrame>
+      </Animation>
+    </Style.Animations>
+  </Style>
+
+  <Style Selector="Border.fm-icon-badge">
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Width" Value="30" />
+    <Setter Property="Height" Value="24" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="Background" Value="{DynamicResource ElevatedBgBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="0:0:0.15" />
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.15" />
+      </Transitions>
+    </Setter>
+  </Style>
+
+  <Style Selector="Border.fm-icon-badge.folder">
+    <Setter Property="Background" Value="{DynamicResource PrimaryBlueTintBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource PrimaryBlueBrush}" />
+  </Style>
+
+  <Style Selector="Border.fm-icon-badge.symlink">
+    <Setter Property="Background" Value="{DynamicResource SecondaryPurpleTintBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource SecondaryPurpleBrush}" />
+  </Style>
+
+  <Style Selector="Border.fm-icon-badge.special">
+    <Setter Property="Background" Value="{DynamicResource WarningTintBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource WarningBrush}" />
+  </Style>
+
+  <Style Selector="Border.fm-empty-medallion">
+    <Setter Property="Width" Value="54" />
+    <Setter Property="Height" Value="54" />
+    <Setter Property="CornerRadius" Value="27" />
+    <Setter Property="Background" Value="{DynamicResource ElevatedBgBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+  </Style>
+
+  <Style Selector="Ellipse.fm-pulse-dot">
+    <Setter Property="Width" Value="8" />
+    <Setter Property="Height" Value="8" />
+    <Style.Animations>
+      <Animation Duration="0:0:1.8" IterationCount="INFINITE" PlaybackDirection="Alternate" Easing="SineEaseInOut">
+        <KeyFrame Cue="0%">
+          <Setter Property="Opacity" Value="1.0" />
+        </KeyFrame>
+        <KeyFrame Cue="100%">
+          <Setter Property="Opacity" Value="0.38" />
+        </KeyFrame>
+      </Animation>
+    </Style.Animations>
+  </Style>
+
+  <Style Selector="Button.fm-sort-header">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="4,2" />
+    <Setter Property="CornerRadius" Value="5" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="0:0:0.14" />
+      </Transitions>
+    </Setter>
+  </Style>
+
+  <Style Selector="Button.fm-sort-header:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource PrimaryBlueTintBrush}" />
+  </Style>
+
+  <Style Selector="Button.fm-breadcrumb">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Padding" Value="7,3" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="0:0:0.14" />
+      </Transitions>
+    </Setter>
+  </Style>
+
+  <Style Selector="Button.fm-breadcrumb:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource PrimaryBlueTintBrush}" />
+  </Style>
+
+  <Style Selector="ListBox.fm-entries ListBoxItem">
+    <Setter Property="CornerRadius" Value="7" />
+    <Setter Property="Padding" Value="6,4" />
+    <Setter Property="Margin" Value="0,1" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="0:0:0.13" />
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.13" />
+      </Transitions>
+    </Setter>
+  </Style>
+
+  <Style Selector="ListBox.fm-entries ListBoxItem:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource ElevatedBgBrush}" />
+  </Style>
+
+  <Style Selector="ListBox.fm-entries ListBoxItem:selected /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource PrimaryBlueTintBrush}" />
+  </Style>
+
+  <Style Selector="ListBox.fm-entries ListBoxItem:selected">
+    <Setter Property="BorderBrush" Value="{DynamicResource PrimaryBlueBrush}" />
+  </Style>
+
+  <Style Selector="ProgressBar.fm-smooth">
+    <Setter Property="Transitions">
+      <Transitions>
+        <DoubleTransition Property="Value" Duration="0:0:0.18" Easing="CubicEaseOut" />
+      </Transitions>
+    </Setter>
   </Style>
 </Styles>

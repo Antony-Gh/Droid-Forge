@@ -403,6 +403,9 @@ public sealed partial class TransferQueueViewModel : ViewModelBase, IDisposable
     [ObservableProperty]
     private string _queueErrorMessage = string.Empty;
 
+    [ObservableProperty]
+    private bool _isExpanded = true;
+
     public TransferQueueViewModel(
         ITransferQueueService transferQueueService,
         IDeviceRegistry deviceRegistry,
@@ -427,6 +430,31 @@ public sealed partial class TransferQueueViewModel : ViewModelBase, IDisposable
     public bool HasTerminalJobs => _itemsById.Values.Any(i => i.Job.IsTerminal);
 
     public bool HasPendingQueuedJobs => QueuedCount > 0;
+
+    public bool HasRunningJobs => RunningCount > 0;
+
+    public bool HasAttentionJobs => AttentionCount > 0;
+
+    public bool HasCompletedJobs => CompletedCount > 0;
+
+    public string ExpandToggleLabel => IsExpanded ? "Collapse" : "Expand";
+
+    public string ExpandToggleGlyph => IsExpanded ? "▾" : "▸";
+
+    partial void OnIsExpandedChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ExpandToggleLabel));
+        OnPropertyChanged(nameof(ExpandToggleGlyph));
+    }
+
+    partial void OnRunningCountChanged(int value) => OnPropertyChanged(nameof(HasRunningJobs));
+
+    partial void OnAttentionCountChanged(int value) => OnPropertyChanged(nameof(HasAttentionJobs));
+
+    partial void OnCompletedCountChanged(int value) => OnPropertyChanged(nameof(HasCompletedJobs));
+
+    [RelayCommand]
+    public void ToggleExpanded() => IsExpanded = !IsExpanded;
 
     /// <summary>
     /// Idempotent activation hook called when the File Manager page opens or reopens:
