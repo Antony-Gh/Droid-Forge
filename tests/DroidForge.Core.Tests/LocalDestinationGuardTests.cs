@@ -64,4 +64,64 @@ public sealed class LocalDestinationGuardTests
         Assert.False(LocalDestinationGuard.TryResolveContainedPath(root, ["sub", "..", "escape.txt"], out _, out _));
         Assert.False(LocalDestinationGuard.TryResolveContainedPath(root, ["CON.txt"], out _, out _));
     }
+
+    [Fact]
+    public void TryEnsureNoReparsePointEscape_AllowsNormalSubdirectoriesAndBlocksSymlinkEscape()
+    {
+        var baseDir = Path.Combine(Path.GetTempPath(), "droidforge-reparse-" + Guid.NewGuid().ToString("N"));
+        var safeRoot = Path.Combine(baseDir, "safe");
+        var outsideDir = Path.Combine(baseDir, "outside");
+        var normalSub = Path.Combine(safeRoot, "sub");
+        Directory.CreateDirectory(normalSub);
+        Directory.CreateDirectory(outsideDir);
+
+        try
+        {
+            var normalTarget = Path.Combine(normalSub, "file.bin");
+            Assert.True(LocalDestinationGuard.TryEnsureNoReparsePointEscape(safeRoot, normalTarget, out var okErr));
+            Assert.Null(okErr);
+
+            // Unique atomic part paths must differ per attempt
+            var p1 = LocalDestinationGuard.BuildAtomicPartPath(normalTarget);
+            var p2 = LocalDestinationGuard.BuildAtomicPartPath(normalTarget);
+            Assert.NotEqual(p1, p2);
+            Assert.EndsWith(".droidforge.part", p1, StringComparison.Ordinal);
+
+            // Create a real directory symlink pointing outside safeRoot (when OS permits symlink creation).
+            var escapeLink = Path.Combine(safeRoot, "escape_link");
+            var createdLink = false;
+            try
+            {
+                Directory.CreateSymbolicLink(escapeLink, outsideDir);
+                createdLink = true;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                // Windows without Developer Mode / SeCreateSymbolicLinkPrivilege.
+            }
+            catch (IOException)
+            {
+            }
+
+            if (createdLink)
+            {
+                var escapedFile = Path.Combine(escapeLink, "pwned.txt");
+                Assert.False(LocalDestinationGuard.TryEnsureNoReparsePointEscape(safeRoot, escapedFile, out var linkErr));
+                Assert.Contains("reparse point", linkErr ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+            }
+        }
+        finally
+        {
+            try
+            {
+                if (Directory.Exists(baseDir))
+                {
+                    Directory.Delete(baseDir, recursive: true);
+                }
+            }
+            catch
+            {
+            }
+        }
+    }
 }

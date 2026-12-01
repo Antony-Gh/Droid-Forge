@@ -227,8 +227,13 @@ public sealed class FileManagerService(
         }
 
         var isReadOnly = mount?.IsReadOnly == true || IsSystemReadOnlyHierarchy(path);
-        var accessState = isReadOnly ? PathAccessState.ReadOnly : PathAccessState.Accessible;
-        var canMutate = !isReadOnly && !IsAppSandboxRestricted(path);
+        var isUnverifiedMount = mount is null && !IsKnownSharedStoragePath(path);
+        var accessState = isReadOnly
+            ? PathAccessState.ReadOnly
+            : isUnverifiedMount
+                ? PathAccessState.Unverified
+                : PathAccessState.Accessible;
+        var canMutate = accessState == PathAccessState.Accessible && !IsAppSandboxRestricted(path);
 
         var sorted = listRes.Value
             .OrderByDescending(e => e.IsDirectory)
@@ -425,11 +430,22 @@ public sealed class FileManagerService(
             VerifyAsync = async (ctx, destination) =>
             {
                 var validatedSerial = DeviceSerial.Create(serial);
+                // Because 'mv -n' may exit 0 without moving if a race created the destination,
+                // verify BOTH that destination exists AND that source has disappeared.
                 var dstStat = await syncClient.StatAsync(validatedSerial, destination, followSymlinks: false, ctx.CancellationToken)
                     .ConfigureAwait(false);
                 if (!dstStat.IsSuccess || !dstStat.Value.Exists)
                 {
                     return Result.Failure(ErrorCode.VerificationFailed, $"Could not verify renamed item at '{destination.Value}'.");
+                }
+
+                var srcStat = await syncClient.StatAsync(validatedSerial, sourcePath, followSymlinks: false, ctx.CancellationToken)
+                    .ConfigureAwait(false);
+                if (!srcStat.IsSuccess || srcStat.Value.Exists)
+                {
+                    return Result.Failure(
+                        ErrorCode.VerificationFailed,
+                        $"Rename did not complete cleanly: source '{sourcePath.Value}' still exists (destination may already have existed).");
                 }
 
                 return Result.Success();
@@ -536,7 +552,8 @@ public sealed class FileManagerService(
                         continue;
                     }
 
-                    var delRes = lstat.Value.IsDirectory
+                    // Strictly require lstat (followSymlinks: false) and NEVER recurse when IsSymlink is true.
+                    var delRes = !lstat.Value.IsSymlink && lstat.Value.IsDirectory
                         ? await mutationClient.DeleteDirectoryAsync(validatedSerial, target, ctx.CancellationToken).ConfigureAwait(false)
                         : await mutationClient.DeleteFileAsync(validatedSerial, target, ctx.CancellationToken).ConfigureAwait(false);
 
@@ -717,6 +734,12 @@ public sealed class FileManagerService(
 
         return best;
     }
+
+    private static bool IsKnownSharedStoragePath(RemotePath path) =>
+        string.Equals(path.Value, "/storage/emulated/0", StringComparison.Ordinal)
+        || path.Value.StartsWith("/storage/emulated/0/", StringComparison.Ordinal)
+        || string.Equals(path.Value, "/sdcard", StringComparison.Ordinal)
+        || path.Value.StartsWith("/sdcard/", StringComparison.Ordinal);
 
     private static bool IsScopedStoragePath(RemotePath path) =>
         path.Value.StartsWith("/storage/emulated/0/Android/data", StringComparison.OrdinalIgnoreCase)

@@ -182,10 +182,108 @@ public static class LocalDestinationGuard
         return true;
     }
 
-    /// <summary>Resolves an atomic temporary part-file path alongside a validated host destination file.</summary>
-    public static string BuildAtomicPartPath(string validatedDestinationFilePath)
+    /// <summary>
+    /// Walks every existing directory component from <paramref name="canonicalRoot"/> down to
+    /// <paramref name="canonicalTarget"/> (and the target itself if it already exists) and rejects
+    /// any symbolic link, NTFS junction, or OS reparse point that could redirect writes outside the root.
+    /// </summary>
+    public static bool TryEnsureNoReparsePointEscape(
+        string canonicalRoot,
+        string canonicalTarget,
+        out string? error)
+    {
+        error = null;
+
+        if (!TryValidateRootDirectory(canonicalRoot, out var root, out error))
+        {
+            return false;
+        }
+
+        string target;
+        try
+        {
+            target = Path.GetFullPath(canonicalTarget);
+        }
+        catch (Exception ex)
+        {
+            error = $"Invalid target path: {ex.Message}";
+            return false;
+        }
+
+        var rootWithSep = root.EndsWith(Path.DirectorySeparatorChar)
+            || root.EndsWith(Path.AltDirectorySeparatorChar)
+            ? root
+            : root + Path.DirectorySeparatorChar;
+
+        var comparison = OperatingSystem.IsWindows()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+
+        if (!string.Equals(target, root, comparison) && !target.StartsWith(rootWithSep, comparison))
+        {
+            error = "Target path escapes the selected host directory.";
+            return false;
+        }
+
+        // Check root itself if it exists.
+        if (IsReparsePointOrSymlink(root))
+        {
+            error = "Host destination root cannot be a symbolic link or reparse point.";
+            return false;
+        }
+
+        if (string.Equals(target, root, comparison))
+        {
+            return true;
+        }
+
+        var relative = target[rootWithSep.Length..];
+        var parts = relative.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries);
+        var current = root;
+
+        foreach (var part in parts)
+        {
+            current = Path.Combine(current, part);
+            if (IsReparsePointOrSymlink(current))
+            {
+                error = $"Host destination path component '{part}' is a symbolic link or reparse point, which is blocked to prevent directory escape.";
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>Resolves a unique atomic temporary part-file path alongside a validated host destination file.</summary>
+    public static string BuildAtomicPartPath(string validatedDestinationFilePath, Guid? attemptId = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(validatedDestinationFilePath);
-        return validatedDestinationFilePath + AtomicPartExtension;
+        var suffix = (attemptId ?? Guid.NewGuid()).ToString("N")[..8];
+        return $"{validatedDestinationFilePath}.{suffix}{AtomicPartExtension}";
+    }
+
+    private static bool IsReparsePointOrSymlink(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path))
+            {
+                var info = new DirectoryInfo(path);
+                return (info.Attributes & FileAttributes.ReparsePoint) != 0 || info.LinkTarget is not null;
+            }
+
+            if (File.Exists(path))
+            {
+                var info = new FileInfo(path);
+                return (info.Attributes & FileAttributes.ReparsePoint) != 0 || info.LinkTarget is not null;
+            }
+
+            return false;
+        }
+        catch
+        {
+            // Treat unreadable metadata conservatively as blocked.
+            return true;
+        }
     }
 }

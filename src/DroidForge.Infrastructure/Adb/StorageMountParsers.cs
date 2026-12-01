@@ -27,7 +27,7 @@ public static class StorageMountParsers
             }
 
             var mountPoint = UnescapeProcMountPath(parts[1]);
-            if (!mountPoint.StartsWith('/'))
+            if (!mountPoint.StartsWith('/') || mountPoint.Contains('\0') || mountPoint.Contains('\r') || mountPoint.Contains('\n'))
             {
                 continue;
             }
@@ -130,9 +130,10 @@ public static class StorageMountParsers
         return set;
     }
 
-    private static string UnescapeProcMountPath(string raw) =>
+    internal static string UnescapeProcMountPath(string raw) =>
         raw.Replace(@"\040", " ", StringComparison.Ordinal)
             .Replace(@"\011", "\t", StringComparison.Ordinal)
+            .Replace(@"\012", "\n", StringComparison.Ordinal)
             .Replace(@"\134", @"\", StringComparison.Ordinal);
 
     private static string NormalizeMountPoint(string raw)

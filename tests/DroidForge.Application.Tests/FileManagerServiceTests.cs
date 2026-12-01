@@ -139,6 +139,16 @@ public sealed class FileManagerServiceTests
         Assert.DoesNotContain(symlinkPath.Value, mutation.DeletedDirectories);
         Assert.Contains(rnRes.Value.Value, mutation.DeletedDirectories);
         Assert.True(opRepo.SavedIds.Count >= 4);
+
+        // 6. Verify RenameAsync fails VerificationFailed if 'mv -n' returned 0 without actually moving source!
+        var raceSrc = RemotePath.Create("/storage/emulated/0/Download/race_src.txt");
+        var raceDst = RemotePath.Create("/storage/emulated/0/Download/race_dst.txt");
+        sync.Entries[raceSrc.Value] = new AdbSyncEntry { Name = "race_src.txt", FullPath = raceSrc.Value, Mode = AdbSyncEntry.RegularFileMode | 0x1A4u, IsProtocolV2 = true };
+        mutation.SimulateSilentNoClobberSkip = true;
+        var (raceRec, raceRes) = await service.RenameAsync("DEV001", raceSrc, "race_dst.txt");
+        Assert.False(raceRes.IsSuccess);
+        Assert.Equal(ErrorCode.VerificationFailed, raceRes.Error.Code);
+        Assert.Equal(OperationState.Failed, raceRec.State);
     }
 
     private static (
@@ -259,6 +269,7 @@ public sealed class FileManagerServiceTests
 
     private sealed class FakeMutationClient(FakeSyncClient sync) : IAdbFileMutationClient
     {
+        public bool SimulateSilentNoClobberSkip { get; set; }
         public List<string> DeletedFiles { get; } = [];
         public List<string> DeletedDirectories { get; } = [];
 
@@ -282,6 +293,13 @@ public sealed class FileManagerServiceTests
 
         public Task<Result> RenameAsync(DeviceSerial serial, RemotePath sourcePath, RemotePath destinationPath, CancellationToken cancellationToken = default)
         {
+            if (SimulateSilentNoClobberSkip)
+            {
+                // Simulate 'mv -n' returning exit 0 when a concurrent writer created destinationPath, leaving sourcePath intact.
+                sync.Entries[destinationPath.Value] = new AdbSyncEntry { Name = destinationPath.FileName, FullPath = destinationPath.Value, Mode = AdbSyncEntry.RegularFileMode | 0x1A4u, IsProtocolV2 = true };
+                return Task.FromResult(Result.Success());
+            }
+
             if (sync.Entries.Remove(sourcePath.Value, out var existing))
             {
                 sync.Entries[destinationPath.Value] = existing with { Name = destinationPath.FileName, FullPath = destinationPath.Value };

@@ -61,6 +61,18 @@ public sealed class Gate2MountAndMutationTests
         var only = Assert.Single(fallback);
         Assert.Equal("/vendor", only.MountPoint);
         Assert.True(only.IsReadOnly);
+
+        // Octal escape decoding (\040, \011, \012, \134) & strict path-boundary prefix matching
+        Assert.Equal("a b\tc\nd\\e", StorageMountParsers.UnescapeProcMountPath(@"a\040b\011c\012d\134e"));
+
+        // Mount point containing decoded newline (\012) is rejected safely during ParseProcMounts
+        var withNewline = StorageMountParsers.ParseProcMounts("/dev/bad /mnt/a\\012b ext4 rw 0 0\n");
+        Assert.Empty(withNewline);
+
+        // Path boundary check: /storage/emulated2 must NOT match /storage/emulated!
+        var boundaryMount = StorageMountParsers.FindMountForPath(mounts, RemotePath.Create("/storage/emulated2/file.txt"));
+        Assert.NotNull(boundaryMount);
+        Assert.Equal("/", boundaryMount!.MountPoint);
     }
 
     [Fact]
