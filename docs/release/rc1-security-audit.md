@@ -6,7 +6,9 @@
 - `94b55d3` — Phases 3–7 Implementation Baseline
 - `52f52df` — RC1 Initial Security Hardening (`1.0.0-rc.1`)
 - `5bf5748` — RC1 Host-Side Qualification Audit & Evidence Matrix
-- **Current Commit** — Track A Physical Device Qualification (`SM-G780F`, Android 13), Track B Windows WiX v5 MSI Lifecycle Verification, and Closure of Final 6 RC1 Technical Hardening Items.
+- `9433c6b` — Track A Physical Device Qualification (`SM-G780F`, Android 13) & Track B Windows WiX v5 MSI Lifecycle Verification
+- `3da3191` — RC1 MSI RC→GA Upgrade Versioning, `32 MiB` Restore Readback Disclosure & GA Checklist (Accepted RC1 release-engineering checkpoint)
+- **Code Freeze Checkpoint (`1.0.0-rc.1`)** — App Manager adaptive/vector & extensionless icon extraction + Samsung Deep Sleeping (`enabled=4`) launch fixes (`265/265` Debug & Release) + full 65-package transitive/native/ADB `THIRD-PARTY-NOTICES.md` packaging audit. Application source frozen for GA release operations.
 
 ---
 
@@ -65,5 +67,5 @@
 | **Gate 4 — Recovery & Unlock** | Physical read-only System-mode safety gates | `PhysicalRc1QualificationTests` on `SM-G780F` — confirms honest non-Bootloader reporting & blocked sideload/unlock | **PASS** | **Physical Device (Read-Only)** |
 | **Gate 5 — Packaging (Win)** | Windows Release publish, portable ZIP, WiX v5 MSI build, SHA-256 checksums, silent install/repair/uninstall | `scripts/package-windows.ps1` + `msiexec /i`, `/fa`, `/x` (`ExitCode=0` across install/repair/uninstall, clean `%LOCALAPPDATA%\Programs\DroidForge` removal) | **PASS** | **Local Windows MSI Lifecycle** |
 | **Gate 5 — Packaging (macOS/Linux)** | Signed/notarized macOS `.dmg`, Linux `.deb`/AppImage, clean-machine install/upgrade/uninstall across all 3 OSes | Requires clean Windows VM, macOS with Apple Developer ID, and Linux host | **PENDING** | Clean Multi-OS Matrix |
-| **Gate 6 — Release Integrity** | Deterministic builds, `TreatWarningsAsErrors`, `NuGetAudit`, 260/260 Debug & Release tests, clean Git traceability | `DroidForge.sln` Debug & Release (`260/260` passed, 0 warnings/errors) | **PASS** | Host CI / Local |
+| **Gate 6 — Release Integrity** | Deterministic builds, `TreatWarningsAsErrors`, `NuGetAudit`, 265/265 Debug & Release tests, `THIRD-PARTY-NOTICES.md` bundled in all platform installers, clean Git traceability | `DroidForge.sln` Debug & Release (`265/265` passed, 0 warnings/errors) | **PASS** | Host CI / Local |
 | **Gate 6 — Release Integrity** | Authenticode / Apple Developer ID signing, SBOM/provenance & `v1.0.0` GA tag | Pending release signing credentials & clean multi-OS / disposable-hardware gates | **PENDING** | Release Engineering |

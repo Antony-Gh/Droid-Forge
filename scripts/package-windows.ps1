@@ -44,6 +44,14 @@ if ($NoRestore) {
 
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed with exit code $LASTEXITCODE" }
 
+# Include license and third-party attribution notices in all Windows artifacts (portable ZIP & MSI)
+foreach ($noticeFile in @("LICENSE", "THIRD-PARTY-NOTICES.md")) {
+    $srcNotice = Join-Path $RepoRoot $noticeFile
+    if (Test-Path $srcNotice) {
+        Copy-Item -Force $srcNotice (Join-Path $PublishDir $noticeFile)
+    }
+}
+
 # Optional Authenticode signing of DroidForge.exe
 $ExePath = Join-Path $PublishDir "DroidForge.exe"
 if ($env:SIGN_CERT_THUMBPRINT -and (Get-Command signtool -ErrorAction SilentlyContinue)) {

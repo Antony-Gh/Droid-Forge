@@ -19,6 +19,9 @@ dotnet publish "$REPO_ROOT/src/DroidForge.Desktop/DroidForge.Desktop.csproj" \
   -p:Version="$VERSION" \
   -o "$PUBLISH_DIR"
 
+cp "$REPO_ROOT/LICENSE" "$PUBLISH_DIR/LICENSE"
+cp "$REPO_ROOT/THIRD-PARTY-NOTICES.md" "$PUBLISH_DIR/THIRD-PARTY-NOTICES.md"
+
 # Portable tar.gz
 tar -czf "$OUT_ROOT/DroidForge-$VERSION-$RUNTIME-portable.tar.gz" -C "$PUBLISH_DIR" .
 
@@ -26,8 +29,11 @@ tar -czf "$OUT_ROOT/DroidForge-$VERSION-$RUNTIME-portable.tar.gz" -C "$PUBLISH_D
 if command -v dpkg-deb >/dev/null 2>&1; then
   DEB_ROOT="$OUT_ROOT/deb-stage"
   mkdir -p "$DEB_ROOT/DEBIAN" "$DEB_ROOT/opt/droidforge" "$DEB_ROOT/usr/bin" \
-           "$DEB_ROOT/usr/share/applications" "$DEB_ROOT/usr/share/icons/hicolor/256x256/apps"
+           "$DEB_ROOT/usr/share/applications" "$DEB_ROOT/usr/share/icons/hicolor/256x256/apps" \
+           "$DEB_ROOT/usr/share/doc/droidforge"
   cp -R "$PUBLISH_DIR/"* "$DEB_ROOT/opt/droidforge/"
+  cp "$REPO_ROOT/LICENSE" "$DEB_ROOT/usr/share/doc/droidforge/copyright"
+  cp "$REPO_ROOT/THIRD-PARTY-NOTICES.md" "$DEB_ROOT/usr/share/doc/droidforge/THIRD-PARTY-NOTICES.md"
   chmod +x "$DEB_ROOT/opt/droidforge/DroidForge"
   ln -sf /opt/droidforge/DroidForge "$DEB_ROOT/usr/bin/droidforge"
   cp "$REPO_ROOT/tools/packaging/linux/droidforge.desktop" "$DEB_ROOT/usr/share/applications/droidforge.desktop"
