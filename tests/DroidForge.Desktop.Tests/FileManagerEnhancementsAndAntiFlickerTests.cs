@@ -59,29 +59,41 @@ public sealed class FileManagerEnhancementsAndAntiFlickerTests
             {
                 ["/storage/emulated/0/photo.jpg"] = [1, 2, 3, 4],
             },
+            StagedVideoPaths =
+            {
+                ["/storage/emulated/0/clip.mp4"] = @"E:\tmp\video_thumbs\clip.mp4",
+            },
         };
         var decoder = new StubThumbnailDecoder();
         var (vm, _) = await CreateLoadedVmAsync(preview, new StubHostFileOpener(), decoder);
 
         var photo = vm.Entries.Single(e => e.Name == "photo.jpg");
+        var video = vm.Entries.Single(e => e.Name == "clip.mp4");
         var doc = vm.Entries.Single(e => e.Name == "notes.txt");
         var folder = vm.Entries.Single(e => e.Name == "DCIM");
 
-        for (var i = 0; i < 40 && !photo.HasThumbnail; i++)
+        for (var i = 0; i < 40 && (!photo.HasThumbnail || !video.HasThumbnail); i++)
         {
             await Task.Delay(15);
         }
 
         Assert.True(photo.HasThumbnail);
+        Assert.False(photo.ShowVideoThumbnailOverlay);
+        Assert.True(video.HasThumbnail);
+        Assert.True(video.ShowVideoThumbnailOverlay);
         var fakeImg = Assert.IsType<FakeDisposableImage>(photo.Thumbnail);
+        var fakeVidImg = Assert.IsType<FakeDisposableImage>(video.Thumbnail);
         Assert.False(fakeImg.IsDisposed);
+        Assert.False(fakeVidImg.IsDisposed);
         Assert.False(doc.HasThumbnail);
         Assert.False(folder.HasThumbnail);
         Assert.Single(preview.ThumbnailRequests);
+        Assert.Single(preview.VideoThumbnailRequests);
 
         // Navigating to a subdirectory disposes previous directory's thumbnails cleanly
         await vm.OpenEntryAsync(folder);
         Assert.True(fakeImg.IsDisposed);
+        Assert.True(fakeVidImg.IsDisposed);
 
         vm.Dispose();
     }
@@ -124,7 +136,7 @@ public sealed class FileManagerEnhancementsAndAntiFlickerTests
         // ClearSelection also exits selection mode immediately
         vm.SelectAllCommand.Execute(null);
         Assert.True(vm.IsSelectionMode);
-        Assert.Equal(4, vm.SelectedCount);
+        Assert.Equal(5, vm.SelectedCount);
         vm.ClearSelectionCommand.Execute(null);
         Assert.False(vm.IsSelectionMode);
         Assert.Equal(0, vm.SelectedCount);
@@ -182,12 +194,12 @@ public sealed class FileManagerEnhancementsAndAntiFlickerTests
         await vm.LoadStorageRootsAsync();
 
         // 1. Show Hidden Files filters dotfiles cleanly
-        Assert.Equal(4, vm.Entries.Count); // DCIM, photo.jpg, notes.txt, .nomedia
+        Assert.Equal(5, vm.Entries.Count); // DCIM, clip.mp4, photo.jpg, notes.txt, .nomedia
         vm.ToggleShowHiddenFilesCommand.Execute(null);
         Assert.False(vm.ShowHiddenFiles);
-        Assert.Equal(3, vm.Entries.Count);
-        vm.ToggleShowHiddenFilesCommand.Execute(null);
         Assert.Equal(4, vm.Entries.Count);
+        vm.ToggleShowHiddenFilesCommand.Execute(null);
+        Assert.Equal(5, vm.Entries.Count);
 
         // 2. Back / Forward navigation history & Editable Address Bar
         var dcim = vm.Entries.Single(e => e.Name == "DCIM");
@@ -339,6 +351,9 @@ public sealed class FileManagerEnhancementsAndAntiFlickerTests
     {
         public IImage? DecodeThumbnail(byte[] imageBytes, int decodeWidth = 96) =>
             imageBytes.Length > 0 ? new FakeDisposableImage() : null;
+
+        public IImage? DecodeVideoThumbnail(string localVideoPath, int decodeWidth = 96) =>
+            !string.IsNullOrWhiteSpace(localVideoPath) ? new FakeDisposableImage() : null;
     }
 
     private sealed class StubHostFileOpener : IHostFileOpener
@@ -355,9 +370,11 @@ public sealed class FileManagerEnhancementsAndAntiFlickerTests
     {
         public Dictionary<string, string> StagedPaths { get; } = new(StringComparer.Ordinal);
         public Dictionary<string, byte[]> ThumbnailPayloads { get; } = new(StringComparer.Ordinal);
+        public Dictionary<string, string> StagedVideoPaths { get; } = new(StringComparer.Ordinal);
         public ErrorInfo? NextStageFailure { get; set; }
         public List<(string Serial, RemotePath Path)> StagedRequests { get; } = [];
         public List<(string Serial, RemotePath Path)> ThumbnailRequests { get; } = [];
+        public List<(string Serial, RemotePath Path)> VideoThumbnailRequests { get; } = [];
 
         public Task<Result<string>> StageFileForOpenAsync(string serial, RemotePath remotePath, CancellationToken cancellationToken = default)
         {
@@ -389,6 +406,22 @@ public sealed class FileManagerEnhancementsAndAntiFlickerTests
             }
 
             return Task.FromResult(Result<byte[]>.Failure(ErrorCode.CommandFailed, "No thumbnail"));
+        }
+
+        public Task<Result<string>> StageVideoForThumbnailAsync(
+            string serial,
+            RemotePath remotePath,
+            long knownSizeBytes,
+            DateTimeOffset? modifiedAt,
+            CancellationToken cancellationToken = default)
+        {
+            VideoThumbnailRequests.Add((serial, remotePath));
+            if (StagedVideoPaths.TryGetValue(remotePath.Value, out var path))
+            {
+                return Task.FromResult(Result<string>.Success(path));
+            }
+
+            return Task.FromResult(Result<string>.Failure(ErrorCode.CommandFailed, "No video"));
         }
     }
 
@@ -495,6 +528,7 @@ public sealed class FileManagerEnhancementsAndAntiFlickerTests
             IReadOnlyList<AdbSyncEntry> entries = directoryPath.Value == "/storage/emulated/0"
                 ? [
                     new AdbSyncEntry { Name = "DCIM", FullPath = "/storage/emulated/0/DCIM", Mode = AdbSyncEntry.DirectoryMode | 0x1FDu, IsProtocolV2 = true },
+                    new AdbSyncEntry { Name = "clip.mp4", FullPath = "/storage/emulated/0/clip.mp4", Mode = AdbSyncEntry.RegularFileMode | 0x1A4u, Size = 120_000, ModifiedAt = DateTimeOffset.UtcNow, IsProtocolV2 = true },
                     new AdbSyncEntry { Name = "photo.jpg", FullPath = "/storage/emulated/0/photo.jpg", Mode = AdbSyncEntry.RegularFileMode | 0x1A4u, Size = 42_000, ModifiedAt = DateTimeOffset.UtcNow, IsProtocolV2 = true },
                     new AdbSyncEntry { Name = "notes.txt", FullPath = "/storage/emulated/0/notes.txt", Mode = AdbSyncEntry.RegularFileMode | 0x1A4u, Size = 128, ModifiedAt = DateTimeOffset.UtcNow, IsProtocolV2 = true },
                     new AdbSyncEntry { Name = ".nomedia", FullPath = "/storage/emulated/0/.nomedia", Mode = AdbSyncEntry.RegularFileMode | 0x1A4u, Size = 0, ModifiedAt = DateTimeOffset.UtcNow, IsProtocolV2 = true },

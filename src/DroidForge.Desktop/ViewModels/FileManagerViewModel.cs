@@ -2172,12 +2172,13 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
             return;
         }
 
-        var imageItems = _allDirectoryEntries
-            .Where(e => e.IsImageFile && e.SizeBytes > 0 && e.SizeBytes <= RemoteFilePreviewService.MaxThumbnailSourceBytes)
+        var mediaItems = _allDirectoryEntries
+            .Where(e => (e.IsImageFile && e.SizeBytes > 0 && e.SizeBytes <= RemoteFilePreviewService.MaxThumbnailSourceBytes)
+                     || (e.IsVideoFile && e.SizeBytes > 0 && e.SizeBytes <= RemoteFilePreviewService.MaxVideoThumbnailSourceBytes))
             .Take(120)
             .ToArray();
 
-        if (imageItems.Length == 0)
+        if (mediaItems.Length == 0)
         {
             return;
         }
@@ -2192,7 +2193,7 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
         var token = cts.Token;
         _ = Task.Run(async () =>
         {
-            foreach (var item in imageItems)
+            foreach (var item in mediaItems)
             {
                 if (_disposed || token.IsCancellationRequested || generation != Interlocked.Read(ref _loadGeneration))
                 {
@@ -2204,19 +2205,40 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
                     continue;
                 }
 
-                var bytesRes = await _previewService.GetImageThumbnailBytesAsync(
-                    targetSerial,
-                    remotePath.Value,
-                    item.SizeBytes,
-                    item.ModifiedAt,
-                    token).ConfigureAwait(false);
-
-                if (!bytesRes.IsSuccess || token.IsCancellationRequested || generation != Interlocked.Read(ref _loadGeneration))
+                Avalonia.Media.IImage? decoded = null;
+                if (item.IsImageFile)
                 {
-                    continue;
+                    var bytesRes = await _previewService.GetImageThumbnailBytesAsync(
+                        targetSerial,
+                        remotePath.Value,
+                        item.SizeBytes,
+                        item.ModifiedAt,
+                        token).ConfigureAwait(false);
+
+                    if (!bytesRes.IsSuccess || token.IsCancellationRequested || generation != Interlocked.Read(ref _loadGeneration))
+                    {
+                        continue;
+                    }
+
+                    decoded = _thumbnailDecoder.DecodeThumbnail(bytesRes.Value, decodeWidth: 96);
+                }
+                else if (item.IsVideoFile)
+                {
+                    var videoRes = await _previewService.StageVideoForThumbnailAsync(
+                        targetSerial,
+                        remotePath.Value,
+                        item.SizeBytes,
+                        item.ModifiedAt,
+                        token).ConfigureAwait(false);
+
+                    if (!videoRes.IsSuccess || token.IsCancellationRequested || generation != Interlocked.Read(ref _loadGeneration))
+                    {
+                        continue;
+                    }
+
+                    decoded = _thumbnailDecoder.DecodeVideoThumbnail(videoRes.Value, decodeWidth: 120);
                 }
 
-                var decoded = _thumbnailDecoder.DecodeThumbnail(bytesRes.Value, decodeWidth: 96);
                 if (decoded is null)
                 {
                     continue;

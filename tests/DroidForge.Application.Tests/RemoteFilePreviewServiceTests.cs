@@ -107,6 +107,40 @@ public sealed class RemoteFilePreviewServiceTests : IDisposable
         Assert.Equal(1, sync.ReceiveCalls);
     }
 
+    [Fact]
+    public async Task StageVideoForThumbnailAsync_DownloadsAtomicallyAndReusesCache()
+    {
+        var sync = new StubPreviewSyncClient();
+        var registry = new StubPreviewDeviceRegistry("DEV001");
+        var service = new RemoteFilePreviewService(sync, registry, NullLogger<RemoteFilePreviewService>.Instance, _cacheRoot);
+
+        var videoPath = RemotePath.Create("/storage/emulated/0/Movies/clip.mp4");
+        var payload = "FAKE-MP4-VIDEO-BYTES"u8.ToArray();
+        var mtime = new DateTimeOffset(2026, 6, 15, 12, 0, 0, TimeSpan.Zero);
+        sync.Files[videoPath.Value] = (payload, mtime);
+
+        var first = await service.StageVideoForThumbnailAsync("DEV001", videoPath, payload.Length, mtime);
+        Assert.True(first.IsSuccess);
+        Assert.True(File.Exists(first.Value));
+        Assert.Equal(1, sync.ReceiveCalls);
+
+        // Second call reuses cached video file
+        var second = await service.StageVideoForThumbnailAsync("DEV001", videoPath, payload.Length, mtime);
+        Assert.True(second.IsSuccess);
+        Assert.Equal(first.Value, second.Value);
+        Assert.Equal(1, sync.ReceiveCalls);
+
+        // Oversized (>64 MiB) video is rejected without sync
+        var hugeVid = RemotePath.Create("/storage/emulated/0/Movies/movie_4k.mkv");
+        var tooBig = await service.StageVideoForThumbnailAsync(
+            "DEV001",
+            hugeVid,
+            RemoteFilePreviewService.MaxVideoThumbnailSourceBytes + 1024,
+            mtime);
+        Assert.False(tooBig.IsSuccess);
+        Assert.Equal(1, sync.ReceiveCalls);
+    }
+
     private sealed class StubPreviewSyncClient : IAdbSyncClient
     {
         public Dictionary<string, (byte[] Data, DateTimeOffset ModifiedAt)> Files { get; } = new(StringComparer.Ordinal);

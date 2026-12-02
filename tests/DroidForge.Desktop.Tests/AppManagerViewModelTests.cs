@@ -1,3 +1,5 @@
+using Avalonia;
+using Avalonia.Media;
 using DroidForge.Application.Services;
 using DroidForge.Application.UseCases;
 using DroidForge.Core.Entities;
@@ -22,7 +24,9 @@ public sealed class AppManagerViewModelTests
         var workspace = new WorkspaceContext { IsAdvancedMode = false };
         var picker = new ApkTestPicker();
         var clipboard = new TestClipboard();
-        using var vm = new AppManagerViewModel(service, registry, workspace, picker, new ImmediateDispatcher(), clipboard);
+        var iconService = new TestAppIconService();
+        var iconDecoder = new TestIconDecoder();
+        using var vm = new AppManagerViewModel(service, registry, workspace, picker, new ImmediateDispatcher(), clipboard, iconService, iconDecoder);
 
         Assert.True(vm.IsDeviceAvailable);
         await vm.RefreshPackagesCommand.ExecuteAsync(null);
@@ -35,7 +39,15 @@ public sealed class AppManagerViewModelTests
         Assert.Single(vm.VisiblePackages);
         Assert.Equal("com.example.reader", vm.VisiblePackages[0].PackageName);
 
-        // Selecting a user package loads details and enables Export/ForceStop/Disable/Uninstall
+        // Wait briefly for lazy app icon extraction
+        for (var i = 0; i < 30 && !vm.VisiblePackages[0].HasIcon; i++)
+        {
+            await Task.Delay(10);
+        }
+
+        Assert.True(vm.VisiblePackages[0].HasIcon);
+
+        // Selecting a user package loads rich details (size, ABI, signing, SDK) and enables actions
         vm.SelectedPackage = vm.VisiblePackages[0];
         for (var i = 0; i < 20 && vm.SelectedDetails is null; i++)
         {
@@ -44,14 +56,26 @@ public sealed class AppManagerViewModelTests
 
         Assert.NotNull(vm.SelectedDetails);
         Assert.Contains("3.1.4", vm.DetailsVersionDisplay, StringComparison.Ordinal);
+        Assert.Equal("arm64-v8a", vm.DetailsCpuAbiDisplay);
+        Assert.Contains("v3", vm.DetailsSigningDisplay, StringComparison.Ordinal);
+        Assert.Contains("Android 14", vm.DetailsSdkDisplay, StringComparison.Ordinal);
         Assert.True(vm.CanExportApk);
         Assert.True(vm.CanUninstallSelected);
         Assert.True(vm.CanToggleEnableSelected);
         Assert.True(vm.HasSelectedApkPaths);
 
-        // Copy package name
+        // Permission filter narrows permissions cleanly
+        Assert.Single(vm.SelectedPermissions);
+        vm.PermissionSearchQuery = "CAMERA";
+        Assert.Empty(vm.SelectedPermissions);
+        vm.PermissionSearchQuery = string.Empty;
+        Assert.Single(vm.SelectedPermissions);
+
+        // Copy package name & full app info
         await vm.CopyPackageNameCommand.ExecuteAsync(null);
         Assert.Equal("com.example.reader", clipboard.Text);
+        await vm.CopyAppInfoCommand.ExecuteAsync(null);
+        Assert.Contains("arm64-v8a", clipboard.Text, StringComparison.Ordinal);
 
         // Switch to System scope -> critical system package cannot be uninstalled even in Advanced Mode
         vm.SelectScopeCommand.Execute("System");
@@ -92,6 +116,24 @@ public sealed class AppManagerViewModelTests
     {
         public bool CheckAccess() => true;
         public void Post(Action action) => action();
+    }
+
+    private sealed class FakeAppIconImage : IImage, IDisposable
+    {
+        public Size Size => new(48, 48);
+        public void Draw(DrawingContext context, Rect sourceRect, Rect destRect) { }
+        public void Dispose() { }
+    }
+
+    private sealed class TestIconDecoder : IImageThumbnailDecoder
+    {
+        public IImage? DecodeThumbnail(byte[] imageBytes, int decodeWidth = 96) => new FakeAppIconImage();
+    }
+
+    private sealed class TestAppIconService : IAppIconService
+    {
+        public Task<Result<byte[]>> GetPackageIconBytesAsync(string serial, AndroidPackageName packageName, string? baseApkPath, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<byte[]>.Success([1, 2, 3, 4]));
     }
 
     private sealed class TestClipboard : IClipboardService
@@ -161,6 +203,9 @@ public sealed class AppManagerViewModelTests
                 MinSdk = 26,
                 TargetSdk = 34,
                 InstallerPackage = "com.android.vending",
+                PrimaryCpuAbi = "arm64-v8a",
+                ApkSigningVersion = "3",
+                BaseApkSizeBytes = 12_500_000,
                 BaseApkPath = $"/data/app/{packageName.Value}/base.apk",
                 ApkPaths = [$"/data/app/{packageName.Value}/base.apk"],
                 RequestedPermissions = ["android.permission.INTERNET"],

@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DroidForge.Application.Services;
@@ -6,24 +7,48 @@ using DroidForge.Application.UseCases;
 using DroidForge.Core.Enums;
 using DroidForge.Core.Models;
 using DroidForge.Core.ValueObjects;
+using DroidForge.Desktop.Converters;
 using DroidForge.Desktop.Navigation;
 using DroidForge.Desktop.Services;
 using DroidForge.Modules;
 
 namespace DroidForge.Desktop.ViewModels;
 
-/// <summary>Presentation item for a single installed Android package in Application Manager.</summary>
-public sealed class PackageItemViewModel
+public enum PackageSortColumn
 {
+    Name = 0,
+    Installer,
+    Type,
+    State,
+}
+
+/// <summary>Presentation item for a single installed Android package in Application Manager.</summary>
+public sealed partial class PackageItemViewModel : ViewModelBase
+{
+    private static readonly string[] MonogramPalette =
+    [
+        "#2997FF",
+        "#22D3EE",
+        "#7C5CFF",
+        "#10B981",
+        "#F59E0B",
+        "#EC4899",
+        "#6366F1",
+        "#14B8A6",
+    ];
+
     public PackageItemViewModel(AndroidPackageSummary summary)
     {
         Summary = summary ?? throw new ArgumentNullException(nameof(summary));
         PackageName = summary.PackageName.Value;
         ShortName = DeriveShortName(summary.PackageName.Value);
+        MonogramLetter = ShortName.Length > 0 ? char.ToUpperInvariant(ShortName[0]).ToString() : "A";
+        MonogramColorHex = MonogramPalette[Math.Abs(StringComparer.Ordinal.GetHashCode(PackageName)) % MonogramPalette.Length];
+
         CategoryLabel = summary.IsSystemApp ? "System" : "User";
         StatusLabel = summary.IsDisabled ? "Disabled" : "Enabled";
         InstallerDisplay = string.IsNullOrWhiteSpace(summary.InstallerPackage)
-            ? "Sideloaded / Preinstalled"
+            ? (summary.IsSystemApp ? "Preinstalled" : "Sideloaded")
             : summary.InstallerPackage;
         BaseApkPath = summary.BaseApkPath ?? "Unavailable";
     }
@@ -33,6 +58,10 @@ public sealed class PackageItemViewModel
     public string PackageName { get; }
 
     public string ShortName { get; }
+
+    public string MonogramLetter { get; }
+
+    public string MonogramColorHex { get; }
 
     public string CategoryLabel { get; }
 
@@ -51,6 +80,34 @@ public sealed class PackageItemViewModel
     public bool IsEnabled => !Summary.IsDisabled;
 
     public bool IsProtectedSystemPackage => Summary.IsProtectedSystemPackage;
+
+    [ObservableProperty]
+    private IImage? _icon;
+
+    public bool HasIcon => Icon is not null;
+
+    partial void OnIconChanged(IImage? oldValue, IImage? newValue)
+    {
+        if (oldValue is IDisposable disposable && !ReferenceEquals(oldValue, newValue))
+        {
+            disposable.Dispose();
+        }
+
+        OnPropertyChanged(nameof(HasIcon));
+    }
+
+    public void DisposeIcon()
+    {
+        if (Icon is IDisposable disposable)
+        {
+            Icon = null;
+            disposable.Dispose();
+        }
+        else
+        {
+            Icon = null;
+        }
+    }
 
     private static string DeriveShortName(string packageName)
     {
@@ -75,8 +132,9 @@ public sealed class PackageItemViewModel
 
 /// <summary>
 /// Presentation-layer ViewModel for Milestone 2C — Application Manager.
-/// Manages package discovery, scope/search filtering, on-demand <c>dumpsys package</c> inspection,
-/// single &amp; split APK installation, confirmation-gated uninstall/disable, force-stop, and APK export.
+/// Manages package discovery, scope/search/sort filtering, lazy APK launcher icon extraction,
+/// on-demand <c>dumpsys package</c> inspection, single &amp; split APK installation,
+/// confirmation-gated uninstall/disable, force-stop, copyable app report, and APK export.
 /// </summary>
 public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
 {
@@ -86,10 +144,13 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
     private readonly IHostFilePicker _hostFilePicker;
     private readonly IUiDispatcher _dispatcher;
     private readonly IClipboardService? _clipboardService;
+    private readonly IAppIconService? _appIconService;
+    private readonly IImageThumbnailDecoder? _iconDecoder;
 
     private readonly List<PackageItemViewModel> _allPackages = [];
     private CancellationTokenSource? _loadCts;
     private CancellationTokenSource? _detailsCts;
+    private CancellationTokenSource? _iconsCts;
     private CancellationTokenSource? _feedbackCts;
     private long _loadGeneration;
     private long _detailsGeneration;
@@ -125,7 +186,16 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
     private PackageListScope _selectedScope = PackageListScope.User;
 
     [ObservableProperty]
+    private PackageSortColumn _sortColumn = PackageSortColumn.Name;
+
+    [ObservableProperty]
+    private bool _sortAscending = true;
+
+    [ObservableProperty]
     private string _searchQuery = string.Empty;
+
+    [ObservableProperty]
+    private string _permissionSearchQuery = string.Empty;
 
     [ObservableProperty]
     private PackageItemViewModel? _selectedPackage;
@@ -151,7 +221,7 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
     [ObservableProperty]
     private bool _isFeedbackError;
 
-    // Install options
+    // Install & uninstall options
     [ObservableProperty]
     private bool _replaceExistingOnInstall = true;
 
@@ -163,6 +233,9 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
 
     [ObservableProperty]
     private bool _allowTestApksOnInstall;
+
+    [ObservableProperty]
+    private bool _keepDataOnUninstall;
 
     [ObservableProperty]
     private int _userAppCount;
@@ -182,7 +255,9 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
         IWorkspaceContext workspace,
         IHostFilePicker hostFilePicker,
         IUiDispatcher dispatcher,
-        IClipboardService? clipboardService = null)
+        IClipboardService? clipboardService = null,
+        IAppIconService? appIconService = null,
+        IImageThumbnailDecoder? iconDecoder = null)
     {
         _appManagerService = appManagerService ?? throw new ArgumentNullException(nameof(appManagerService));
         _deviceRegistry = deviceRegistry ?? throw new ArgumentNullException(nameof(deviceRegistry));
@@ -190,6 +265,8 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
         _hostFilePicker = hostFilePicker ?? throw new ArgumentNullException(nameof(hostFilePicker));
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         _clipboardService = clipboardService;
+        _appIconService = appIconService;
+        _iconDecoder = iconDecoder;
 
         _isAdvancedMode = _workspace.IsAdvancedMode;
 
@@ -207,6 +284,8 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
     public ObservableCollection<string> SelectedPermissions { get; } = [];
 
     public bool HasPackages => VisiblePackages.Count > 0;
+
+    public bool IsFilteredEmpty => IsDeviceAvailable && !IsLoadingPackages && _allPackages.Count > 0 && VisiblePackages.Count == 0;
 
     public bool HasSelectedPackage => SelectedPackage is not null;
 
@@ -229,6 +308,14 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
     public bool IsScopeDisabled => SelectedScope == PackageListScope.Disabled;
 
     public bool IsScopeAll => SelectedScope == PackageListScope.All;
+
+    public string NameSortGlyph => SortColumn == PackageSortColumn.Name ? (SortAscending ? "▲" : "▼") : string.Empty;
+
+    public string InstallerSortGlyph => SortColumn == PackageSortColumn.Installer ? (SortAscending ? "▲" : "▼") : string.Empty;
+
+    public string TypeSortGlyph => SortColumn == PackageSortColumn.Type ? (SortAscending ? "▲" : "▼") : string.Empty;
+
+    public string StateSortGlyph => SortColumn == PackageSortColumn.State ? (SortAscending ? "▲" : "▼") : string.Empty;
 
     public bool CanRefresh => IsDeviceAvailable && !IsLoadingPackages && !IsOperationRunning;
 
@@ -257,12 +344,30 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
         : (SelectedDetails?.VersionCode?.ToString() ?? "Unavailable");
 
     public string DetailsSdkDisplay => SelectedDetails is { } d && (d.TargetSdk is not null || d.MinSdk is not null)
-        ? $"Target API {d.TargetSdk?.ToString() ?? "?"} • Min API {d.MinSdk?.ToString() ?? "?"}"
+        ? $"Target {FormatSdkLabel(d.TargetSdk)} • Min {FormatSdkLabel(d.MinSdk)}"
         : "Unavailable";
+
+    public string DetailsApkSizeDisplay => SelectedDetails?.BaseApkSizeBytes is { } bytes and > 0
+        ? $"{DisplayFormatters.FormatBytes(bytes)} ({bytes:N0} B)"
+        : "Unavailable";
+
+    public string DetailsCpuAbiDisplay => string.IsNullOrWhiteSpace(SelectedDetails?.PrimaryCpuAbi)
+        ? "Universal / No native libs"
+        : SelectedDetails!.PrimaryCpuAbi!;
+
+    public string DetailsSigningDisplay => string.IsNullOrWhiteSpace(SelectedDetails?.ApkSigningVersion)
+        ? "Unavailable"
+        : $"APK Signature v{SelectedDetails!.ApkSigningVersion}";
 
     public string DetailsInstallerDisplay => SelectedDetails?.InstallerPackage
         ?? SelectedPackage?.InstallerDisplay
         ?? "Unavailable";
+
+    public string DetailsUidDisplay => SelectedDetails?.UserId is { } uid ? $"UID {uid}" : "Unavailable";
+
+    public string DetailsSplitSummary => SelectedDetails is { ApkPaths.Count: > 1 } d
+        ? $"Split Bundle ({d.ApkPaths.Count} APKs)"
+        : (SelectedDetails?.ApkPaths.Count == 1 ? "Single Base APK" : "Unavailable");
 
     public string DetailsFirstInstallDisplay => SelectedDetails?.FirstInstallTime ?? "Unavailable";
 
@@ -270,9 +375,21 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
 
     public string DetailsDataDirDisplay => SelectedDetails?.DataDir ?? "Unavailable";
 
+    public string DetailsCodePathDisplay => SelectedDetails?.CodePath ?? SelectedPackage?.BaseApkPath ?? "Unavailable";
+
+    public string DetailsNativeLibDisplay => SelectedDetails?.NativeLibraryPath ?? "None";
+
     public string DetailsPermissionsSummary => SelectedDetails is { } d
         ? $"{d.GrantedPermissions.Count} granted / {d.RequestedPermissions.Count} requested"
         : "Unavailable";
+
+    public bool IsSelectedStopped => SelectedDetails?.IsStopped == true;
+
+    public bool IsSelectedDebuggable => SelectedDetails?.IsDebuggable == true;
+
+    public bool IsSelectedSuspended => SelectedDetails?.IsSuspended == true;
+
+    public bool IsSelectedProtected => SelectedPackage?.IsProtectedSystemPackage == true;
 
     partial void OnSelectedScopeChanged(PackageListScope value)
     {
@@ -283,11 +400,25 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
         ApplyFilter();
     }
 
+    partial void OnSortColumnChanged(PackageSortColumn value)
+    {
+        NotifySortGlyphsChanged();
+        ApplyFilter(SelectedPackage?.PackageName);
+    }
+
+    partial void OnSortAscendingChanged(bool value)
+    {
+        NotifySortGlyphsChanged();
+        ApplyFilter(SelectedPackage?.PackageName);
+    }
+
     partial void OnSearchQueryChanged(string value)
     {
         OnPropertyChanged(nameof(HasSearchQuery));
-        ApplyFilter();
+        ApplyFilter(SelectedPackage?.PackageName);
     }
+
+    partial void OnPermissionSearchQueryChanged(string value) => RebuildPermissionsList();
 
     partial void OnSelectedPackageChanged(PackageItemViewModel? value)
     {
@@ -298,28 +429,22 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
 
         if (value is not null && IsDeviceAvailable && !string.IsNullOrWhiteSpace(_activeSerial))
         {
-            _ = LoadSelectedDetailsAsync(_activeSerial, value.Summary.PackageName);
+            _ = LoadSelectedDetailsAsync(_activeSerial, value);
         }
     }
 
     partial void OnSelectedDetailsChanged(AndroidPackageDetails? value)
     {
         SelectedApkPaths.Clear();
-        SelectedPermissions.Clear();
         if (value is not null)
         {
             foreach (var p in value.ApkPaths)
             {
                 SelectedApkPaths.Add(p);
             }
-
-            foreach (var perm in value.RequestedPermissions.Take(40))
-            {
-                var granted = value.GrantedPermissions.Contains(perm, StringComparer.Ordinal);
-                SelectedPermissions.Add(granted ? $"✓ {perm}" : $"• {perm}");
-            }
         }
 
+        RebuildPermissionsList();
         NotifyDetailsPropertiesChanged();
     }
 
@@ -349,6 +474,25 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
     }
 
     [RelayCommand]
+    public void SortBy(string? columnName)
+    {
+        if (!Enum.TryParse<PackageSortColumn>(columnName, ignoreCase: true, out var column))
+        {
+            return;
+        }
+
+        if (SortColumn == column)
+        {
+            SortAscending = !SortAscending;
+        }
+        else
+        {
+            SortColumn = column;
+            SortAscending = true;
+        }
+    }
+
+    [RelayCommand]
     public void ClearSearch() => SearchQuery = string.Empty;
 
     [RelayCommand]
@@ -371,6 +515,7 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
         }
 
         CancelAndDispose(ref _loadCts);
+        CancelAndDispose(ref _iconsCts);
         var cts = new CancellationTokenSource();
         _loadCts = cts;
         var generation = Interlocked.Increment(ref _loadGeneration);
@@ -405,6 +550,7 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
                 }
 
                 var previousPkg = SelectedPackage?.PackageName;
+                DisposeAllIcons();
                 _allPackages.Clear();
                 foreach (var pkg in res.Value)
                 {
@@ -418,6 +564,7 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
 
                 ApplyFilter(previousPkg);
                 StatusSummary = $"{TotalPackageCount} packages ({UserAppCount} user • {SystemAppCount} system • {DisabledAppCount} disabled)";
+                StartIconLoadingForVisiblePackages(serial, generation);
             }).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
@@ -527,7 +674,7 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
             var (_, outcome) = await _appManagerService.UninstallPackageAsync(
                 serial,
                 target.Summary,
-                keepData: false,
+                keepData: KeepDataOnUninstall,
                 allowSystemUserUninstall: IsAdvancedMode).ConfigureAwait(true);
 
             if (!outcome.IsSuccess)
@@ -613,6 +760,7 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
             }
 
             SetFeedback($"Force-stopped '{target.PackageName}'.", success: true, warning: false, error: false);
+            await LoadSelectedDetailsAsync(serial, target).ConfigureAwait(true);
         }
         finally
         {
@@ -674,6 +822,51 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
         }
     }
 
+    [RelayCommand]
+    public async Task CopyAppInfoAsync()
+    {
+        if (SelectedPackage is null || _clipboardService is null)
+        {
+            return;
+        }
+
+        var report = FormatSelectedAppSummary();
+        var ok = await _clipboardService.SetTextAsync(report).ConfigureAwait(true);
+        if (ok)
+        {
+            SetFeedback($"Copied full app info for '{SelectedPackage.ShortName}' to clipboard.", success: true, warning: false, error: false);
+        }
+    }
+
+    public string FormatSelectedAppSummary()
+    {
+        if (SelectedPackage is null)
+        {
+            return string.Empty;
+        }
+
+        var lines = new List<string>
+        {
+            $"App: {SelectedPackage.ShortName} ({SelectedPackage.PackageName})",
+            $"Type / State: {SelectedPackage.CategoryLabel} | {SelectedPackage.StatusLabel}",
+            $"Version: {DetailsVersionDisplay}",
+            $"SDK: {DetailsSdkDisplay}",
+            $"APK Size: {DetailsApkSizeDisplay} ({DetailsSplitSummary})",
+            $"CPU ABI: {DetailsCpuAbiDisplay}",
+            $"Signing: {DetailsSigningDisplay}",
+            $"Installer: {DetailsInstallerDisplay}",
+            $"UID: {DetailsUidDisplay}",
+            $"First Install: {DetailsFirstInstallDisplay}",
+            $"Last Update: {DetailsLastUpdateDisplay}",
+            $"Code Path: {DetailsCodePathDisplay}",
+            $"Data Dir: {DetailsDataDirDisplay}",
+            $"Native Libs: {DetailsNativeLibDisplay}",
+            $"Permissions: {DetailsPermissionsSummary}",
+        };
+
+        return string.Join(Environment.NewLine, lines);
+    }
+
     public void Dispose()
     {
         if (_disposed)
@@ -687,10 +880,12 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
         _workspace.SectionChanged -= OnWorkspaceSectionChanged;
         CancelAndDispose(ref _loadCts);
         CancelAndDispose(ref _detailsCts);
+        CancelAndDispose(ref _iconsCts);
         CancelFeedbackAutoDismiss();
+        DisposeAllIcons();
     }
 
-    private async Task LoadSelectedDetailsAsync(string serial, AndroidPackageName packageName)
+    private async Task LoadSelectedDetailsAsync(string serial, PackageItemViewModel item)
     {
         CancelAndDispose(ref _detailsCts);
         var cts = new CancellationTokenSource();
@@ -701,7 +896,7 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
         IsLoadingDetails = true;
         try
         {
-            var res = await _appManagerService.GetPackageDetailsAsync(serial, packageName, token).ConfigureAwait(false);
+            var res = await _appManagerService.GetPackageDetailsAsync(serial, item.Summary.PackageName, token).ConfigureAwait(false);
             if (_disposed || token.IsCancellationRequested || gen != Interlocked.Read(ref _detailsGeneration))
             {
                 return;
@@ -720,6 +915,15 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
                     SelectedDetails = res.Value;
                 }
             }).ConfigureAwait(false);
+
+            // Also ensure the selected item's icon is extracted at high priority if not loaded yet
+            if (!item.HasIcon && _appIconService is not null && _iconDecoder is not null)
+            {
+                var apkPath = res.IsSuccess && !string.IsNullOrWhiteSpace(res.Value.BaseApkPath)
+                    ? res.Value.BaseApkPath
+                    : item.Summary.BaseApkPath;
+                await TryLoadSingleIconAsync(serial, item, apkPath, Interlocked.Read(ref _loadGeneration), token).ConfigureAwait(false);
+            }
         }
         catch (OperationCanceledException)
         {
@@ -734,6 +938,117 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
                 }
             }).ConfigureAwait(false);
         }
+    }
+
+    private void StartIconLoadingForVisiblePackages(string serial, long generation)
+    {
+        if (_appIconService is null || _iconDecoder is null || _disposed)
+        {
+            return;
+        }
+
+        // Prioritize user apps first, then visible items (up to 60 per pass) to keep USB responsive
+        var targets = VisiblePackages
+            .Where(p => !p.HasIcon && !string.IsNullOrWhiteSpace(p.Summary.BaseApkPath))
+            .OrderBy(p => p.IsSystemApp)
+            .Take(60)
+            .ToArray();
+
+        if (targets.Length == 0)
+        {
+            return;
+        }
+
+        CancelAndDispose(ref _iconsCts);
+        var cts = new CancellationTokenSource();
+        _iconsCts = cts;
+        var token = cts.Token;
+
+        _ = Task.Run(async () =>
+        {
+            foreach (var item in targets)
+            {
+                if (_disposed || token.IsCancellationRequested || generation != Interlocked.Read(ref _loadGeneration))
+                {
+                    return;
+                }
+
+                await TryLoadSingleIconAsync(serial, item, item.Summary.BaseApkPath, generation, token).ConfigureAwait(false);
+            }
+        }, token);
+    }
+
+    private async Task TryLoadSingleIconAsync(
+        string serial,
+        PackageItemViewModel item,
+        string? baseApkPath,
+        long generation,
+        CancellationToken token)
+    {
+        if (_appIconService is null || _iconDecoder is null || _disposed || string.IsNullOrWhiteSpace(baseApkPath))
+        {
+            return;
+        }
+
+        var iconRes = await _appIconService.GetPackageIconBytesAsync(serial, item.Summary.PackageName, baseApkPath, token)
+            .ConfigureAwait(false);
+
+        if (!iconRes.IsSuccess || _disposed || token.IsCancellationRequested || generation != Interlocked.Read(ref _loadGeneration))
+        {
+            return;
+        }
+
+        var decoded = _iconDecoder.DecodeThumbnail(iconRes.Value, decodeWidth: 96);
+        if (decoded is null)
+        {
+            return;
+        }
+
+        _dispatcher.Post(() =>
+        {
+            if (_disposed || token.IsCancellationRequested || generation != Interlocked.Read(ref _loadGeneration))
+            {
+                if (decoded is IDisposable d)
+                {
+                    d.Dispose();
+                }
+
+                return;
+            }
+
+            item.Icon = decoded;
+        });
+    }
+
+    private void DisposeAllIcons()
+    {
+        foreach (var item in _allPackages)
+        {
+            item.DisposeIcon();
+        }
+    }
+
+    private void RebuildPermissionsList()
+    {
+        SelectedPermissions.Clear();
+        if (SelectedDetails is null)
+        {
+            OnPropertyChanged(nameof(HasSelectedPermissions));
+            return;
+        }
+
+        var filter = PermissionSearchQuery.Trim();
+        var perms = string.IsNullOrEmpty(filter)
+            ? SelectedDetails.RequestedPermissions
+            : SelectedDetails.RequestedPermissions.Where(p => p.Contains(filter, StringComparison.OrdinalIgnoreCase));
+
+        foreach (var perm in perms.Take(80))
+        {
+            var granted = SelectedDetails.GrantedPermissions.Contains(perm, StringComparer.Ordinal);
+            SelectedPermissions.Add(granted ? $"✓ {perm}" : $"• {perm}");
+        }
+
+        OnPropertyChanged(nameof(HasSelectedPermissions));
     }
 
     private void ApplyFilter(string? preservePackageName = null)
@@ -755,7 +1070,23 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
                 || p.InstallerDisplay.Contains(query, StringComparison.OrdinalIgnoreCase));
         }
 
-        var items = filtered.ToArray();
+        IEnumerable<PackageItemViewModel> sorted = SortColumn switch
+        {
+            PackageSortColumn.Installer => SortAscending
+                ? filtered.OrderBy(p => p.InstallerDisplay, StringComparer.OrdinalIgnoreCase).ThenBy(p => p.ShortName, StringComparer.OrdinalIgnoreCase)
+                : filtered.OrderByDescending(p => p.InstallerDisplay, StringComparer.OrdinalIgnoreCase).ThenBy(p => p.ShortName, StringComparer.OrdinalIgnoreCase),
+            PackageSortColumn.Type => SortAscending
+                ? filtered.OrderBy(p => p.CategoryLabel, StringComparer.OrdinalIgnoreCase).ThenBy(p => p.ShortName, StringComparer.OrdinalIgnoreCase)
+                : filtered.OrderByDescending(p => p.CategoryLabel, StringComparer.OrdinalIgnoreCase).ThenBy(p => p.ShortName, StringComparer.OrdinalIgnoreCase),
+            PackageSortColumn.State => SortAscending
+                ? filtered.OrderBy(p => p.StatusLabel, StringComparer.OrdinalIgnoreCase).ThenBy(p => p.ShortName, StringComparer.OrdinalIgnoreCase)
+                : filtered.OrderByDescending(p => p.StatusLabel, StringComparer.OrdinalIgnoreCase).ThenBy(p => p.ShortName, StringComparer.OrdinalIgnoreCase),
+            _ => SortAscending
+                ? filtered.OrderBy(p => p.ShortName, StringComparer.OrdinalIgnoreCase).ThenBy(p => p.PackageName, StringComparer.OrdinalIgnoreCase)
+                : filtered.OrderByDescending(p => p.ShortName, StringComparer.OrdinalIgnoreCase).ThenBy(p => p.PackageName, StringComparer.OrdinalIgnoreCase),
+        };
+
+        var items = sorted.ToArray();
         VisiblePackages.Clear();
         foreach (var item in items)
         {
@@ -763,6 +1094,8 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
         }
 
         OnPropertyChanged(nameof(HasPackages));
+        OnPropertyChanged(nameof(IsFilteredEmpty));
+
         if (!string.IsNullOrWhiteSpace(preservePackageName))
         {
             SelectedPackage = items.FirstOrDefault(p => string.Equals(p.PackageName, preservePackageName, StringComparison.Ordinal));
@@ -828,6 +1161,8 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
         {
             CancelAndDispose(ref _loadCts);
             CancelAndDispose(ref _detailsCts);
+            CancelAndDispose(ref _iconsCts);
+            DisposeAllIcons();
             _allPackages.Clear();
             VisiblePackages.Clear();
             SelectedPackage = null;
@@ -839,6 +1174,7 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
             ErrorMessage = string.Empty;
             _hasAttemptedLoadForDevice = false;
             OnPropertyChanged(nameof(HasPackages));
+            OnPropertyChanged(nameof(IsFilteredEmpty));
 
             if (nextAvailable && triggerLoadIfActive)
             {
@@ -933,6 +1269,14 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
         return tcs.Task;
     }
 
+    private void NotifySortGlyphsChanged()
+    {
+        OnPropertyChanged(nameof(NameSortGlyph));
+        OnPropertyChanged(nameof(InstallerSortGlyph));
+        OnPropertyChanged(nameof(TypeSortGlyph));
+        OnPropertyChanged(nameof(StateSortGlyph));
+    }
+
     private void NotifyActionStatesChanged()
     {
         OnPropertyChanged(nameof(HasSelectedPackage));
@@ -944,6 +1288,7 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(CanToggleEnableSelected));
         OnPropertyChanged(nameof(ToggleEnableLabel));
         OnPropertyChanged(nameof(UninstallLabel));
+        OnPropertyChanged(nameof(IsSelectedProtected));
         RefreshPackagesCommand.NotifyCanExecuteChanged();
         InstallApkCommand.NotifyCanExecuteChanged();
         UninstallSelectedCommand.NotifyCanExecuteChanged();
@@ -957,12 +1302,39 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
     {
         OnPropertyChanged(nameof(DetailsVersionDisplay));
         OnPropertyChanged(nameof(DetailsSdkDisplay));
+        OnPropertyChanged(nameof(DetailsApkSizeDisplay));
+        OnPropertyChanged(nameof(DetailsCpuAbiDisplay));
+        OnPropertyChanged(nameof(DetailsSigningDisplay));
         OnPropertyChanged(nameof(DetailsInstallerDisplay));
+        OnPropertyChanged(nameof(DetailsUidDisplay));
+        OnPropertyChanged(nameof(DetailsSplitSummary));
         OnPropertyChanged(nameof(DetailsFirstInstallDisplay));
         OnPropertyChanged(nameof(DetailsLastUpdateDisplay));
         OnPropertyChanged(nameof(DetailsDataDirDisplay));
+        OnPropertyChanged(nameof(DetailsCodePathDisplay));
+        OnPropertyChanged(nameof(DetailsNativeLibDisplay));
         OnPropertyChanged(nameof(DetailsPermissionsSummary));
+        OnPropertyChanged(nameof(IsSelectedStopped));
+        OnPropertyChanged(nameof(IsSelectedDebuggable));
+        OnPropertyChanged(nameof(IsSelectedSuspended));
         OnPropertyChanged(nameof(HasSelectedApkPaths));
         OnPropertyChanged(nameof(HasSelectedPermissions));
     }
+
+    private static string FormatSdkLabel(int? api) => api switch
+    {
+        null => "?",
+        36 => "API 36 (Android 16)",
+        35 => "API 35 (Android 15)",
+        34 => "API 34 (Android 14)",
+        33 => "API 33 (Android 13)",
+        32 => "API 32 (Android 12L)",
+        31 => "API 31 (Android 12)",
+        30 => "API 30 (Android 11)",
+        29 => "API 29 (Android 10)",
+        28 => "API 28 (Android 9)",
+        27 => "API 27 (Android 8.1)",
+        26 => "API 26 (Android 8.0)",
+        _ => $"API {api}",
+    };
 }

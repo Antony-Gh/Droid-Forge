@@ -1,6 +1,9 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
+using Avalonia;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 using DroidForge.Core.Enums;
 using DroidForge.Core.Results;
 
@@ -40,12 +43,14 @@ public sealed class ShellHostFileOpener : IHostFileOpener
 }
 
 /// <summary>
-/// Decodes raw image bytes into a memory-bounded Avalonia thumbnail image.
+/// Decodes raw image bytes and local video frames into memory-bounded Avalonia thumbnail images.
 /// Kept behind an interface so ViewModels stay testable without initializing Avalonia's render platform.
 /// </summary>
 public interface IImageThumbnailDecoder
 {
     IImage? DecodeThumbnail(byte[] imageBytes, int decodeWidth = 96);
+
+    IImage? DecodeVideoThumbnail(string localVideoPath, int decodeWidth = 96) => null;
 }
 
 public sealed class AvaloniaImageThumbnailDecoder : IImageThumbnailDecoder
@@ -65,6 +70,306 @@ public sealed class AvaloniaImageThumbnailDecoder : IImageThumbnailDecoder
         catch
         {
             return null;
+        }
+    }
+
+    public IImage? DecodeVideoThumbnail(string localVideoPath, int decodeWidth = 96)
+    {
+        if (string.IsNullOrWhiteSpace(localVideoPath) || !File.Exists(localVideoPath))
+        {
+            return null;
+        }
+
+        var targetWidth = Math.Clamp(decodeWidth, 32, 256);
+
+        if (OperatingSystem.IsWindows())
+        {
+            var shellThumb = WindowsShellThumbnailExtractor.TryExtractVideoThumbnail(localVideoPath, targetWidth);
+            if (shellThumb is not null)
+            {
+                return shellThumb;
+            }
+        }
+
+        return TryExtractWithFfmpeg(localVideoPath, targetWidth);
+    }
+
+    private static IImage? TryExtractWithFfmpeg(string localVideoPath, int targetWidth)
+    {
+        try
+        {
+            using var process = new Process
+            {
+                StartInfo = new ProcessStartInfo
+                {
+                    FileName = "ffmpeg",
+                    UseShellExecute = false,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    CreateNoWindow = true,
+                },
+            };
+            process.StartInfo.ArgumentList.Add("-hide_banner");
+            process.StartInfo.ArgumentList.Add("-loglevel");
+            process.StartInfo.ArgumentList.Add("error");
+            process.StartInfo.ArgumentList.Add("-ss");
+            process.StartInfo.ArgumentList.Add("00:00:01");
+            process.StartInfo.ArgumentList.Add("-i");
+            process.StartInfo.ArgumentList.Add(localVideoPath);
+            process.StartInfo.ArgumentList.Add("-vframes");
+            process.StartInfo.ArgumentList.Add("1");
+            process.StartInfo.ArgumentList.Add("-vf");
+            process.StartInfo.ArgumentList.Add($"scale={targetWidth}:-1");
+            process.StartInfo.ArgumentList.Add("-f");
+            process.StartInfo.ArgumentList.Add("image2pipe");
+            process.StartInfo.ArgumentList.Add("-vcodec");
+            process.StartInfo.ArgumentList.Add("png");
+            process.StartInfo.ArgumentList.Add("pipe:1");
+
+            if (!process.Start())
+            {
+                return null;
+            }
+
+            using var ms = new MemoryStream();
+            process.StandardOutput.BaseStream.CopyTo(ms);
+            if (!process.WaitForExit(5000))
+            {
+                try { process.Kill(entireProcessTree: true); } catch { }
+                return null;
+            }
+
+            if (process.ExitCode != 0 || ms.Length == 0)
+            {
+                return null;
+            }
+
+            ms.Position = 0;
+            return new Bitmap(ms);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static class WindowsShellThumbnailExtractor
+    {
+        private const uint CoinitApartmentThreaded = 0x2;
+        private const uint SiigbfThumbnailOnly = 0x08;
+        private const uint SiigbfBiggerSizeOk = 0x01;
+        private const uint DibRgbColors = 0;
+        private static readonly Guid ShellItemImageFactoryGuid = new("bcc18b79-ba16-442f-80c4-8a59c30c463b");
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct NativeSize
+        {
+            public int cx;
+            public int cy;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct NativeBitmap
+        {
+            public int bmType;
+            public int bmWidth;
+            public int bmHeight;
+            public int bmWidthBytes;
+            public ushort bmPlanes;
+            public ushort bmBitsPixel;
+            public IntPtr bmBits;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct BitmapInfoHeader
+        {
+            public uint biSize;
+            public int biWidth;
+            public int biHeight;
+            public ushort biPlanes;
+            public ushort biBitCount;
+            public uint biCompression;
+            public uint biSizeImage;
+            public int biXPelsPerMeter;
+            public int biYPelsPerMeter;
+            public uint biClrUsed;
+            public uint biClrImportant;
+        }
+
+        [ComImport]
+        [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        [Guid("bcc18b79-ba16-442f-80c4-8a59c30c463b")]
+        private interface IShellItemImageFactory
+        {
+            [PreserveSig]
+            int GetImage([In, MarshalAs(UnmanagedType.Struct)] NativeSize size, [In] uint flags, [Out] out IntPtr phbm);
+        }
+
+        [DllImport("ole32.dll")]
+        private static extern int CoInitializeEx(IntPtr pvReserved, uint dwCoInit);
+
+        [DllImport("ole32.dll")]
+        private static extern void CoUninitialize();
+
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+        private static extern int SHCreateItemFromParsingName(
+            [MarshalAs(UnmanagedType.LPWStr)] string pszPath,
+            IntPtr pbc,
+            ref Guid riid,
+            [MarshalAs(UnmanagedType.Interface)] out IShellItemImageFactory? ppv);
+
+        [DllImport("gdi32.dll")]
+        private static extern int GetObject(IntPtr hgdiobj, int cbBuffer, out NativeBitmap lpvObject);
+
+        [DllImport("gdi32.dll")]
+        private static extern IntPtr CreateCompatibleDC(IntPtr hdc);
+
+        [DllImport("gdi32.dll")]
+        private static extern bool DeleteDC(IntPtr hdc);
+
+        [DllImport("gdi32.dll")]
+        private static extern int GetDIBits(
+            IntPtr hdc,
+            IntPtr hbm,
+            uint start,
+            uint cLines,
+            [Out] byte[] lpvBits,
+            ref BitmapInfoHeader lpbmi,
+            uint usage);
+
+        [DllImport("gdi32.dll")]
+        private static extern bool DeleteObject(IntPtr hObject);
+
+        public static IImage? TryExtractVideoThumbnail(string localPath, int size)
+        {
+            if (!OperatingSystem.IsWindows())
+            {
+                return null;
+            }
+
+            var initHr = CoInitializeEx(IntPtr.Zero, CoinitApartmentThreaded);
+            var shouldUninit = initHr >= 0;
+            IShellItemImageFactory? factory = null;
+            var hBitmap = IntPtr.Zero;
+
+            try
+            {
+                var iid = ShellItemImageFactoryGuid;
+                var hr = SHCreateItemFromParsingName(localPath, IntPtr.Zero, ref iid, out factory);
+                if (hr < 0 || factory is null)
+                {
+                    return null;
+                }
+
+                var reqSize = new NativeSize { cx = size, cy = size };
+                hr = factory.GetImage(reqSize, SiigbfThumbnailOnly | SiigbfBiggerSizeOk, out hBitmap);
+                if (hr < 0 || hBitmap == IntPtr.Zero)
+                {
+                    return null;
+                }
+
+                return ConvertHBitmapToWriteableBitmap(hBitmap);
+            }
+            catch
+            {
+                return null;
+            }
+            finally
+            {
+                if (hBitmap != IntPtr.Zero)
+                {
+                    DeleteObject(hBitmap);
+                }
+
+                if (factory is not null && Marshal.IsComObject(factory))
+                {
+                    Marshal.ReleaseComObject(factory);
+                }
+
+                if (shouldUninit)
+                {
+                    CoUninitialize();
+                }
+            }
+        }
+
+        private static WriteableBitmap? ConvertHBitmapToWriteableBitmap(IntPtr hBitmap)
+        {
+            if (GetObject(hBitmap, Marshal.SizeOf<NativeBitmap>(), out var bmp) == 0
+                || bmp.bmWidth <= 0
+                || bmp.bmHeight <= 0)
+            {
+                return null;
+            }
+
+            var width = bmp.bmWidth;
+            var height = bmp.bmHeight;
+            var stride = width * 4;
+            var pixels = new byte[stride * height];
+
+            var header = new BitmapInfoHeader
+            {
+                biSize = (uint)Marshal.SizeOf<BitmapInfoHeader>(),
+                biWidth = width,
+                biHeight = -height, // top-down BGRA
+                biPlanes = 1,
+                biBitCount = 32,
+                biCompression = 0, // BI_RGB
+            };
+
+            var hdc = CreateCompatibleDC(IntPtr.Zero);
+            if (hdc == IntPtr.Zero)
+            {
+                return null;
+            }
+
+            try
+            {
+                var lines = GetDIBits(hdc, hBitmap, 0, (uint)height, pixels, ref header, DibRgbColors);
+                if (lines == 0)
+                {
+                    return null;
+                }
+
+                // Ensure alpha channel is opaque when Shell returns 32bpp RGBX with 0 alpha
+                var hasNonZeroAlpha = false;
+                for (var i = 3; i < pixels.Length; i += 4)
+                {
+                    if (pixels[i] != 0)
+                    {
+                        hasNonZeroAlpha = true;
+                        break;
+                    }
+                }
+
+                if (!hasNonZeroAlpha)
+                {
+                    for (var i = 3; i < pixels.Length; i += 4)
+                    {
+                        pixels[i] = 255;
+                    }
+                }
+
+                var wb = new WriteableBitmap(
+                    new PixelSize(width, height),
+                    new Vector(96, 96),
+                    Avalonia.Platform.PixelFormat.Bgra8888,
+                    AlphaFormat.Premul);
+
+                using (var fb = wb.Lock())
+                {
+                    for (var y = 0; y < height; y++)
+                    {
+                        Marshal.Copy(pixels, y * stride, IntPtr.Add(fb.Address, y * fb.RowBytes), stride);
+                    }
+                }
+
+                return wb;
+            }
+            finally
+            {
+                DeleteDC(hdc);
+            }
         }
     }
 }

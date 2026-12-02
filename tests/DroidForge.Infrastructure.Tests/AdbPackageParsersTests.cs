@@ -52,11 +52,16 @@ public sealed class AdbPackageParsersTests
                 userId=10245
                 versionCode=420 minSdk=26 targetSdk=34
                 versionName=4.2.0
-                pkgFlags=[ HAS_CODE ALLOW_CLEAR_USER_DATA ]
+                codePath=/data/app/~~abc==/com.example.app-xyz==
+                legacyNativeLibraryDir=/data/app/~~abc==/com.example.app-xyz==/lib
+                primaryCpuAbi=arm64-v8a
+                apkSigningVersion=3
+                pkgFlags=[ DEBUGGABLE HAS_CODE ALLOW_CLEAR_USER_DATA ]
                 dataDir=/data/user/0/com.example.app
                 installerPackageName=com.android.vending
                 firstInstallTime=2025-04-12 09:30:00
                 lastUpdateTime=2026-01-20 14:15:22
+                User 0: ceDataInode=12345 installed=true hidden=false stopped=true suspended=false enabled=0
                 requested permissions:
                   android.permission.INTERNET
                   android.permission.CAMERA
@@ -78,6 +83,13 @@ public sealed class AdbPackageParsersTests
         Assert.Equal("/data/user/0/com.example.app", details.DataDir);
         Assert.Equal(10245, details.UserId);
         Assert.Equal("/data/app/~~abc==/com.example.app-xyz==/base.apk", details.BaseApkPath);
+        Assert.Equal("/data/app/~~abc==/com.example.app-xyz==", details.CodePath);
+        Assert.Equal("/data/app/~~abc==/com.example.app-xyz==/lib", details.NativeLibraryPath);
+        Assert.Equal("arm64-v8a", details.PrimaryCpuAbi);
+        Assert.Equal("3", details.ApkSigningVersion);
+        Assert.True(details.IsDebuggable);
+        Assert.True(details.IsStopped);
+        Assert.False(details.IsSuspended);
         Assert.Equal(2, details.ApkPaths.Count);
         Assert.Equal(2, details.RequestedPermissions.Count);
         Assert.Single(details.GrantedPermissions);

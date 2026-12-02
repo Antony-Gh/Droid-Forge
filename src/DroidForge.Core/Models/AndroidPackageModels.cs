@@ -63,9 +63,25 @@ public sealed record AndroidPackageDetails
 
     public IReadOnlyList<string> ApkPaths { get; init; } = [];
 
+    public string? CodePath { get; init; }
+
+    public string? NativeLibraryPath { get; init; }
+
+    public string? PrimaryCpuAbi { get; init; }
+
+    public string? ApkSigningVersion { get; init; }
+
+    public long? BaseApkSizeBytes { get; init; }
+
     public bool IsSystemApp { get; init; }
 
     public bool IsDisabled { get; init; }
+
+    public bool IsStopped { get; init; }
+
+    public bool IsSuspended { get; init; }
+
+    public bool IsDebuggable { get; init; }
 
     public string? FirstInstallTime { get; init; }
 

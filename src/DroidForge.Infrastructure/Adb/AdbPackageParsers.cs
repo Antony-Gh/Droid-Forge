@@ -162,9 +162,16 @@ public static partial class AdbPackageParsers
         string? firstInstall = null;
         string? lastUpdate = null;
         string? dataDir = null;
+        string? codePath = null;
+        string? nativeLibPath = null;
+        string? primaryCpuAbi = null;
+        string? signingVersion = null;
         int? userId = null;
         var isSystem = knownIsSystem ?? false;
         var isDisabled = knownIsDisabled ?? false;
+        var isStopped = false;
+        var isSuspended = false;
+        var isDebuggable = false;
 
         var requestedPerms = new List<string>();
         var grantedPerms = new List<string>();
@@ -273,6 +280,30 @@ public static partial class AdbPackageParsers
                 {
                     dataDir = trimmed["dataDir=".Length..].Trim();
                 }
+                else if (codePath is null && trimmed.StartsWith("codePath=", StringComparison.Ordinal))
+                {
+                    codePath = trimmed["codePath=".Length..].Trim();
+                }
+                else if (nativeLibPath is null && (trimmed.StartsWith("legacyNativeLibraryDir=", StringComparison.Ordinal) || trimmed.StartsWith("nativeLibraryPath=", StringComparison.Ordinal)))
+                {
+                    var eq = trimmed.IndexOf('=');
+                    if (eq > 0)
+                    {
+                        nativeLibPath = trimmed[(eq + 1)..].Trim();
+                    }
+                }
+                else if (primaryCpuAbi is null && trimmed.StartsWith("primaryCpuAbi=", StringComparison.Ordinal))
+                {
+                    var abi = trimmed["primaryCpuAbi=".Length..].Trim();
+                    if (!string.Equals(abi, "null", StringComparison.OrdinalIgnoreCase))
+                    {
+                        primaryCpuAbi = abi;
+                    }
+                }
+                else if (signingVersion is null && trimmed.StartsWith("apkSigningVersion=", StringComparison.Ordinal))
+                {
+                    signingVersion = trimmed["apkSigningVersion=".Length..].Trim();
+                }
                 else if (userId is null && trimmed.StartsWith("userId=", StringComparison.Ordinal))
                 {
                     var uidToken = trimmed["userId=".Length..].Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
@@ -286,6 +317,30 @@ public static partial class AdbPackageParsers
                     if (trimmed.Contains(" SYSTEM", StringComparison.Ordinal) || trimmed.Contains("[ SYSTEM", StringComparison.Ordinal))
                     {
                         isSystem = true;
+                    }
+
+                    if (trimmed.Contains(" DEBUGGABLE", StringComparison.Ordinal) || trimmed.Contains("[ DEBUGGABLE", StringComparison.Ordinal))
+                    {
+                        isDebuggable = true;
+                    }
+                }
+                else if (trimmed.StartsWith("User ", StringComparison.Ordinal))
+                {
+                    if (trimmed.Contains("stopped=true", StringComparison.OrdinalIgnoreCase))
+                    {
+                        isStopped = true;
+                    }
+
+                    if (trimmed.Contains("suspended=true", StringComparison.OrdinalIgnoreCase))
+                    {
+                        isSuspended = true;
+                    }
+
+                    if (trimmed.Contains("enabled=2", StringComparison.Ordinal)
+                        || trimmed.Contains("enabled=3", StringComparison.Ordinal)
+                        || trimmed.Contains("enabled=4", StringComparison.Ordinal))
+                    {
+                        isDisabled = true;
                     }
                 }
                 else if (trimmed.Contains("enabled=2", StringComparison.Ordinal)
@@ -315,8 +370,15 @@ public static partial class AdbPackageParsers
             InstallerPackage = installer,
             BaseApkPath = baseApk,
             ApkPaths = apkPaths,
+            CodePath = codePath,
+            NativeLibraryPath = nativeLibPath,
+            PrimaryCpuAbi = primaryCpuAbi,
+            ApkSigningVersion = signingVersion,
             IsSystemApp = isSystem,
             IsDisabled = isDisabled,
+            IsStopped = isStopped,
+            IsSuspended = isSuspended,
+            IsDebuggable = isDebuggable,
             FirstInstallTime = firstInstall,
             LastUpdateTime = lastUpdate,
             DataDir = dataDir,

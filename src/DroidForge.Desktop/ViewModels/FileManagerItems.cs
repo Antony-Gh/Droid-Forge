@@ -246,6 +246,8 @@ public sealed partial class RemoteFileItemViewModel : ViewModelBase
 
     public bool HasThumbnail => Thumbnail is not null;
 
+    public bool ShowVideoThumbnailOverlay => HasThumbnail && IsVideoFile;
+
     partial void OnThumbnailChanged(Avalonia.Media.IImage? oldValue, Avalonia.Media.IImage? newValue)
     {
         if (oldValue is IDisposable disposable && !ReferenceEquals(oldValue, newValue))
@@ -254,6 +256,7 @@ public sealed partial class RemoteFileItemViewModel : ViewModelBase
         }
 
         OnPropertyChanged(nameof(HasThumbnail));
+        OnPropertyChanged(nameof(ShowVideoThumbnailOverlay));
     }
 
     public void DisposeThumbnail()

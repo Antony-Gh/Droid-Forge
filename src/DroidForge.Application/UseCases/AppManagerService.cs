@@ -77,7 +77,7 @@ public sealed class AppManagerService(
         return packageClient.ListPackagesAsync(validatedSerial, cancellationToken);
     }
 
-    public Task<Result<AndroidPackageDetails>> GetPackageDetailsAsync(
+    public async Task<Result<AndroidPackageDetails>> GetPackageDetailsAsync(
         string serial,
         AndroidPackageName packageName,
         CancellationToken cancellationToken = default)
@@ -85,10 +85,26 @@ public sealed class AppManagerService(
         var ready = ValidateOnlineSystemDevice(serial, out var validatedSerial, out _);
         if (!ready.IsSuccess)
         {
-            return Task.FromResult(Result<AndroidPackageDetails>.Failure(ready.Error));
+            return Result<AndroidPackageDetails>.Failure(ready.Error);
         }
 
-        return packageClient.GetPackageDetailsAsync(validatedSerial, packageName, cancellationToken);
+        var detailsRes = await packageClient.GetPackageDetailsAsync(validatedSerial, packageName, cancellationToken).ConfigureAwait(false);
+        if (!detailsRes.IsSuccess)
+        {
+            return detailsRes;
+        }
+
+        var details = detailsRes.Value;
+        if (!string.IsNullOrWhiteSpace(details.BaseApkPath) && RemotePath.TryCreate(details.BaseApkPath, out var remoteApk))
+        {
+            var statRes = await syncClient.StatAsync(validatedSerial, remoteApk.Value, followSymlinks: true, cancellationToken).ConfigureAwait(false);
+            if (statRes.IsSuccess && statRes.Value.Exists && statRes.Value.IsRegularFile && statRes.Value.Size > 0)
+            {
+                details = details with { BaseApkSizeBytes = statRes.Value.Size };
+            }
+        }
+
+        return Result<AndroidPackageDetails>.Success(details);
     }
 
     public Task<(OperationRecord Record, Result<string> Outcome)> InstallApksAsync(

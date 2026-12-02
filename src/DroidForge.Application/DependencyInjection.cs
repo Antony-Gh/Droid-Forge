@@ -22,6 +22,7 @@ public static class DependencyInjection
         services.AddSingleton<IFileManagerService, FileManagerService>();
         services.AddSingleton<IRemoteFilePreviewService, RemoteFilePreviewService>();
         services.AddSingleton<ITransferQueueService, TransferQueueService>();
+        services.AddSingleton<IAppIconService, AppIconService>();
         services.AddSingleton<IAppManagerService, AppManagerService>();
         services.AddSingleton<IAutoRefreshCoordinator, AutoRefreshCoordinator>();
 

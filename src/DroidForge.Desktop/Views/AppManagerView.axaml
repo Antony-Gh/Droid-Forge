@@ -12,16 +12,16 @@
         <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
           <!-- Scope Filter Buttons -->
           <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-            <Button Classes="secondary" Classes.primary="{Binding IsScopeUser}" Padding="10,5" Command="{Binding SelectScopeCommand}" CommandParameter="User">
+            <Button Classes="secondary" Classes.primary="{Binding IsScopeUser}" Padding="11,5" Command="{Binding SelectScopeCommand}" CommandParameter="User">
               <TextBlock FontSize="12" Text="{Binding UserAppCount, StringFormat='User ({0})'}" />
             </Button>
-            <Button Classes="secondary" Classes.primary="{Binding IsScopeSystem}" Padding="10,5" Command="{Binding SelectScopeCommand}" CommandParameter="System">
+            <Button Classes="secondary" Classes.primary="{Binding IsScopeSystem}" Padding="11,5" Command="{Binding SelectScopeCommand}" CommandParameter="System">
               <TextBlock FontSize="12" Text="{Binding SystemAppCount, StringFormat='System ({0})'}" />
             </Button>
-            <Button Classes="secondary" Classes.primary="{Binding IsScopeDisabled}" Padding="10,5" Command="{Binding SelectScopeCommand}" CommandParameter="Disabled">
+            <Button Classes="secondary" Classes.primary="{Binding IsScopeDisabled}" Padding="11,5" Command="{Binding SelectScopeCommand}" CommandParameter="Disabled">
               <TextBlock FontSize="12" Text="{Binding DisabledAppCount, StringFormat='Disabled ({0})'}" />
             </Button>
-            <Button Classes="secondary" Classes.primary="{Binding IsScopeAll}" Padding="10,5" Command="{Binding SelectScopeCommand}" CommandParameter="All">
+            <Button Classes="secondary" Classes.primary="{Binding IsScopeAll}" Padding="11,5" Command="{Binding SelectScopeCommand}" CommandParameter="All">
               <TextBlock FontSize="12" Text="{Binding TotalPackageCount, StringFormat='All ({0})'}" />
             </Button>
           </StackPanel>
@@ -33,15 +33,15 @@
                   BorderThickness="1"
                   CornerRadius="7"
                   Padding="8,0,4,0"
-                  MinWidth="200"
-                  MaxWidth="340"
+                  MinWidth="210"
+                  MaxWidth="360"
                   HorizontalAlignment="Right"
                   VerticalAlignment="Center">
             <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
               <PathIcon Grid.Column="0" Data="{StaticResource IconSearch}" Width="13" Height="13" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
               <TextBox Grid.Column="1"
                        Text="{Binding SearchQuery, Mode=TwoWay}"
-                       Watermark="Search package or installer..."
+                       Watermark="Search app name, package ID, or installer..."
                        Background="Transparent"
                        BorderThickness="0"
                        Padding="2,5"
@@ -80,6 +80,7 @@
           <WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
             <CheckBox IsChecked="{Binding ReplaceExistingOnInstall, Mode=TwoWay}" Content="Replace existing (-r)" FontSize="11.5" Margin="0,0,14,0" />
             <CheckBox IsChecked="{Binding GrantPermissionsOnInstall, Mode=TwoWay}" Content="Grant permissions (-g)" FontSize="11.5" Margin="0,0,14,0" />
+            <CheckBox IsChecked="{Binding KeepDataOnUninstall, Mode=TwoWay}" Content="Keep data on uninstall (-k)" FontSize="11.5" Margin="0,0,14,0" />
             <CheckBox IsChecked="{Binding AllowDowngradeOnInstall, Mode=TwoWay}" Content="Allow downgrade (-d)" FontSize="11.5" Margin="0,0,14,0" IsVisible="{Binding IsAdvancedMode}" />
             <CheckBox IsChecked="{Binding AllowTestApksOnInstall, Mode=TwoWay}" Content="Allow test APKs (-t)" FontSize="11.5" IsVisible="{Binding IsAdvancedMode}" />
           </WrapPanel>
@@ -133,9 +134,9 @@
     </StackPanel>
 
     <!-- Main Split Workspace: Package List (Left) + Detailed Package Inspector (Right) -->
-    <Grid Grid.Row="2" ColumnDefinitions="*,360" ColumnSpacing="10">
+    <Grid Grid.Row="2" ColumnDefinitions="*,400" ColumnSpacing="10">
 
-      <!-- Left: Installed Packages List -->
+      <!-- Left: Installed Packages List with Sortable Column Headers & App Icons -->
       <Border Grid.Column="0" Classes="card" Padding="0">
         <Grid RowDefinitions="Auto,*">
           <Border Grid.Row="0"
@@ -143,12 +144,32 @@
                   BorderBrush="{DynamicResource BorderSubtleBrush}"
                   BorderThickness="0,0,0,1"
                   CornerRadius="10,10,0,0"
-                  Padding="14,8">
-            <Grid ColumnDefinitions="*,180,82,82" ColumnSpacing="10">
-              <TextBlock Grid.Column="0" Classes="section-header" Text="PACKAGE" />
-              <TextBlock Grid.Column="1" Classes="section-header" Text="INSTALLER" />
-              <TextBlock Grid.Column="2" Classes="section-header" Text="TYPE" />
-              <TextBlock Grid.Column="3" Classes="section-header" Text="STATE" />
+                  Padding="14,7">
+            <Grid ColumnDefinitions="*,180,86,90" ColumnSpacing="10">
+              <Button Grid.Column="0" Classes="fm-sort-header" HorizontalAlignment="Left" Command="{Binding SortByCommand}" CommandParameter="Name">
+                <StackPanel Orientation="Horizontal" Spacing="5">
+                  <TextBlock Classes="section-header" Text="APPLICATION" />
+                  <TextBlock Classes="section-header" Foreground="{DynamicResource PrimaryBlueBrush}" Text="{Binding NameSortGlyph}" />
+                </StackPanel>
+              </Button>
+              <Button Grid.Column="1" Classes="fm-sort-header" HorizontalAlignment="Left" Command="{Binding SortByCommand}" CommandParameter="Installer">
+                <StackPanel Orientation="Horizontal" Spacing="5">
+                  <TextBlock Classes="section-header" Text="INSTALLER" />
+                  <TextBlock Classes="section-header" Foreground="{DynamicResource PrimaryBlueBrush}" Text="{Binding InstallerSortGlyph}" />
+                </StackPanel>
+              </Button>
+              <Button Grid.Column="2" Classes="fm-sort-header" HorizontalAlignment="Left" Command="{Binding SortByCommand}" CommandParameter="Type">
+                <StackPanel Orientation="Horizontal" Spacing="5">
+                  <TextBlock Classes="section-header" Text="TYPE" />
+                  <TextBlock Classes="section-header" Foreground="{DynamicResource PrimaryBlueBrush}" Text="{Binding TypeSortGlyph}" />
+                </StackPanel>
+              </Button>
+              <Button Grid.Column="3" Classes="fm-sort-header" HorizontalAlignment="Left" Command="{Binding SortByCommand}" CommandParameter="State">
+                <StackPanel Orientation="Horizontal" Spacing="5">
+                  <TextBlock Classes="section-header" Text="STATE" />
+                  <TextBlock Classes="section-header" Foreground="{DynamicResource PrimaryBlueBrush}" Text="{Binding StateSortGlyph}" />
+                </StackPanel>
+              </Button>
             </Grid>
           </Border>
 
@@ -160,15 +181,23 @@
             </StackPanel>
 
             <!-- Loading State -->
-            <Border VerticalAlignment="Center" HorizontalAlignment="Center" Classes="elevated-card" Padding="24,18" IsVisible="{Binding IsLoadingPackages}">
+            <Border VerticalAlignment="Center" HorizontalAlignment="Center" Classes="elevated-card fm-slide-in" Padding="24,18" IsVisible="{Binding IsLoadingPackages}">
               <StackPanel Spacing="10" HorizontalAlignment="Center">
                 <ProgressBar IsIndeterminate="True" Width="220" Height="4" />
                 <TextBlock Classes="secondary" HorizontalAlignment="Center" Text="Loading installed packages..." />
               </StackPanel>
             </Border>
 
+            <!-- Empty Filter State -->
+            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="8" Margin="24" IsVisible="{Binding IsFilteredEmpty}">
+              <TextBlock Classes="h2" HorizontalAlignment="Center" Text="No matching packages" />
+              <TextBlock Classes="secondary" HorizontalAlignment="Center" Text="Try clearing the search query or switching to All packages." />
+              <Button Classes="secondary" Content="Clear Search" Command="{Binding ClearSearchCommand}" HorizontalAlignment="Center" />
+            </StackPanel>
+
             <!-- Packages List -->
             <ListBox Classes="fm-entries"
+                     AutoScrollToSelectedItem="False"
                      ItemsSource="{Binding VisiblePackages}"
                      SelectedItem="{Binding SelectedPackage, Mode=TwoWay}"
                      IsVisible="{Binding HasPackages}"
@@ -177,25 +206,60 @@
                      Padding="6">
               <ListBox.ItemTemplate>
                 <DataTemplate x:DataType="vm:PackageItemViewModel">
-                  <Grid ColumnDefinitions="*,180,82,82" ColumnSpacing="10" Margin="4,3">
-                    <StackPanel Grid.Column="0" Spacing="1" VerticalAlignment="Center">
-                      <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="{Binding ShortName}" TextTrimming="CharacterEllipsis" />
-                      <TextBlock Classes="mono muted" FontSize="11" Text="{Binding PackageName}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding PackageName}" />
-                    </StackPanel>
+                  <Grid ColumnDefinitions="*,180,86,90" ColumnSpacing="10" Margin="4,3">
+                    <Grid Grid.Column="0" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="11" VerticalAlignment="Center">
+                      <!-- Real Extracted Launcher Icon OR Vibrant Monogram Squircle -->
+                      <Border Grid.Column="0"
+                              Width="36"
+                              Height="36"
+                              CornerRadius="9"
+                              ClipToBounds="True"
+                              Background="{DynamicResource ElevatedBgBrush}"
+                              BorderBrush="{DynamicResource BorderSubtleBrush}"
+                              BorderThickness="1">
+                        <Panel>
+                          <Border Background="{Binding MonogramColorHex}" IsVisible="{Binding !HasIcon}">
+                            <TextBlock Text="{Binding MonogramLetter}"
+                                       FontSize="16"
+                                       FontWeight="Bold"
+                                       Foreground="#FFFFFF"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center" />
+                          </Border>
+                          <Border Classes="fm-thumb-fade" IsVisible="{Binding HasIcon}">
+                            <Image Source="{Binding Icon}" Stretch="UniformToFill" />
+                          </Border>
+                        </Panel>
+                      </Border>
+
+                      <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
+                        <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="{Binding ShortName}" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Classes="mono muted" FontSize="11" Text="{Binding PackageName}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding PackageName}" />
+                      </StackPanel>
+
+                      <PathIcon Grid.Column="2"
+                                Data="{StaticResource IconShield}"
+                                Width="13"
+                                Height="13"
+                                Foreground="{DynamicResource WarningBrush}"
+                                VerticalAlignment="Center"
+                                IsVisible="{Binding IsProtectedSystemPackage}"
+                                ToolTip.Tip="Protected Android OS component" />
+                    </Grid>
 
                     <TextBlock Grid.Column="1" Classes="secondary" FontSize="11.5" Text="{Binding InstallerDisplay}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding InstallerDisplay}" />
 
-                    <Border Grid.Column="2" Classes="badge" VerticalAlignment="Center" HorizontalAlignment="Left" Padding="7,2" IsVisible="{Binding IsUserApp}">
+                    <Border Grid.Column="2" Classes="badge" VerticalAlignment="Center" HorizontalAlignment="Left" Padding="8,3" IsVisible="{Binding IsUserApp}">
                       <TextBlock FontSize="10.5" Text="User" VerticalAlignment="Center" />
                     </Border>
-                    <Border Grid.Column="2" Classes="badge-purple" VerticalAlignment="Center" HorizontalAlignment="Left" Padding="7,2" IsVisible="{Binding IsSystemApp}">
+                    <Border Grid.Column="2" Classes="badge-purple" VerticalAlignment="Center" HorizontalAlignment="Left" Padding="8,3" IsVisible="{Binding IsSystemApp}">
                       <TextBlock FontSize="10.5" Text="System" VerticalAlignment="Center" />
                     </Border>
 
-                    <Border Grid.Column="3" Classes="badge-success" VerticalAlignment="Center" HorizontalAlignment="Left" Padding="7,2" IsVisible="{Binding IsEnabled}">
+                    <Border Grid.Column="3" Classes="badge-success" VerticalAlignment="Center" HorizontalAlignment="Left" Padding="8,3" IsVisible="{Binding IsEnabled}">
                       <TextBlock FontSize="10.5" FontWeight="SemiBold" Text="Enabled" VerticalAlignment="Center" />
                     </Border>
-                    <Border Grid.Column="3" Classes="badge-warning" VerticalAlignment="Center" HorizontalAlignment="Left" Padding="7,2" IsVisible="{Binding IsDisabled}">
+                    <Border Grid.Column="3" Classes="badge-warning" VerticalAlignment="Center" HorizontalAlignment="Left" Padding="8,3" IsVisible="{Binding IsDisabled}">
                       <TextBlock FontSize="10.5" FontWeight="SemiBold" Text="Disabled" VerticalAlignment="Center" />
                     </Border>
                   </Grid>
@@ -206,28 +270,76 @@
         </Grid>
       </Border>
 
-      <!-- Right: Selected Package Inspector & Actions -->
+      <!-- Right: Rich Selected Package Inspector & Actions -->
       <Border Grid.Column="1" Classes="card" Padding="14">
         <ScrollViewer HorizontalScrollBarVisibility="Disabled">
           <Panel>
-            <StackPanel VerticalAlignment="Center" Spacing="8" Margin="8" IsVisible="{Binding !HasSelectedPackage}">
+            <StackPanel VerticalAlignment="Center" Spacing="8" Margin="12" IsVisible="{Binding !HasSelectedPackage}">
               <TextBlock Classes="h3" Text="Package Inspector" />
               <TextBlock Classes="secondary" TextWrapping="Wrap"
-                         Text="Select an installed package on the left to inspect its version, SDK targets, APK paths, permissions, export its APK, or manage its lifecycle." />
+                         Text="Select any installed application on the left to inspect its icon, APK size, SDK targets, CPU ABI, signing version, paths, permissions, export its APK, or manage its lifecycle." />
             </StackPanel>
 
             <StackPanel Spacing="12" IsVisible="{Binding HasSelectedPackage}">
-              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                <StackPanel Grid.Column="0" Spacing="2">
-                  <TextBlock Classes="h2" Text="{Binding SelectedPackage.ShortName}" TextWrapping="Wrap" />
-                  <TextBlock Classes="mono secondary" FontSize="11" Text="{Binding SelectedPackage.PackageName}" TextWrapping="Wrap" />
-                </StackPanel>
-                <Button Grid.Column="1" Classes="secondary" Padding="7,5" VerticalAlignment="Top" Command="{Binding CopyPackageNameCommand}" ToolTip.Tip="Copy package name">
-                  <PathIcon Data="{StaticResource IconCopy}" Width="13" Height="13" />
-                </Button>
-              </Grid>
+              <!-- Hero App Header with 54x54 Icon & Copy Actions -->
+              <Border Classes="elevated-card" Padding="12">
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                  <Border Grid.Column="0"
+                          Width="54"
+                          Height="54"
+                          CornerRadius="13"
+                          ClipToBounds="True"
+                          Background="{DynamicResource ElevatedBgBrush}"
+                          BorderBrush="{DynamicResource BorderSubtleBrush}"
+                          BorderThickness="1"
+                          VerticalAlignment="Center">
+                    <Panel>
+                      <Border Background="{Binding SelectedPackage.MonogramColorHex}" IsVisible="{Binding !SelectedPackage.HasIcon}">
+                        <TextBlock Text="{Binding SelectedPackage.MonogramLetter}"
+                                   FontSize="24"
+                                   FontWeight="Bold"
+                                   Foreground="#FFFFFF"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center" />
+                      </Border>
+                      <Image Source="{Binding SelectedPackage.Icon}" Stretch="UniformToFill" IsVisible="{Binding SelectedPackage.HasIcon}" />
+                    </Panel>
+                  </Border>
 
-              <!-- Package Action Buttons -->
+                  <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                    <TextBlock Classes="h2" FontSize="16" Text="{Binding SelectedPackage.ShortName}" TextWrapping="Wrap" />
+                    <TextBlock Classes="mono secondary" FontSize="11" Text="{Binding SelectedPackage.PackageName}" TextWrapping="Wrap" />
+                    <WrapPanel Orientation="Horizontal" Margin="0,4,0,0">
+                      <Border Classes="badge" Padding="6,2" Margin="0,0,5,3">
+                        <TextBlock FontSize="10" Text="{Binding DetailsApkSizeDisplay}" />
+                      </Border>
+                      <Border Classes="badge-warning" Padding="6,2" Margin="0,0,5,3" IsVisible="{Binding IsSelectedStopped}">
+                        <TextBlock FontSize="10" FontWeight="SemiBold" Text="Stopped" />
+                      </Border>
+                      <Border Classes="badge-purple" Padding="6,2" Margin="0,0,5,3" IsVisible="{Binding IsSelectedDebuggable}">
+                        <TextBlock FontSize="10" FontWeight="SemiBold" Text="Debuggable" />
+                      </Border>
+                      <Border Classes="badge-error" Padding="6,2" Margin="0,0,5,3" IsVisible="{Binding IsSelectedSuspended}">
+                        <TextBlock FontSize="10" FontWeight="SemiBold" Text="Suspended" />
+                      </Border>
+                      <Border Classes="badge-warning" Padding="6,2" Margin="0,0,5,3" IsVisible="{Binding IsSelectedProtected}">
+                        <TextBlock FontSize="10" FontWeight="SemiBold" Text="Protected OS" />
+                      </Border>
+                    </WrapPanel>
+                  </StackPanel>
+
+                  <StackPanel Grid.Column="2" Spacing="4" VerticalAlignment="Top">
+                    <Button Classes="secondary" Padding="7,5" Command="{Binding CopyPackageNameCommand}" ToolTip.Tip="Copy package ID">
+                      <PathIcon Data="{StaticResource IconCopy}" Width="12" Height="12" />
+                    </Button>
+                    <Button Classes="secondary" Padding="7,5" Command="{Binding CopyAppInfoCommand}" ToolTip.Tip="Copy full app diagnostic info">
+                      <PathIcon Data="{StaticResource IconInfo}" Width="12" Height="12" />
+                    </Button>
+                  </StackPanel>
+                </Grid>
+              </Border>
+
+              <!-- Package Lifecycle Action Buttons -->
               <WrapPanel Orientation="Horizontal">
                 <Button Classes="primary" Padding="10,5" Margin="0,0,6,6" Command="{Binding ExportSelectedApkCommand}" IsEnabled="{Binding CanExportApk}">
                   <StackPanel Orientation="Horizontal" Spacing="5">
@@ -251,33 +363,61 @@
 
               <ProgressBar IsIndeterminate="True" Height="3" IsVisible="{Binding IsLoadingDetails}" />
 
-              <!-- Metadata Grid -->
-              <Border Classes="elevated-card" Padding="10,9">
-                <StackPanel Spacing="7">
+              <!-- Rich Application Metadata -->
+              <Border Classes="elevated-card" Padding="11,9">
+                <StackPanel Spacing="8">
+                  <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                    <StackPanel Grid.Column="0" Spacing="1">
+                      <TextBlock Classes="muted" FontSize="10" Text="VERSION" />
+                      <TextBlock Classes="mono" FontSize="11.5" Text="{Binding DetailsVersionDisplay}" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Spacing="1">
+                      <TextBlock Classes="muted" FontSize="10" Text="CPU ABI / UID" />
+                      <TextBlock Classes="mono" FontSize="11.5" Text="{Binding DetailsCpuAbiDisplay}" TextWrapping="Wrap" />
+                      <TextBlock Classes="mono muted" FontSize="10.5" Text="{Binding DetailsUidDisplay}" />
+                    </StackPanel>
+                  </Grid>
+
                   <StackPanel Spacing="1">
-                    <TextBlock Classes="muted" FontSize="10.5" Text="VERSION" />
-                    <TextBlock Classes="mono" FontSize="12" Text="{Binding DetailsVersionDisplay}" TextWrapping="Wrap" />
+                    <TextBlock Classes="muted" FontSize="10" Text="ANDROID SDK TARGETS" />
+                    <TextBlock Classes="mono" FontSize="11.5" Text="{Binding DetailsSdkDisplay}" TextWrapping="Wrap" />
                   </StackPanel>
+
+                  <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                    <StackPanel Grid.Column="0" Spacing="1">
+                      <TextBlock Classes="muted" FontSize="10" Text="SIGNING" />
+                      <TextBlock Classes="mono" FontSize="11.5" Text="{Binding DetailsSigningDisplay}" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Spacing="1">
+                      <TextBlock Classes="muted" FontSize="10" Text="PACKAGE LAYOUT" />
+                      <TextBlock FontSize="11.5" Text="{Binding DetailsSplitSummary}" />
+                    </StackPanel>
+                  </Grid>
+
                   <StackPanel Spacing="1">
-                    <TextBlock Classes="muted" FontSize="10.5" Text="ANDROID SDK TARGETS" />
-                    <TextBlock Classes="mono" FontSize="12" Text="{Binding DetailsSdkDisplay}" />
+                    <TextBlock Classes="muted" FontSize="10" Text="INSTALLER SOURCE" />
+                    <TextBlock Classes="mono secondary" FontSize="11" Text="{Binding DetailsInstallerDisplay}" TextWrapping="Wrap" />
                   </StackPanel>
+
                   <StackPanel Spacing="1">
-                    <TextBlock Classes="muted" FontSize="10.5" Text="INSTALLER SOURCE" />
-                    <TextBlock Classes="mono secondary" FontSize="11.5" Text="{Binding DetailsInstallerDisplay}" TextWrapping="Wrap" />
+                    <TextBlock Classes="muted" FontSize="10" Text="FIRST INSTALLED / LAST UPDATED" />
+                    <TextBlock Classes="mono muted" FontSize="10.5" Text="{Binding DetailsFirstInstallDisplay}" />
+                    <TextBlock Classes="mono muted" FontSize="10.5" Text="{Binding DetailsLastUpdateDisplay}" />
                   </StackPanel>
+
                   <StackPanel Spacing="1">
-                    <TextBlock Classes="muted" FontSize="10.5" Text="FIRST INSTALLED / UPDATED" />
-                    <TextBlock Classes="mono muted" FontSize="11" Text="{Binding DetailsFirstInstallDisplay}" />
-                    <TextBlock Classes="mono muted" FontSize="11" Text="{Binding DetailsLastUpdateDisplay}" />
+                    <TextBlock Classes="muted" FontSize="10" Text="CODE PATH" />
+                    <TextBlock Classes="mono secondary" FontSize="10.5" Text="{Binding DetailsCodePathDisplay}" TextWrapping="Wrap" />
                   </StackPanel>
+
                   <StackPanel Spacing="1">
-                    <TextBlock Classes="muted" FontSize="10.5" Text="DATA DIRECTORY" />
-                    <TextBlock Classes="mono secondary" FontSize="11" Text="{Binding DetailsDataDirDisplay}" TextWrapping="Wrap" />
+                    <TextBlock Classes="muted" FontSize="10" Text="DATA DIRECTORY" />
+                    <TextBlock Classes="mono secondary" FontSize="10.5" Text="{Binding DetailsDataDirDisplay}" TextWrapping="Wrap" />
                   </StackPanel>
+
                   <StackPanel Spacing="1">
-                    <TextBlock Classes="muted" FontSize="10.5" Text="PERMISSIONS" />
-                    <TextBlock FontSize="12" Text="{Binding DetailsPermissionsSummary}" />
+                    <TextBlock Classes="muted" FontSize="10" Text="NATIVE LIBRARIES" />
+                    <TextBlock Classes="mono muted" FontSize="10.5" Text="{Binding DetailsNativeLibDisplay}" TextWrapping="Wrap" />
                   </StackPanel>
                 </StackPanel>
               </Border>
@@ -285,7 +425,7 @@
               <!-- APK Paths (Base + Splits) -->
               <Border Classes="elevated-card" Padding="10,8" IsVisible="{Binding HasSelectedApkPaths}">
                 <StackPanel Spacing="4">
-                  <TextBlock Classes="muted" FontSize="10.5" Text="APK PATHS" />
+                  <TextBlock Classes="muted" FontSize="10" Text="APK PATHS (BASE &amp; SPLITS)" />
                   <ItemsControl ItemsSource="{Binding SelectedApkPaths}">
                     <ItemsControl.ItemTemplate>
                       <DataTemplate x:DataType="x:String">
@@ -296,11 +436,18 @@
                 </StackPanel>
               </Border>
 
-              <!-- Permissions List -->
-              <Border Classes="elevated-card" Padding="10,8" IsVisible="{Binding HasSelectedPermissions}">
-                <StackPanel Spacing="4">
-                  <TextBlock Classes="muted" FontSize="10.5" Text="REQUESTED PERMISSIONS" />
-                  <ItemsControl ItemsSource="{Binding SelectedPermissions}">
+              <!-- Filterable Permissions List -->
+              <Border Classes="elevated-card" Padding="10,8">
+                <StackPanel Spacing="6">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Grid.Column="0" Classes="muted" FontSize="10" Text="PERMISSIONS" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1" Classes="mono muted" FontSize="10.5" Text="{Binding DetailsPermissionsSummary}" />
+                  </Grid>
+                  <TextBox Text="{Binding PermissionSearchQuery, Mode=TwoWay}"
+                           Watermark="Filter permissions (e.g. CAMERA, STORAGE)..."
+                           FontSize="11"
+                           Padding="7,4" />
+                  <ItemsControl ItemsSource="{Binding SelectedPermissions}" IsVisible="{Binding HasSelectedPermissions}">
                     <ItemsControl.ItemTemplate>
                       <DataTemplate x:DataType="x:String">
                         <TextBlock Classes="mono secondary" FontSize="10.5" Text="{Binding}" TextWrapping="Wrap" Margin="0,0,0,2" />

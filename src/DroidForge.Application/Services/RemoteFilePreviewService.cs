@@ -35,6 +35,18 @@ public interface IRemoteFilePreviewService
         long knownSizeBytes,
         DateTimeOffset? modifiedAt,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Stages a bounded remote video file into the local preview cache so the host thumbnail extractor
+    /// can decode a video frame without blocking directory navigation.
+    /// </summary>
+    Task<Result<string>> StageVideoForThumbnailAsync(
+        string serial,
+        RemotePath remotePath,
+        long knownSizeBytes,
+        DateTimeOffset? modifiedAt,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result<string>.Failure(ErrorCode.CommandFailed, "Video thumbnail staging is not supported by this preview service."));
 }
 
 public sealed class RemoteFilePreviewService(
@@ -48,6 +60,9 @@ public sealed class RemoteFilePreviewService(
 
     /// <summary>Maximum image file size fetched automatically for inline row thumbnails (16 MiB).</summary>
     public const long MaxThumbnailSourceBytes = 16L * 1024 * 1024;
+
+    /// <summary>Maximum video file size fetched automatically for inline row thumbnails (64 MiB).</summary>
+    public const long MaxVideoThumbnailSourceBytes = 64L * 1024 * 1024;
 
     /// <summary>Maximum cached thumbnail payloads retained in memory.</summary>
     public const int MaxCachedThumbnails = 180;
@@ -252,6 +267,107 @@ public sealed class RemoteFilePreviewService(
         }
         finally
         {
+            _thumbnailGate.Release();
+        }
+    }
+
+    public async Task<Result<string>> StageVideoForThumbnailAsync(
+        string serial,
+        RemotePath remotePath,
+        long knownSizeBytes,
+        DateTimeOffset? modifiedAt,
+        CancellationToken cancellationToken = default)
+    {
+        if (knownSizeBytes <= 0 || knownSizeBytes > MaxVideoThumbnailSourceBytes)
+        {
+            return Result<string>.Failure(ErrorCode.ValidationFailed, "Video size outside inline thumbnail bounds.");
+        }
+
+        var ready = ValidateOnlineDevice(serial, out var validatedSerial);
+        if (!ready.IsSuccess)
+        {
+            return Result<string>.Failure(ready.Error);
+        }
+
+        var cacheDir = Path.Combine(_cacheRoot, "video-thumbs");
+        Directory.CreateDirectory(cacheDir);
+
+        var keyHash = ComputeShortHash($"{serial}|{remotePath.Value}");
+        var safeFileName = SanitizeHostFileName(remotePath.FileName);
+        var targetPath = Path.Combine(cacheDir, $"{keyHash}_{safeFileName}");
+
+        if (File.Exists(targetPath))
+        {
+            try
+            {
+                var info = new FileInfo(targetPath);
+                var freshEnough = modifiedAt is null
+                    || info.LastWriteTimeUtc >= modifiedAt.Value.UtcDateTime.AddSeconds(-2);
+                if (info.Length == knownSizeBytes && freshEnough)
+                {
+                    return Result<string>.Success(targetPath);
+                }
+            }
+            catch
+            {
+            }
+        }
+
+        await _thumbnailGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var partPath = $"{targetPath}.{Guid.NewGuid():N}.droidforge.part";
+        try
+        {
+            if (File.Exists(targetPath))
+            {
+                var info = new FileInfo(targetPath);
+                if (info.Length == knownSizeBytes)
+                {
+                    return Result<string>.Success(targetPath);
+                }
+            }
+
+            await using (var fs = new FileStream(partPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, useAsync: true))
+            {
+                var recvRes = await syncClient.ReceiveFileAsync(
+                    validatedSerial,
+                    remotePath,
+                    fs,
+                    expectedTotalBytes: knownSizeBytes,
+                    progress: null,
+                    cancellationToken).ConfigureAwait(false);
+
+                if (!recvRes.IsSuccess)
+                {
+                    return Result<string>.Failure(recvRes.Error);
+                }
+
+                await fs.FlushAsync(cancellationToken).ConfigureAwait(false);
+                if (recvRes.Value <= 0)
+                {
+                    return Result<string>.Failure(ErrorCode.VerificationFailed, "Downloaded video thumbnail source was empty.");
+                }
+            }
+
+            File.Move(partPath, targetPath, overwrite: true);
+            if (modifiedAt is { } mtime)
+            {
+                try { File.SetLastWriteTimeUtc(targetPath, mtime.UtcDateTime); } catch { }
+            }
+
+            return Result<string>.Success(targetPath);
+        }
+        catch (OperationCanceledException)
+        {
+            return Result<string>.Failure(ErrorCode.Cancelled, "Video thumbnail load cancelled.");
+        }
+        catch (Exception ex)
+        {
+            logger.LogDebug(ex, "Video thumbnail staging skipped for {RemotePath}.", remotePath.Value);
+            return Result<string>.Failure(ErrorCode.CommandFailed, ex.Message);
+        }
+        finally
+        {
+            TryDeleteQuietly(partPath);
             _thumbnailGate.Release();
         }
     }
