@@ -1,0 +1,200 @@
+using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using DroidForge.Application.Services;
+using DroidForge.Core.Enums;
+using DroidForge.Core.Interfaces;
+using DroidForge.Core.Models;
+using DroidForge.Desktop.Navigation;
+using DroidForge.Desktop.Services;
+using DroidForge.Modules;
+
+namespace DroidForge.Desktop.ViewModels;
+
+public sealed partial class UnlockCenterViewModel : ViewModelBase, IDisposable
+{
+    private readonly IUnlockCenterService _unlockService;
+    private readonly IDeviceRegistry _deviceRegistry;
+    private readonly IWorkspaceContext _workspace;
+    private readonly IUiDispatcher _dispatcher;
+    private string? _activeSerial;
+    private bool _disposed;
+
+    public UnlockCenterViewModel(
+        IUnlockCenterService unlockService,
+        IDeviceRegistry deviceRegistry,
+        IWorkspaceContext workspace,
+        IUiDispatcher dispatcher)
+    {
+        _unlockService = unlockService ?? throw new ArgumentNullException(nameof(unlockService));
+        _deviceRegistry = deviceRegistry ?? throw new ArgumentNullException(nameof(deviceRegistry));
+        _workspace = workspace ?? throw new ArgumentNullException(nameof(workspace));
+        _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
+
+        foreach (var g in _unlockService.OemGuides) OemGuides.Add(g);
+
+        _isAdvancedMode = _workspace.IsAdvancedMode;
+        _deviceRegistry.StateChanged += OnRegistryChanged;
+        _workspace.ModeChanged += OnModeChanged;
+        _workspace.SectionChanged += OnSectionChanged;
+        SynchronizeDeviceState();
+    }
+
+    public ObservableCollection<OemUnlockGuide> OemGuides { get; } = [];
+    public ObservableCollection<string> Prerequisites { get; } = [];
+
+    [ObservableProperty]
+    private string _deviceBannerText = "Connect a device in Bootloader (Fastboot) mode to inspect lock state and OEM unlock eligibility.";
+
+    [ObservableProperty]
+    private bool _hasSelectedDevice;
+
+    [ObservableProperty]
+    private bool _isAdvancedMode;
+
+    [ObservableProperty]
+    private bool _isBusy;
+
+    [ObservableProperty]
+    private BootloaderUnlockStatus? _bootloaderStatus;
+
+    [ObservableProperty]
+    private string _lockStateDisplay = "Not Inspected";
+
+    [ObservableProperty]
+    private string _unlockAbilityDisplay = "Unknown";
+
+    [ObservableProperty]
+    private string _statusSummary = "Click Inspect Bootloader State to read official Fastboot lock and OEM unlock-ability variables.";
+
+    [ObservableProperty]
+    private bool _acknowledgedDataErasure;
+
+    [ObservableProperty]
+    private string _feedbackMessage = string.Empty;
+
+    public bool HasFeedback => !string.IsNullOrWhiteSpace(FeedbackMessage);
+    public bool CanInspect => !IsBusy && HasSelectedDevice;
+    public bool CanExecuteUnlock =>
+        !IsBusy
+        && HasSelectedDevice
+        && IsAdvancedMode
+        && AcknowledgedDataErasure
+        && BootloaderStatus?.IsInBootloaderMode == true
+        && BootloaderStatus.LockState == BootloaderLockState.Locked
+        && BootloaderStatus.UnlockAllowedByOem != false;
+
+    partial void OnIsBusyChanged(bool value) => NotifyCommands();
+    partial void OnHasSelectedDeviceChanged(bool value) => NotifyCommands();
+    partial void OnIsAdvancedModeChanged(bool value) => NotifyCommands();
+    partial void OnAcknowledgedDataErasureChanged(bool value) => NotifyCommands();
+    partial void OnFeedbackMessageChanged(string value) => OnPropertyChanged(nameof(HasFeedback));
+
+    partial void OnBootloaderStatusChanged(BootloaderUnlockStatus? value)
+    {
+        Prerequisites.Clear();
+        if (value is not null)
+        {
+            LockStateDisplay = value.LockState.ToString();
+            UnlockAbilityDisplay = value.UnlockAllowedByOem switch
+            {
+                true => "Allowed (1)",
+                false => "Blocked (0 — Enable OEM Unlocking)",
+                null => "Not Reported",
+            };
+            StatusSummary = value.Summary;
+            foreach (var p in value.Prerequisites) Prerequisites.Add(p);
+        }
+
+        NotifyCommands();
+    }
+
+    [RelayCommand(CanExecute = nameof(CanInspect))]
+    public async Task InspectBootloaderAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_activeSerial)) return;
+        IsBusy = true;
+        try
+        {
+            var res = await _unlockService.InspectBootloaderStatusAsync(_activeSerial).ConfigureAwait(false);
+            await DispatchAsync(() =>
+            {
+                if (res.IsSuccess)
+                {
+                    BootloaderStatus = res.Value;
+                    FeedbackMessage = res.Value.Summary;
+                }
+                else
+                {
+                    FeedbackMessage = res.Error.Message;
+                }
+            }).ConfigureAwait(false);
+        }
+        finally
+        {
+            _dispatcher.Post(() => IsBusy = false);
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanExecuteUnlock))]
+    public async Task ExecuteUnlockAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_activeSerial)) return;
+        IsBusy = true;
+        try
+        {
+            var res = await _unlockService.ExecuteAuditedUnlockAsync(_activeSerial, IsAdvancedMode, AcknowledgedDataErasure).ConfigureAwait(false);
+            await DispatchAsync(() =>
+            {
+                FeedbackMessage = res.IsSuccess ? res.Value : res.Error.Message;
+                _workspace.Notify(FeedbackMessage, res.IsSuccess ? NotificationTone.Warning : NotificationTone.Error);
+            }).ConfigureAwait(false);
+        }
+        finally
+        {
+            _dispatcher.Post(() => IsBusy = false);
+        }
+    }
+
+    private void OnRegistryChanged(object? sender, EventArgs e) => _dispatcher.Post(SynchronizeDeviceState);
+    private void OnModeChanged(object? sender, EventArgs e) => _dispatcher.Post(() => IsAdvancedMode = _workspace.IsAdvancedMode);
+    private void OnSectionChanged(object? sender, NavigationSectionId section)
+    {
+        if (section == NavigationSectionId.UnlockCenter) _dispatcher.Post(SynchronizeDeviceState);
+    }
+
+    private void SynchronizeDeviceState()
+    {
+        var d = _deviceRegistry.SelectedDevice;
+        var ok = d is not null && d.Status == DeviceStatus.Online;
+        _activeSerial = ok ? d!.Serial : null;
+        HasSelectedDevice = ok;
+        DeviceBannerText = ok
+            ? $"Selected Device: {d!.DisplayName} • Mode: {d.Mode} ({d.Engine}) • Bootloader: {d.FastbootInfo?.LockState.ToString() ?? "Inspect in Fastboot"}"
+            : "No online device selected. Review official OEM unlock policies and prerequisites below.";
+    }
+
+    private void NotifyCommands()
+    {
+        OnPropertyChanged(nameof(CanInspect));
+        OnPropertyChanged(nameof(CanExecuteUnlock));
+        InspectBootloaderCommand.NotifyCanExecuteChanged();
+        ExecuteUnlockCommand.NotifyCanExecuteChanged();
+    }
+
+    private Task DispatchAsync(Action action)
+    {
+        var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _dispatcher.Post(() => { try { action(); tcs.TrySetResult(); } catch (Exception ex) { tcs.TrySetException(ex); } });
+        return tcs.Task;
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _deviceRegistry.StateChanged -= OnRegistryChanged;
+        _workspace.ModeChanged -= OnModeChanged;
+        _workspace.SectionChanged -= OnSectionChanged;
+    }
+}

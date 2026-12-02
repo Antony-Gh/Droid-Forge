@@ -9,18 +9,18 @@ public static class UnlockModule
         ShortTitle = "Unlock Center",
         Subtitle = "Bootloader lock state inspection and official OEM unlocking requirement guidance.",
         Group = NavigationGroup.Servicing,
-        Availability = ModuleAvailability.Planned,
-        RoadmapPhase = "Planned — Phase 6",
+        Availability = ModuleAvailability.Available,
+        RoadmapPhase = "Phase 6 — Active",
         IconKey = "Unlock",
-        PlannedCapabilities =
+        ActiveCapabilities =
         [
-            "Read-only bootloader lock and OEM unlock-allowed state inspection via Fastboot",
+            "Read-only bootloader lock state, Secure Boot, and OEM unlock-allowed (get_unlock_ability) inspection via Fastboot",
             "Manufacturer-specific prerequisites, data-erasure warnings, and official OEM unlock portal guidance",
-            "Audited, multi-step confirmation workflow for officially supported Fastboot devices",
+            "Audited, multi-step confirmation workflow (Advanced Mode + data-loss acknowledgment + Critical modal) for officially supported Fastboot devices",
         ],
         SafetyAndPlatformNotes =
         [
-            "Bootloader unlocking is intentionally disabled in Phase 1 and erases user data when performed.",
+            "Bootloader unlocking erases all user data and requires physical on-device confirmation.",
             "DroidForge NEVER bypasses Factory Reset Protection (FRP), Google account verification, screen locks, activation locks, or enterprise ownership controls.",
         ],
     };

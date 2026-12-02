@@ -33,6 +33,7 @@ public static class DependencyInjection
         services.AddSingleton<IToolRegistry, ToolRegistry>();
         services.AddSingleton<IAdbClient, AdbClient>();
         services.AddSingleton<IAdbDiagnosticsClient, AdbDiagnosticsClient>();
+        services.AddSingleton<IAdbRecoveryClient, AdbRecoveryClient>();
         services.AddSingleton<IAdbFileMutationClient, AdbFileMutationClient>();
         services.AddSingleton<IAdbPackageClient, AdbPackageClient>();
         services.AddSingleton<IAdbSocketFactory, LoopbackAdbSocketFactory>();
@@ -40,6 +41,7 @@ public static class DependencyInjection
         services.AddSingleton<IAdbSyncClient, AdbSyncClient>();
         services.AddSingleton<IFastbootClient, FastbootClient>();
         services.AddSingleton<IFastbootFlashClient, FastbootFlashClient>();
+        services.AddSingleton<IFastbootUnlockClient, FastbootUnlockClient>();
         services.AddSingleton<IUsbMonitor>(sp => UsbMonitorFactory.CreateForCurrentPlatform(sp.GetRequiredService<ILoggerFactory>()));
 
         services.AddSingleton<ISqliteConnectionFactory>(sp =>

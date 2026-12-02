@@ -1,0 +1,110 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:DroidForge.Desktop.ViewModels"
+             xmlns:models="using:DroidForge.Core.Models"
+             x:Class="DroidForge.Desktop.Views.UnlockCenterView"
+             x:DataType="vm:UnlockCenterViewModel">
+  <Grid RowDefinitions="Auto,Auto,*" RowSpacing="10" Margin="0,0,2,4">
+
+    <Border Grid.Row="0" Classes="card" Padding="14,10" BorderBrush="{DynamicResource WarningBrush}">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+        <StackPanel Spacing="3">
+          <TextBlock Classes="h3" Text="{Binding DeviceBannerText}" />
+          <TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap"
+                     Text="Official Fastboot bootloader inspection and audited OEM unlock workflow. Bootloader unlocking permanently erases all user data. DroidForge NEVER bypasses FRP, Google account locks, screen locks, or enterprise MDM." />
+        </StackPanel>
+        <Button Grid.Column="1" Classes="primary" Padding="12,7" VerticalAlignment="Center"
+                Command="{Binding InspectBootloaderCommand}" IsEnabled="{Binding CanInspect}">
+          <TextBlock Text="Inspect Bootloader State" Foreground="#FFFFFF" FontWeight="SemiBold" />
+        </Button>
+      </Grid>
+    </Border>
+
+    <Border Grid.Row="1" Classes="card" Padding="10,7" IsVisible="{Binding HasFeedback}" BorderBrush="{DynamicResource PrimaryBlueBrush}">
+      <TextBlock Text="{Binding FeedbackMessage}" FontSize="12" TextWrapping="Wrap" />
+    </Border>
+
+    <Grid Grid.Row="2" ColumnDefinitions="460,*" ColumnSpacing="10">
+
+      <!-- Left Column: Live Fastboot Lock Status & Multi-Step Audited Unlock -->
+      <Border Grid.Column="0" Classes="card" Padding="14">
+        <ScrollViewer>
+          <StackPanel Spacing="12">
+            <TextBlock Classes="h2" Text="Bootloader Lock &amp; OEM Status" />
+
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+              <Border Grid.Column="0" Background="{DynamicResource ElevatedBgBrush}" CornerRadius="8" Padding="10,8"
+                      BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1">
+                <StackPanel Spacing="2">
+                  <TextBlock Classes="muted" FontSize="10" Text="BOOTLOADER LOCK" />
+                  <TextBlock Classes="h3" Foreground="{DynamicResource AccentCyanBrush}" Text="{Binding LockStateDisplay}" />
+                </StackPanel>
+              </Border>
+              <Border Grid.Column="1" Background="{DynamicResource ElevatedBgBrush}" CornerRadius="8" Padding="10,8"
+                      BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1">
+                <StackPanel Spacing="2">
+                  <TextBlock Classes="muted" FontSize="10" Text="OEM UNLOCK ABILITY" />
+                  <TextBlock Classes="h3" Text="{Binding UnlockAbilityDisplay}" TextWrapping="Wrap" />
+                </StackPanel>
+              </Border>
+            </Grid>
+
+            <Border Background="{DynamicResource ElevatedBgBrush}" CornerRadius="8" Padding="10,8"
+                    BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1">
+              <TextBlock FontSize="12" Text="{Binding StatusSummary}" TextWrapping="Wrap" />
+            </Border>
+
+            <StackPanel Spacing="4">
+              <TextBlock Classes="h3" Text="Mandatory Prerequisites" />
+              <ItemsControl ItemsSource="{Binding Prerequisites}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <TextBlock Classes="muted" FontSize="11" Text="{Binding, StringFormat='• {0}'}" TextWrapping="Wrap" Margin="0,2" />
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+
+            <Border Background="{DynamicResource ErrorTintBrush}" BorderBrush="{DynamicResource ErrorBrush}" BorderThickness="1" CornerRadius="8" Padding="12">
+              <StackPanel Spacing="8">
+                <TextBlock FontWeight="SemiBold" Foreground="{DynamicResource ErrorBrush}" Text="Audited Official Fastboot Unlock (Advanced Mode)" />
+                <CheckBox IsChecked="{Binding AcknowledgedDataErasure, Mode=TwoWay}"
+                          Content="I understand unlocking permanently erases ALL device data and requires on-device confirmation." />
+                <Button Classes="danger" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="12,8"
+                        Command="{Binding ExecuteUnlockCommand}" IsEnabled="{Binding CanExecuteUnlock}">
+                  <TextBlock Text="Run Official 'fastboot flashing unlock'" Foreground="#FFFFFF" FontWeight="SemiBold" />
+                </Button>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+        </ScrollViewer>
+      </Border>
+
+      <!-- Right Column: Official OEM Unlock Policies & Portal Reference -->
+      <Border Grid.Column="1" Classes="card" Padding="14">
+        <Grid RowDefinitions="Auto,*" RowSpacing="8">
+          <TextBlock Classes="h2" Text="Official Manufacturer Bootloader Unlock Guidance" />
+          <ScrollViewer Grid.Row="1">
+            <ItemsControl ItemsSource="{Binding OemGuides}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="models:OemUnlockGuide">
+                  <Border Background="{DynamicResource ElevatedBgBrush}" CornerRadius="8" Padding="12,9" Margin="0,0,0,8"
+                          BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1">
+                    <StackPanel Spacing="3">
+                      <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock FontWeight="SemiBold" FontSize="13" Foreground="{DynamicResource AccentCyanBrush}" Text="{Binding Manufacturer}" />
+                        <TextBlock Grid.Column="1" Classes="mono muted" FontSize="10" Text="{Binding OfficialPortal}" />
+                      </Grid>
+                      <TextBlock FontSize="11" Text="{Binding Prerequisites}" TextWrapping="Wrap" />
+                      <TextBlock Foreground="{DynamicResource WarningBrush}" FontSize="11" Text="{Binding Warnings}" TextWrapping="Wrap" />
+                    </StackPanel>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+        </Grid>
+      </Border>
+    </Grid>
+  </Grid>
+</UserControl>

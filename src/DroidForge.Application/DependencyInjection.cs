@@ -27,6 +27,8 @@ public static class DependencyInjection
         services.AddSingleton<IBackupService, BackupService>();
         services.AddSingleton<IRepairCenterService, RepairCenterService>();
         services.AddSingleton<IFirmwareCenterService, FirmwareCenterService>();
+        services.AddSingleton<IRecoveryCenterService, RecoveryCenterService>();
+        services.AddSingleton<IUnlockCenterService, UnlockCenterService>();
         services.AddSingleton<IAutoRefreshCoordinator, AutoRefreshCoordinator>();
 
         return services;

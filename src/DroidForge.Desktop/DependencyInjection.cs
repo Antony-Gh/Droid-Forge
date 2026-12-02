@@ -33,6 +33,8 @@ public static class DependencyInjection
         services.AddSingleton<BackupRestoreViewModel>();
         services.AddSingleton<RepairCenterViewModel>();
         services.AddSingleton<FirmwareCenterViewModel>();
+        services.AddSingleton<RecoveryCenterViewModel>();
+        services.AddSingleton<UnlockCenterViewModel>();
         services.AddSingleton<LogsHistoryViewModel>();
         services.AddSingleton<SettingsViewModel>();
         services.AddSingleton<MainWindowViewModel>();

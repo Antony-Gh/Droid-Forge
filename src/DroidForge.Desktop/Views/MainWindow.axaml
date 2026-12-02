@@ -39,6 +39,12 @@
     <DataTemplate DataType="vm:FirmwareCenterViewModel">
       <views:FirmwareCenterView />
     </DataTemplate>
+    <DataTemplate DataType="vm:RecoveryCenterViewModel">
+      <views:RecoveryCenterView />
+    </DataTemplate>
+    <DataTemplate DataType="vm:UnlockCenterViewModel">
+      <views:UnlockCenterView />
+    </DataTemplate>
     <DataTemplate DataType="vm:PlannedModuleViewModel">
       <views:PlannedModuleView />
     </DataTemplate>
