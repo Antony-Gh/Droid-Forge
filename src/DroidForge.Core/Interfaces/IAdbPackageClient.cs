@@ -49,4 +49,10 @@ public interface IAdbPackageClient
         DeviceSerial serial,
         AndroidPackageName packageName,
         CancellationToken cancellationToken = default);
+
+    Task<Result> LaunchPackageAsync(
+        DeviceSerial serial,
+        AndroidPackageName packageName,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result.Failure(Enums.ErrorCode.CommandFailed, "LaunchPackageAsync is not implemented by this package client."));
 }

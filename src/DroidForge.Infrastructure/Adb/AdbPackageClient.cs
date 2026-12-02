@@ -176,6 +176,68 @@ public sealed class AdbPackageClient(
         return exec.ToResult();
     }
 
+    public async Task<Result> LaunchPackageAsync(
+        DeviceSerial serial,
+        AndroidPackageName packageName,
+        CancellationToken cancellationToken = default)
+    {
+        // Prefer resolving the explicit launcher activity first; fall back to monkey if resolve-activity is unavailable.
+        var resolveExec = await RunAdbAsync(
+            serial,
+            ["shell", "cmd", "package", "resolve-activity", "--brief", packageName.Value],
+            "cmd package resolve-activity",
+            timeoutOverride: TimeSpan.FromSeconds(15),
+            cancellationToken).ConfigureAwait(false);
+
+        if (resolveExec.IsSuccess)
+        {
+            var component = resolveExec.Value.StandardOutput
+                .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .LastOrDefault(l => l.Contains('/'));
+
+            if (!string.IsNullOrWhiteSpace(component) && !component.Contains("No activity found", StringComparison.OrdinalIgnoreCase))
+            {
+                var startExec = await RunAdbAsync(
+                    serial,
+                    ["shell", "am", "start", "-n", component],
+                    "am start",
+                    timeoutOverride: TimeSpan.FromSeconds(20),
+                    cancellationToken).ConfigureAwait(false);
+                if (startExec.IsSuccess
+                    && !startExec.Value.StandardError.Contains("Error:", StringComparison.OrdinalIgnoreCase)
+                    && !startExec.Value.StandardOutput.Contains("Error:", StringComparison.OrdinalIgnoreCase))
+                {
+                    return Result.Success();
+                }
+            }
+        }
+
+        var monkeyExec = await RunAdbAsync(
+            serial,
+            ["shell", "monkey", "-p", packageName.Value, "-c", "android.intent.category.LAUNCHER", "1"],
+            "monkey launch",
+            timeoutOverride: TimeSpan.FromSeconds(20),
+            cancellationToken).ConfigureAwait(false);
+
+        if (!monkeyExec.IsSuccess)
+        {
+            return Result.Failure(
+                ErrorCode.CommandFailed,
+                $"'{packageName.Value}' could not be launched (it may be a background service or disabled package without a launcher activity).");
+        }
+
+        var combined = $"{monkeyExec.Value.StandardOutput}\n{monkeyExec.Value.StandardError}";
+        if (combined.Contains("No activities found", StringComparison.OrdinalIgnoreCase)
+            || combined.Contains("monkey aborted", StringComparison.OrdinalIgnoreCase))
+        {
+            return Result.Failure(
+                ErrorCode.ValidationFailed,
+                $"'{packageName.Value}' has no launchable home-screen activity.");
+        }
+
+        return Result.Success();
+    }
+
     private static void AppendInstallFlags(List<string> args, ApkInstallOptions options)
     {
         if (options.ReplaceExisting)

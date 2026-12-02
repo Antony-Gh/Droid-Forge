@@ -27,6 +27,7 @@ public sealed class AppManagerViewModelTests
         var iconService = new TestAppIconService();
         var iconDecoder = new TestIconDecoder();
         using var vm = new AppManagerViewModel(service, registry, workspace, picker, new ImmediateDispatcher(), clipboard, iconService, iconDecoder);
+        iconService.AttachVm(vm);
 
         Assert.True(vm.IsDeviceAvailable);
         await vm.RefreshPackagesCommand.ExecuteAsync(null);
@@ -39,13 +40,15 @@ public sealed class AppManagerViewModelTests
         Assert.Single(vm.VisiblePackages);
         Assert.Equal("com.example.reader", vm.VisiblePackages[0].PackageName);
 
-        // Wait briefly for lazy app icon extraction
-        for (var i = 0; i < 30 && !vm.VisiblePackages[0].HasIcon; i++)
+        // Wait briefly for lazy app icon extraction and verify IsLoadingIcon transitioned cleanly
+        for (var i = 0; i < 40 && !vm.VisiblePackages[0].HasIcon; i++)
         {
             await Task.Delay(10);
         }
 
         Assert.True(vm.VisiblePackages[0].HasIcon);
+        Assert.False(vm.VisiblePackages[0].IsLoadingIcon);
+        Assert.Contains(true, iconService.ObservedLoadingStates);
 
         // Selecting a user package loads rich details (size, ABI, signing, SDK) and enables actions
         vm.SelectedPackage = vm.VisiblePackages[0];
@@ -59,10 +62,15 @@ public sealed class AppManagerViewModelTests
         Assert.Equal("arm64-v8a", vm.DetailsCpuAbiDisplay);
         Assert.Contains("v3", vm.DetailsSigningDisplay, StringComparison.Ordinal);
         Assert.Contains("Android 14", vm.DetailsSdkDisplay, StringComparison.Ordinal);
+        Assert.True(vm.CanOpenSelectedApp);
         Assert.True(vm.CanExportApk);
         Assert.True(vm.CanUninstallSelected);
         Assert.True(vm.CanToggleEnableSelected);
         Assert.True(vm.HasSelectedApkPaths);
+
+        // Open App launches the selected package
+        await vm.OpenSelectedAppCommand.ExecuteAsync(null);
+        Assert.Contains("com.example.reader", service.Launched);
 
         // Permission filter narrows permissions cleanly
         Assert.Single(vm.SelectedPermissions);
@@ -132,8 +140,21 @@ public sealed class AppManagerViewModelTests
 
     private sealed class TestAppIconService : IAppIconService
     {
-        public Task<Result<byte[]>> GetPackageIconBytesAsync(string serial, AndroidPackageName packageName, string? baseApkPath, CancellationToken cancellationToken = default) =>
-            Task.FromResult(Result<byte[]>.Success([1, 2, 3, 4]));
+        private AppManagerViewModel? _vm;
+        public List<bool> ObservedLoadingStates { get; } = [];
+
+        public void AttachVm(AppManagerViewModel vm) => _vm = vm;
+
+        public Task<Result<byte[]>> GetPackageIconBytesAsync(string serial, AndroidPackageName packageName, string? baseApkPath, CancellationToken cancellationToken = default)
+        {
+            var match = _vm?.VisiblePackages.FirstOrDefault(p => p.PackageName == packageName.Value);
+            if (match is not null)
+            {
+                ObservedLoadingStates.Add(match.IsLoadingIcon);
+            }
+
+            return Task.FromResult(Result<byte[]>.Success([1, 2, 3, 4]));
+        }
     }
 
     private sealed class TestClipboard : IClipboardService
@@ -181,6 +202,7 @@ public sealed class AppManagerViewModelTests
         public List<IReadOnlyList<string>> InstalledBundles { get; } = [];
         public List<string> ExportedPackages { get; } = [];
         public List<string> ForceStopped { get; } = [];
+        public List<string> Launched { get; } = [];
         public List<string> Uninstalled { get; } = [];
 
         public Task<Result<IReadOnlyList<AndroidPackageSummary>>> ListPackagesAsync(string serial, CancellationToken cancellationToken = default)
@@ -230,6 +252,12 @@ public sealed class AppManagerViewModelTests
         public Task<(OperationRecord Record, Result Outcome)> ForceStopPackageAsync(string serial, AndroidPackageName packageName, CancellationToken cancellationToken = default)
         {
             ForceStopped.Add(packageName.Value);
+            return Task.FromResult((MakeOp(), Result.Success()));
+        }
+
+        public Task<(OperationRecord Record, Result Outcome)> LaunchPackageAsync(string serial, AndroidPackageSummary package, CancellationToken cancellationToken = default)
+        {
+            Launched.Add(package.PackageName.Value);
             return Task.FromResult((MakeOp(), Result.Success()));
         }
 

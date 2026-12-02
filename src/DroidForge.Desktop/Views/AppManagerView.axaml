@@ -229,6 +229,9 @@
                           <Border Classes="fm-thumb-fade" IsVisible="{Binding HasIcon}">
                             <Image Source="{Binding Icon}" Stretch="UniformToFill" />
                           </Border>
+                          <Border Background="#99090D14" IsVisible="{Binding IsLoadingIcon}" ToolTip.Tip="Loading application icon...">
+                            <ProgressBar IsIndeterminate="True" Width="26" Height="3" VerticalAlignment="Bottom" Margin="0,0,0,4" />
+                          </Border>
                         </Panel>
                       </Border>
 
@@ -303,6 +306,11 @@
                                    VerticalAlignment="Center" />
                       </Border>
                       <Image Source="{Binding SelectedPackage.Icon}" Stretch="UniformToFill" IsVisible="{Binding SelectedPackage.HasIcon}" />
+                      <Border Background="#AA090D14" IsVisible="{Binding IsSelectedIconLoading}" ToolTip.Tip="Extracting application icon...">
+                        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="3">
+                          <ProgressBar IsIndeterminate="True" Width="34" Height="3" />
+                        </StackPanel>
+                      </Border>
                     </Panel>
                   </Border>
 
@@ -312,6 +320,9 @@
                     <WrapPanel Orientation="Horizontal" Margin="0,4,0,0">
                       <Border Classes="badge" Padding="6,2" Margin="0,0,5,3">
                         <TextBlock FontSize="10" Text="{Binding DetailsApkSizeDisplay}" />
+                      </Border>
+                      <Border Classes="badge" Padding="6,2" Margin="0,0,5,3" IsVisible="{Binding IsSelectedIconLoading}">
+                        <TextBlock FontSize="10" Classes="muted" Text="Loading icon..." />
                       </Border>
                       <Border Classes="badge-warning" Padding="6,2" Margin="0,0,5,3" IsVisible="{Binding IsSelectedStopped}">
                         <TextBlock FontSize="10" FontWeight="SemiBold" Text="Stopped" />
@@ -341,10 +352,21 @@
 
               <!-- Package Lifecycle Action Buttons -->
               <WrapPanel Orientation="Horizontal">
-                <Button Classes="primary" Padding="10,5" Margin="0,0,6,6" Command="{Binding ExportSelectedApkCommand}" IsEnabled="{Binding CanExportApk}">
+                <Button Classes="primary"
+                        Padding="10,5"
+                        Margin="0,0,6,6"
+                        Command="{Binding OpenSelectedAppCommand}"
+                        IsEnabled="{Binding CanOpenSelectedApp}"
+                        ToolTip.Tip="Launch the selected application on the connected Android device">
                   <StackPanel Orientation="Horizontal" Spacing="5">
-                    <PathIcon Data="{StaticResource IconDownload}" Width="13" Height="13" Foreground="#FFFFFF" />
-                    <TextBlock FontSize="12" Text="Export APK" Foreground="#FFFFFF" VerticalAlignment="Center" />
+                    <PathIcon Data="{StaticResource IconOpenExternal}" Width="13" Height="13" Foreground="#FFFFFF" />
+                    <TextBlock FontSize="12" Text="Open App" Foreground="#FFFFFF" VerticalAlignment="Center" />
+                  </StackPanel>
+                </Button>
+                <Button Classes="secondary" Padding="10,5" Margin="0,0,6,6" Command="{Binding ExportSelectedApkCommand}" IsEnabled="{Binding CanExportApk}">
+                  <StackPanel Orientation="Horizontal" Spacing="5">
+                    <PathIcon Data="{StaticResource IconDownload}" Width="13" Height="13" />
+                    <TextBlock FontSize="12" Text="Export APK" VerticalAlignment="Center" />
                   </StackPanel>
                 </Button>
                 <Button Classes="secondary" Padding="10,5" Margin="0,0,6,6" Command="{Binding ForceStopSelectedCommand}" IsEnabled="{Binding CanForceStop}">

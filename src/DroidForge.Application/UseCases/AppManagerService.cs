@@ -51,6 +51,21 @@ public interface IAppManagerService
         AndroidPackageName packageName,
         CancellationToken cancellationToken = default);
 
+    Task<(OperationRecord Record, Result Outcome)> LaunchPackageAsync(
+        string serial,
+        AndroidPackageSummary package,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult((new OperationRecord
+        {
+            Id = Guid.NewGuid(),
+            Name = $"Launch '{package.PackageName.Value}'",
+            Category = OperationCategory.Applications,
+            Risk = RiskLevel.Low,
+            DeviceSerial = serial,
+            State = OperationState.Failed,
+            CreatedAt = DateTimeOffset.UtcNow,
+        }, Result.Failure(ErrorCode.CommandFailed, "LaunchPackageAsync is not implemented by this service.")));
+
     Task<(OperationRecord Record, Result<string> Outcome)> ExportApkAsync(
         string serial,
         AndroidPackageSummary package,
@@ -387,6 +402,57 @@ public sealed class AppManagerService(
                 }
 
                 ctx.LogInfo($"Force-stopped '{packageName.Value}'.");
+                return Result<bool>.Success(true);
+            },
+        };
+
+        return RunVoidAsync(definition, cancellationToken);
+    }
+
+    public Task<(OperationRecord Record, Result Outcome)> LaunchPackageAsync(
+        string serial,
+        AndroidPackageSummary package,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(package);
+        var pkgName = package.PackageName;
+
+        var definition = new OperationDefinition<bool>
+        {
+            Name = $"Open '{pkgName.Value}'",
+            Category = OperationCategory.Applications,
+            Risk = RiskLevel.Low,
+            DeviceSerial = serial,
+            LockMode = DeviceLockMode.Shared,
+            Timeout = TimeSpan.FromSeconds(25),
+            ValidateAsync = ct =>
+            {
+                var ready = ValidateOnlineSystemDevice(serial, out _, out _);
+                if (!ready.IsSuccess)
+                {
+                    return Task.FromResult(ready);
+                }
+
+                if (package.IsDisabled)
+                {
+                    return Task.FromResult(Result.Failure(
+                        ErrorCode.ValidationFailed,
+                        $"'{pkgName.Value}' is currently disabled. Enable it first before opening."));
+                }
+
+                return Task.FromResult(Result.Success());
+            },
+            ExecuteAsync = async ctx =>
+            {
+                var validatedSerial = DeviceSerial.Create(serial);
+                ctx.ReportProgress(45, $"Launching '{pkgName.Value}' on device...");
+                var res = await packageClient.LaunchPackageAsync(validatedSerial, pkgName, ctx.CancellationToken).ConfigureAwait(false);
+                if (!res.IsSuccess)
+                {
+                    return Result<bool>.Failure(res.Error);
+                }
+
+                ctx.LogInfo($"Launched '{pkgName.Value}' on device.");
                 return Result<bool>.Success(true);
             },
         };

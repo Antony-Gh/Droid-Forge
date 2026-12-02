@@ -100,6 +100,16 @@ public sealed class AppManagerServiceTests : IDisposable
         Assert.False(declined.IsSuccess);
         Assert.Equal(ErrorCode.ConfirmationDeclined, declined.Error.Code);
         Assert.DoesNotContain(pkgClient.Uninstalled, u => u.Pkg == "com.example.notes");
+
+        // 4. LaunchPackageAsync opens enabled user app and blocks disabled app
+        var (_, launched) = await service.LaunchPackageAsync("DEV001", userApp);
+        Assert.True(launched.IsSuccess);
+        Assert.Contains("com.example.notes", pkgClient.Launched);
+
+        var disabledApp = userApp with { IsDisabled = true };
+        var (_, blockedDisabled) = await service.LaunchPackageAsync("DEV001", disabledApp);
+        Assert.False(blockedDisabled.IsSuccess);
+        Assert.Equal(ErrorCode.ValidationFailed, blockedDisabled.Error.Code);
     }
 
     [Fact]
@@ -178,6 +188,7 @@ public sealed class AppManagerServiceTests : IDisposable
         public List<string> SingleInstalls { get; } = [];
         public List<IReadOnlyList<string>> SplitInstalls { get; } = [];
         public List<(string Pkg, bool ForUser0)> Uninstalled { get; } = [];
+        public List<string> Launched { get; } = [];
 
         public Task<Result<IReadOnlyList<AndroidPackageSummary>>> ListPackagesAsync(DeviceSerial serial, CancellationToken cancellationToken = default) =>
             Task.FromResult(Result<IReadOnlyList<AndroidPackageSummary>>.Success([]));
@@ -208,6 +219,12 @@ public sealed class AppManagerServiceTests : IDisposable
 
         public Task<Result> ForceStopPackageAsync(DeviceSerial serial, AndroidPackageName packageName, CancellationToken cancellationToken = default) =>
             Task.FromResult(Result.Success());
+
+        public Task<Result> LaunchPackageAsync(DeviceSerial serial, AndroidPackageName packageName, CancellationToken cancellationToken = default)
+        {
+            Launched.Add(packageName.Value);
+            return Task.FromResult(Result.Success());
+        }
     }
 
     private sealed class FakeExportSyncClient : IAdbSyncClient

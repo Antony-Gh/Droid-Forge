@@ -84,6 +84,9 @@ public sealed partial class PackageItemViewModel : ViewModelBase
     [ObservableProperty]
     private IImage? _icon;
 
+    [ObservableProperty]
+    private bool _isLoadingIcon;
+
     public bool HasIcon => Icon is not null;
 
     partial void OnIconChanged(IImage? oldValue, IImage? newValue)
@@ -323,6 +326,8 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
 
     public bool CanExportApk => IsDeviceAvailable && !IsOperationRunning && SelectedPackage is not null;
 
+    public bool CanOpenSelectedApp => IsDeviceAvailable && !IsOperationRunning && SelectedPackage is { IsDisabled: false };
+
     public bool CanForceStop => IsDeviceAvailable && !IsOperationRunning && SelectedPackage is not null;
 
     public bool CanUninstallSelected => IsDeviceAvailable
@@ -390,6 +395,8 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
     public bool IsSelectedSuspended => SelectedDetails?.IsSuspended == true;
 
     public bool IsSelectedProtected => SelectedPackage?.IsProtectedSystemPackage == true;
+
+    public bool IsSelectedIconLoading => SelectedPackage?.IsLoadingIcon == true;
 
     partial void OnSelectedScopeChanged(PackageListScope value)
     {
@@ -739,6 +746,35 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
         }
     }
 
+    [RelayCommand(CanExecute = nameof(CanOpenSelectedApp))]
+    public async Task OpenSelectedAppAsync()
+    {
+        var serial = _activeSerial;
+        var target = SelectedPackage;
+        if (!CanOpenSelectedApp || string.IsNullOrWhiteSpace(serial) || target is null)
+        {
+            return;
+        }
+
+        IsOperationRunning = true;
+        try
+        {
+            SetFeedback($"Opening '{target.ShortName}' on device...", success: false, warning: false, error: false);
+            var (_, outcome) = await _appManagerService.LaunchPackageAsync(serial, target.Summary).ConfigureAwait(true);
+            if (!outcome.IsSuccess)
+            {
+                SetFeedback($"Could not open '{target.ShortName}': {outcome.Error.Message}", success: false, warning: false, error: true);
+                return;
+            }
+
+            SetFeedback($"Opened '{target.ShortName}' on device.", success: true, warning: false, error: false);
+        }
+        finally
+        {
+            IsOperationRunning = false;
+        }
+    }
+
     [RelayCommand(CanExecute = nameof(CanForceStop))]
     public async Task ForceStopSelectedAsync()
     {
@@ -990,34 +1026,63 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
             return;
         }
 
-        var iconRes = await _appIconService.GetPackageIconBytesAsync(serial, item.Summary.PackageName, baseApkPath, token)
-            .ConfigureAwait(false);
-
-        if (!iconRes.IsSuccess || _disposed || token.IsCancellationRequested || generation != Interlocked.Read(ref _loadGeneration))
-        {
-            return;
-        }
-
-        var decoded = _iconDecoder.DecodeThumbnail(iconRes.Value, decodeWidth: 96);
-        if (decoded is null)
-        {
-            return;
-        }
-
         _dispatcher.Post(() =>
         {
-            if (_disposed || token.IsCancellationRequested || generation != Interlocked.Read(ref _loadGeneration))
+            if (!_disposed && generation == Interlocked.Read(ref _loadGeneration))
             {
-                if (decoded is IDisposable d)
+                item.IsLoadingIcon = true;
+                if (ReferenceEquals(SelectedPackage, item))
                 {
-                    d.Dispose();
+                    OnPropertyChanged(nameof(IsSelectedIconLoading));
                 }
+            }
+        });
 
+        try
+        {
+            var iconRes = await _appIconService.GetPackageIconBytesAsync(serial, item.Summary.PackageName, baseApkPath, token)
+                .ConfigureAwait(false);
+
+            if (!iconRes.IsSuccess || _disposed || token.IsCancellationRequested || generation != Interlocked.Read(ref _loadGeneration))
+            {
                 return;
             }
 
-            item.Icon = decoded;
-        });
+            var decoded = _iconDecoder.DecodeThumbnail(iconRes.Value, decodeWidth: 96);
+            if (decoded is null)
+            {
+                return;
+            }
+
+            _dispatcher.Post(() =>
+            {
+                if (_disposed || token.IsCancellationRequested || generation != Interlocked.Read(ref _loadGeneration))
+                {
+                    if (decoded is IDisposable d)
+                    {
+                        d.Dispose();
+                    }
+
+                    return;
+                }
+
+                item.Icon = decoded;
+            });
+        }
+        finally
+        {
+            _dispatcher.Post(() =>
+            {
+                if (!_disposed)
+                {
+                    item.IsLoadingIcon = false;
+                    if (ReferenceEquals(SelectedPackage, item))
+                    {
+                        OnPropertyChanged(nameof(IsSelectedIconLoading));
+                    }
+                }
+            });
+        }
     }
 
     private void DisposeAllIcons()
@@ -1283,14 +1348,17 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(CanRefresh));
         OnPropertyChanged(nameof(CanInstallApk));
         OnPropertyChanged(nameof(CanExportApk));
+        OnPropertyChanged(nameof(CanOpenSelectedApp));
         OnPropertyChanged(nameof(CanForceStop));
         OnPropertyChanged(nameof(CanUninstallSelected));
         OnPropertyChanged(nameof(CanToggleEnableSelected));
         OnPropertyChanged(nameof(ToggleEnableLabel));
         OnPropertyChanged(nameof(UninstallLabel));
         OnPropertyChanged(nameof(IsSelectedProtected));
+        OnPropertyChanged(nameof(IsSelectedIconLoading));
         RefreshPackagesCommand.NotifyCanExecuteChanged();
         InstallApkCommand.NotifyCanExecuteChanged();
+        OpenSelectedAppCommand.NotifyCanExecuteChanged();
         UninstallSelectedCommand.NotifyCanExecuteChanged();
         ToggleEnableSelectedCommand.NotifyCanExecuteChanged();
         ForceStopSelectedCommand.NotifyCanExecuteChanged();
