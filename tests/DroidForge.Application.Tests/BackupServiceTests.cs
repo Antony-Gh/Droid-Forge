@@ -80,6 +80,8 @@ public sealed class BackupServiceTests : IDisposable
 
         Assert.True(restoreSkip.IsSuccess);
         Assert.Equal(1, restoreSkip.Value.RestoredFiles);
+        Assert.Equal(1, restoreSkip.Value.HashVerifiedFiles);
+        Assert.Equal(0, restoreSkip.Value.SizeOnlyVerifiedFiles);
         Assert.Equal(1, restoreSkip.Value.SkippedFiles);
         Assert.True(remoteFiles.ContainsKey("/sdcard/Documents/notes.txt"));
 

@@ -95,7 +95,9 @@ public sealed record BackupRestoreSummary(
     int SkippedFiles,
     int FailedFiles,
     long RestoredBytes,
-    IReadOnlyList<string> Warnings);
+    IReadOnlyList<string> Warnings,
+    int HashVerifiedFiles = 0,
+    int SizeOnlyVerifiedFiles = 0);
 
 public sealed record BackupProgressInfo(
     string Phase,

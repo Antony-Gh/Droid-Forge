@@ -57,11 +57,31 @@ $ZipPath = Join-Path $OutRoot "DroidForge-$Version-$Runtime-portable.zip"
 if (Test-Path $ZipPath) { Remove-Item -Force $ZipPath }
 [System.IO.Compression.ZipFile]::CreateFromDirectory($PublishDir, $ZipPath, [System.IO.Compression.CompressionLevel]::Optimal, $false)
 
-# Optional WiX Toolset v5 MSI installer (MSI ProductVersion requires numeric Major.Minor.Build)
+# Optional WiX Toolset v5 MSI installer
+# Map pre-release semver versions (e.g. 1.0.0-rc.1 -> 0.99.901) strictly below GA (1.0.0) so Windows Installer
+# MajorUpgrade cleanly upgrades RC1 -> RC2 -> GA and blocks accidental downgrade from GA back to an RC.
+function Resolve-MsiProductVersion([string]$SemVer) {
+    if ($SemVer -match '^(\d+)\.(\d+)\.(\d+)-rc\.(\d+)$') {
+        $maj = [int]$Matches[1]; $min = [int]$Matches[2]; $pat = [int]$Matches[3]; $rc = [int]$Matches[4]
+        if ($pat -gt 0) {
+            return "$maj.$min.$($pat - 1).$(900 + $rc)"
+        } elseif ($min -gt 0) {
+            return "$maj.$($min - 1).$(900 + $rc)"
+        } elseif ($maj -gt 0) {
+            return "$($maj - 1).99.$(900 + $rc)"
+        }
+        return "0.0.$rc"
+    }
+    if ($SemVer -match '^(\d+\.\d+\.\d+)') {
+        return $Matches[1]
+    }
+    throw "Unsupported version format for MSI ProductVersion: $SemVer"
+}
+
 if (Get-Command wix -ErrorAction SilentlyContinue) {
-    $MsiVersion = ($Version -split '-')[0]
+    $MsiVersion = Resolve-MsiProductVersion $Version
     $MsiPath = Join-Path $OutRoot "DroidForge-$Version-$Runtime.msi"
-    Write-Host "Building MSI installer ($MsiPath, MSI version $MsiVersion)..."
+    Write-Host "Building MSI installer ($MsiPath, MSI ProductVersion $MsiVersion)..."
     & wix build (Join-Path $RepoRoot "tools\packaging\windows\Package.wxs") `
         -d "ProductVersion=$MsiVersion" `
         -d "PublishDir=$PublishDir" `

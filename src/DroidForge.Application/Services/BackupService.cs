@@ -65,6 +65,12 @@ public sealed class BackupService(
     private const string IncompleteMarkerName = ".droidforge-incomplete";
     private const string FilesDirectoryName = "files";
 
+    /// <summary>
+    /// Maximum per-file size (32 MiB) for post-restore remote SHA-256 readback verification.
+    /// Larger restored files undergo post-restore remote byte-size verification only and are reported explicitly as size-only verified.
+    /// </summary>
+    public const long MaxRemoteHashReadbackBytes = 32L * 1024 * 1024;
+
     private static readonly JsonSerializerOptions ManifestJsonOptions = new()
     {
         WriteIndented = true,
@@ -636,6 +642,8 @@ public sealed class BackupService(
                 var createdDirs = new HashSet<string>(StringComparer.Ordinal);
                 var warnings = new List<string>();
                 var restored = 0;
+                var hashVerified = 0;
+                var sizeOnlyVerified = 0;
                 var skipped = 0;
                 var failed = 0;
                 long restoredBytes = 0;
@@ -738,7 +746,7 @@ public sealed class BackupService(
                             continue;
                         }
 
-                        if (entry.SizeBytes <= 32L * 1024 * 1024)
+                        if (entry.SizeBytes <= MaxRemoteHashReadbackBytes)
                         {
                             using var hashSink = new Sha256CountingStream();
                             var readback = await syncClient.ReceiveFileAsync(validatedSerial, remoteDest.Value, hashSink, entry.SizeBytes, null, ct).ConfigureAwait(false);
@@ -748,6 +756,13 @@ public sealed class BackupService(
                                 warnings.Add($"Post-restore remote SHA-256 readback mismatch for {entry.RelativePath} (possible same-size corruption on device).");
                                 continue;
                             }
+
+                            hashVerified++;
+                        }
+                        else
+                        {
+                            sizeOnlyVerified++;
+                            warnings.Add($"Size-only verified (> 32 MiB readback threshold, no remote SHA-256 readback performed): {entry.RelativePath}");
                         }
 
                         restored++;
@@ -761,7 +776,7 @@ public sealed class BackupService(
                 }
 
                 progress?.Report(new BackupProgressInfo("Restored", toRestore.Count, toRestore.Count, restoredBytes, totalBytes, $"{restored} restored, {skipped} skipped"));
-                ctx.ReportProgress(1.0, $"Restored {restored}, skipped {skipped}, failed {failed}.");
+                ctx.ReportProgress(1.0, $"Restored {restored} ({hashVerified} SHA-256 readback, {sizeOnlyVerified} size-only), skipped {skipped}, failed {failed}.");
 
                 return Result<BackupRestoreSummary>.Success(new BackupRestoreSummary(
                     BackupId: record.Id,
@@ -770,7 +785,9 @@ public sealed class BackupService(
                     SkippedFiles: skipped,
                     FailedFiles: failed,
                     RestoredBytes: restoredBytes,
-                    Warnings: warnings));
+                    Warnings: warnings,
+                    HashVerifiedFiles: hashVerified,
+                    SizeOnlyVerifiedFiles: sizeOnlyVerified));
             },
         };
 

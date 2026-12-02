@@ -12,10 +12,10 @@
 
 ## 1. Final 6 Technical Hardening Items Closed
 
-1. **Cross-Platform Staging Permissions (`FirmwareCenterService`)**: On Unix (`!OperatingSystem.IsWindows()`), creates the firmware staging directory with `0700` and sets the staged archive read-only (`0400`) across SHA-256 verification and `fastboot` execution (restoring write permission only during `finally` cleanup); Windows holds an active `FileShare.Read` lock handle.
+1. **Cross-Platform Staging Permissions (`FirmwareCenterService`)**: On Unix (`!OperatingSystem.IsWindows()`), creates the firmware staging directory with `0700` and sets the staged archive read-only (`0400`) across SHA-256 verification and `fastboot` execution (restoring write permission only during `finally` cleanup); Windows holds an active `FileShare.Read` lock handle. *Note:* Unix `0700`/`0400` permissions restrict other users/processes but do not make a file immutable against its owning process; the primary guarantee remains the controlled private staging lifecycle and exact pre-execution SHA-256 verification.
 2. **Live Session + Mode + Serial + Slot Verification (`FirmwareCenterService`)**: Verifies live `deviceRegistry` online Fastboot mode (`Bootloader`/`Fastbootd`) alongside live `GetBootloaderInfoAsync` (`ReportedSerial`, `Product`, `LockState`, `CurrentSlot`) immediately before flashing.
 3. **No Auto-Retry After Failed/Partial Flash (`FirmwareCenterViewModel`)**: Immediately invalidates `CompatibilityReport = null` after any flash attempt so `Flash (Fastboot)` is disabled until the user explicitly re-runs 11-point validation and re-confirms.
-4. **Backup Post-Restore Remote SHA-256 Readback (`BackupService`)**: For restored files `<= 32 MiB`, streams the restored file back from the device via `ReceiveFileAsync` into `Sha256CountingStream` (zero extra RAM/disk) and verifies actual content SHA-256 on the device rather than size alone (catching same-size corruption).
+4. **Backup Post-Restore Remote SHA-256 Readback (`BackupService`)**: For restored files `<= 32 MiB` (`BackupService.MaxRemoteHashReadbackBytes`), streams the restored file back from the device via `ReceiveFileAsync` into `Sha256CountingStream` (zero extra RAM/disk) and verifies actual content SHA-256 on the device. Larger files (`> 32 MiB`) undergo post-restore remote byte-size verification only and are explicitly counted and reported in `BackupRestoreSummary.SizeOnlyVerifiedFiles` and the UI banner rather than silently represented as cryptographically verified.
 5. **Redaction Export Guardrail (`RepairCenterService`)**: All exported files (`health-report.json` and `logcat-*.txt`) unconditionally pass through `LogcatPrivacyRedactor.Redact`, verified by exact exported-file-list assertions.
 6. **Actual Decompressed Byte Limits (`FirmwareArchiveInspector`)**: `ReadBoundedUtf8StrictAsync` enforces an actual-bytes-read ceiling (`512 KiB`) during decompression rather than trusting ZIP header `entry.Length` metadata alone.
 
@@ -35,14 +35,19 @@
 ## 3. Track B — Windows WiX v5 MSI & Portable ZIP Qualification
 
 - **Tooling:** `.NET 10.0.15` + WiX Toolset `v5.0.2+aa65968c` (`scripts/package-windows.ps1`, `tools/packaging/windows/Package.wxs`).
-- **Real Packaging Defect Found & Fixed:** Initial MSI install placed binaries in `%LOCALAPPDATA%\DroidForge`, colliding with DroidForge's user AppData directory (`droidforge.db`, `settings.json`, `logs/`). Updated `Package.wxs` to install binaries cleanly under `%LOCALAPPDATA%\Programs\DroidForge`. Also updated `scripts/package-windows.ps1` to strip pre-release semver suffixes for MSI `ProductVersion` (`1.0.0`) while preserving `1.0.0-rc.1` artifact filenames.
-- **Built Artifacts & SHA-256 Checksums:**
-  - `DroidForge-1.0.0-rc.1-win-x64-portable.zip` — `SHA256=81da3a07400352a157b278544a413746caf115d9b1745531730d1697998ba5d2`
-  - `DroidForge-1.0.0-rc.1-win-x64.msi` — `SHA256=90851f47e5a987b7af8496a6944e0d64ad797f304cc5a9e68e63c1e54a5300ba`
-- **Verified MSI Lifecycle (`msiexec`):**
+- **Real Packaging Defects Found & Fixed:**
+  1. Initial MSI install placed binaries in `%LOCALAPPDATA%\DroidForge`, colliding with DroidForge's user AppData directory (`droidforge.db`, `settings.json`, `logs/`). Updated `Package.wxs` to install binaries cleanly under `%LOCALAPPDATA%\Programs\DroidForge`.
+  2. Mapping `1.0.0-rc.1` to MSI `ProductVersion="1.0.0"` would collide with `1.0.0` GA under `<MajorUpgrade />`. Added `Resolve-MsiProductVersion` in `scripts/package-windows.ps1` mapping pre-release RCs strictly below GA (`1.0.0-rc.1` → `0.99.901`, `1.0.0-rc.2` → `0.99.902`, `1.0.0` GA → `1.0.0`).
+- **Verified MSI Lifecycle & Upgrade/Downgrade Rules (`msiexec`):**
   - Silent Install (`/i ... /qn`): `ExitCode=0`, `%LOCALAPPDATA%\Programs\DroidForge\DroidForge.exe` created (`True`), Start Menu shortcut created (`True`).
   - Silent Repair (`/fa ... /qn`): `ExitCode=0`, executable verified (`True`).
+  - **RC1 (`0.99.901`) → GA (`1.0.0`) MajorUpgrade**: `RC1_INSTALL=0`, `GA_UPGRADE=0`.
+  - **GA (`1.0.0`) → RC1 (`0.99.901`) Downgrade Rejection**: `DOWNGRADE_BLOCK=1603` (blocked cleanly by `<MajorUpgrade />`).
   - Silent Uninstall (`/x ... /qn`): `ExitCode=0`, install directory cleanly removed (`False`), Start Menu shortcut cleanly removed (`False`), user AppData untouched.
+- **Qualification Boundaries:**
+  - Track A physical evidence applies specifically to the tested Samsung Galaxy S20 FE (`SM-G780F`, Android 13) and does not certify all Android OEMs/versions.
+  - Destructive Fastboot flashing and Bootloader Unlock are explicitly documented as **advanced, gated, OEM-dependent, and not physically qualified** in `1.0.0-rc.1`.
+  - Remaining off-host steps (macOS signing/notarization, Linux clean-VM `.deb`, Windows Authenticode signing, and dependency/license inventory) are tracked in [ga-release-checklist.md](file:///E:/Projects/DroidForge/docs/release/ga-release-checklist.md).
 
 ---
 

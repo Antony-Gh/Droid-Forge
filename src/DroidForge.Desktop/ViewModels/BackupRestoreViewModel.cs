@@ -400,7 +400,10 @@ public sealed partial class BackupRestoreViewModel : ViewModelBase, IDisposable
                 if (res.IsSuccess)
                 {
                     var s = res.Value;
-                    var msg = $"Restore complete: {s.RestoredFiles} restored ({BackupArchiveItemViewModel.FormatBytes(s.RestoredBytes)}), {s.SkippedFiles} skipped, {s.FailedFiles} failed.";
+                    var verifyDetail = s.SizeOnlyVerifiedFiles > 0
+                        ? $" [{s.HashVerifiedFiles} SHA-256 readback verified, {s.SizeOnlyVerifiedFiles} size-only verified >32 MiB]"
+                        : $" [{s.HashVerifiedFiles} SHA-256 readback verified]";
+                    var msg = $"Restore complete: {s.RestoredFiles} restored ({BackupArchiveItemViewModel.FormatBytes(s.RestoredBytes)}){verifyDetail}, {s.SkippedFiles} skipped, {s.FailedFiles} failed.";
                     SetFeedback(msg, isError: s.FailedFiles > 0);
                     _workspace.Notify(msg, s.FailedFiles > 0 ? NotificationTone.Warning : NotificationTone.Success);
                 }
