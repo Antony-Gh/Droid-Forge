@@ -29,6 +29,21 @@ public interface IAdbFileMutationClient
         RemotePath destinationPath,
         CancellationToken cancellationToken = default);
 
+    /// <summary>Creates an empty regular file via <c>touch</c> after validating <see cref="RemotePath"/> and protected roots.</summary>
+    Task<Result> CreateFileAsync(
+        DeviceSerial serial,
+        RemotePath path,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result.Failure(Enums.ErrorCode.CommandFailed, "CreateFileAsync is not implemented by this mutation adapter."));
+
+    /// <summary>Copies a file or directory recursively via <c>cp -R</c> after validating paths and protected roots.</summary>
+    Task<Result> CopyAsync(
+        DeviceSerial serial,
+        RemotePath sourcePath,
+        RemotePath destinationPath,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result.Failure(Enums.ErrorCode.CommandFailed, "CopyAsync is not implemented by this mutation adapter."));
+
     /// <summary>Deletes a single regular file or symbolic link via <c>rm -f</c>.</summary>
     Task<Result> DeleteFileAsync(
         DeviceSerial serial,

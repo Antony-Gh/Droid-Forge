@@ -164,6 +164,10 @@ public sealed partial class RemoteFileItemViewModel : ViewModelBase
         ExtensionTag = ComputeExtensionTag(entry);
         VisualCategory = FileManagerIconLibrary.ClassifyEntry(entry);
         IconData = FileManagerIconLibrary.ForCategoryData(VisualCategory);
+        PermissionsDisplay = FormatUnixPermissions(entry.Mode);
+        ExactSizeDisplay = entry.IsRegularFile
+            ? $"{DisplayFormatters.FormatBytes(entry.Size)} ({entry.Size:N0} bytes)"
+            : "—";
     }
 
     public AdbSyncEntry Entry { get; }
@@ -220,10 +224,22 @@ public sealed partial class RemoteFileItemViewModel : ViewModelBase
 
     public string ModifiedDisplay { get; }
 
+    public string PermissionsDisplay { get; }
+
+    public string ExactSizeDisplay { get; }
+
+    public bool IsHidden => Name.StartsWith('.');
+
     public bool IsProtocolV2 => Entry.IsProtocolV2;
 
     [ObservableProperty]
     private bool _isSelected;
+
+    [ObservableProperty]
+    private bool _isDropTarget;
+
+    [ObservableProperty]
+    private bool _isCutPending;
 
     [ObservableProperty]
     private Avalonia.Media.IImage? _thumbnail;
@@ -280,6 +296,27 @@ public sealed partial class RemoteFileItemViewModel : ViewModelBase
         }
 
         return ext.Length > 4 ? ext[..4].ToUpperInvariant() : ext.ToUpperInvariant();
+    }
+
+    private static string FormatUnixPermissions(uint mode)
+    {
+        if (mode == 0)
+        {
+            return "Unavailable";
+        }
+
+        var perm = mode & 0x0FFFu;
+        Span<char> chars = stackalloc char[9];
+        chars[0] = (perm & 0x100) != 0 ? 'r' : '-';
+        chars[1] = (perm & 0x080) != 0 ? 'w' : '-';
+        chars[2] = (perm & 0x040) != 0 ? 'x' : '-';
+        chars[3] = (perm & 0x020) != 0 ? 'r' : '-';
+        chars[4] = (perm & 0x010) != 0 ? 'w' : '-';
+        chars[5] = (perm & 0x008) != 0 ? 'x' : '-';
+        chars[6] = (perm & 0x004) != 0 ? 'r' : '-';
+        chars[7] = (perm & 0x002) != 0 ? 'w' : '-';
+        chars[8] = (perm & 0x001) != 0 ? 'x' : '-';
+        return $"{new string(chars)} ({Convert.ToString(perm, 8).PadLeft(4, '0')})";
     }
 }
 

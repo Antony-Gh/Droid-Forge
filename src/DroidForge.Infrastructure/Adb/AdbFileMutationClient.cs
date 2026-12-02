@@ -105,6 +105,63 @@ public sealed class AdbFileMutationClient(
         return exec.ToResult();
     }
 
+    public async Task<Result> CreateFileAsync(
+        DeviceSerial serial,
+        RemotePath path,
+        CancellationToken cancellationToken = default)
+    {
+        if (path.IsProtectedSystemRoot)
+        {
+            return Result.Failure(
+                ErrorCode.ValidationFailed,
+                $"Creating a file at protected root '{path.Value}' is prohibited.");
+        }
+
+        var quoted = PosixShellEscaper.Quote(path);
+        var exec = await ExecuteDeviceShellAsync(
+            serial,
+            ["shell", $"touch {quoted}"],
+            "adb shell touch",
+            cancellationToken).ConfigureAwait(false);
+
+        return exec.ToResult();
+    }
+
+    public async Task<Result> CopyAsync(
+        DeviceSerial serial,
+        RemotePath sourcePath,
+        RemotePath destinationPath,
+        CancellationToken cancellationToken = default)
+    {
+        if (sourcePath.IsProtectedSystemRoot || destinationPath.IsProtectedSystemRoot)
+        {
+            return Result.Failure(
+                ErrorCode.ValidationFailed,
+                "Copying to or from a protected Android system/storage root is prohibited.");
+        }
+
+        if (string.Equals(sourcePath.Value, destinationPath.Value, StringComparison.Ordinal))
+        {
+            return Result.Failure(ErrorCode.ValidationFailed, "Source and destination paths are identical.");
+        }
+
+        var srcPrefix = sourcePath.Value.EndsWith('/') ? sourcePath.Value : sourcePath.Value + "/";
+        if (destinationPath.Value.StartsWith(srcPrefix, StringComparison.Ordinal))
+        {
+            return Result.Failure(ErrorCode.ValidationFailed, "Cannot copy a folder into itself or one of its subdirectories.");
+        }
+
+        var quotedSrc = PosixShellEscaper.Quote(sourcePath);
+        var quotedDst = PosixShellEscaper.Quote(destinationPath);
+        var exec = await ExecuteDeviceShellAsync(
+            serial,
+            ["shell", $"cp -R {quotedSrc} {quotedDst}"],
+            "adb shell cp -R",
+            cancellationToken).ConfigureAwait(false);
+
+        return exec.ToResult();
+    }
+
     public async Task<Result> DeleteFileAsync(
         DeviceSerial serial,
         RemotePath path,

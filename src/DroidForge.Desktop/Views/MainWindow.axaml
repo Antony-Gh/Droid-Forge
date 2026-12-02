@@ -58,32 +58,43 @@
         <Grid RowDefinitions="Auto,*,Auto">
 
           <!-- Brand Header + Collapse/Expand Toggle -->
-          <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="2,0,2,12">
-            <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-              <Border Width="34" Height="34" CornerRadius="9"
-                      Background="#0E1624"
-                      BorderBrush="#23344E"
-                      BorderThickness="1"
-                      Padding="5">
-                <Viewbox Stretch="Uniform">
-                  <Canvas Width="256" Height="256">
-                    <Path Data="M68,62 H164 L188,86 L166,108 H104 V194 L68,172 Z" Fill="#2997FF" />
-                    <Path Data="M118,122 H188 L168,152 H118 Z" Fill="#22D3EE" />
-                    <Path Data="M118,164 H152 L176,194 H118 Z" Fill="#7C5CFF" />
-                    <Path Data="M184,162 L198,176 L184,190 L170,176 Z" Fill="#22D3EE" />
-                  </Canvas>
-                </Viewbox>
-              </Border>
-              <StackPanel Spacing="1" VerticalAlignment="Center" IsVisible="{Binding !IsSidebarCollapsed}">
-                <StackPanel Orientation="Horizontal" Spacing="6">
-                  <TextBlock Classes="h2" Text="DroidForge" />
-                  <TextBlock Classes="mono muted" VerticalAlignment="Center" FontSize="10.5" Text="0.1.0" />
-                </StackPanel>
-                <TextBlock Classes="muted" FontSize="10.5" Text="Control. Diagnose. Engineer." />
+          <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8" Margin="2,0,2,12">
+            <Border Grid.Column="0"
+                    Width="34"
+                    Height="34"
+                    CornerRadius="9"
+                    Background="#0E1624"
+                    BorderBrush="#23344E"
+                    BorderThickness="1"
+                    Padding="5"
+                    VerticalAlignment="Center">
+              <Viewbox Stretch="Uniform">
+                <Canvas Width="256" Height="256">
+                  <Path Data="M68,62 H164 L188,86 L166,108 H104 V194 L68,172 Z" Fill="#2997FF" />
+                  <Path Data="M118,122 H188 L168,152 H118 Z" Fill="#22D3EE" />
+                  <Path Data="M118,164 H152 L176,194 H118 Z" Fill="#7C5CFF" />
+                  <Path Data="M184,162 L198,176 L184,190 L170,176 Z" Fill="#22D3EE" />
+                </Canvas>
+              </Viewbox>
+            </Border>
+
+            <StackPanel Grid.Column="1"
+                        Spacing="1"
+                        VerticalAlignment="Center"
+                        ClipToBounds="True"
+                        IsVisible="{Binding !IsSidebarCollapsed}">
+              <StackPanel Orientation="Horizontal" Spacing="5">
+                <TextBlock Classes="h2" Text="DroidForge" />
+                <TextBlock Classes="mono muted" VerticalAlignment="Center" FontSize="10" Text="0.1.0" />
               </StackPanel>
+              <TextBlock Classes="muted"
+                         FontSize="10"
+                         Text="Control. Diagnose. Engineer."
+                         TextTrimming="CharacterEllipsis"
+                         ToolTip.Tip="Control. Diagnose. Engineer." />
             </StackPanel>
 
-            <Button Grid.Column="1"
+            <Button Grid.Column="2"
                     Classes="secondary"
                     Padding="6,5"
                     Command="{Binding ToggleSidebarCommand}"
@@ -201,16 +212,33 @@
           </Grid>
         </Border>
 
-        <!-- Notification Banner -->
-        <Border Grid.Row="1"
-                Classes="banner-info"
-                Margin="16,10,16,0"
-                IsVisible="{Binding HasNotification}">
-          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-            <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="{Binding NotificationText}" />
-            <Button Grid.Column="1" Classes="secondary" Content="Dismiss" Command="{Binding DismissNotificationCommand}" />
-          </Grid>
-        </Border>
+        <!-- Auto-Dismissing Tone-Aware Notification Toast (4s) -->
+        <StackPanel Grid.Row="1" Margin="16,10,16,0" IsVisible="{Binding HasNotification}">
+          <Border Classes="banner-info fm-slide-in" IsVisible="{Binding IsNotificationInfo}">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+              <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="{Binding NotificationText}" />
+              <Button Grid.Column="1" Classes="secondary" Padding="9,4" FontSize="11.5" Content="Dismiss" Command="{Binding DismissNotificationCommand}" />
+            </Grid>
+          </Border>
+          <Border Classes="banner-success fm-slide-in" IsVisible="{Binding IsNotificationSuccess}">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+              <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="{Binding NotificationText}" />
+              <Button Grid.Column="1" Classes="secondary" Padding="9,4" FontSize="11.5" Content="Dismiss" Command="{Binding DismissNotificationCommand}" />
+            </Grid>
+          </Border>
+          <Border Classes="banner-warning fm-slide-in" IsVisible="{Binding IsNotificationWarning}">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+              <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="{Binding NotificationText}" />
+              <Button Grid.Column="1" Classes="secondary" Padding="9,4" FontSize="11.5" Content="Dismiss" Command="{Binding DismissNotificationCommand}" />
+            </Grid>
+          </Border>
+          <Border Classes="banner-error fm-slide-in" IsVisible="{Binding IsNotificationError}">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+              <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="{Binding NotificationText}" />
+              <Button Grid.Column="1" Classes="secondary" Padding="9,4" FontSize="11.5" Content="Dismiss" Command="{Binding DismissNotificationCommand}" />
+            </Grid>
+          </Border>
+        </StackPanel>
 
         <!-- Active Section Content -->
         <TransitioningContentControl Grid.Row="2"

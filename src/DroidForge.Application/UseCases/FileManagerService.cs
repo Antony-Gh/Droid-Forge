@@ -38,6 +38,56 @@ public interface IFileManagerService
         string folderName,
         CancellationToken cancellationToken = default);
 
+    Task<(OperationRecord Record, Result<RemotePath> Outcome)> CreateFileAsync(
+        string serial,
+        RemotePath parentDirectory,
+        string fileName,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult((new OperationRecord
+        {
+            Id = Guid.NewGuid(),
+            Name = $"Create file '{fileName}'",
+            Category = OperationCategory.FileTransfer,
+            Risk = RiskLevel.Low,
+            DeviceSerial = serial,
+            State = OperationState.Failed,
+            CreatedAt = DateTimeOffset.UtcNow,
+        }, Result<RemotePath>.Failure(ErrorCode.CommandFailed, "CreateFileAsync is not supported by this file manager service.")));
+
+    Task<(OperationRecord Record, Result<int> Outcome)> CopyAsync(
+        string serial,
+        IReadOnlyList<RemotePath> sourcePaths,
+        RemotePath destinationDirectory,
+        TransferConflictPolicy conflictPolicy = TransferConflictPolicy.Rename,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult((new OperationRecord
+        {
+            Id = Guid.NewGuid(),
+            Name = "Copy Device Item(s)",
+            Category = OperationCategory.FileTransfer,
+            Risk = RiskLevel.Low,
+            DeviceSerial = serial,
+            State = OperationState.Failed,
+            CreatedAt = DateTimeOffset.UtcNow,
+        }, Result<int>.Failure(ErrorCode.CommandFailed, "CopyAsync is not supported by this file manager service.")));
+
+    Task<(OperationRecord Record, Result<int> Outcome)> MoveAsync(
+        string serial,
+        IReadOnlyList<RemotePath> sourcePaths,
+        RemotePath destinationDirectory,
+        TransferConflictPolicy conflictPolicy = TransferConflictPolicy.Skip,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult((new OperationRecord
+        {
+            Id = Guid.NewGuid(),
+            Name = "Move Device Item(s)",
+            Category = OperationCategory.FileTransfer,
+            Risk = RiskLevel.Medium,
+            DeviceSerial = serial,
+            State = OperationState.Failed,
+            CreatedAt = DateTimeOffset.UtcNow,
+        }, Result<int>.Failure(ErrorCode.CommandFailed, "MoveAsync is not supported by this file manager service.")));
+
     Task<(OperationRecord Record, Result<RemotePath> Outcome)> RenameAsync(
         string serial,
         RemotePath sourcePath,
@@ -380,6 +430,299 @@ public sealed class FileManagerService(
         };
 
         return operationEngine.RunAsync(definition, cancellationToken);
+    }
+
+    public Task<(OperationRecord Record, Result<RemotePath> Outcome)> CreateFileAsync(
+        string serial,
+        RemotePath parentDirectory,
+        string fileName,
+        CancellationToken cancellationToken = default)
+    {
+        var definition = new OperationDefinition<RemotePath>
+        {
+            Name = $"Create File '{fileName}'",
+            Category = OperationCategory.FileTransfer,
+            Risk = RiskLevel.Low,
+            DeviceSerial = serial,
+            LockMode = DeviceLockMode.Exclusive,
+            Timeout = TimeSpan.FromSeconds(30),
+            ValidateAsync = async ct =>
+            {
+                var ready = ValidateOnlineSystemDevice(serial, out var validatedSerial, out _);
+                if (!ready.IsSuccess)
+                {
+                    return ready;
+                }
+
+                if (!parentDirectory.TryCombine(fileName, out var target, out var nameError))
+                {
+                    return Result.Failure(ErrorCode.ValidationFailed, nameError ?? "File name is invalid.");
+                }
+
+                if (target.Value.IsProtectedSystemRoot)
+                {
+                    return Result.Failure(ErrorCode.ValidationFailed, $"Cannot create protected root '{target.Value.Value}'.");
+                }
+
+                var writableCheck = await ValidatePathWritableAsync(validatedSerial, parentDirectory, ct).ConfigureAwait(false);
+                if (!writableCheck.IsSuccess)
+                {
+                    return writableCheck;
+                }
+
+                var existing = await syncClient.StatAsync(validatedSerial, target.Value, followSymlinks: false, ct).ConfigureAwait(false);
+                if (existing.IsSuccess && existing.Value.Exists)
+                {
+                    return Result.Failure(ErrorCode.ValidationFailed, $"An item named '{fileName}' already exists in '{parentDirectory.Value}'.");
+                }
+
+                return Result.Success();
+            },
+            ExecuteAsync = async ctx =>
+            {
+                var validatedSerial = DeviceSerial.Create(serial);
+                var target = parentDirectory.Combine(fileName);
+                ctx.ReportProgress(40, $"Creating file '{target.Value}'...");
+                var created = await mutationClient.CreateFileAsync(validatedSerial, target, ctx.CancellationToken).ConfigureAwait(false);
+                if (!created.IsSuccess)
+                {
+                    return Result<RemotePath>.Failure(created.Error);
+                }
+
+                ctx.LogInfo($"Created file '{target.Value}'.");
+                return Result<RemotePath>.Success(target);
+            },
+            VerifyAsync = async (ctx, createdPath) =>
+            {
+                var validatedSerial = DeviceSerial.Create(serial);
+                var verify = await syncClient.StatAsync(validatedSerial, createdPath, followSymlinks: true, ctx.CancellationToken)
+                    .ConfigureAwait(false);
+                if (!verify.IsSuccess || !verify.Value.Exists || !verify.Value.IsRegularFile)
+                {
+                    return Result.Failure(ErrorCode.VerificationFailed, $"Could not verify created file '{createdPath.Value}'.");
+                }
+
+                return Result.Success();
+            },
+        };
+
+        return operationEngine.RunAsync(definition, cancellationToken);
+    }
+
+    public Task<(OperationRecord Record, Result<int> Outcome)> CopyAsync(
+        string serial,
+        IReadOnlyList<RemotePath> sourcePaths,
+        RemotePath destinationDirectory,
+        TransferConflictPolicy conflictPolicy = TransferConflictPolicy.Rename,
+        CancellationToken cancellationToken = default) =>
+        CopyOrMoveInternalAsync(serial, sourcePaths, destinationDirectory, isMove: false, conflictPolicy, cancellationToken);
+
+    public Task<(OperationRecord Record, Result<int> Outcome)> MoveAsync(
+        string serial,
+        IReadOnlyList<RemotePath> sourcePaths,
+        RemotePath destinationDirectory,
+        TransferConflictPolicy conflictPolicy = TransferConflictPolicy.Skip,
+        CancellationToken cancellationToken = default) =>
+        CopyOrMoveInternalAsync(serial, sourcePaths, destinationDirectory, isMove: true, conflictPolicy, cancellationToken);
+
+    private Task<(OperationRecord Record, Result<int> Outcome)> CopyOrMoveInternalAsync(
+        string serial,
+        IReadOnlyList<RemotePath> sourcePaths,
+        RemotePath destinationDirectory,
+        bool isMove,
+        TransferConflictPolicy conflictPolicy,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(sourcePaths);
+        var distinctSources = sourcePaths.Distinct().ToArray();
+        var verb = isMove ? "Move" : "Copy";
+
+        var definition = new OperationDefinition<int>
+        {
+            Name = distinctSources.Length == 1
+                ? $"{verb} '{distinctSources[0].FileName}' → '{destinationDirectory.FileName}'"
+                : $"{verb} {distinctSources.Length} Item(s) → '{destinationDirectory.FileName}'",
+            Category = OperationCategory.FileTransfer,
+            Risk = isMove ? RiskLevel.Medium : RiskLevel.Low,
+            DeviceSerial = serial,
+            LockMode = DeviceLockMode.Exclusive,
+            Timeout = TimeSpan.FromMinutes(3),
+            ValidateAsync = async ct =>
+            {
+                if (distinctSources.Length == 0)
+                {
+                    return Result.Failure(ErrorCode.ValidationFailed, $"Select at least one file or folder to {verb.ToLowerInvariant()}.");
+                }
+
+                var ready = ValidateOnlineSystemDevice(serial, out var validatedSerial, out _);
+                if (!ready.IsSuccess)
+                {
+                    return ready;
+                }
+
+                var dstStat = await syncClient.StatAsync(validatedSerial, destinationDirectory, followSymlinks: true, ct).ConfigureAwait(false);
+                if (!dstStat.IsSuccess || !dstStat.Value.Exists || !dstStat.Value.IsDirectory)
+                {
+                    return Result.Failure(ErrorCode.ValidationFailed, $"Destination '{destinationDirectory.Value}' is not an accessible directory.");
+                }
+
+                var dstWritable = await ValidatePathWritableAsync(validatedSerial, destinationDirectory, ct).ConfigureAwait(false);
+                if (!dstWritable.IsSuccess)
+                {
+                    return dstWritable;
+                }
+
+                var checkedSourceParents = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var src in distinctSources)
+                {
+                    if (src.IsProtectedSystemRoot)
+                    {
+                        return Result.Failure(ErrorCode.ValidationFailed, $"Cannot {verb.ToLowerInvariant()} protected root '{src.Value}'.");
+                    }
+
+                    if (IsSameOrDescendant(destinationDirectory, src))
+                    {
+                        return Result.Failure(ErrorCode.ValidationFailed, $"Cannot {verb.ToLowerInvariant()} '{src.FileName}' into itself or one of its subdirectories.");
+                    }
+
+                    if (isMove && string.Equals(src.Parent.Value, destinationDirectory.Value, StringComparison.Ordinal))
+                    {
+                        return Result.Failure(ErrorCode.ValidationFailed, $"'{src.FileName}' is already inside '{destinationDirectory.Value}'.");
+                    }
+
+                    if (isMove && checkedSourceParents.Add(src.Parent.Value))
+                    {
+                        var srcWritable = await ValidatePathWritableAsync(validatedSerial, src.Parent, ct).ConfigureAwait(false);
+                        if (!srcWritable.IsSuccess)
+                        {
+                            return srcWritable;
+                        }
+                    }
+
+                    var srcStat = await syncClient.StatAsync(validatedSerial, src, followSymlinks: false, ct).ConfigureAwait(false);
+                    if (!srcStat.IsSuccess || !srcStat.Value.Exists)
+                    {
+                        return Result.Failure(ErrorCode.ValidationFailed, $"Source item '{src.Value}' no longer exists.");
+                    }
+                }
+
+                return Result.Success();
+            },
+            ExecuteAsync = async ctx =>
+            {
+                var validatedSerial = DeviceSerial.Create(serial);
+                var processed = 0;
+
+                for (var i = 0; i < distinctSources.Length; i++)
+                {
+                    ctx.CancellationToken.ThrowIfCancellationRequested();
+                    var src = distinctSources[i];
+                    var pct = (int)Math.Round(((i + 0.5) / distinctSources.Length) * 90.0);
+                    ctx.ReportProgress(pct, $"{(isMove ? "Moving" : "Copying")} '{src.FileName}' ({i + 1}/{distinctSources.Length})...");
+
+                    var target = destinationDirectory.Combine(src.FileName);
+                    var existing = await syncClient.StatAsync(validatedSerial, target, followSymlinks: false, ctx.CancellationToken).ConfigureAwait(false);
+                    var targetExists = existing.IsSuccess && existing.Value.Exists;
+
+                    if (targetExists)
+                    {
+                        if (conflictPolicy == TransferConflictPolicy.Skip)
+                        {
+                            ctx.LogInfo($"Skipped '{src.FileName}' because '{target.Value}' already exists.");
+                            continue;
+                        }
+
+                        if (conflictPolicy == TransferConflictPolicy.Rename || (!isMove && string.Equals(src.Value, target.Value, StringComparison.Ordinal)))
+                        {
+                            var unique = await FindUniqueRemoteTargetAsync(validatedSerial, destinationDirectory, src.FileName, ctx.CancellationToken).ConfigureAwait(false);
+                            if (!unique.IsSuccess)
+                            {
+                                return Result<int>.Failure(unique.Error);
+                            }
+
+                            target = unique.Value;
+                        }
+                        else
+                        {
+                            return Result<int>.Failure(
+                                ErrorCode.ValidationFailed,
+                                $"Destination '{target.Value}' already exists. Switch conflict policy to 'Keep both (rename)' or 'Skip existing', or remove the target first.");
+                        }
+                    }
+
+                    var opRes = isMove
+                        ? await mutationClient.RenameAsync(validatedSerial, src, target, ctx.CancellationToken).ConfigureAwait(false)
+                        : await mutationClient.CopyAsync(validatedSerial, src, target, ctx.CancellationToken).ConfigureAwait(false);
+
+                    if (!opRes.IsSuccess)
+                    {
+                        return Result<int>.Failure(opRes.Error);
+                    }
+
+                    var verifyDst = await syncClient.StatAsync(validatedSerial, target, followSymlinks: false, ctx.CancellationToken).ConfigureAwait(false);
+                    if (!verifyDst.IsSuccess || !verifyDst.Value.Exists)
+                    {
+                        return Result<int>.Failure(ErrorCode.VerificationFailed, $"Could not verify {(isMove ? "moved" : "copied")} item at '{target.Value}'.");
+                    }
+
+                    if (isMove)
+                    {
+                        var verifySrcGone = await syncClient.StatAsync(validatedSerial, src, followSymlinks: false, ctx.CancellationToken).ConfigureAwait(false);
+                        if (!verifySrcGone.IsSuccess || verifySrcGone.Value.Exists)
+                        {
+                            return Result<int>.Failure(ErrorCode.VerificationFailed, $"Move did not complete cleanly: source '{src.Value}' still exists.");
+                        }
+                    }
+
+                    ctx.LogInfo($"{(isMove ? "Moved" : "Copied")} '{src.Value}' → '{target.Value}'.");
+                    processed++;
+                }
+
+                return Result<int>.Success(processed);
+            },
+        };
+
+        return operationEngine.RunAsync(definition, cancellationToken);
+    }
+
+    private async Task<Result<RemotePath>> FindUniqueRemoteTargetAsync(
+        DeviceSerial serial,
+        RemotePath destinationDirectory,
+        string originalName,
+        CancellationToken ct)
+    {
+        var ext = Path.GetExtension(originalName);
+        var stem = string.IsNullOrEmpty(ext)
+            ? originalName
+            : originalName[..^ext.Length];
+
+        for (var i = 1; i <= 999; i++)
+        {
+            var candidateName = $"{stem} ({i}){ext}";
+            if (!destinationDirectory.TryCombine(candidateName, out var candidate, out _))
+            {
+                continue;
+            }
+
+            var stat = await syncClient.StatAsync(serial, candidate.Value, followSymlinks: false, ct).ConfigureAwait(false);
+            if (!stat.IsSuccess || !stat.Value.Exists)
+            {
+                return Result<RemotePath>.Success(candidate.Value);
+            }
+        }
+
+        return Result<RemotePath>.Failure(ErrorCode.ValidationFailed, $"Could not allocate a unique filename for '{originalName}' in '{destinationDirectory.Value}'.");
+    }
+
+    private static bool IsSameOrDescendant(RemotePath candidate, RemotePath ancestor)
+    {
+        if (string.Equals(candidate.Value, ancestor.Value, StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        var prefix = ancestor.Value.EndsWith('/') ? ancestor.Value : ancestor.Value + "/";
+        return candidate.Value.StartsWith(prefix, StringComparison.Ordinal);
     }
 
     public Task<(OperationRecord Record, Result<RemotePath> Outcome)> RenameAsync(

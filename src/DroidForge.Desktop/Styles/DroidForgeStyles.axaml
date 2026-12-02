@@ -610,4 +610,62 @@
       </Animation>
     </Style.Animations>
   </Style>
+
+  <!-- Drag-and-Drop Target Highlight on Folders -->
+  <Style Selector="Border.fm-drop-row">
+    <Setter Property="CornerRadius" Value="7" />
+    <Setter Property="BorderThickness" Value="1.5" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.12" />
+        <BrushTransition Property="Background" Duration="0:0:0.12" />
+        <DoubleTransition Property="Opacity" Duration="0:0:0.14" />
+      </Transitions>
+    </Setter>
+  </Style>
+
+  <Style Selector="Border.fm-drop-row.drop-target">
+    <Setter Property="BorderBrush" Value="{DynamicResource AccentCyanBrush}" />
+    <Setter Property="Background" Value="#2622D3EE" />
+  </Style>
+
+  <Style Selector="Border.fm-drop-row.cut-pending">
+    <Setter Property="Opacity" Value="0.48" />
+  </Style>
+
+  <!-- Large Icons / Grid View Card -->
+  <Style Selector="Border.fm-grid-card">
+    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="Padding" Value="8" />
+    <Setter Property="Background" Value="{DynamicResource ElevatedBgBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}" />
+    <Setter Property="BorderThickness" Value="1.5" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="0:0:0.14" />
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.14" />
+        <DoubleTransition Property="Opacity" Duration="0:0:0.14" />
+      </Transitions>
+    </Setter>
+  </Style>
+
+  <Style Selector="Border.fm-grid-card:pointerover">
+    <Setter Property="BorderBrush" Value="{DynamicResource PrimaryBlueBrush}" />
+  </Style>
+
+  <Style Selector="Border.fm-grid-card.selected">
+    <Setter Property="Background" Value="{DynamicResource PrimaryBlueTintBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource PrimaryBlueBrush}" />
+  </Style>
+
+  <Style Selector="Border.fm-grid-card.drop-target">
+    <Setter Property="BorderBrush" Value="{DynamicResource AccentCyanBrush}" />
+    <Setter Property="Background" Value="#2A22D3EE" />
+  </Style>
+
+  <Style Selector="Border.fm-grid-card.cut-pending">
+    <Setter Property="Opacity" Value="0.48" />
+  </Style>
 </Styles>

@@ -25,6 +25,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private readonly ModalConfirmationService _confirmationService;
     private readonly IUiDispatcher _dispatcher;
     private readonly Dictionary<NavigationSectionId, ViewModelBase> _pages;
+    private CancellationTokenSource? _notificationAutoDismissCts;
+
+    /// <summary>Auto-dismiss timeout for shell toast messages (defaults to 4 seconds).</summary>
+    public TimeSpan NotificationAutoDismissDelay { get; set; } = TimeSpan.FromSeconds(4);
 
     [ObservableProperty]
     private ViewModelBase _currentPage;
@@ -77,6 +81,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     [ObservableProperty]
     private bool _isNotificationSuccess;
 
+    public bool IsNotificationInfo => HasNotification && !IsNotificationError && !IsNotificationWarning && !IsNotificationSuccess;
+
     [ObservableProperty]
     private ConfirmationPromptViewModel? _activeConfirmation;
 
@@ -89,7 +95,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     [ObservableProperty]
     private bool _isFocusMode;
 
-    public double SidebarWidth => IsSidebarCollapsed ? 68 : 236;
+    public double SidebarWidth => IsSidebarCollapsed ? 68 : 256;
 
     public string SidebarToggleToolTip => IsSidebarCollapsed ? "Expand navigation sidebar" : "Minimize navigation sidebar";
 
@@ -207,12 +213,17 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     }
 
     [RelayCommand]
-    private void DismissNotification() => _workspace.DismissNotification();
+    private void DismissNotification()
+    {
+        CancelNotificationAutoDismiss();
+        _workspace.DismissNotification();
+    }
 
     public void NavigateTo(NavigationSectionId section) => _workspace.NavigateTo(section);
 
     public void Dispose()
     {
+        CancelNotificationAutoDismiss();
         _workspace.SectionChanged -= OnSectionChanged;
         _workspace.ModeChanged -= OnWorkspaceModeChanged;
         _workspace.PrivacyChanged -= OnRegistryChanged;
@@ -265,7 +276,73 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             IsNotificationError = tone == NotificationTone.Error;
             IsNotificationWarning = tone == NotificationTone.Warning;
             IsNotificationSuccess = tone == NotificationTone.Success;
+            OnPropertyChanged(nameof(IsNotificationInfo));
+
+            if (HasNotification)
+            {
+                ScheduleNotificationAutoDismiss(NotificationText);
+            }
+            else
+            {
+                CancelNotificationAutoDismiss();
+            }
         });
+
+    private void ScheduleNotificationAutoDismiss(string expectedMessage)
+    {
+        CancelNotificationAutoDismiss();
+        var delay = NotificationAutoDismissDelay;
+        if (delay <= TimeSpan.Zero)
+        {
+            return;
+        }
+
+        var cts = new CancellationTokenSource();
+        _notificationAutoDismissCts = cts;
+        var token = cts.Token;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(delay, token).ConfigureAwait(false);
+                if (!token.IsCancellationRequested)
+                {
+                    _dispatcher.Post(() =>
+                    {
+                        if (!token.IsCancellationRequested
+                            && HasNotification
+                            && string.Equals(_workspace.NotificationMessage, expectedMessage, StringComparison.Ordinal))
+                        {
+                            _workspace.DismissNotification();
+                        }
+                    });
+                }
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        }, CancellationToken.None);
+    }
+
+    private void CancelNotificationAutoDismiss()
+    {
+        var previous = Interlocked.Exchange(ref _notificationAutoDismissCts, null);
+        if (previous is not null)
+        {
+            try
+            {
+                previous.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+            finally
+            {
+                previous.Dispose();
+            }
+        }
+    }
 
     private void OnConfirmationChanged(object? sender, EventArgs e) =>
         _dispatcher.Post(() =>

@@ -3,11 +3,11 @@
              xmlns:vm="using:DroidForge.Desktop.ViewModels"
              x:Class="DroidForge.Desktop.Views.TransferQueueView"
              x:DataType="vm:TransferQueueViewModel">
-  <Border Classes="card" Padding="10,8">
-    <Grid RowDefinitions="Auto,Auto,*" RowSpacing="6">
+  <Border Classes="card" Padding="10,7">
+    <StackPanel Spacing="0">
 
       <!-- Compact Collapsible Queue Header Bar with Vector Icon & Live Status Pills -->
-      <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="10">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
         <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
           <Button Classes="secondary"
                   Padding="6,3"
@@ -66,22 +66,21 @@
       </Grid>
 
       <!-- Queue Error Banner -->
-      <Border Grid.Row="1" Classes="banner-error fm-slide-in" Padding="10,7" IsVisible="{Binding HasQueueError}">
+      <Border Classes="banner-error fm-slide-in" Padding="10,7" Margin="0,6,0,0" IsVisible="{Binding HasQueueError}">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
           <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="{Binding QueueErrorMessage}" />
           <Button Grid.Column="1" Classes="secondary" Padding="8,3" Content="Dismiss" Command="{Binding DismissQueueErrorCommand}" />
         </Grid>
       </Border>
 
-      <!-- Queue Jobs Body (Only expands vertically when jobs exist, maximizing File Manager space when idle!) -->
-      <Panel Grid.Row="2" IsVisible="{Binding IsExpanded}">
-        <ScrollViewer IsVisible="{Binding HasJobs}"
-                      HorizontalScrollBarVisibility="Disabled"
-                      MaxHeight="210">
+      <!-- Queue Jobs Body (Zero unused height when collapsed or idle!) -->
+      <Border Margin="0,6,0,0" IsVisible="{Binding ShowJobsBody}">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled"
+                      MaxHeight="190">
           <ItemsControl ItemsSource="{Binding VisibleJobs}">
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:TransferJobItemViewModel">
-                <Border Classes="elevated-card fm-slide-in" Padding="10,8" Margin="0,0,0,6">
+                <Border Classes="elevated-card fm-slide-in" Padding="10,7" Margin="0,0,0,5">
                   <Grid RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="4">
 
                     <!-- Row 0: Direction, Filename, Short ID, Device, State Badge & Actions -->
@@ -235,7 +234,7 @@
             </ItemsControl.ItemTemplate>
           </ItemsControl>
         </ScrollViewer>
-      </Panel>
-    </Grid>
+      </Border>
+    </StackPanel>
   </Border>
 </UserControl>

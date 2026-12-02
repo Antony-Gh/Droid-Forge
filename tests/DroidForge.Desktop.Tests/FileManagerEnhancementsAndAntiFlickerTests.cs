@@ -124,7 +124,7 @@ public sealed class FileManagerEnhancementsAndAntiFlickerTests
         // ClearSelection also exits selection mode immediately
         vm.SelectAllCommand.Execute(null);
         Assert.True(vm.IsSelectionMode);
-        Assert.Equal(3, vm.SelectedCount);
+        Assert.Equal(4, vm.SelectedCount);
         vm.ClearSelectionCommand.Execute(null);
         Assert.False(vm.IsSelectionMode);
         Assert.Equal(0, vm.SelectedCount);
@@ -155,6 +155,143 @@ public sealed class FileManagerEnhancementsAndAntiFlickerTests
         Assert.False(vm.IsEnlarged);
         Assert.Equal(32, vm.ThumbnailTileSize);
         Assert.Equal("Enlarge", vm.EnlargeButtonLabel);
+    }
+
+    [Fact]
+    public async Task ExplorerFeatures_BackForwardAddressBarClipboardDragDropDialogViewModeAndAutoDismiss_WorkEndToEnd()
+    {
+        var fmService = new SimpleBrowseFileManagerService();
+        var queue = new StubTransferQueueService();
+        var registry = new SimpleOnlineRegistry();
+        var workspace = new WorkspaceContext();
+        var picker = new StubHostFilePicker();
+        var clipboard = new StubClipboardService();
+        using var vm = new FileManagerViewModel(
+            fmService,
+            queue,
+            registry,
+            workspace,
+            picker,
+            new SyncUiDispatcher(),
+            previewService: new StubPreviewService(),
+            hostFileOpener: new StubHostFileOpener(),
+            clipboardService: clipboard);
+
+        Assert.Equal(TimeSpan.FromSeconds(4), vm.FeedbackAutoDismissDelay);
+        vm.FeedbackAutoDismissDelay = TimeSpan.FromMilliseconds(80);
+        await vm.LoadStorageRootsAsync();
+
+        // 1. Show Hidden Files filters dotfiles cleanly
+        Assert.Equal(4, vm.Entries.Count); // DCIM, photo.jpg, notes.txt, .nomedia
+        vm.ToggleShowHiddenFilesCommand.Execute(null);
+        Assert.False(vm.ShowHiddenFiles);
+        Assert.Equal(3, vm.Entries.Count);
+        vm.ToggleShowHiddenFilesCommand.Execute(null);
+        Assert.Equal(4, vm.Entries.Count);
+
+        // 2. Back / Forward navigation history & Editable Address Bar
+        var dcim = vm.Entries.Single(e => e.Name == "DCIM");
+        await vm.OpenEntryAsync(dcim);
+        Assert.Equal("/storage/emulated/0/DCIM", vm.CurrentPath?.Value);
+        Assert.True(vm.CanNavigateBack);
+        Assert.False(vm.CanNavigateForward);
+
+        await vm.NavigateBackCommand.ExecuteAsync(null);
+        Assert.Equal("/storage/emulated/0", vm.CurrentPath?.Value);
+        Assert.True(vm.CanNavigateForward);
+
+        await vm.NavigateForwardCommand.ExecuteAsync(null);
+        Assert.Equal("/storage/emulated/0/DCIM", vm.CurrentPath?.Value);
+
+        vm.BeginEditAddressBarCommand.Execute(null);
+        Assert.True(vm.IsEditingAddressBar);
+        vm.AddressBarInput = "/storage/emulated/0";
+        await vm.SubmitAddressBarCommand.ExecuteAsync(null);
+        Assert.False(vm.IsEditingAddressBar);
+        Assert.Equal("/storage/emulated/0", vm.CurrentPath?.Value);
+
+        // 3. Copy Path & New File
+        var photo = vm.Entries.Single(e => e.Name == "photo.jpg");
+        vm.SetSelection([photo]);
+        await vm.CopyPathCommand.ExecuteAsync(null);
+        Assert.Equal("/storage/emulated/0/photo.jpg", clipboard.LastText);
+
+        vm.BeginCreateFileCommand.Execute(null);
+        Assert.True(vm.IsCreatingFile);
+        vm.InlineNameInput = "todo.txt";
+        await vm.SubmitInlineEditorCommand.ExecuteAsync(null);
+        Assert.Contains(fmService.CreatedFiles, f => f.FileName == "todo.txt");
+
+        // 4. Cut -> Paste moves items and clears clipboard
+        photo = vm.Entries.Single(e => e.Name == "photo.jpg");
+        vm.SetSelection([photo]);
+        vm.CutSelectedCommand.Execute(null);
+        Assert.True(vm.HasClipboardItems);
+        Assert.True(photo.IsCutPending);
+
+        await vm.OpenEntryAsync(vm.Entries.Single(e => e.Name == "DCIM"));
+        await vm.PasteCommand.ExecuteAsync(null);
+        Assert.Single(fmService.MoveCalls);
+        Assert.Equal("/storage/emulated/0/DCIM", fmService.MoveCalls[0].Destination.Value);
+        Assert.False(vm.HasClipboardItems);
+
+        // 5. Drag-and-Drop interactive "Copy or Move?" dialog
+        await vm.NavigateBackCommand.ExecuteAsync(null);
+        var notes = vm.Entries.Single(e => e.Name == "notes.txt");
+        var dcimTarget = RemotePath.Create("/storage/emulated/0/DCIM");
+
+        // Self-drop is rejected
+        Assert.False(vm.RequestDragDropChoice([vm.Entries.Single(e => e.Name == "DCIM")], dcimTarget));
+        Assert.False(vm.IsDragDropChoiceOpen);
+
+        // Valid drop opens Copy or Move dialog and executes Copy when user clicks Copy Here
+        Assert.True(vm.RequestDragDropChoice([notes], dcimTarget));
+        Assert.True(vm.IsDragDropChoiceOpen);
+        Assert.Equal("/storage/emulated/0/DCIM", vm.DragDropTargetPathDisplay);
+        await vm.ConfirmDragDropCopyCommand.ExecuteAsync(null);
+        Assert.False(vm.IsDragDropChoiceOpen);
+        Assert.Single(fmService.CopyCalls);
+        Assert.Equal("/storage/emulated/0/DCIM", fmService.CopyCalls[0].Destination.Value);
+
+        // Valid drop executes Move when user clicks Move Here
+        Assert.True(vm.RequestDragDropChoice([notes], dcimTarget));
+        await vm.ConfirmDragDropMoveCommand.ExecuteAsync(null);
+        Assert.Equal(2, fmService.MoveCalls.Count);
+
+        // 6. View Mode (Details <-> Grid) & Properties Inspector toggle
+        Assert.False(vm.IsGridView);
+        vm.ToggleViewModeCommand.Execute(null);
+        Assert.True(vm.IsGridView);
+        Assert.Equal("Details", vm.ViewModeLabel);
+        vm.ToggleDetailsPaneCommand.Execute(null);
+        Assert.True(vm.IsDetailsPaneOpen);
+
+        // 7. Operation feedback toast auto-dismisses after configured timeout
+        Assert.True(vm.HasOperationFeedback);
+        await Task.Delay(140);
+        Assert.False(vm.HasOperationFeedback);
+    }
+
+    [Fact]
+    public async Task DeviceManager_CopyDeviceInfo_CopiesFormattedSummaryAndNotifies()
+    {
+        var registry = new SimpleOnlineRegistry();
+        var workspace = new WorkspaceContext();
+        var clipboard = new StubClipboardService();
+        using var vm = new DeviceManagerViewModel(
+            registry,
+            new StubMaintenanceService(),
+            workspace,
+            new SyncUiDispatcher(),
+            clipboard);
+
+        Assert.True(vm.HasSelectedDevice);
+        await vm.CopyDeviceInfoCommand.ExecuteAsync(null);
+
+        Assert.NotNull(clipboard.LastText);
+        Assert.Contains("DEV_A", clipboard.LastText, StringComparison.Ordinal);
+        Assert.Contains("Android Version:", clipboard.LastText, StringComparison.Ordinal);
+        Assert.Contains("Copied device info", workspace.NotificationMessage ?? string.Empty, StringComparison.OrdinalIgnoreCase);
     }
 
     private static async Task<(FileManagerViewModel Vm, WorkspaceContext Workspace)> CreateLoadedVmAsync(
@@ -284,8 +421,54 @@ public sealed class FileManagerEnhancementsAndAntiFlickerTests
         public void SelectDevice(string? serial) { }
     }
 
+    private sealed class StubClipboardService : IClipboardService
+    {
+        public string? LastText { get; private set; }
+        public Task<bool> SetTextAsync(string text, CancellationToken cancellationToken = default)
+        {
+            LastText = text;
+            return Task.FromResult(true);
+        }
+    }
+
+    private sealed class StubMaintenanceService : IDeviceMaintenanceService
+    {
+        private static OperationRecord Op() => new()
+        {
+            Id = Guid.NewGuid(),
+            Name = "Stub",
+            Category = OperationCategory.Diagnostics,
+            Risk = RiskLevel.Low,
+            State = OperationState.Completed,
+            CreatedAt = DateTimeOffset.UtcNow,
+        };
+
+        public Task<(OperationRecord Record, Result<IReadOnlyList<AndroidDevice>> Outcome)> ScanDevicesAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult((Op(), Result<IReadOnlyList<AndroidDevice>>.Success([])));
+        public Task<(OperationRecord Record, Result<IReadOnlyList<ToolInfo>> Outcome)> RedetectToolsAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult((Op(), Result<IReadOnlyList<ToolInfo>>.Success([])));
+        public Task<(OperationRecord Record, Result Outcome)> StartAdbServerAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult((Op(), Result.Success()));
+        public Task<(OperationRecord Record, Result Outcome)> RestartAdbServerAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult((Op(), Result.Success()));
+        public Task<(OperationRecord Record, Result Outcome)> RebootDeviceAsync(string serial, RebootMode mode, CancellationToken cancellationToken = default) =>
+            Task.FromResult((Op(), Result.Success()));
+        public Task<(OperationRecord Record, Result<IReadOnlyList<MdnsWirelessService>> Outcome)> DiscoverWirelessServicesAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult((Op(), Result<IReadOnlyList<MdnsWirelessService>>.Success([])));
+        public Task<(OperationRecord Record, Result<string> Outcome)> PairWirelessDeviceAsync(string endpointText, string pairingCodeText, CancellationToken cancellationToken = default) =>
+            Task.FromResult((Op(), Result<string>.Success("ok")));
+        public Task<(OperationRecord Record, Result<string> Outcome)> ConnectWirelessDeviceAsync(string endpointText, CancellationToken cancellationToken = default) =>
+            Task.FromResult((Op(), Result<string>.Success("ok")));
+        public Task<(OperationRecord Record, Result<string> Outcome)> DisconnectWirelessDeviceAsync(string endpointText, CancellationToken cancellationToken = default) =>
+            Task.FromResult((Op(), Result<string>.Success("ok")));
+    }
+
     private sealed class SimpleBrowseFileManagerService : IFileManagerService
     {
+        public List<RemotePath> CreatedFiles { get; } = [];
+        public List<(IReadOnlyList<RemotePath> Sources, RemotePath Destination)> CopyCalls { get; } = [];
+        public List<(IReadOnlyList<RemotePath> Sources, RemotePath Destination)> MoveCalls { get; } = [];
+
         public Task<Result<IReadOnlyList<StorageRootEntry>>> DiscoverStorageRootsAsync(
             string serial,
             bool includeAdvancedRoots = false,
@@ -314,6 +497,7 @@ public sealed class FileManagerEnhancementsAndAntiFlickerTests
                     new AdbSyncEntry { Name = "DCIM", FullPath = "/storage/emulated/0/DCIM", Mode = AdbSyncEntry.DirectoryMode | 0x1FDu, IsProtocolV2 = true },
                     new AdbSyncEntry { Name = "photo.jpg", FullPath = "/storage/emulated/0/photo.jpg", Mode = AdbSyncEntry.RegularFileMode | 0x1A4u, Size = 42_000, ModifiedAt = DateTimeOffset.UtcNow, IsProtocolV2 = true },
                     new AdbSyncEntry { Name = "notes.txt", FullPath = "/storage/emulated/0/notes.txt", Mode = AdbSyncEntry.RegularFileMode | 0x1A4u, Size = 128, ModifiedAt = DateTimeOffset.UtcNow, IsProtocolV2 = true },
+                    new AdbSyncEntry { Name = ".nomedia", FullPath = "/storage/emulated/0/.nomedia", Mode = AdbSyncEntry.RegularFileMode | 0x1A4u, Size = 0, ModifiedAt = DateTimeOffset.UtcNow, IsProtocolV2 = true },
                 ]
                 : [];
 
@@ -343,10 +527,39 @@ public sealed class FileManagerEnhancementsAndAntiFlickerTests
         public Task<(OperationRecord Record, Result<RemotePath> Outcome)> CreateDirectoryAsync(string serial, RemotePath parentDirectory, string folderName, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
+        public Task<(OperationRecord Record, Result<RemotePath> Outcome)> CreateFileAsync(string serial, RemotePath parentDirectory, string fileName, CancellationToken cancellationToken = default)
+        {
+            var created = parentDirectory.Combine(fileName);
+            CreatedFiles.Add(created);
+            return Task.FromResult((MakeOp(), Result<RemotePath>.Success(created)));
+        }
+
+        public Task<(OperationRecord Record, Result<int> Outcome)> CopyAsync(string serial, IReadOnlyList<RemotePath> sourcePaths, RemotePath destinationDirectory, TransferConflictPolicy conflictPolicy = TransferConflictPolicy.Rename, CancellationToken cancellationToken = default)
+        {
+            CopyCalls.Add((sourcePaths, destinationDirectory));
+            return Task.FromResult((MakeOp(), Result<int>.Success(sourcePaths.Count)));
+        }
+
+        public Task<(OperationRecord Record, Result<int> Outcome)> MoveAsync(string serial, IReadOnlyList<RemotePath> sourcePaths, RemotePath destinationDirectory, TransferConflictPolicy conflictPolicy = TransferConflictPolicy.Skip, CancellationToken cancellationToken = default)
+        {
+            MoveCalls.Add((sourcePaths, destinationDirectory));
+            return Task.FromResult((MakeOp(), Result<int>.Success(sourcePaths.Count)));
+        }
+
         public Task<(OperationRecord Record, Result<RemotePath> Outcome)> RenameAsync(string serial, RemotePath sourcePath, string newName, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
         public Task<(OperationRecord Record, Result<int> Outcome)> DeleteAsync(string serial, IReadOnlyList<RemotePath> targetPaths, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
+
+        private static OperationRecord MakeOp() => new()
+        {
+            Id = Guid.NewGuid(),
+            Name = "Stub",
+            Category = OperationCategory.FileTransfer,
+            Risk = RiskLevel.Low,
+            State = OperationState.Completed,
+            CreatedAt = DateTimeOffset.UtcNow,
+        };
     }
 }

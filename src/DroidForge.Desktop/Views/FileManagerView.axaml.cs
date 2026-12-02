@@ -4,23 +4,33 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using DroidForge.Core.ValueObjects;
 using DroidForge.Desktop.ViewModels;
 
 namespace DroidForge.Desktop.Views;
 
 public partial class FileManagerView : UserControl
 {
-    private const double LongPressDragThresholdPx = 8.0;
+    private const double DragStartThresholdPx = 8.0;
+    private const string InternalDragMarker = "droidforge-internal-drag";
     private static readonly TimeSpan LongPressDuration = TimeSpan.FromMilliseconds(420);
 
     private readonly DispatcherTimer _longPressTimer;
     private FileManagerViewModel? _observedViewModel;
     private bool _isSyncingListSelection;
-    private RemoteFileItemViewModel? _longPressCandidateItem;
-    private Point _longPressOrigin;
+
+    // Pointer press state for long-click selection vs. drag-and-drop initiation
+    private RemoteFileItemViewModel? _pressedItem;
+    private ListBox? _pressedHostListBox;
+    private PointerPressedEventArgs? _pressedEventArgs;
+    private Point _pressOrigin;
     private bool _longPressTriggered;
+    private bool _isDraggingInternal;
+    private RemoteFileItemViewModel[]? _activeDraggedItems;
+    private RemoteFileItemViewModel? _highlightedDropFolder;
 
     public FileManagerView()
     {
@@ -29,19 +39,30 @@ public partial class FileManagerView : UserControl
         _longPressTimer = new DispatcherTimer { Interval = LongPressDuration };
         _longPressTimer.Tick += OnLongPressTimerTick;
 
-        EntriesListBox.AddHandler(PointerPressedEvent, OnEntriesPointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
-        EntriesListBox.AddHandler(PointerMovedEvent, OnEntriesPointerMoved, RoutingStrategies.Tunnel, handledEventsToo: true);
-        EntriesListBox.AddHandler(PointerReleasedEvent, OnEntriesPointerReleased, RoutingStrategies.Tunnel, handledEventsToo: true);
-        EntriesListBox.AddHandler(PointerCaptureLostEvent, OnEntriesPointerCaptureLost, RoutingStrategies.Tunnel, handledEventsToo: true);
+        AttachPointerHandlers(EntriesListBox);
+        AttachPointerHandlers(GridEntriesListBox);
+
+        AddHandler(DragDrop.DragOverEvent, OnViewDragOver, RoutingStrategies.Bubble, handledEventsToo: true);
+        AddHandler(DragDrop.DragLeaveEvent, OnViewDragLeave, RoutingStrategies.Bubble, handledEventsToo: true);
+        AddHandler(DragDrop.DropEvent, OnViewDrop, RoutingStrategies.Bubble, handledEventsToo: true);
 
         DataContextChanged += OnDataContextChanged;
         AttachedToVisualTree += OnAttachedToVisualTree;
         DetachedFromVisualTree += OnDetachedFromVisualTree;
     }
 
+    private void AttachPointerHandlers(ListBox listBox)
+    {
+        listBox.AddHandler(PointerPressedEvent, OnEntriesPointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
+        listBox.AddHandler(PointerMovedEvent, OnEntriesPointerMoved, RoutingStrategies.Tunnel, handledEventsToo: true);
+        listBox.AddHandler(PointerReleasedEvent, OnEntriesPointerReleased, RoutingStrategies.Tunnel, handledEventsToo: true);
+        listBox.AddHandler(PointerCaptureLostEvent, OnEntriesPointerCaptureLost, RoutingStrategies.Tunnel, handledEventsToo: true);
+    }
+
     private void OnDataContextChanged(object? sender, EventArgs e)
     {
-        CancelLongPress();
+        CancelPointerGesture();
+        ClearDropHighlight();
         DetachObservedViewModel();
         AttachObservedViewModel();
     }
@@ -51,7 +72,8 @@ public partial class FileManagerView : UserControl
 
     private void OnDetachedFromVisualTree(object? sender, VisualTreeAttachmentEventArgs e)
     {
-        CancelLongPress();
+        CancelPointerGesture();
+        ClearDropHighlight();
         DetachObservedViewModel();
     }
 
@@ -62,7 +84,7 @@ public partial class FileManagerView : UserControl
             _observedViewModel = vm;
             _observedViewModel.PropertyChanged += OnViewModelPropertyChanged;
             _observedViewModel.SelectedEntries.CollectionChanged += OnViewModelSelectedEntriesChanged;
-            SyncListBoxSelectionFromViewModel(vm);
+            SyncAllListBoxesFromViewModel(vm);
         }
     }
 
@@ -76,84 +98,161 @@ public partial class FileManagerView : UserControl
         }
     }
 
+    // -------------------------------------------------------------------------
+    // Pointer Press: Long-Click Animated Selection vs. Drag-and-Drop Initiation
+    // -------------------------------------------------------------------------
+
     private void OnEntriesPointerPressed(object? sender, PointerPressedEventArgs e)
     {
-        CancelLongPress();
+        CancelPointerGesture();
 
-        if (DataContext is not FileManagerViewModel vm || vm.IsBusy)
+        if (sender is not ListBox hostListBox || DataContext is not FileManagerViewModel vm || vm.IsBusy)
         {
             return;
         }
 
-        var point = e.GetCurrentPoint(EntriesListBox);
+        var point = e.GetCurrentPoint(hostListBox);
+        if (point.Properties.IsXButton1Pressed && vm.CanNavigateBack)
+        {
+            e.Handled = true;
+            _ = vm.NavigateBackCommand.ExecuteAsync(null);
+            return;
+        }
+
+        if (point.Properties.IsXButton2Pressed && vm.CanNavigateForward)
+        {
+            e.Handled = true;
+            _ = vm.NavigateForwardCommand.ExecuteAsync(null);
+            return;
+        }
+
         if (!point.Properties.IsLeftButtonPressed)
         {
             return;
         }
 
-        var sourceControl = e.Source as Visual;
-        if (FindAncestor<CheckBox>(sourceControl) is not null)
+        var sourceVisual = e.Source as Visual;
+        if (FindAncestor<CheckBox>(sourceVisual) is not null)
         {
             return;
         }
 
-        var listBoxItem = FindAncestor<ListBoxItem>(sourceControl);
+        var listBoxItem = FindAncestor<ListBoxItem>(sourceVisual);
         if (listBoxItem?.DataContext is not RemoteFileItemViewModel item)
         {
             return;
         }
 
-        // In animated selection mode, clicking any folder or file row toggles its selection directly
-        // without clearing the rest of the multi-selection.
+        _pressedItem = item;
+        _pressedHostListBox = hostListBox;
+        _pressedEventArgs = e;
+        _pressOrigin = point.Position;
+        _longPressTriggered = false;
+
         if (vm.IsSelectionMode)
         {
+            // In selection mode, allow drag if pointer moves past threshold; otherwise toggle selection on release!
             e.Handled = true;
-            vm.ToggleEntrySelection(item);
-            EntriesListBox.Focus();
+            hostListBox.Focus();
             return;
         }
 
-        // Outside selection mode, holding the pointer on a row reveals selection checkboxes with animation.
-        _longPressCandidateItem = item;
-        _longPressOrigin = point.Position;
-        _longPressTriggered = false;
+        // Outside selection mode, hold pointer steadily to animate selection checkboxes in,
+        // or drag beyond threshold to drag-and-drop into another folder.
         _longPressTimer.Start();
     }
 
-    private void OnEntriesPointerMoved(object? sender, PointerEventArgs e)
+    private async void OnEntriesPointerMoved(object? sender, PointerEventArgs e)
     {
-        if (!_longPressTimer.IsEnabled)
+        if (_isDraggingInternal || _pressedItem is null || _pressedHostListBox is null || _pressedEventArgs is null)
         {
             return;
         }
 
-        var current = e.GetPosition(EntriesListBox);
-        var dx = current.X - _longPressOrigin.X;
-        var dy = current.Y - _longPressOrigin.Y;
-        if ((dx * dx) + (dy * dy) > LongPressDragThresholdPx * LongPressDragThresholdPx)
+        if (DataContext is not FileManagerViewModel vm || vm.IsBusy || vm.IsOperationRunning)
         {
-            CancelLongPress();
+            CancelPointerGesture();
+            return;
+        }
+
+        var point = e.GetCurrentPoint(_pressedHostListBox);
+        if (!point.Properties.IsLeftButtonPressed)
+        {
+            CancelPointerGesture();
+            return;
+        }
+
+        var dx = point.Position.X - _pressOrigin.X;
+        var dy = point.Position.Y - _pressOrigin.Y;
+        if ((dx * dx) + (dy * dy) < DragStartThresholdPx * DragStartThresholdPx)
+        {
+            return;
+        }
+
+        // Moved beyond drag threshold: cancel long-press timer and start internal drag-and-drop!
+        var draggedAnchor = _pressedItem;
+        var triggerArgs = _pressedEventArgs;
+        CancelPointerGesture();
+
+        var itemsToDrag = vm.SelectedEntries.Contains(draggedAnchor)
+            ? vm.SelectedEntries.ToArray()
+            : new[] { draggedAnchor };
+
+        if (itemsToDrag.Length == 0)
+        {
+            return;
+        }
+
+        _isDraggingInternal = true;
+        _activeDraggedItems = itemsToDrag;
+        try
+        {
+            using var transfer = new DataTransfer();
+            transfer.Add(DataTransferItem.CreateText(InternalDragMarker));
+            await DragDrop.DoDragDropAsync(triggerArgs, transfer, DragDropEffects.Move | DragDropEffects.Copy);
+        }
+        catch
+        {
+            // Ignore platform drag cancellations cleanly.
+        }
+        finally
+        {
+            _isDraggingInternal = false;
+            _activeDraggedItems = null;
+            ClearDropHighlight();
         }
     }
 
     private void OnEntriesPointerReleased(object? sender, PointerReleasedEventArgs e)
     {
         var wasLongPress = _longPressTriggered;
-        CancelLongPress();
+        var releasedItem = _pressedItem;
+        CancelPointerGesture();
+
         if (wasLongPress)
         {
             e.Handled = true;
+            return;
+        }
+
+        // In selection mode, a quick click (without dragging) toggles that row's checkbox cleanly.
+        if (releasedItem is not null && DataContext is FileManagerViewModel vm && vm.IsSelectionMode)
+        {
+            e.Handled = true;
+            vm.ToggleEntrySelection(releasedItem);
         }
     }
 
     private void OnEntriesPointerCaptureLost(object? sender, PointerCaptureLostEventArgs e) =>
-        CancelLongPress();
+        CancelPointerGesture();
 
     private void OnLongPressTimerTick(object? sender, EventArgs e)
     {
         _longPressTimer.Stop();
-        var item = _longPressCandidateItem;
-        _longPressCandidateItem = null;
+        var item = _pressedItem;
+        _pressedItem = null;
+        _pressedEventArgs = null;
+        _pressedHostListBox = null;
 
         if (item is not null && DataContext is FileManagerViewModel vm && vm.Entries.Contains(item))
         {
@@ -162,24 +261,234 @@ public partial class FileManagerView : UserControl
         }
     }
 
-    private void CancelLongPress()
+    private void CancelPointerGesture()
     {
         _longPressTimer.Stop();
-        _longPressCandidateItem = null;
+        _pressedItem = null;
+        _pressedHostListBox = null;
+        _pressedEventArgs = null;
         _longPressTriggered = false;
     }
+
+    // -------------------------------------------------------------------------
+    // Drag-and-Drop Targets (Folders, Breadcrumbs, Storage Roots, Host Files)
+    // -------------------------------------------------------------------------
+
+    private void OnViewDragOver(object? sender, DragEventArgs e)
+    {
+        if (DataContext is not FileManagerViewModel vm || !vm.IsDeviceBrowsable || vm.IsBusy || vm.IsOperationRunning)
+        {
+            e.DragEffects = DragDropEffects.None;
+            ClearDropHighlight();
+            return;
+        }
+
+        // 1. Internal remote item drag-and-drop -> target must be a folder row, breadcrumb, or storage root
+        if (TryGetInternalDraggedItems(e, out var draggedItems))
+        {
+            var (targetDir, folderVm) = ResolveDropTargetDirectory(e.Source as Visual, fallbackToCurrent: false);
+            if (targetDir is { } dest && IsValidInternalDrop(draggedItems, dest))
+            {
+                SetDropHighlight(folderVm);
+                e.DragEffects = DragDropEffects.Move | DragDropEffects.Copy;
+                e.Handled = true;
+                return;
+            }
+
+            ClearDropHighlight();
+            e.DragEffects = DragDropEffects.None;
+            e.Handled = true;
+            return;
+        }
+
+        // 2. Host OS files dropped from Windows Explorer -> upload to hovered folder or current directory
+        if (e.DataTransfer.Contains(DataFormat.File))
+        {
+            var (targetDir, folderVm) = ResolveDropTargetDirectory(e.Source as Visual, fallbackToCurrent: true);
+            if (targetDir is not null)
+            {
+                SetDropHighlight(folderVm);
+                e.DragEffects = DragDropEffects.Copy;
+                e.Handled = true;
+                return;
+            }
+        }
+
+        ClearDropHighlight();
+        e.DragEffects = DragDropEffects.None;
+    }
+
+    private void OnViewDragLeave(object? sender, DragEventArgs e) =>
+        ClearDropHighlight();
+
+    private void OnViewDrop(object? sender, DragEventArgs e)
+    {
+        ClearDropHighlight();
+
+        if (DataContext is not FileManagerViewModel vm || !vm.IsDeviceBrowsable || vm.IsBusy || vm.IsOperationRunning)
+        {
+            return;
+        }
+
+        // 1. Internal remote drag-and-drop -> open the interactive "Copy or Move?" dialog!
+        if (TryGetInternalDraggedItems(e, out var draggedItems))
+        {
+            var (targetDir, _) = ResolveDropTargetDirectory(e.Source as Visual, fallbackToCurrent: false);
+            if (targetDir is { } dest && IsValidInternalDrop(draggedItems, dest))
+            {
+                e.Handled = true;
+                vm.RequestDragDropChoice(draggedItems, dest);
+            }
+
+            return;
+        }
+
+        // 2. External Windows Explorer file drop -> queue uploads via TransferQueueService!
+        if (e.DataTransfer.Contains(DataFormat.File))
+        {
+            var files = e.DataTransfer.TryGetFiles();
+            if (files is null)
+            {
+                return;
+            }
+
+            var localPaths = files
+                .Select(f => f.TryGetLocalPath())
+                .Where(p => !string.IsNullOrWhiteSpace(p))
+                .Cast<string>()
+                .ToArray();
+
+            if (localPaths.Length > 0)
+            {
+                var (targetDir, _) = ResolveDropTargetDirectory(e.Source as Visual, fallbackToCurrent: true);
+                e.Handled = true;
+                _ = vm.HandleHostFileDropAsync(localPaths, targetDir);
+            }
+        }
+    }
+
+    private bool TryGetInternalDraggedItems(DragEventArgs e, out RemoteFileItemViewModel[] items)
+    {
+        if (_isDraggingInternal
+            && _activeDraggedItems is { Length: > 0 } dragged
+            && string.Equals(e.DataTransfer.TryGetText(), InternalDragMarker, StringComparison.Ordinal))
+        {
+            items = dragged;
+            return true;
+        }
+
+        items = [];
+        return false;
+    }
+
+    private (RemotePath? TargetDirectory, RemoteFileItemViewModel? HighlightedFolder) ResolveDropTargetDirectory(
+        Visual? source,
+        bool fallbackToCurrent)
+    {
+        var current = source;
+        while (current is not null)
+        {
+            if (current is StyledElement { DataContext: RemoteFileItemViewModel item })
+            {
+                if (item.IsDirectory && RemotePath.TryCreate(item.FullPath, out var dirPath))
+                {
+                    return (dirPath.Value, item);
+                }
+
+                break;
+            }
+
+            if (current is StyledElement { DataContext: BreadcrumbSegmentViewModel crumb })
+            {
+                return (crumb.Path, null);
+            }
+
+            if (current is StyledElement { DataContext: StorageRootItemViewModel root })
+            {
+                return (root.Path, null);
+            }
+
+            current = current.GetVisualParent();
+        }
+
+        if (fallbackToCurrent && DataContext is FileManagerViewModel vm && vm.CurrentPath is { } cp)
+        {
+            return (cp, null);
+        }
+
+        return (null, null);
+    }
+
+    private static bool IsValidInternalDrop(RemoteFileItemViewModel[] draggedItems, RemotePath targetDirectory)
+    {
+        var anyValid = false;
+        foreach (var item in draggedItems)
+        {
+            if (!RemotePath.TryCreate(item.FullPath, out var src))
+            {
+                continue;
+            }
+
+            var srcPath = src.Value;
+            if (string.Equals(srcPath.Value, targetDirectory.Value, StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            var prefix = srcPath.Value.EndsWith('/') ? srcPath.Value : srcPath.Value + "/";
+            if (targetDirectory.Value.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            anyValid = true;
+        }
+
+        return anyValid;
+    }
+
+    private void SetDropHighlight(RemoteFileItemViewModel? folder)
+    {
+        if (ReferenceEquals(_highlightedDropFolder, folder))
+        {
+            return;
+        }
+
+        if (_highlightedDropFolder is not null)
+        {
+            _highlightedDropFolder.IsDropTarget = false;
+        }
+
+        _highlightedDropFolder = folder;
+        if (_highlightedDropFolder is not null)
+        {
+            _highlightedDropFolder.IsDropTarget = true;
+        }
+    }
+
+    private void ClearDropHighlight() => SetDropHighlight(null);
+
+    // -------------------------------------------------------------------------
+    // Selection Synchronization (Details ListBox & Grid ListBox)
+    // -------------------------------------------------------------------------
 
     private void OnViewModelSelectedEntriesChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
         if (_observedViewModel is not null)
         {
-            SyncListBoxSelectionFromViewModel(_observedViewModel);
+            SyncAllListBoxesFromViewModel(_observedViewModel);
         }
     }
 
-    private void SyncListBoxSelectionFromViewModel(FileManagerViewModel vm)
+    private void SyncAllListBoxesFromViewModel(FileManagerViewModel vm)
     {
-        if (_isSyncingListSelection || EntriesListBox.SelectedItems is null)
+        SyncListBoxSelectionFromViewModel(EntriesListBox, vm);
+        SyncListBoxSelectionFromViewModel(GridEntriesListBox, vm);
+    }
+
+    private void SyncListBoxSelectionFromViewModel(ListBox listBox, FileManagerViewModel vm)
+    {
+        if (_isSyncingListSelection || listBox.SelectedItems is null)
         {
             return;
         }
@@ -188,17 +497,17 @@ public partial class FileManagerView : UserControl
         try
         {
             var desired = new HashSet<RemoteFileItemViewModel>(vm.SelectedEntries);
-            var current = EntriesListBox.SelectedItems.OfType<RemoteFileItemViewModel>().ToList();
+            var current = listBox.SelectedItems.OfType<RemoteFileItemViewModel>().ToList();
 
             if (current.Count == desired.Count && current.All(desired.Contains))
             {
                 return;
             }
 
-            EntriesListBox.SelectedItems.Clear();
+            listBox.SelectedItems.Clear();
             foreach (var item in vm.SelectedEntries)
             {
-                EntriesListBox.SelectedItems.Add(item);
+                listBox.SelectedItems.Add(item);
             }
         }
         finally
@@ -207,9 +516,15 @@ public partial class FileManagerView : UserControl
         }
     }
 
-    private void OnEntriesSelectionChanged(object? sender, SelectionChangedEventArgs e)
+    private void OnEntriesSelectionChanged(object? sender, SelectionChangedEventArgs e) =>
+        HandleListBoxSelectionChanged(EntriesListBox);
+
+    private void OnGridEntriesSelectionChanged(object? sender, SelectionChangedEventArgs e) =>
+        HandleListBoxSelectionChanged(GridEntriesListBox);
+
+    private void HandleListBoxSelectionChanged(ListBox listBox)
     {
-        if (_isSyncingListSelection || DataContext is not FileManagerViewModel vm || EntriesListBox.SelectedItems is null)
+        if (_isSyncingListSelection || DataContext is not FileManagerViewModel vm || listBox.SelectedItems is null)
         {
             return;
         }
@@ -217,7 +532,7 @@ public partial class FileManagerView : UserControl
         _isSyncingListSelection = true;
         try
         {
-            var selected = EntriesListBox.SelectedItems.OfType<RemoteFileItemViewModel>().ToArray();
+            var selected = listBox.SelectedItems.OfType<RemoteFileItemViewModel>().ToArray();
             if (selected.Length > 1 && !vm.IsSelectionMode)
             {
                 vm.IsSelectionMode = true;
@@ -229,6 +544,8 @@ public partial class FileManagerView : UserControl
         {
             _isSyncingListSelection = false;
         }
+
+        SyncAllListBoxesFromViewModel(vm);
     }
 
     private void OnRowCheckBoxClick(object? sender, RoutedEventArgs e)
@@ -260,24 +577,51 @@ public partial class FileManagerView : UserControl
                     }
                 });
             }
-            else if (vm.HasEntries && EntriesListBox.IsVisible)
+            else
             {
-                Dispatcher.UIThread.Post(() => EntriesListBox.Focus());
+                FocusActiveListing(vm);
             }
+        }
+        else if (e.PropertyName == nameof(FileManagerViewModel.IsEditingAddressBar) && vm.IsEditingAddressBar)
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (AddressBarTextBox.IsVisible)
+                {
+                    AddressBarTextBox.Focus();
+                    AddressBarTextBox.SelectAll();
+                }
+            });
         }
         else if (e.PropertyName == nameof(FileManagerViewModel.IsLoadingDirectory)
                  && !vm.IsLoadingDirectory
                  && !vm.IsInlineEditorOpen
-                 && vm.HasEntries
-                 && EntriesListBox.IsVisible)
+                 && !vm.IsEditingAddressBar)
         {
-            Dispatcher.UIThread.Post(() => EntriesListBox.Focus());
+            FocusActiveListing(vm);
         }
+    }
+
+    private void FocusActiveListing(FileManagerViewModel vm)
+    {
+        if (!vm.HasEntries)
+        {
+            return;
+        }
+
+        Dispatcher.UIThread.Post(() =>
+        {
+            var target = vm.IsGridView ? GridEntriesListBox : EntriesListBox;
+            if (target.IsVisible)
+            {
+                target.Focus();
+            }
+        });
     }
 
     private void OnEntriesDoubleTapped(object? sender, TappedEventArgs e)
     {
-        CancelLongPress();
+        CancelPointerGesture();
         if (e.Source is Visual source && FindAncestor<CheckBox>(source) is not null)
         {
             return;
@@ -308,6 +652,10 @@ public partial class FileManagerView : UserControl
         return null;
     }
 
+    // -------------------------------------------------------------------------
+    // Windows File Explorer & ADB Explorer Keyboard Shortcuts
+    // -------------------------------------------------------------------------
+
     private void OnEntriesKeyDown(object? sender, KeyEventArgs e)
     {
         if (DataContext is not FileManagerViewModel vm)
@@ -315,18 +663,82 @@ public partial class FileManagerView : UserControl
             return;
         }
 
-        // Safe, discoverable, non-destructive shortcuts; destructive deletion always requires explicit button/menu + confirmation.
-        if (e.Key == Key.A && (e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta)) && vm.CanSelectAll)
+        var ctrl = e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta);
+        var alt = e.KeyModifiers.HasFlag(KeyModifiers.Alt);
+        var shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+
+        if (ctrl && e.Key == Key.A && vm.CanSelectAll)
         {
             e.Handled = true;
             vm.SelectAllCommand.Execute(null);
         }
+        else if (ctrl && e.Key == Key.X && vm.CanCutOrCopy)
+        {
+            e.Handled = true;
+            vm.CutSelectedCommand.Execute(null);
+        }
+        else if (ctrl && shift && e.Key == Key.C)
+        {
+            e.Handled = true;
+            _ = vm.CopyPathCommand.ExecuteAsync(null);
+        }
+        else if (ctrl && e.Key == Key.C && vm.CanCutOrCopy)
+        {
+            e.Handled = true;
+            vm.CopySelectedCommand.Execute(null);
+        }
+        else if (ctrl && e.Key == Key.V && vm.CanPaste)
+        {
+            e.Handled = true;
+            _ = vm.PasteCommand.ExecuteAsync(null);
+        }
+        else if (ctrl && e.Key == Key.L)
+        {
+            e.Handled = true;
+            vm.BeginEditAddressBarCommand.Execute(null);
+        }
+        else if (ctrl && e.Key == Key.F)
+        {
+            e.Handled = true;
+            SearchFilterTextBox.Focus();
+            SearchFilterTextBox.SelectAll();
+        }
+        else if (ctrl && e.Key == Key.H)
+        {
+            e.Handled = true;
+            vm.ToggleShowHiddenFilesCommand.Execute(null);
+        }
+        else if (alt && e.Key == Key.Left && vm.CanNavigateBack)
+        {
+            e.Handled = true;
+            _ = vm.NavigateBackCommand.ExecuteAsync(null);
+        }
+        else if (alt && e.Key == Key.Right && vm.CanNavigateForward)
+        {
+            e.Handled = true;
+            _ = vm.NavigateForwardCommand.ExecuteAsync(null);
+        }
+        else if (alt && e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            vm.ToggleDetailsPaneCommand.Execute(null);
+        }
         else if (e.Key == Key.Escape)
         {
-            if (vm.IsSelectionMode || vm.HasSelection)
+            if (vm.IsDragDropChoiceOpen)
+            {
+                e.Handled = true;
+                vm.CancelDragDropChoiceCommand.Execute(null);
+            }
+            else if (vm.IsSelectionMode || vm.HasSelection)
             {
                 e.Handled = true;
                 vm.ClearSelectionCommand.Execute(null);
+            }
+            else if (vm.HasClipboardItems)
+            {
+                e.Handled = true;
+                vm.ClearClipboardCommand.Execute(null);
             }
             else if (vm.IsEnlarged)
             {
@@ -347,8 +759,7 @@ public partial class FileManagerView : UserControl
             e.Handled = true;
             _ = vm.OpenEntryAsync(item);
         }
-        else if ((e.Key == Key.Back || (e.Key == Key.Up && e.KeyModifiers.HasFlag(KeyModifiers.Alt)))
-                 && vm.CanNavigateUp)
+        else if ((e.Key == Key.Back || (e.Key == Key.Up && alt)) && vm.CanNavigateUp)
         {
             e.Handled = true;
             _ = vm.NavigateUpCommand.ExecuteAsync(null);
@@ -362,6 +773,40 @@ public partial class FileManagerView : UserControl
         {
             e.Handled = true;
             vm.BeginRenameCommand.Execute(null);
+        }
+    }
+
+    private void OnAddressBarKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (DataContext is not FileManagerViewModel vm)
+        {
+            return;
+        }
+
+        if (e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            _ = vm.SubmitAddressBarCommand.ExecuteAsync(null);
+        }
+        else if (e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            vm.CancelEditAddressBarCommand.Execute(null);
+        }
+    }
+
+    private void OnAddressBarLostFocus(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is FileManagerViewModel { IsEditingAddressBar: true } vm)
+        {
+            // Keep Go/Cancel button clicks working smoothly; only cancel if focus left the bar entirely.
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (vm.IsEditingAddressBar && !AddressBarTextBox.IsFocused)
+                {
+                    vm.CancelEditAddressBar();
+                }
+            }, DispatcherPriority.Background);
         }
     }
 

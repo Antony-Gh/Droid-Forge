@@ -265,6 +265,52 @@ public sealed class FileManagerServiceTests
         Assert.Empty(mutation.DeletedFiles);
     }
 
+    [Fact]
+    public async Task CreateFileCopyAndMove_ValidateTargetsHandleCollisionsAndBlockSelfRecursion()
+    {
+        var (service, sync, _, _, _) = BuildHarness(confirmOutcome: true);
+
+        var dl = RemotePath.Create("/storage/emulated/0/Download");
+        var targetDir = RemotePath.Create("/storage/emulated/0/Archive");
+        sync.Entries[targetDir.Value] = new AdbSyncEntry { Name = "Archive", FullPath = targetDir.Value, Mode = AdbSyncEntry.DirectoryMode | 0x1FDu, IsProtocolV2 = true };
+
+        // 1. CreateFileAsync creates and verifies an empty file
+        var (_, createdFile) = await service.CreateFileAsync("DEV001", dl, "notes.md");
+        Assert.True(createdFile.IsSuccess);
+        Assert.Equal("/storage/emulated/0/Download/notes.md", createdFile.Value.Value);
+        Assert.True(sync.Entries.ContainsKey("/storage/emulated/0/Download/notes.md"));
+
+        // 2. CopyAsync copies into destination folder and preserves source
+        var (_, copied) = await service.CopyAsync("DEV001", [createdFile.Value], targetDir, TransferConflictPolicy.Rename);
+        Assert.True(copied.IsSuccess);
+        Assert.Equal(1, copied.Value);
+        Assert.True(sync.Entries.ContainsKey("/storage/emulated/0/Download/notes.md"));
+        Assert.True(sync.Entries.ContainsKey("/storage/emulated/0/Archive/notes.md"));
+
+        // 3. Second CopyAsync with Rename policy creates "notes (1).md" without overwriting
+        var (_, copiedAgain) = await service.CopyAsync("DEV001", [createdFile.Value], targetDir, TransferConflictPolicy.Rename);
+        Assert.True(copiedAgain.IsSuccess);
+        Assert.True(sync.Entries.ContainsKey("/storage/emulated/0/Archive/notes (1).md"));
+
+        // 4. MoveAsync moves file and verifies source removed
+        var secondFile = RemotePath.Create("/storage/emulated/0/Download/move_me.txt");
+        sync.Entries[secondFile.Value] = new AdbSyncEntry { Name = "move_me.txt", FullPath = secondFile.Value, Mode = AdbSyncEntry.RegularFileMode | 0x1A4u, Size = 10, IsProtocolV2 = true };
+        var (_, moved) = await service.MoveAsync("DEV001", [secondFile], targetDir, TransferConflictPolicy.Skip);
+        Assert.True(moved.IsSuccess);
+        Assert.Equal(1, moved.Value);
+        Assert.False(sync.Entries.ContainsKey(secondFile.Value));
+        Assert.True(sync.Entries.ContainsKey("/storage/emulated/0/Archive/move_me.txt"));
+
+        // 5. Copying or moving a directory into itself is rejected
+        var (_, selfCopy) = await service.CopyAsync("DEV001", [dl], dl);
+        Assert.False(selfCopy.IsSuccess);
+        Assert.Equal(ErrorCode.ValidationFailed, selfCopy.Error.Code);
+
+        // 6. Moving into read-only /system is rejected
+        var (_, roMove) = await service.MoveAsync("DEV001", [createdFile.Value], RemotePath.Create("/system"));
+        Assert.False(roMove.IsSuccess);
+    }
+
     private static (
         FileManagerService Service,
         FakeSyncClient Sync,
@@ -426,6 +472,22 @@ public sealed class FileManagerServiceTests
         public Task<Result> CreateDirectoryAsync(DeviceSerial serial, RemotePath path, CancellationToken cancellationToken = default)
         {
             sync.Entries[path.Value] = new AdbSyncEntry { Name = path.FileName, FullPath = path.Value, Mode = AdbSyncEntry.DirectoryMode | 0x1FDu, IsProtocolV2 = true };
+            return Task.FromResult(Result.Success());
+        }
+
+        public Task<Result> CreateFileAsync(DeviceSerial serial, RemotePath path, CancellationToken cancellationToken = default)
+        {
+            sync.Entries[path.Value] = new AdbSyncEntry { Name = path.FileName, FullPath = path.Value, Mode = AdbSyncEntry.RegularFileMode | 0x1A4u, Size = 0, IsProtocolV2 = true };
+            return Task.FromResult(Result.Success());
+        }
+
+        public Task<Result> CopyAsync(DeviceSerial serial, RemotePath sourcePath, RemotePath destinationPath, CancellationToken cancellationToken = default)
+        {
+            if (sync.Entries.TryGetValue(sourcePath.Value, out var existing))
+            {
+                sync.Entries[destinationPath.Value] = existing with { Name = destinationPath.FileName, FullPath = destinationPath.Value };
+            }
+
             return Task.FromResult(Result.Success());
         }
 

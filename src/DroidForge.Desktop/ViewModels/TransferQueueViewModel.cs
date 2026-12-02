@@ -425,6 +425,8 @@ public sealed partial class TransferQueueViewModel : ViewModelBase, IDisposable
 
     public bool HasJobs => VisibleJobs.Count > 0;
 
+    public bool ShowJobsBody => IsExpanded && HasJobs;
+
     public bool HasQueueError => !string.IsNullOrWhiteSpace(QueueErrorMessage);
 
     public bool HasTerminalJobs => _itemsById.Values.Any(i => i.Job.IsTerminal);
@@ -445,6 +447,7 @@ public sealed partial class TransferQueueViewModel : ViewModelBase, IDisposable
     {
         OnPropertyChanged(nameof(ExpandToggleLabel));
         OnPropertyChanged(nameof(ExpandToggleGlyph));
+        OnPropertyChanged(nameof(ShowJobsBody));
     }
 
     partial void OnRunningCountChanged(int value) => OnPropertyChanged(nameof(HasRunningJobs));
@@ -756,6 +759,7 @@ public sealed partial class TransferQueueViewModel : ViewModelBase, IDisposable
             : $"{running} running • {queued} queued • {completed} completed" + (attention > 0 ? $" • {attention} need attention" : string.Empty);
 
         OnPropertyChanged(nameof(HasJobs));
+        OnPropertyChanged(nameof(ShowJobsBody));
         OnPropertyChanged(nameof(HasTerminalJobs));
         ClearTerminalJobsCommand.NotifyCanExecuteChanged();
     }

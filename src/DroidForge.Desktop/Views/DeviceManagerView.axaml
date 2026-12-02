@@ -55,20 +55,36 @@
           <!-- Identity & Build Sheet -->
           <Border Classes="card">
             <StackPanel Spacing="12">
-              <Panel DataContext="{Binding SelectedCard}">
-                <StackPanel Spacing="2" x:DataType="vm:DeviceCardViewModel">
-                  <StackPanel Orientation="Horizontal" Spacing="10">
-                    <TextBlock Classes="h1" Text="{Binding DisplayName}" />
-                    <Border Classes="badge-purple">
-                      <TextBlock FontSize="11" FontWeight="SemiBold" Text="{Binding EngineBadge}" />
-                    </Border>
-                    <Border Classes="badge">
-                      <TextBlock FontSize="11.5" Text="{Binding ModeDisplay}" />
-                    </Border>
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                <Panel Grid.Column="0" DataContext="{Binding SelectedCard}">
+                  <StackPanel Spacing="2" x:DataType="vm:DeviceCardViewModel">
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                      <TextBlock Classes="h1" Text="{Binding DisplayName}" />
+                      <Border Classes="badge-purple">
+                        <TextBlock FontSize="11" FontWeight="SemiBold" Text="{Binding EngineBadge}" />
+                      </Border>
+                      <Border Classes="badge">
+                        <TextBlock FontSize="11.5" Text="{Binding ModeDisplay}" />
+                      </Border>
+                    </StackPanel>
+                    <TextBlock Classes="secondary" Text="{Binding FirstSeenDisplay, StringFormat='First recorded: {0}'}" />
                   </StackPanel>
-                  <TextBlock Classes="secondary" Text="{Binding FirstSeenDisplay, StringFormat='First recorded: {0}'}" />
-                </StackPanel>
-              </Panel>
+                </Panel>
+
+                <Button Grid.Column="1"
+                        Classes="secondary"
+                        Command="{Binding CopyDeviceInfoCommand}"
+                        IsEnabled="{Binding HasSelectedDevice}"
+                        VerticalAlignment="Top"
+                        Padding="10,6"
+                        AutomationProperties.Name="Copy selected device information"
+                        ToolTip.Tip="Copy selected device hardware, build, battery, and storage summary to clipboard">
+                  <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                    <PathIcon Data="{StaticResource IconCopy}" Width="13" Height="13" />
+                    <TextBlock Text="Copy Device Info" VerticalAlignment="Center" />
+                  </StackPanel>
+                </Button>
+              </Grid>
 
               <UniformGrid Columns="3">
                 <StackPanel Spacing="2" Margin="0,0,12,10">

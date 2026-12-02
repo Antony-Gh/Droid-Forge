@@ -17,6 +17,7 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
     private readonly IDeviceMaintenanceService _maintenanceService;
     private readonly IWorkspaceContext _workspace;
     private readonly IUiDispatcher _dispatcher;
+    private readonly IClipboardService? _clipboard;
 
     private IReadOnlyList<DeviceProperty> _allProperties = [];
 
@@ -114,12 +115,14 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         IDeviceRegistry deviceRegistry,
         IDeviceMaintenanceService maintenanceService,
         IWorkspaceContext workspace,
-        IUiDispatcher dispatcher)
+        IUiDispatcher dispatcher,
+        IClipboardService? clipboard = null)
     {
         _deviceRegistry = deviceRegistry ?? throw new ArgumentNullException(nameof(deviceRegistry));
         _maintenanceService = maintenanceService ?? throw new ArgumentNullException(nameof(maintenanceService));
         _workspace = workspace ?? throw new ArgumentNullException(nameof(workspace));
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
+        _clipboard = clipboard;
 
         _deviceRegistry.StateChanged += OnExternalChanged;
         _workspace.ModeChanged += OnExternalChanged;
@@ -137,6 +140,74 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
     public bool HasWarnings => TelemetryWarnings.Count > 0;
 
     partial void OnPropertySearchTextChanged(string value) => ApplyPropertyFilter();
+
+    partial void OnHasSelectedDeviceChanged(bool value) => CopyDeviceInfoCommand.NotifyCanExecuteChanged();
+
+    [RelayCommand(CanExecute = nameof(HasSelectedDevice))]
+    private async Task CopyDeviceInfoAsync()
+    {
+        var summary = FormatSelectedDeviceSummary();
+        if (string.IsNullOrWhiteSpace(summary))
+        {
+            return;
+        }
+
+        if (_clipboard is null)
+        {
+            _workspace.Notify("Clipboard service is unavailable.", NotificationTone.Warning);
+            return;
+        }
+
+        var copied = await _clipboard.SetTextAsync(summary).ConfigureAwait(true);
+        if (copied)
+        {
+            _workspace.Notify($"Copied device info for {SelectedCard?.DisplayName ?? "selected device"} to clipboard.", NotificationTone.Success);
+        }
+        else
+        {
+            _workspace.Notify("Could not copy device info to clipboard.", NotificationTone.Error);
+        }
+    }
+
+    /// <summary>Formats a clean, copyable plain-text engineering summary of the currently selected device.</summary>
+    public string FormatSelectedDeviceSummary()
+    {
+        var selected = _deviceRegistry.SelectedDevice;
+        if (selected is null)
+        {
+            return string.Empty;
+        }
+
+        var serialDisplay = _workspace.MaskSerialNumbers
+            ? DroidForge.Core.ValueObjects.SerialMasker.Mask(selected.Serial)
+            : selected.Serial;
+
+        var lines = new List<string>
+        {
+            $"Device: {selected.DisplayName}",
+            $"Serial: {serialDisplay}",
+            $"Engine / Status / Mode: {selected.Engine} | {selected.Status} | {selected.Mode} ({selected.ConnectionType})",
+            $"Market Name: {MarketName}",
+            $"User Device Name: {UserDeviceName}",
+            $"Codename: {Codename}",
+            $"Variant / Product: {ProductName}",
+            $"Android Version: {selected.Info?.AndroidVersion ?? "Unavailable"} (API {selected.Info?.SdkLevel?.ToString() ?? "Unavailable"})",
+            $"Build ID: {BuildId} ({BuildDisplayId})",
+            $"Security Patch: {SecurityPatch}",
+            $"CPU ABI: {CpuAbi}",
+            $"Hardware Platform: {Hardware}",
+            $"Baseband / Radio: {BasebandDisplay}",
+            $"Bootloader Lock: {BootloaderLockDisplay}",
+            $"Active A/B Slot: {SlotDisplay}",
+            $"Kernel / Bootloader: {KernelOrBootloaderDisplay}",
+            $"Battery: {(selected.Info?.Battery?.Percent is { } pct ? $"{pct}%" : "Unavailable")} | Temp: {BatteryTemperature} | Voltage: {BatteryVoltage} | Chemistry: {BatteryTechnology}",
+            $"Internal Storage: {(selected.Info?.Storage is { TotalBytes: > 0 } st ? $"{DisplayFormatters.FormatBytes(st.AvailableBytes)} free / {DisplayFormatters.FormatBytes(st.TotalBytes)}" : "Unavailable")}",
+            $"Shared Storage: {(selected.Info?.SharedStorage is { TotalBytes: > 0 } sh ? $"{DisplayFormatters.FormatBytes(sh.AvailableBytes)} free / {DisplayFormatters.FormatBytes(sh.TotalBytes)}" : "Unavailable")}",
+            $"Build Fingerprint: {BuildFingerprint}",
+        };
+
+        return string.Join(Environment.NewLine, lines);
+    }
 
     [RelayCommand]
     private async Task RefreshAsync()

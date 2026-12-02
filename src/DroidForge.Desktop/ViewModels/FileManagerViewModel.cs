@@ -33,6 +33,7 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
     private readonly IRemoteFilePreviewService? _previewService;
     private readonly IHostFileOpener? _hostFileOpener;
     private readonly IImageThumbnailDecoder? _thumbnailDecoder;
+    private readonly IClipboardService? _clipboardService;
 
     private readonly ConcurrentDictionary<Guid, string> _trackedJobNames = new();
     private readonly List<RemoteFileItemViewModel> _allDirectoryEntries = [];
@@ -250,6 +251,7 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(EnlargeButtonToolTip));
         OnPropertyChanged(nameof(ThumbnailTileSize));
         OnPropertyChanged(nameof(ThumbnailIconSize));
+        NotifyExplorerStateChanged();
     }
 
     [RelayCommand]
@@ -301,7 +303,8 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
         TransferQueueViewModel? transferQueueViewModel = null,
         IRemoteFilePreviewService? previewService = null,
         IHostFileOpener? hostFileOpener = null,
-        IImageThumbnailDecoder? thumbnailDecoder = null)
+        IImageThumbnailDecoder? thumbnailDecoder = null,
+        IClipboardService? clipboardService = null)
     {
         _fileManagerService = fileManagerService ?? throw new ArgumentNullException(nameof(fileManagerService));
         _transferQueueService = transferQueueService ?? throw new ArgumentNullException(nameof(transferQueueService));
@@ -312,6 +315,7 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
         _previewService = previewService;
         _hostFileOpener = hostFileOpener;
         _thumbnailDecoder = thumbnailDecoder;
+        _clipboardService = clipboardService;
 
         TransferQueue = transferQueueViewModel
             ?? new TransferQueueViewModel(_transferQueueService, _deviceRegistry, _workspace, _dispatcher);
@@ -376,7 +380,7 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
 
     public bool HasMountSummary => !string.IsNullOrWhiteSpace(CurrentMountSummary);
 
-    public bool IsInlineEditorOpen => IsCreatingFolder || IsRenamingItem;
+    public bool IsInlineEditorOpen => IsCreatingFolder || IsCreatingFile || IsRenamingItem;
 
     public bool HasOperationFeedback => !string.IsNullOrWhiteSpace(OperationFeedback);
 
@@ -1271,6 +1275,7 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
         _pendingInlineDirectory = CurrentPath;
         _pendingRenameEntry = null;
         IsRenamingItem = false;
+        IsCreatingFile = false;
         IsCreatingFolder = true;
         InlineEditorPrompt = $"New folder in {CurrentPath.Value.Value}:";
         InlineNameInput = string.Empty;
@@ -1288,6 +1293,7 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
         _pendingInlineDirectory = CurrentPath;
         _pendingRenameEntry = SelectedEntry;
         IsCreatingFolder = false;
+        IsCreatingFile = false;
         IsRenamingItem = true;
         InlineEditorPrompt = $"Rename '{SelectedEntry.Name}':";
         InlineNameInput = SelectedEntry.Name;
@@ -1302,6 +1308,10 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
         if (IsCreatingFolder)
         {
             await ExecuteCreateDirectoryAsync().ConfigureAwait(true);
+        }
+        else if (IsCreatingFile)
+        {
+            await ExecuteCreateFileAsync().ConfigureAwait(true);
         }
         else if (IsRenamingItem)
         {
@@ -1392,6 +1402,7 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     public void DismissOperationFeedback()
     {
+        CancelFeedbackAutoDismiss();
         OperationFeedback = string.Empty;
         PartialUploadNotice = string.Empty;
         IsOperationFeedbackWarning = false;
@@ -1414,6 +1425,7 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
         _workspace.FocusModeChanged -= OnWorkspaceFocusModeChanged;
         _transferQueueService.JobUpdated -= OnTransferJobUpdated;
 
+        CancelFeedbackAutoDismiss();
         CancelAndDisposeActiveThumbnails();
         DisposeDirectoryThumbnails();
         CancelAndDisposeActiveLoad();
@@ -1674,6 +1686,7 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
     private void CloseInlineEditor()
     {
         IsCreatingFolder = false;
+        IsCreatingFile = false;
         IsRenamingItem = false;
         InlineEditorPrompt = string.Empty;
         InlineNameInput = string.Empty;
@@ -1688,6 +1701,7 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
         IsOperationFeedbackError = isError;
         IsOperationFeedbackSuccess = isSuccess;
         OperationFeedback = message;
+        ScheduleFeedbackAutoDismiss(message);
     }
 
     private CancellationToken BeginOperation()
@@ -1772,9 +1786,11 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
                 }
 
                 var listing = result.Value;
-                var navigatedToDifferentDir = CurrentPath != listing.Path;
+                var previousPath = CurrentPath;
+                var navigatedToDifferentDir = previousPath != listing.Path;
                 CurrentPath = listing.Path;
                 HasLoadedDirectory = true;
+                RecordNavigationHistory(previousPath, listing.Path);
 
                 ApplyCapability(listing.Capability);
                 RebuildBreadcrumbs(listing.Path);
@@ -1787,6 +1803,8 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
                 {
                     _allDirectoryEntries.Add(new RemoteFileItemViewModel(entry, OpenEntryAsync));
                 }
+
+                SyncCutVisualState();
 
                 if (navigatedToDifferentDir)
                 {
@@ -2116,6 +2134,7 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
         CurrentPath = null;
         SearchQuery = string.Empty;
         IsSelectionMode = false;
+        ClearNavigationHistoryAndExplorerState();
         CancelAndDisposeActiveThumbnails();
         DisposeDirectoryThumbnails();
         _allDirectoryEntries.Clear();
@@ -2265,9 +2284,13 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
             : null;
 
         var query = SearchQuery.Trim();
-        IEnumerable<RemoteFileItemViewModel> filtered = string.IsNullOrEmpty(query)
+        IEnumerable<RemoteFileItemViewModel> filtered = ShowHiddenFiles
             ? _allDirectoryEntries
-            : _allDirectoryEntries.Where(e => e.Name.Contains(query, StringComparison.OrdinalIgnoreCase));
+            : _allDirectoryEntries.Where(e => !e.IsHidden);
+        if (!string.IsNullOrEmpty(query))
+        {
+            filtered = filtered.Where(e => e.Name.Contains(query, StringComparison.OrdinalIgnoreCase));
+        }
 
         IOrderedEnumerable<RemoteFileItemViewModel> ordered = SortColumn switch
         {
@@ -2321,6 +2344,7 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(ShowSelectionActionBar));
         OnPropertyChanged(nameof(CanClearOrExitSelection));
         OnPropertyChanged(nameof(SelectionBarHeadline));
+        NotifyExplorerStateChanged();
     }
 
     private void NotifySortGlyphsChanged()
@@ -2440,5 +2464,6 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
         BeginCreateFolderCommand.NotifyCanExecuteChanged();
         BeginRenameCommand.NotifyCanExecuteChanged();
         DeleteSelectedCommand.NotifyCanExecuteChanged();
+        NotifyExplorerStateChanged();
     }
 }

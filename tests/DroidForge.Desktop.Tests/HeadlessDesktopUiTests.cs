@@ -9,6 +9,7 @@ using DroidForge.Core.Interfaces;
 using DroidForge.Core.Models;
 using DroidForge.Desktop;
 using DroidForge.Desktop.Dialogs;
+using DroidForge.Desktop.Navigation;
 using DroidForge.Desktop.ViewModels;
 using DroidForge.Desktop.Views;
 using DroidForge.Infrastructure;
@@ -83,12 +84,24 @@ public sealed class HeadlessDesktopUiTests : IDisposable
 
         Assert.Equal(Avalonia.Controls.WindowState.Maximized, window.WindowState);
         Assert.False(mainVm.IsSidebarCollapsed);
-        Assert.Equal(236, mainVm.SidebarWidth);
+        Assert.Equal(256, mainVm.SidebarWidth);
         mainVm.ToggleSidebarCommand.Execute(null);
         Assert.True(mainVm.IsSidebarCollapsed);
         Assert.Equal(68, mainVm.SidebarWidth);
         mainVm.ToggleSidebarCommand.Execute(null);
         Assert.False(mainVm.IsSidebarCollapsed);
+
+        // Verify 4-second auto-dismiss toast behavior (accelerated to 80ms for deterministic test)
+        Assert.Equal(TimeSpan.FromSeconds(4), mainVm.NotificationAutoDismissDelay);
+        mainVm.NotificationAutoDismissDelay = TimeSpan.FromMilliseconds(80);
+        sp.GetRequiredService<IWorkspaceContext>().Notify("Toast auto-dismiss check", NotificationTone.Success);
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(mainVm.HasNotification);
+        Assert.True(mainVm.IsNotificationSuccess);
+        await Task.Delay(140);
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(mainVm.HasNotification);
+        mainVm.NotificationAutoDismissDelay = TimeSpan.FromSeconds(4);
 
         window.Show();
         Dispatcher.UIThread.RunJobs();

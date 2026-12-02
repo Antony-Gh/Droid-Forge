@@ -19,6 +19,7 @@ public static class DependencyInjection
         services.AddSingleton<IHostFilePicker, AvaloniaHostFilePicker>();
         services.AddSingleton<IHostFileOpener, ShellHostFileOpener>();
         services.AddSingleton<IImageThumbnailDecoder, AvaloniaImageThumbnailDecoder>();
+        services.AddSingleton<IClipboardService, AvaloniaClipboardService>();
         services.AddSingleton<IWorkspaceContext, WorkspaceContext>();
         services.AddSingleton<ModalConfirmationService>();
         services.AddSingleton<IConfirmationService>(sp => sp.GetRequiredService<ModalConfirmationService>());
