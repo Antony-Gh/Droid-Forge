@@ -11,12 +11,16 @@ public static partial class AdbPackageParsers
 {
     /// <summary>
     /// Parses output from <c>pm list packages -f -i</c> or <c>pm list packages -f</c> and merges
-    /// system/disabled membership sets from <c>pm list packages -s</c> and <c>pm list packages -d</c>.
+    /// system/disabled membership sets from <c>pm list packages -s</c>, <c>pm list packages -d</c>,
+    /// and optional launchable home-screen packages from <c>cmd package query-activities</c>.
+    /// Packages present in both <paramref name="disabledPackages"/> and <paramref name="launchablePackages"/>
+    /// are classified as <c>IsSleeping</c> (<c>DISABLED_UNTIL_USED</c>, e.g. Samsung Deep Sleeping) rather than disabled.
     /// </summary>
     public static IReadOnlyList<AndroidPackageSummary> ParsePackageList(
         string? listWithPathAndInstallerOutput,
         IReadOnlySet<string> systemPackages,
-        IReadOnlySet<string> disabledPackages)
+        IReadOnlySet<string> disabledPackages,
+        IReadOnlySet<string>? launchablePackages = null)
     {
         if (string.IsNullOrWhiteSpace(listWithPathAndInstallerOutput))
         {
@@ -70,7 +74,9 @@ public static partial class AdbPackageParsers
 
             var isSystem = systemPackages.Contains(pkgName.Value.Value)
                 || (apkPath is not null && IsSystemPartitionPath(apkPath));
-            var isDisabled = disabledPackages.Contains(pkgName.Value.Value);
+            var inDisabledList = disabledPackages.Contains(pkgName.Value.Value);
+            var isSleeping = inDisabledList && launchablePackages is not null && launchablePackages.Contains(pkgName.Value.Value);
+            var isDisabled = inDisabledList && !isSleeping;
 
             results[pkgName.Value.Value] = new AndroidPackageSummary
             {
@@ -79,6 +85,7 @@ public static partial class AdbPackageParsers
                 InstallerPackage = installer,
                 IsSystemApp = isSystem,
                 IsDisabled = isDisabled,
+                IsSleeping = isSleeping,
             };
         }
 
@@ -119,6 +126,186 @@ public static partial class AdbPackageParsers
         }
 
         return set;
+    }
+
+    /// <summary>
+    /// Extracts package names that expose a launchable home-screen activity from
+    /// <c>cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER</c>.
+    /// </summary>
+    public static HashSet<string> ParseLaunchablePackages(string? queryActivitiesOutput)
+    {
+        var set = new HashSet<string>(StringComparer.Ordinal);
+        if (string.IsNullOrWhiteSpace(queryActivitiesOutput))
+        {
+            return set;
+        }
+
+        foreach (var rawLine in queryActivitiesOutput.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            var line = rawLine.Trim();
+            if (line.Length == 0 || line.Contains(' ') || line.Contains(':'))
+            {
+                continue;
+            }
+
+            var slashIdx = line.IndexOf('/');
+            if (slashIdx <= 0 || slashIdx >= line.Length - 1)
+            {
+                continue;
+            }
+
+            var pkg = line[..slashIdx].Trim();
+            if (AndroidPackageName.TryCreate(pkg, out var validated, out _))
+            {
+                set.Add(validated.Value.Value);
+            }
+        }
+
+        return set;
+    }
+
+    /// <summary>
+    /// Extracts a validated Android <c>package/activity</c> component name from
+    /// <c>cmd package resolve-activity --brief</c> or <c>cmd package query-activities --brief</c>.
+    /// </summary>
+    public static IReadOnlyList<string> ParseResolvedComponents(string? output, string? expectedPackageName = null)
+    {
+        if (string.IsNullOrWhiteSpace(output))
+        {
+            return [];
+        }
+
+        var results = new List<string>();
+        foreach (var rawLine in output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            var line = rawLine.Trim();
+            if (line.Length == 0
+                || line.Contains(' ')
+                || line.Contains(':')
+                || line.Contains("No activity", StringComparison.OrdinalIgnoreCase)
+                || line.Contains("Error", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var slashIdx = line.IndexOf('/');
+            if (slashIdx <= 0 || slashIdx >= line.Length - 1)
+            {
+                continue;
+            }
+
+            var pkg = line[..slashIdx];
+            if (!AndroidPackageName.TryCreate(pkg, out _, out _))
+            {
+                continue;
+            }
+
+            if (!string.IsNullOrWhiteSpace(expectedPackageName)
+                && !string.Equals(pkg, expectedPackageName, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (!results.Contains(line, StringComparer.Ordinal))
+            {
+                results.Add(line);
+            }
+        }
+
+        return results;
+    }
+
+    /// <summary>
+    /// Parses <c>dumpsys package &lt;pkg&gt;</c> Activity Resolver Table to locate the primary
+    /// <c>android.intent.action.MAIN</c> + <c>android.intent.category.LAUNCHER</c> component.
+    /// </summary>
+    public static IReadOnlyList<string> ParseMainLauncherComponentsFromDumpsys(string? dumpsysOutput, string packageName)
+    {
+        if (string.IsNullOrWhiteSpace(dumpsysOutput) || string.IsNullOrWhiteSpace(packageName))
+        {
+            return [];
+        }
+
+        var results = new List<string>();
+        var inMainBlock = false;
+        string? currentComponent = null;
+        var hasMainAction = false;
+        var hasLauncherCategory = false;
+
+        void CommitIfLauncher()
+        {
+            if (currentComponent is not null && hasMainAction && hasLauncherCategory
+                && !results.Contains(currentComponent, StringComparer.Ordinal))
+            {
+                results.Add(currentComponent);
+            }
+        }
+
+        foreach (var rawLine in dumpsysOutput.Split(['\r', '\n']))
+        {
+            var trimmed = rawLine.Trim();
+            if (trimmed.Length == 0)
+            {
+                continue;
+            }
+
+            if (trimmed.Equals("android.intent.action.MAIN:", StringComparison.Ordinal))
+            {
+                CommitIfLauncher();
+                inMainBlock = true;
+                currentComponent = null;
+                hasMainAction = false;
+                hasLauncherCategory = false;
+                continue;
+            }
+
+            if (!inMainBlock)
+            {
+                continue;
+            }
+
+            if (trimmed.EndsWith(':') && !trimmed.StartsWith("Action:", StringComparison.Ordinal) && !trimmed.StartsWith("Category:", StringComparison.Ordinal))
+            {
+                CommitIfLauncher();
+                inMainBlock = false;
+                currentComponent = null;
+                continue;
+            }
+
+            if (trimmed.Contains(" filter ", StringComparison.Ordinal) && trimmed.Contains('/'))
+            {
+                CommitIfLauncher();
+                currentComponent = null;
+                hasMainAction = false;
+                hasLauncherCategory = false;
+
+                var tokens = trimmed.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                var comp = tokens.FirstOrDefault(t => t.StartsWith(packageName + "/", StringComparison.Ordinal));
+                if (!string.IsNullOrWhiteSpace(comp))
+                {
+                    currentComponent = comp;
+                }
+
+                continue;
+            }
+
+            if (currentComponent is not null)
+            {
+                if (trimmed.Contains("android.intent.action.MAIN", StringComparison.Ordinal))
+                {
+                    hasMainAction = true;
+                }
+
+                if (trimmed.Contains("android.intent.category.LAUNCHER", StringComparison.Ordinal)
+                    || trimmed.Contains("android.intent.category.LEANBACK_LAUNCHER", StringComparison.Ordinal))
+                {
+                    hasLauncherCategory = true;
+                }
+            }
+        }
+
+        CommitIfLauncher();
+        return results;
     }
 
     /// <summary>Parses <c>pm path &lt;package&gt;</c> output into all base and split APK paths.</summary>
@@ -169,9 +356,11 @@ public static partial class AdbPackageParsers
         int? userId = null;
         var isSystem = knownIsSystem ?? false;
         var isDisabled = knownIsDisabled ?? false;
+        var isSleeping = false;
         var isStopped = false;
         var isSuspended = false;
         var isDebuggable = false;
+        var sawPrimaryUser = false;
 
         var requestedPerms = new List<string>();
         var grantedPerms = new List<string>();
@@ -326,28 +515,58 @@ public static partial class AdbPackageParsers
                 }
                 else if (trimmed.StartsWith("User ", StringComparison.Ordinal))
                 {
-                    if (trimmed.Contains("stopped=true", StringComparison.OrdinalIgnoreCase))
+                    // Prefer User 0 (primary profile) so secondary profiles (e.g. Samsung Dual Messenger User 95)
+                    // do not overwrite User 0's enabled/sleeping/stopped state.
+                    var isUser0 = trimmed.StartsWith("User 0:", StringComparison.Ordinal);
+                    if (isUser0 || !sawPrimaryUser)
                     {
-                        isStopped = true;
-                    }
+                        if (isUser0 && trimmed.Contains("installed=", StringComparison.Ordinal))
+                        {
+                            sawPrimaryUser = true;
+                        }
 
-                    if (trimmed.Contains("suspended=true", StringComparison.OrdinalIgnoreCase))
-                    {
-                        isSuspended = true;
-                    }
+                        if (trimmed.Contains("stopped=true", StringComparison.OrdinalIgnoreCase))
+                        {
+                            isStopped = true;
+                        }
 
-                    if (trimmed.Contains("enabled=2", StringComparison.Ordinal)
-                        || trimmed.Contains("enabled=3", StringComparison.Ordinal)
-                        || trimmed.Contains("enabled=4", StringComparison.Ordinal))
-                    {
-                        isDisabled = true;
+                        if (trimmed.Contains("suspended=true", StringComparison.OrdinalIgnoreCase))
+                        {
+                            isSuspended = true;
+                        }
+
+                        if (trimmed.Contains("enabled=4", StringComparison.Ordinal))
+                        {
+                            isSleeping = true;
+                            isDisabled = false;
+                        }
+                        else if (trimmed.Contains("enabled=2", StringComparison.Ordinal)
+                                 || trimmed.Contains("enabled=3", StringComparison.Ordinal))
+                        {
+                            isDisabled = true;
+                            isSleeping = false;
+                        }
+                        else if (trimmed.Contains("enabled=0", StringComparison.Ordinal)
+                                 || trimmed.Contains("enabled=1", StringComparison.Ordinal))
+                        {
+                            isDisabled = false;
+                            isSleeping = false;
+                        }
                     }
                 }
-                else if (trimmed.Contains("enabled=2", StringComparison.Ordinal)
-                         || trimmed.Contains("enabled=3", StringComparison.Ordinal)
-                         || trimmed.Contains("enabled=4", StringComparison.Ordinal))
+                else if (!sawPrimaryUser)
                 {
-                    isDisabled = true;
+                    if (trimmed.Contains("enabled=4", StringComparison.Ordinal))
+                    {
+                        isSleeping = true;
+                        isDisabled = false;
+                    }
+                    else if (trimmed.Contains("enabled=2", StringComparison.Ordinal)
+                             || trimmed.Contains("enabled=3", StringComparison.Ordinal))
+                    {
+                        isDisabled = true;
+                        isSleeping = false;
+                    }
                 }
             }
         }
@@ -376,6 +595,7 @@ public static partial class AdbPackageParsers
             ApkSigningVersion = signingVersion,
             IsSystemApp = isSystem,
             IsDisabled = isDisabled,
+            IsSleeping = isSleeping,
             IsStopped = isStopped,
             IsSuspended = isSuspended,
             IsDebuggable = isDebuggable,

@@ -46,7 +46,8 @@ public sealed partial class PackageItemViewModel : ViewModelBase
         MonogramColorHex = MonogramPalette[Math.Abs(StringComparer.Ordinal.GetHashCode(PackageName)) % MonogramPalette.Length];
 
         CategoryLabel = summary.IsSystemApp ? "System" : "User";
-        StatusLabel = summary.IsDisabled ? "Disabled" : "Enabled";
+        _isDisabled = summary.IsDisabled;
+        _isSleeping = summary.IsSleeping && !summary.IsDisabled;
         InstallerDisplay = string.IsNullOrWhiteSpace(summary.InstallerPackage)
             ? (summary.IsSystemApp ? "Preinstalled" : "Sideloaded")
             : summary.InstallerPackage;
@@ -74,7 +75,7 @@ public sealed partial class PackageItemViewModel : ViewModelBase
 
     public string CategoryLabel { get; }
 
-    public string StatusLabel { get; }
+    public string StatusLabel => IsDisabled ? "Disabled" : (IsSleeping ? "Sleeping" : "Enabled");
 
     public string InstallerDisplay { get; }
 
@@ -84,9 +85,31 @@ public sealed partial class PackageItemViewModel : ViewModelBase
 
     public bool IsUserApp => !Summary.IsSystemApp;
 
-    public bool IsDisabled => Summary.IsDisabled;
+    [ObservableProperty]
+    private bool _isDisabled;
 
-    public bool IsEnabled => !Summary.IsDisabled;
+    [ObservableProperty]
+    private bool _isSleeping;
+
+    public bool IsEnabled => !IsDisabled && !IsSleeping;
+
+    partial void OnIsDisabledChanged(bool value)
+    {
+        OnPropertyChanged(nameof(IsEnabled));
+        OnPropertyChanged(nameof(StatusLabel));
+    }
+
+    partial void OnIsSleepingChanged(bool value)
+    {
+        OnPropertyChanged(nameof(IsEnabled));
+        OnPropertyChanged(nameof(StatusLabel));
+    }
+
+    public void ApplyDetailsState(bool isDisabled, bool isSleeping)
+    {
+        IsDisabled = isDisabled;
+        IsSleeping = isSleeping && !isDisabled;
+    }
 
     public bool IsProtectedSystemPackage => Summary.IsProtectedSystemPackage;
 
@@ -336,7 +359,10 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
 
     public bool CanExportApk => IsDeviceAvailable && !IsOperationRunning && SelectedPackage is not null;
 
-    public bool CanOpenSelectedApp => IsDeviceAvailable && !IsOperationRunning && SelectedPackage is { IsDisabled: false };
+    public bool CanOpenSelectedApp => IsDeviceAvailable
+        && !IsOperationRunning
+        && SelectedPackage is { } pkg
+        && (!pkg.IsDisabled || pkg.IsSleeping);
 
     public bool CanForceStop => IsDeviceAvailable && !IsOperationRunning && SelectedPackage is not null;
 
@@ -462,6 +488,14 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
             foreach (var p in value.ApkPaths)
             {
                 SelectedApkPaths.Add(p);
+            }
+
+            if (SelectedPackage is not null
+                && string.Equals(SelectedPackage.PackageName, value.PackageName.Value, StringComparison.Ordinal)
+                && (value.IsSleeping || (!value.IsDisabled && SelectedPackage.IsDisabled)))
+            {
+                SelectedPackage.ApplyDetailsState(value.IsDisabled, value.IsSleeping);
+                NotifyActionStatesChanged();
             }
         }
 
@@ -774,11 +808,18 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
         try
         {
             SetFeedback($"Opening '{target.ShortName}' on device...", success: false, warning: false, error: false);
-            var (_, outcome) = await _appManagerService.LaunchPackageAsync(serial, target.Summary).ConfigureAwait(true);
+            var effectiveSummary = target.Summary with { IsDisabled = target.IsDisabled, IsSleeping = target.IsSleeping };
+            var (_, outcome) = await _appManagerService.LaunchPackageAsync(serial, effectiveSummary).ConfigureAwait(true);
             if (!outcome.IsSuccess)
             {
                 SetFeedback($"Could not open '{target.ShortName}': {outcome.Error.Message}", success: false, warning: false, error: true);
                 return;
+            }
+
+            if (target.IsSleeping)
+            {
+                target.ApplyDetailsState(isDisabled: false, isSleeping: false);
+                NotifyActionStatesChanged();
             }
 
             SetFeedback($"Opened '{target.ShortName}' on device.", success: true, warning: false, error: false);
@@ -1073,11 +1114,13 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
                 return;
             }
 
-            var decoded = metaRes.Value.IconBytes.Length > 0
-                ? _iconDecoder.DecodeThumbnail(metaRes.Value.IconBytes, decodeWidth: 96)
+            var rawBytes = metaRes.Value.IconBytes;
+            var isVector = rawBytes.Length > 0 && ApkVectorIconCodec.IsVectorPayload(rawBytes);
+            var decodedRaster = (!isVector && rawBytes.Length > 0)
+                ? _iconDecoder.DecodeThumbnail(rawBytes, decodeWidth: 96)
                 : null;
             var resolvedLabel = metaRes.Value.AppLabel;
-            if (decoded is null && string.IsNullOrWhiteSpace(resolvedLabel))
+            if (!isVector && decodedRaster is null && string.IsNullOrWhiteSpace(resolvedLabel))
             {
                 return;
             }
@@ -1086,7 +1129,7 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
             {
                 if (_disposed || token.IsCancellationRequested || generation != Interlocked.Read(ref _loadGeneration))
                 {
-                    if (decoded is IDisposable d)
+                    if (decodedRaster is IDisposable d)
                     {
                         d.Dispose();
                     }
@@ -1094,9 +1137,12 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
                     return;
                 }
 
-                if (decoded is not null)
+                var finalIcon = isVector
+                    ? _iconDecoder.DecodeThumbnail(rawBytes, decodeWidth: 96)
+                    : decodedRaster;
+                if (finalIcon is not null)
                 {
-                    item.Icon = decoded;
+                    item.Icon = finalIcon;
                 }
 
                 if (!string.IsNullOrWhiteSpace(resolvedLabel))

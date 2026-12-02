@@ -164,6 +164,325 @@ public sealed class ApkResourceResolverTests : IDisposable
         Assert.Empty(res.Value.IconBytes);
     }
 
+    [Fact]
+    public void ExtractIconAndLabel_ResolvesExtensionlessPngByMagicBytes_AndArscReferenceAliases()
+    {
+        // Real PNG 8-byte signature + minimal body stored at extensionless path (DexGuard/AAPT2 obfuscation pattern)
+        var pngBytes = new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52 };
+        var manifest = BuildBinaryXml(
+            elementName: "application",
+            attributes:
+            [
+                ("label", 0x01010001u, (byte)0x01, 0x7f020000u),
+                ("icon", 0x01010002u, (byte)0x01, 0x7f010000u)
+            ]);
+
+        // 0x7f010000 is a TypeReference alias pointing to 0x7f010001 ("res/raw/aeu" without .png extension)
+        var arsc = BuildTypedResourcesArsc(
+            globalStrings: ["res/raw/aeu", "NBE Mobile"],
+            type1Entries:
+            [
+                (DataType: 0x01, Data: 0x7f010001u), // alias -> 0x7f010001
+                (DataType: 0x03, Data: 0u)           // string index 0 ("res/raw/aeu")
+            ],
+            type2Entries:
+            [
+                (DataType: 0x03, Data: 1u)           // string index 1 ("NBE Mobile")
+            ]);
+
+        using var apkStream = new MemoryStream();
+        using (var zip = new ZipArchive(apkStream, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            WriteZipEntry(zip, "AndroidManifest.xml", manifest);
+            WriteZipEntry(zip, "resources.arsc", arsc);
+            WriteZipEntry(zip, "res/raw/aeu", pngBytes);
+        }
+
+        apkStream.Position = 0;
+        var result = ApkResourceResolver.ExtractIconAndLabel(apkStream);
+
+        Assert.Equal("NBE Mobile", result.AppLabel);
+        Assert.Equal(pngBytes, result.IconBytes);
+    }
+
+    [Fact]
+    public void ExtractIconAndLabel_ExtractsAdaptiveVectorIconWithColorBackground_IntoDfv1Payload()
+    {
+        var manifest = BuildBinaryXml(
+            elementName: "application",
+            attributes:
+            [
+                ("label", 0x01010001u, (byte)0x01, 0x7f020000u),
+                ("icon", 0x01010002u, (byte)0x01, 0x7f010000u)
+            ]);
+
+        var adaptiveXml = BuildNestedBinaryXml(
+            [
+                ("adaptive-icon", true, []),
+                ("background", true, [("drawable", 0x01010199u, (byte)0x01, 0x7f010001u)]),
+                ("background", false, []),
+                ("foreground", true, [("drawable", 0x01010199u, (byte)0x01, 0x7f010002u)]),
+                ("foreground", false, []),
+                ("adaptive-icon", false, []),
+            ]);
+
+        var vectorXml = BuildNestedBinaryXml(
+            [
+                ("vector", true,
+                [
+                    ("viewportWidth", 0x01010402u, (byte)0x04, (uint)BitConverter.SingleToInt32Bits(108f)),
+                    ("viewportHeight", 0x01010403u, (byte)0x04, (uint)BitConverter.SingleToInt32Bits(108f)),
+                ]),
+                ("path", true,
+                [
+                    ("fillColor", 0x01010404u, (byte)0x1du, 0xFFFFFFFFu),
+                    ("pathData", 0x01010405u, (byte)0x03, 0u), // replaced by string index helper below
+                ]),
+                ("path", false, []),
+                ("vector", false, []),
+            ],
+            stringOverrides: new Dictionary<string, string> { ["pathData"] = "M24,24h60v60h-60z" });
+
+        var arsc = BuildTypedResourcesArsc(
+            globalStrings: ["res/mipmap/ic_launcher.xml", "res/drawable/ic_fg.xml", "Shazam"],
+            type1Entries:
+            [
+                (DataType: 0x03, Data: 0u),           // 0x7f010000 -> adaptive icon XML
+                (DataType: 0x1d, Data: 0xFF0077FFu),  // 0x7f010001 -> #FF0077FF color
+                (DataType: 0x03, Data: 1u)            // 0x7f010002 -> vector foreground XML
+            ],
+            type2Entries:
+            [
+                (DataType: 0x03, Data: 2u)            // 0x7f020000 -> "Shazam"
+            ]);
+
+        using var apkStream = new MemoryStream();
+        using (var zip = new ZipArchive(apkStream, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            WriteZipEntry(zip, "AndroidManifest.xml", manifest);
+            WriteZipEntry(zip, "resources.arsc", arsc);
+            WriteZipEntry(zip, "res/mipmap/ic_launcher.xml", adaptiveXml);
+            WriteZipEntry(zip, "res/drawable/ic_fg.xml", vectorXml);
+        }
+
+        apkStream.Position = 0;
+        var result = ApkResourceResolver.ExtractIconAndLabel(apkStream);
+
+        Assert.Equal("Shazam", result.AppLabel);
+        Assert.NotNull(result.IconBytes);
+        Assert.True(ApkVectorIconCodec.IsVectorPayload(result.IconBytes));
+
+        var decoded = ApkVectorIconCodec.Decode(result.IconBytes);
+        Assert.NotNull(decoded);
+        Assert.True(decoded.IsAdaptiveIcon);
+        Assert.Equal(0xFF0077FFu, decoded.BackgroundColorArgb);
+        Assert.Single(decoded.Layers);
+        Assert.Single(decoded.Layers[0].Root.Paths);
+        Assert.Equal("M24,24h60v60h-60z", decoded.Layers[0].Root.Paths[0].PathData);
+        Assert.Equal(0xFFFFFFFFu, decoded.Layers[0].Root.Paths[0].FillColorArgb);
+    }
+
+    private static byte[] BuildNestedBinaryXml(
+        (string Tag, bool IsStart, (string Name, uint ResId, byte ValueType, uint ValueData)[] Attrs)[] events,
+        Dictionary<string, string>? stringOverrides = null)
+    {
+        var strings = new List<string>();
+        var resMapIds = new List<uint>();
+
+        int EnsureString(string s, uint resId = 0)
+        {
+            for (var i = 0; i < strings.Count; i++)
+            {
+                if (string.Equals(strings[i], s, StringComparison.Ordinal) && resMapIds[i] == resId)
+                {
+                    return i;
+                }
+            }
+
+            strings.Add(s);
+            resMapIds.Add(resId);
+            return strings.Count - 1;
+        }
+
+        // Put attributes with resource IDs first so resMap indices align cleanly
+        foreach (var ev in events)
+        {
+            foreach (var attr in ev.Attrs)
+            {
+                EnsureString(attr.Name, attr.ResId);
+            }
+        }
+
+        foreach (var ev in events)
+        {
+            EnsureString(ev.Tag);
+        }
+
+        var overrideIndices = new Dictionary<string, uint>(StringComparer.Ordinal);
+        if (stringOverrides is not null)
+        {
+            foreach (var kv in stringOverrides)
+            {
+                overrideIndices[kv.Key] = (uint)EnsureString(kv.Value);
+            }
+        }
+
+        var pool = BuildStringPool(strings);
+
+        using var resMapMs = new MemoryStream();
+        using (var bw = new BinaryWriter(resMapMs))
+        {
+            var mapSize = 8 + resMapIds.Count * 4;
+            bw.Write((ushort)0x0180);
+            bw.Write((ushort)8);
+            bw.Write((uint)mapSize);
+            foreach (var rid in resMapIds)
+            {
+                bw.Write(rid);
+            }
+        }
+        var resMap = resMapMs.ToArray();
+
+        using var bodyMs = new MemoryStream();
+        using (var bw = new BinaryWriter(bodyMs))
+        {
+            foreach (var ev in events)
+            {
+                var tagIdx = (uint)EnsureString(ev.Tag);
+                if (ev.IsStart)
+                {
+                    var chunkSize = 36 + ev.Attrs.Length * 20;
+                    bw.Write((ushort)0x0102);
+                    bw.Write((ushort)16);
+                    bw.Write((uint)chunkSize);
+                    bw.Write(1u);
+                    bw.Write(0xFFFFFFFFu);
+                    bw.Write(0xFFFFFFFFu);
+                    bw.Write(tagIdx);
+                    bw.Write((ushort)0x0014);
+                    bw.Write((ushort)0x0014);
+                    bw.Write((ushort)ev.Attrs.Length);
+                    bw.Write((ushort)0);
+                    bw.Write((ushort)0);
+                    bw.Write((ushort)0);
+                    foreach (var attr in ev.Attrs)
+                    {
+                        var attrNameIdx = (uint)EnsureString(attr.Name, attr.ResId);
+                        var valData = attr.ValueType == 0x03 && overrideIndices.TryGetValue(attr.Name, out var ov) ? ov : attr.ValueData;
+                        bw.Write(0xFFFFFFFFu);
+                        bw.Write(attrNameIdx);
+                        bw.Write(attr.ValueType == 0x03 ? valData : 0xFFFFFFFFu);
+                        bw.Write((ushort)8);
+                        bw.Write((byte)0);
+                        bw.Write(attr.ValueType);
+                        bw.Write(valData);
+                    }
+                }
+                else
+                {
+                    bw.Write((ushort)0x0103);
+                    bw.Write((ushort)16);
+                    bw.Write(24u);
+                    bw.Write(1u);
+                    bw.Write(0xFFFFFFFFu);
+                    bw.Write(0xFFFFFFFFu);
+                    bw.Write(tagIdx);
+                }
+            }
+        }
+
+        var body = bodyMs.ToArray();
+        var totalSize = 8 + pool.Length + resMap.Length + body.Length;
+        using var outMs = new MemoryStream(totalSize);
+        using var outBw = new BinaryWriter(outMs);
+        outBw.Write((ushort)0x0003);
+        outBw.Write((ushort)8);
+        outBw.Write((uint)totalSize);
+        outBw.Write(pool);
+        outBw.Write(resMap);
+        outBw.Write(body);
+        return outMs.ToArray();
+    }
+
+    private static byte[] BuildTypedResourcesArsc(
+        string[] globalStrings,
+        (byte DataType, uint Data)[] type1Entries,
+        (byte DataType, uint Data)[] type2Entries)
+    {
+        var globalPool = BuildStringPool(globalStrings);
+        var type1Chunk = BuildTypedTypeChunk(typeId: 1, type1Entries);
+        var type2Chunk = BuildTypedTypeChunk(typeId: 2, type2Entries);
+
+        var pkgHeaderSize = 288;
+        var pkgTotalSize = pkgHeaderSize + type1Chunk.Length + type2Chunk.Length;
+        using var pkgMs = new MemoryStream(pkgTotalSize);
+        using (var bw = new BinaryWriter(pkgMs))
+        {
+            bw.Write((ushort)0x0200);
+            bw.Write((ushort)pkgHeaderSize);
+            bw.Write((uint)pkgTotalSize);
+            bw.Write(0x7Fu);
+            bw.Write(new byte[256]);
+            bw.Write(0u);
+            bw.Write(0u);
+            bw.Write(0u);
+            bw.Write(0u);
+            bw.Write(0u);
+            bw.Write(type1Chunk);
+            bw.Write(type2Chunk);
+        }
+        var pkgBytes = pkgMs.ToArray();
+
+        var tableTotalSize = 12 + globalPool.Length + pkgBytes.Length;
+        using var tableMs = new MemoryStream(tableTotalSize);
+        using var tbw = new BinaryWriter(tableMs);
+        tbw.Write((ushort)0x0002);
+        tbw.Write((ushort)12);
+        tbw.Write((uint)tableTotalSize);
+        tbw.Write(1u);
+        tbw.Write(globalPool);
+        tbw.Write(pkgBytes);
+        return tableMs.ToArray();
+    }
+
+    private static byte[] BuildTypedTypeChunk(byte typeId, (byte DataType, uint Data)[] entries)
+    {
+        var headerSize = 84;
+        var entriesStart = headerSize + entries.Length * 4;
+        var totalSize = entriesStart + entries.Length * 16;
+
+        using var ms = new MemoryStream(totalSize);
+        using var bw = new BinaryWriter(ms);
+        bw.Write((ushort)0x0201);
+        bw.Write((ushort)headerSize);
+        bw.Write((uint)totalSize);
+        bw.Write(typeId);
+        bw.Write((byte)0);
+        bw.Write((ushort)0);
+        bw.Write((uint)entries.Length);
+        bw.Write((uint)entriesStart);
+        bw.Write(64u);
+        bw.Write(new byte[60]);
+
+        for (var i = 0; i < entries.Length; i++)
+        {
+            bw.Write((uint)(i * 16));
+        }
+
+        foreach (var (dataType, data) in entries)
+        {
+            bw.Write((ushort)8);
+            bw.Write((ushort)0);
+            bw.Write(0u);
+            bw.Write((ushort)8);
+            bw.Write((byte)0);
+            bw.Write(dataType);
+            bw.Write(data);
+        }
+
+        return ms.ToArray();
+    }
+
     private static void WriteZipEntry(ZipArchive zip, string name, byte[] data)
     {
         var entry = zip.CreateEntry(name);

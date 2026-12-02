@@ -110,6 +110,11 @@ public sealed class AppManagerServiceTests : IDisposable
         var (_, blockedDisabled) = await service.LaunchPackageAsync("DEV001", disabledApp);
         Assert.False(blockedDisabled.IsSuccess);
         Assert.Equal(ErrorCode.ValidationFailed, blockedDisabled.Error.Code);
+
+        // Sleeping (DISABLED_UNTIL_USED) apps remain launchable and wake automatically
+        var sleepingApp = userApp with { IsDisabled = false, IsSleeping = true };
+        var (_, launchedSleeping) = await service.LaunchPackageAsync("DEV001", sleepingApp);
+        Assert.True(launchedSleeping.IsSuccess);
     }
 
     [Fact]

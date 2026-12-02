@@ -4,6 +4,8 @@ using Avalonia;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
+using Avalonia.Threading;
+using DroidForge.Application.Services;
 using DroidForge.Core.Enums;
 using DroidForge.Core.Results;
 
@@ -83,6 +85,22 @@ public sealed class AvaloniaImageThumbnailDecoder : IImageThumbnailDecoder
 
         try
         {
+            if (ApkVectorIconCodec.IsVectorPayload(imageBytes))
+            {
+                var vectorIcon = ApkVectorIconCodec.Decode(imageBytes);
+                if (vectorIcon is null)
+                {
+                    return null;
+                }
+
+                if (Dispatcher.UIThread.CheckAccess())
+                {
+                    return ApkVectorIconRenderer.Render(vectorIcon, decodeWidth);
+                }
+
+                return Dispatcher.UIThread.Invoke(() => ApkVectorIconRenderer.Render(vectorIcon, decodeWidth));
+            }
+
             using var ms = new MemoryStream(imageBytes, writable: false);
             return Bitmap.DecodeToWidth(ms, Math.Clamp(decodeWidth, 32, 256), BitmapInterpolationMode.MediumQuality);
         }

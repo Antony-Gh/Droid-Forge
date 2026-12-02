@@ -39,11 +39,18 @@ public sealed class AdbPackageClient(
             .ConfigureAwait(false);
         var disRes = await RunAdbAsync(serial, ["shell", "pm", "list", "packages", "-d"], "pm list packages -d", timeoutOverride: null, cancellationToken)
             .ConfigureAwait(false);
+        var launchableRes = await RunAdbAsync(
+            serial,
+            ["shell", "cmd", "package", "query-activities", "--brief", "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER"],
+            "cmd package query-activities",
+            timeoutOverride: TimeSpan.FromSeconds(15),
+            cancellationToken).ConfigureAwait(false);
 
         var sysSet = sysRes.IsSuccess ? AdbPackageParsers.ParseSimplePackageSet(sysRes.Value.StandardOutput) : [];
         var disSet = disRes.IsSuccess ? AdbPackageParsers.ParseSimplePackageSet(disRes.Value.StandardOutput) : [];
+        var launchableSet = launchableRes.IsSuccess ? AdbPackageParsers.ParseLaunchablePackages(launchableRes.Value.StandardOutput) : [];
 
-        var parsed = AdbPackageParsers.ParsePackageList(fullRes.Value.StandardOutput, sysSet, disSet);
+        var parsed = AdbPackageParsers.ParsePackageList(fullRes.Value.StandardOutput, sysSet, disSet, launchableSet);
         return Result<IReadOnlyList<AndroidPackageSummary>>.Success(parsed);
     }
 
@@ -181,61 +188,140 @@ public sealed class AdbPackageClient(
         AndroidPackageName packageName,
         CancellationToken cancellationToken = default)
     {
-        // Prefer resolving the explicit launcher activity first; fall back to monkey if resolve-activity is unavailable.
-        var resolveExec = await RunAdbAsync(
+        var candidateComponents = new List<string>();
+        void AddCandidates(IEnumerable<string> components)
+        {
+            foreach (var c in components)
+            {
+                if (!candidateComponents.Contains(c, StringComparer.Ordinal))
+                {
+                    candidateComponents.Add(c);
+                }
+            }
+        }
+
+        // 1. Resolve the explicit MAIN/LAUNCHER activity first (matches home-screen launch behavior, including Deep Sleeping apps).
+        var resolveLauncherExec = await RunAdbAsync(
             serial,
-            ["shell", "cmd", "package", "resolve-activity", "--brief", packageName.Value],
-            "cmd package resolve-activity",
+            ["shell", "cmd", "package", "resolve-activity", "--brief", "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", packageName.Value],
+            "cmd package resolve-activity (launcher)",
             timeoutOverride: TimeSpan.FromSeconds(15),
             cancellationToken).ConfigureAwait(false);
-
-        if (resolveExec.IsSuccess)
+        if (resolveLauncherExec.IsSuccess)
         {
-            var component = resolveExec.Value.StandardOutput
-                .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                .LastOrDefault(l => l.Contains('/'));
+            AddCandidates(AdbPackageParsers.ParseResolvedComponents(resolveLauncherExec.Value.StandardOutput, packageName.Value));
+        }
 
-            if (!string.IsNullOrWhiteSpace(component) && !component.Contains("No activity found", StringComparison.OrdinalIgnoreCase))
+        // 2. If needed, query all MAIN/LAUNCHER activities for this package (handles activity-alias and multi-launcher packages).
+        if (candidateComponents.Count == 0)
+        {
+            var queryExec = await RunAdbAsync(
+                serial,
+                ["shell", "cmd", "package", "query-activities", "--brief", "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", packageName.Value],
+                "cmd package query-activities",
+                timeoutOverride: TimeSpan.FromSeconds(15),
+                cancellationToken).ConfigureAwait(false);
+            if (queryExec.IsSuccess)
             {
-                var startExec = await RunAdbAsync(
-                    serial,
-                    ["shell", "am", "start", "-n", component],
-                    "am start",
-                    timeoutOverride: TimeSpan.FromSeconds(20),
-                    cancellationToken).ConfigureAwait(false);
-                if (startExec.IsSuccess
-                    && !startExec.Value.StandardError.Contains("Error:", StringComparison.OrdinalIgnoreCase)
-                    && !startExec.Value.StandardOutput.Contains("Error:", StringComparison.OrdinalIgnoreCase))
+                AddCandidates(AdbPackageParsers.ParseResolvedComponents(queryExec.Value.StandardOutput, packageName.Value));
+            }
+        }
+
+        // 3. Fallback: plain resolve-activity --brief <pkg> (older Android builds).
+        if (candidateComponents.Count == 0)
+        {
+            var resolvePlainExec = await RunAdbAsync(
+                serial,
+                ["shell", "cmd", "package", "resolve-activity", "--brief", packageName.Value],
+                "cmd package resolve-activity",
+                timeoutOverride: TimeSpan.FromSeconds(15),
+                cancellationToken).ConfigureAwait(false);
+            if (resolvePlainExec.IsSuccess)
+            {
+                AddCandidates(AdbPackageParsers.ParseResolvedComponents(resolvePlainExec.Value.StandardOutput, packageName.Value));
+            }
+        }
+
+        // 4. Fallback: parse MAIN + LAUNCHER directly from dumpsys package (handles OEM builds where resolve-activity omits sleeping/alias entries).
+        if (candidateComponents.Count == 0)
+        {
+            var dumpExec = await RunAdbAsync(
+                serial,
+                ["shell", "dumpsys", "package", packageName.Value],
+                "dumpsys package (launch)",
+                timeoutOverride: TimeSpan.FromSeconds(20),
+                cancellationToken).ConfigureAwait(false);
+            if (dumpExec.IsSuccess)
+            {
+                AddCandidates(AdbPackageParsers.ParseMainLauncherComponentsFromDumpsys(dumpExec.Value.StandardOutput, packageName.Value));
+            }
+        }
+
+        // Attempt am start with home-screen launcher intent flags first, then plain component start.
+        foreach (var component in candidateComponents)
+        {
+            var launcherStartExec = await RunAdbAsync(
+                serial,
+                ["shell", "am", "start", "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", "-f", "0x10200000", "-n", component],
+                "am start (launcher)",
+                timeoutOverride: TimeSpan.FromSeconds(20),
+                cancellationToken).ConfigureAwait(false);
+            if (IsAmStartSuccessful(launcherStartExec))
+            {
+                return Result.Success();
+            }
+
+            var plainStartExec = await RunAdbAsync(
+                serial,
+                ["shell", "am", "start", "-n", component],
+                "am start",
+                timeoutOverride: TimeSpan.FromSeconds(20),
+                cancellationToken).ConfigureAwait(false);
+            if (IsAmStartSuccessful(plainStartExec))
+            {
+                return Result.Success();
+            }
+        }
+
+        // 5. Final fallback: monkey launcher intent (standard LAUNCHER, then LEANBACK_LAUNCHER for Android TV apps).
+        foreach (var category in new[] { "android.intent.category.LAUNCHER", "android.intent.category.LEANBACK_LAUNCHER" })
+        {
+            var monkeyExec = await RunAdbAsync(
+                serial,
+                ["shell", "monkey", "-p", packageName.Value, "-c", category, "1"],
+                "monkey launch",
+                timeoutOverride: TimeSpan.FromSeconds(20),
+                cancellationToken).ConfigureAwait(false);
+
+            if (monkeyExec.IsSuccess)
+            {
+                var combined = $"{monkeyExec.Value.StandardOutput}\n{monkeyExec.Value.StandardError}";
+                if (!combined.Contains("No activities found", StringComparison.OrdinalIgnoreCase)
+                    && !combined.Contains("monkey aborted", StringComparison.OrdinalIgnoreCase))
                 {
                     return Result.Success();
                 }
             }
         }
 
-        var monkeyExec = await RunAdbAsync(
-            serial,
-            ["shell", "monkey", "-p", packageName.Value, "-c", "android.intent.category.LAUNCHER", "1"],
-            "monkey launch",
-            timeoutOverride: TimeSpan.FromSeconds(20),
-            cancellationToken).ConfigureAwait(false);
+        return Result.Failure(
+            ErrorCode.ValidationFailed,
+            $"'{packageName.Value}' could not be launched (it may have no home-screen launcher activity or be restricted by the system).");
+    }
 
-        if (!monkeyExec.IsSuccess)
+    private static bool IsAmStartSuccessful(Result<ProcessResult> exec)
+    {
+        if (!exec.IsSuccess)
         {
-            return Result.Failure(
-                ErrorCode.CommandFailed,
-                $"'{packageName.Value}' could not be launched (it may be a background service or disabled package without a launcher activity).");
+            return false;
         }
 
-        var combined = $"{monkeyExec.Value.StandardOutput}\n{monkeyExec.Value.StandardError}";
-        if (combined.Contains("No activities found", StringComparison.OrdinalIgnoreCase)
-            || combined.Contains("monkey aborted", StringComparison.OrdinalIgnoreCase))
-        {
-            return Result.Failure(
-                ErrorCode.ValidationFailed,
-                $"'{packageName.Value}' has no launchable home-screen activity.");
-        }
-
-        return Result.Success();
+        var combined = $"{exec.Value.StandardOutput}\n{exec.Value.StandardError}";
+        return !combined.Contains("Error:", StringComparison.OrdinalIgnoreCase)
+            && !combined.Contains("Exception", StringComparison.OrdinalIgnoreCase)
+            && !combined.Contains("does not exist", StringComparison.OrdinalIgnoreCase)
+            && !combined.Contains("Unable to resolve", StringComparison.OrdinalIgnoreCase)
+            && !combined.Contains("Permission Denial", StringComparison.OrdinalIgnoreCase);
     }
 
     private static void AppendInstallFlags(List<string> args, ApkInstallOptions options)

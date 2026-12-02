@@ -262,6 +262,9 @@
                     <Border Grid.Column="3" Classes="badge-success" VerticalAlignment="Center" HorizontalAlignment="Left" Padding="8,3" IsVisible="{Binding IsEnabled}">
                       <TextBlock FontSize="10.5" FontWeight="SemiBold" Text="Enabled" VerticalAlignment="Center" />
                     </Border>
+                    <Border Grid.Column="3" Classes="badge-purple" VerticalAlignment="Center" HorizontalAlignment="Left" Padding="8,3" IsVisible="{Binding IsSleeping}" ToolTip.Tip="Deep Sleeping / Disabled-Until-Used — launches and wakes automatically when opened">
+                      <TextBlock FontSize="10.5" FontWeight="SemiBold" Text="Sleeping" VerticalAlignment="Center" />
+                    </Border>
                     <Border Grid.Column="3" Classes="badge-warning" VerticalAlignment="Center" HorizontalAlignment="Left" Padding="8,3" IsVisible="{Binding IsDisabled}">
                       <TextBlock FontSize="10.5" FontWeight="SemiBold" Text="Disabled" VerticalAlignment="Center" />
                     </Border>

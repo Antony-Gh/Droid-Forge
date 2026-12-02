@@ -433,7 +433,7 @@ public sealed class AppManagerService(
                     return Task.FromResult(ready);
                 }
 
-                if (package.IsDisabled)
+                if (package.IsDisabled && !package.IsSleeping)
                 {
                     return Task.FromResult(Result.Failure(
                         ErrorCode.ValidationFailed,

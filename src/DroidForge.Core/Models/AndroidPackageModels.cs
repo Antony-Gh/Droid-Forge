@@ -24,6 +24,13 @@ public sealed record AndroidPackageSummary
 
     public bool IsDisabled { get; init; }
 
+    /// <summary>
+    /// True when the package is in Android <c>COMPONENT_ENABLED_STATE_DISABLED_UNTIL_USED</c> (<c>enabled=4</c>),
+    /// such as Samsung Deep Sleeping or Android App Hibernation. These apps remain visible on the home screen
+    /// and wake automatically when launched.
+    /// </summary>
+    public bool IsSleeping { get; init; }
+
     public bool IsProtectedSystemPackage =>
         IsSystemApp && IsCriticalAndroidPackage(PackageName.Value);
 
@@ -76,6 +83,13 @@ public sealed record AndroidPackageDetails
     public bool IsSystemApp { get; init; }
 
     public bool IsDisabled { get; init; }
+
+    /// <summary>
+    /// True when the package is in Android <c>COMPONENT_ENABLED_STATE_DISABLED_UNTIL_USED</c> (<c>enabled=4</c>),
+    /// such as Samsung Deep Sleeping or Android App Hibernation. These apps remain visible on the home screen
+    /// and wake automatically when launched.
+    /// </summary>
+    public bool IsSleeping { get; init; }
 
     public bool IsStopped { get; init; }
 

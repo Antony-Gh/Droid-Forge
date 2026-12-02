@@ -120,6 +120,72 @@ public sealed class AppManagerViewModelTests
         Assert.Contains("com.example.reader", service.Uninstalled);
     }
 
+    [Fact]
+    public async Task AppManagerViewModel_AllowsOpeningDeepSleepingAppAndDecodesVectorIconPayload()
+    {
+        var vectorBytes = ApkVectorIconCodec.Encode(new ApkVectorIcon
+        {
+            ViewportWidth = 108f,
+            ViewportHeight = 108f,
+            IsAdaptiveIcon = true,
+            BackgroundColorArgb = 0xFF0077FFu,
+            Layers =
+            [
+                new ApkVectorLayer
+                {
+                    Root = new ApkVectorGroup
+                    {
+                        Paths = [new ApkVectorPath { PathData = "M24,24h60v60h-60z", FillColorArgb = 0xFFFFFFFFu }],
+                    },
+                },
+            ],
+        });
+
+        var service = new FakeAppManagerService
+        {
+            PackagesOverride =
+            [
+                new AndroidPackageSummary
+                {
+                    PackageName = AndroidPackageName.Create("ai.x.grok"),
+                    BaseApkPath = "/data/app/ai.x.grok/base.apk",
+                    InstallerPackage = "com.android.vending",
+                    IsSystemApp = false,
+                    IsDisabled = false,
+                    IsSleeping = true,
+                },
+            ],
+        };
+        var registry = new OnlineRegistry();
+        var workspace = new WorkspaceContext { IsAdvancedMode = false };
+        var picker = new ApkTestPicker();
+        var iconService = new TestAppIconService { PayloadOverride = vectorBytes, LabelOverride = "Grok" };
+        var iconDecoder = new TestIconDecoder();
+        using var vm = new AppManagerViewModel(service, registry, workspace, picker, new ImmediateDispatcher(), null, iconService, iconDecoder);
+
+        await vm.RefreshPackagesCommand.ExecuteAsync(null);
+        var grok = Assert.Single(vm.VisiblePackages);
+        Assert.True(grok.IsSleeping);
+        Assert.False(grok.IsDisabled);
+        Assert.Equal("Sleeping", grok.StatusLabel);
+
+        for (var i = 0; i < 40 && !grok.HasIcon; i++)
+        {
+            await Task.Delay(10);
+        }
+
+        Assert.True(grok.HasIcon);
+        Assert.Equal("Grok", grok.ShortName);
+
+        vm.SelectedPackage = grok;
+        Assert.True(vm.CanOpenSelectedApp);
+
+        await vm.OpenSelectedAppCommand.ExecuteAsync(null);
+        Assert.Contains("ai.x.grok", service.Launched);
+        Assert.False(grok.IsSleeping);
+        Assert.Equal("Enabled", grok.StatusLabel);
+    }
+
     private sealed class ImmediateDispatcher : IUiDispatcher
     {
         public bool CheckAccess() => true;
@@ -142,6 +208,8 @@ public sealed class AppManagerViewModelTests
     {
         private AppManagerViewModel? _vm;
         public List<bool> ObservedLoadingStates { get; } = [];
+        public byte[]? PayloadOverride { get; set; }
+        public string? LabelOverride { get; set; }
 
         public void AttachVm(AppManagerViewModel vm) => _vm = vm;
 
@@ -153,7 +221,24 @@ public sealed class AppManagerViewModelTests
                 ObservedLoadingStates.Add(match.IsLoadingIcon);
             }
 
-            return Task.FromResult(Result<byte[]>.Success([1, 2, 3, 4]));
+            return Task.FromResult(Result<byte[]>.Success(PayloadOverride ?? [1, 2, 3, 4]));
+        }
+
+        public Task<Result<PackageVisualMetadata>> GetPackageIconAndLabelAsync(
+            string serial,
+            AndroidPackageName packageName,
+            string? baseApkPath,
+            CancellationToken cancellationToken = default,
+            bool highPriority = false)
+        {
+            var match = _vm?.VisiblePackages.FirstOrDefault(p => p.PackageName == packageName.Value);
+            if (match is not null)
+            {
+                ObservedLoadingStates.Add(match.IsLoadingIcon);
+            }
+
+            return Task.FromResult(Result<PackageVisualMetadata>.Success(
+                new PackageVisualMetadata(PayloadOverride ?? [1, 2, 3, 4], LabelOverride)));
         }
     }
 
@@ -204,10 +289,11 @@ public sealed class AppManagerViewModelTests
         public List<string> ForceStopped { get; } = [];
         public List<string> Launched { get; } = [];
         public List<string> Uninstalled { get; } = [];
+        public IReadOnlyList<AndroidPackageSummary>? PackagesOverride { get; set; }
 
         public Task<Result<IReadOnlyList<AndroidPackageSummary>>> ListPackagesAsync(string serial, CancellationToken cancellationToken = default)
         {
-            IReadOnlyList<AndroidPackageSummary> pkgs =
+            IReadOnlyList<AndroidPackageSummary> pkgs = PackagesOverride ??
             [
                 new AndroidPackageSummary { PackageName = AndroidPackageName.Create("com.example.reader"), BaseApkPath = "/data/app/com.example.reader/base.apk", InstallerPackage = "com.android.vending", IsSystemApp = false, IsDisabled = false },
                 new AndroidPackageSummary { PackageName = AndroidPackageName.Create("com.android.systemui"), BaseApkPath = "/system/priv-app/SystemUI/SystemUI.apk", IsSystemApp = true, IsDisabled = false },

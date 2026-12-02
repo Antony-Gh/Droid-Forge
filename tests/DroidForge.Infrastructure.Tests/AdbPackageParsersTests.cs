@@ -95,4 +95,63 @@ public sealed class AdbPackageParsersTests
         Assert.Single(details.GrantedPermissions);
         Assert.Equal("android.permission.INTERNET", details.GrantedPermissions[0]);
     }
+
+    [Fact]
+    public void ParsePackageList_ClassifiesDisabledUntilUsedLaunchableAppsAsSleepingInsteadOfDisabled()
+    {
+        const string listOutput = """
+            package:/data/app/~~abc==/ai.x.grok-xyz==/base.apk=ai.x.grok  installer=com.android.vending
+            package:/data/app/~~def==/com.vendor.disabled-uvw==/base.apk=com.vendor.disabled  installer=com.android.vending
+            """;
+
+        const string queryOutput = """
+            priority=0 preferredOrder=0 match=0x108000 specificIndex=-1 isDefault=false
+            ai.x.grok/.main.GrokActivity
+            """;
+
+        var disabledSet = new HashSet<string>(StringComparer.Ordinal) { "ai.x.grok", "com.vendor.disabled" };
+        var launchableSet = AdbPackageParsers.ParseLaunchablePackages(queryOutput);
+
+        Assert.Contains("ai.x.grok", launchableSet);
+        Assert.DoesNotContain("com.vendor.disabled", launchableSet);
+
+        var packages = AdbPackageParsers.ParsePackageList(listOutput, new HashSet<string>(), disabledSet, launchableSet);
+        var grok = packages.Single(p => p.PackageName.Value == "ai.x.grok");
+        var disabled = packages.Single(p => p.PackageName.Value == "com.vendor.disabled");
+
+        Assert.True(grok.IsSleeping);
+        Assert.False(grok.IsDisabled);
+        Assert.False(disabled.IsSleeping);
+        Assert.True(disabled.IsDisabled);
+    }
+
+    [Fact]
+    public void ParsePackageDetailsAndLauncherComponents_HandlesSamsungDeepSleepingEnabled4AndMainLauncher()
+    {
+        const string dumpsysOutput = """
+            Activity Resolver Table:
+              Non-Data Actions:
+                  android.intent.action.MAIN:
+                    98d354f ai.x.grok/.main.GrokActivity filter 177f4dc
+                      Action: "android.intent.action.MAIN"
+                      Category: "android.intent.category.LAUNCHER"
+            Packages:
+              Package [ai.x.grok] (abcdef):
+                User 0: ceDataInode=710677 installed=true hidden=false suspended=false stopped=true enabled=4
+                User 95: ceDataInode=0 installed=false hidden=false suspended=false stopped=true enabled=0
+            """;
+
+        var details = AdbPackageParsers.ParsePackageDetails(AndroidPackageName.Create("ai.x.grok"), dumpsysOutput, []);
+        Assert.True(details.IsSleeping);
+        Assert.False(details.IsDisabled);
+        Assert.True(details.IsStopped);
+
+        var launcherComponents = AdbPackageParsers.ParseMainLauncherComponentsFromDumpsys(dumpsysOutput, "ai.x.grok");
+        Assert.Equal(["ai.x.grok/.main.GrokActivity"], launcherComponents);
+
+        var resolved = AdbPackageParsers.ParseResolvedComponents(
+            "priority=0 preferredOrder=0\nai.x.grok/.main.GrokActivity\n",
+            "ai.x.grok");
+        Assert.Equal(["ai.x.grok/.main.GrokActivity"], resolved);
+    }
 }

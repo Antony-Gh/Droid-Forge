@@ -45,8 +45,8 @@ public sealed class AppIconService(
     ILogger<AppIconService> logger,
     string? cacheRootOverride = null) : IAppIconService
 {
-    /// <summary>Maximum APK size pulled automatically during background list scanning (160 MiB).</summary>
-    public const long MaxApkBytesForIconExtraction = 160L * 1024 * 1024;
+    /// <summary>Maximum APK size pulled automatically during background list scanning (240 MiB).</summary>
+    public const long MaxApkBytesForIconExtraction = 240L * 1024 * 1024;
     /// <summary>Maximum APK size pulled on demand when an app is explicitly selected (600 MiB).</summary>
     public const long MaxSelectedApkBytesForIconExtraction = 600L * 1024 * 1024;
     public const int MaxInMemoryIcons = 400;
@@ -57,7 +57,8 @@ public sealed class AppIconService(
         "split_config.xxhdpi.apk",
         "split_config.xhdpi.apk",
         "split_config.hdpi.apk",
-        "split_config.mdpi.apk"
+        "split_config.mdpi.apk",
+        "split_config.tvdpi.apk"
     ];
 
     private readonly string _iconCacheDir = string.IsNullOrWhiteSpace(cacheRootOverride)
@@ -69,6 +70,7 @@ public sealed class AppIconService(
     private readonly ConcurrentDictionary<string, PackageVisualMetadata> _memoryCache = new(StringComparer.Ordinal);
     private readonly ConcurrentQueue<string> _memoryOrder = new();
     private readonly ConcurrentDictionary<string, byte> _negativeCache = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, byte> _highPriorityNegativeCache = new(StringComparer.Ordinal);
 
     public async Task<Result<byte[]>> GetPackageIconBytesAsync(
         string serial,
@@ -107,20 +109,21 @@ public sealed class AppIconService(
         }
 
         var cacheKey = $"{serial}|{packageName.Value}|{baseApkPath}";
-        if (_memoryCache.TryGetValue(cacheKey, out var memMeta))
+        if (_memoryCache.TryGetValue(cacheKey, out var memMeta)
+            && (memMeta.IconBytes.Length > 0 || !highPriority || _highPriorityNegativeCache.ContainsKey(cacheKey)))
         {
             return Result<PackageVisualMetadata>.Success(memMeta);
         }
 
-        if (_negativeCache.ContainsKey(cacheKey))
+        if (highPriority ? _highPriorityNegativeCache.ContainsKey(cacheKey) : _negativeCache.ContainsKey(cacheKey))
         {
-            return Result<PackageVisualMetadata>.Failure(ErrorCode.CommandFailed, "No raster launcher icon found in APK.");
+            return Result<PackageVisualMetadata>.Failure(ErrorCode.CommandFailed, "No launcher icon found in APK.");
         }
 
         Directory.CreateDirectory(_iconCacheDir);
         var hash = ComputeShortHash(cacheKey);
-        var diskCachePath = Path.Combine(_iconCacheDir, $"{packageName.Value}_{hash}_v2.img");
-        var labelCachePath = Path.Combine(_iconCacheDir, $"{packageName.Value}_{hash}_v2.lbl");
+        var diskCachePath = Path.Combine(_iconCacheDir, $"{packageName.Value}_{hash}_v3.img");
+        var labelCachePath = Path.Combine(_iconCacheDir, $"{packageName.Value}_{hash}_v3.lbl");
         if (File.Exists(diskCachePath))
         {
             try
@@ -154,7 +157,7 @@ public sealed class AppIconService(
         var tempApkPath = Path.Combine(_iconCacheDir, $"{Guid.NewGuid():N}.apk.part");
         try
         {
-            if (_memoryCache.TryGetValue(cacheKey, out memMeta))
+            if (_memoryCache.TryGetValue(cacheKey, out memMeta) && memMeta.IconBytes.Length > 0)
             {
                 return Result<PackageVisualMetadata>.Success(memMeta);
             }
@@ -162,7 +165,7 @@ public sealed class AppIconService(
             var stat = await syncClient.StatAsync(validatedSerial.Value, remoteApk.Value, followSymlinks: true, cancellationToken).ConfigureAwait(false);
             if (!stat.IsSuccess || !stat.Value.Exists || !stat.Value.IsRegularFile)
             {
-                _negativeCache.TryAdd(cacheKey, 1);
+                RecordNegativeCache(cacheKey, highPriority);
                 return Result<PackageVisualMetadata>.Failure(ErrorCode.PermissionDenied, "APK is not readable over ADB Sync.");
             }
 
@@ -170,7 +173,7 @@ public sealed class AppIconService(
             {
                 if (highPriority)
                 {
-                    _negativeCache.TryAdd(cacheKey, 1);
+                    RecordNegativeCache(cacheKey, highPriority: true);
                 }
 
                 return Result<PackageVisualMetadata>.Failure(ErrorCode.ValidationFailed, "APK size exceeds automatic icon extraction cap.");
@@ -196,7 +199,7 @@ public sealed class AppIconService(
 
                 var resolved = ApkResourceResolver.ExtractIconAndLabel(fs);
                 var iconBytes = resolved.IconBytes;
-                if ((iconBytes is null || iconBytes.Length == 0) && resolved.CandidateIconPaths.Count > 0)
+                if (iconBytes is null || iconBytes.Length == 0)
                 {
                     iconBytes = await TryExtractIconFromSiblingSplitsAsync(
                         validatedSerial.Value,
@@ -209,8 +212,13 @@ public sealed class AppIconService(
                 var hasLabel = !string.IsNullOrWhiteSpace(resolved.AppLabel);
                 if (!hasIcon && !hasLabel)
                 {
-                    _negativeCache.TryAdd(cacheKey, 1);
+                    RecordNegativeCache(cacheKey, highPriority);
                     return Result<PackageVisualMetadata>.Failure(ErrorCode.CommandFailed, "No launcher icon or label found in APK.");
+                }
+
+                if (!hasIcon && highPriority)
+                {
+                    _highPriorityNegativeCache.TryAdd(cacheKey, 1);
                 }
 
                 try
@@ -241,7 +249,7 @@ public sealed class AppIconService(
         catch (Exception ex)
         {
             logger.LogDebug(ex, "App icon extraction skipped for {Package}.", packageName.Value);
-            _negativeCache.TryAdd(cacheKey, 1);
+            RecordNegativeCache(cacheKey, highPriority);
             return Result<PackageVisualMetadata>.Failure(ErrorCode.CommandFailed, ex.Message);
         }
         finally
@@ -278,7 +286,7 @@ public sealed class AppIconService(
             }
 
             var splitStat = await syncClient.StatAsync(serial, splitRemote.Value, followSymlinks: true, cancellationToken).ConfigureAwait(false);
-            if (!splitStat.IsSuccess || !splitStat.Value.Exists || !splitStat.Value.IsRegularFile || splitStat.Value.Size <= 0 || splitStat.Value.Size > 20L * 1024 * 1024)
+            if (!splitStat.IsSuccess || !splitStat.Value.Exists || !splitStat.Value.IsRegularFile || splitStat.Value.Size <= 0 || splitStat.Value.Size > 48L * 1024 * 1024)
             {
                 continue;
             }
@@ -297,7 +305,10 @@ public sealed class AppIconService(
                 splitFs.Position = 0;
 
                 using var zip = new ZipArchive(splitFs, ZipArchiveMode.Read, leaveOpen: true);
-                var bytes = ApkResourceResolver.ReadFirstRasterFromZip(zip, candidateIconPaths);
+                var bytes = candidateIconPaths.Count > 0
+                    ? ApkResourceResolver.ReadBestRasterFromZip(zip, candidateIconPaths)
+                    : null;
+                bytes ??= ApkResourceResolver.HeuristicScanRasterIcon(zip);
                 if (bytes is not null && bytes.Length > 0)
                 {
                     return bytes;
@@ -319,9 +330,20 @@ public sealed class AppIconService(
     public static byte[]? ExtractBestIconFromApkStream(Stream apkStream) =>
         ApkResourceResolver.ExtractIconAndLabel(apkStream).IconBytes;
 
+    private void RecordNegativeCache(string key, bool highPriority)
+    {
+        _negativeCache.TryAdd(key, 1);
+        if (highPriority)
+        {
+            _highPriorityNegativeCache.TryAdd(key, 1);
+        }
+    }
+
     private void CacheInMemory(string key, PackageVisualMetadata meta)
     {
-        if (_memoryCache.TryAdd(key, meta))
+        var added = !_memoryCache.ContainsKey(key);
+        _memoryCache[key] = meta;
+        if (added)
         {
             _memoryOrder.Enqueue(key);
             while (_memoryCache.Count > MaxInMemoryIcons && _memoryOrder.TryDequeue(out var oldest))
