@@ -129,11 +129,26 @@ public sealed class FirmwareCenterServiceTests : IDisposable
 
         return new FirmwareCenterService(
             repo,
+            new StubFastbootClient(device.FastbootInfo),
             flashClient,
             new SingleDeviceRegistry(device),
             engine,
             TimeProvider.System,
             NullLogger<FirmwareCenterService>.Instance);
+    }
+
+    private sealed class StubFastbootClient(FastbootDeviceInfo? info) : IFastbootClient
+    {
+        public Task<Result<IReadOnlyList<FastbootDeviceEntry>>> ListDevicesAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<IReadOnlyList<FastbootDeviceEntry>>.Success([]));
+
+        public Task<Result<FastbootDeviceInfo>> GetBootloaderInfoAsync(DeviceSerial serial, CancellationToken cancellationToken = default) =>
+            Task.FromResult(info is not null
+                ? Result<FastbootDeviceInfo>.Success(info)
+                : Result<FastbootDeviceInfo>.Failure(ErrorCode.CommandFailed, "Unavailable"));
+
+        public Task<Result> RebootAsync(DeviceSerial serial, RebootMode mode, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result.Success());
     }
 
     private sealed class FakeFlashClient : IFastbootFlashClient

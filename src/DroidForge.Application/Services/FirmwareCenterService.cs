@@ -38,6 +38,7 @@ public interface IFirmwareCenterService
 
 public sealed class FirmwareCenterService(
     IFirmwareRepository repository,
+    IFastbootClient fastbootClient,
     IFastbootFlashClient flashClient,
     IDeviceRegistry deviceRegistry,
     IOperationEngine operationEngine,
@@ -94,6 +95,12 @@ public sealed class FirmwareCenterService(
             {
                 ctx.ReportProgress(0.25, "Computing SHA-256 checksum & inspecting archive manifest...");
                 var inspection = await FirmwareArchiveInspector.InspectAsync(request.ArchivePath, ctx.CancellationToken).ConfigureAwait(false);
+                if (inspection.HasUnsafeArchiveEntries)
+                {
+                    return Result<(FirmwarePackageRecord, FirmwareArchiveInspection)>.Failure(
+                        ErrorCode.ValidationFailed,
+                        $"Archive rejected by security inspection: {string.Join(" ", inspection.Notes)}");
+                }
 
                 if (!string.IsNullOrWhiteSpace(request.ExpectedSha256))
                 {
@@ -182,30 +189,36 @@ public sealed class FirmwareCenterService(
         checks.Add(new FirmwareCompatibilityCheck(1, "Local Archive Exists", fileExists ? FirmwareCheckStatus.Pass : FirmwareCheckStatus.Block,
             fileExists ? $"{Path.GetFileName(pkg.ArchivePath)} ({pkg.SizeBytes:N0} B)" : "Archive missing on host disk."));
 
-        // 2. SHA-256 integrity
+        // 2. SHA-256 integrity (file integrity only, NOT authenticity)
         FirmwareArchiveInspection? inspection = null;
         if (fileExists)
         {
             inspection = await FirmwareArchiveInspector.InspectAsync(pkg.ArchivePath, cancellationToken).ConfigureAwait(false);
             var shaOk = string.Equals(inspection.ComputedSha256, pkg.Sha256, StringComparison.OrdinalIgnoreCase);
-            checks.Add(new FirmwareCompatibilityCheck(2, "SHA-256 Integrity Check", shaOk ? FirmwareCheckStatus.Pass : FirmwareCheckStatus.Block,
-                shaOk ? $"Verified ({pkg.Sha256[..16]}...)" : "SHA-256 mismatch against recorded import checksum."));
+            checks.Add(new FirmwareCompatibilityCheck(2, "SHA-256 File Integrity", shaOk ? FirmwareCheckStatus.Pass : FirmwareCheckStatus.Block,
+                shaOk
+                    ? $"Local SHA-256 matches ({pkg.Sha256[..16]}...). Note: proves file integrity only, NOT OEM cryptographic authenticity."
+                    : "SHA-256 mismatch against recorded import checksum."));
         }
         else
         {
-            checks.Add(new FirmwareCompatibilityCheck(2, "SHA-256 Integrity Check", FirmwareCheckStatus.Block, "Cannot hash missing archive."));
+            checks.Add(new FirmwareCompatibilityCheck(2, "SHA-256 File Integrity", FirmwareCheckStatus.Block, "Cannot hash missing archive."));
         }
 
-        // 3. Manifest & Partition structure
-        var validStructure = inspection is not null && inspection.Kind is FirmwareArchiveKind.FastbootUpdateZip or FirmwareArchiveKind.SinglePartitionImage or FirmwareArchiveKind.OtaPayloadZip;
-        var hasDisallowedSingle = inspection?.Kind == FirmwareArchiveKind.SinglePartitionImage && inspection.Partitions.Any(p => !p.IsAllowlistedPartition);
-        checks.Add(new FirmwareCompatibilityCheck(3, "Archive Structure & Allowlist",
-            !validStructure || hasDisallowedSingle ? FirmwareCheckStatus.Block : FirmwareCheckStatus.Pass,
-            hasDisallowedSingle
-                ? "Single partition image targets a non-allowlisted sensitive partition."
-                : validStructure
-                    ? $"{inspection!.Kind} ({inspection.Partitions.Count} partition image(s))"
-                    : "Unrecognized archive format (no android-info.txt, payload.bin, or .img)."));
+        // 3. Manifest, ZIP security & strict Partition Allowlist (fail-closed)
+        var validStructure = inspection is not null
+                             && !inspection.HasUnsafeArchiveEntries
+                             && inspection.Kind is FirmwareArchiveKind.FastbootUpdateZip or FirmwareArchiveKind.SinglePartitionImage or FirmwareArchiveKind.OtaPayloadZip;
+        var disallowedPartitions = inspection?.Partitions.Where(p => !p.IsAllowlistedPartition).Select(p => p.PartitionName).ToList() ?? [];
+        checks.Add(new FirmwareCompatibilityCheck(3, "Archive Security & Partition Allowlist",
+            !validStructure || disallowedPartitions.Count > 0 ? FirmwareCheckStatus.Block : FirmwareCheckStatus.Pass,
+            inspection?.HasUnsafeArchiveEntries == true
+                ? $"Archive blocked by security scanner: {string.Join(" ", inspection.Notes)}"
+                : disallowedPartitions.Count > 0
+                    ? $"Blocked: archive contains non-allowlisted partition image(s): {string.Join(", ", disallowedPartitions)}."
+                    : validStructure
+                        ? $"{inspection!.Kind} ({inspection.Partitions.Count} allowlisted partition image(s))"
+                        : "Unrecognized archive format (no android-info.txt, payload.bin, or allowlisted .img)."));
 
         // 4. Target device bound & online
         var deviceOnline = device is not null && device.Status == DeviceStatus.Online;
@@ -217,7 +230,7 @@ public sealed class FirmwareCenterService(
         if (string.IsNullOrWhiteSpace(deviceMfr))
         {
             checks.Add(new FirmwareCompatibilityCheck(5, "Manufacturer Match", FirmwareCheckStatus.Warning,
-                $"Device manufacturer unavailable in {device?.Mode.ToString() ?? "Offline"} mode (package: {pkg.Manufacturer}). Verify manually."));
+                $"Device manufacturer unavailable in {device?.Mode.ToString() ?? "Offline"} mode (package: {pkg.Manufacturer}). Board match enforced below."));
         }
         else if (deviceMfr.Equals(pkg.Manufacturer, StringComparison.OrdinalIgnoreCase))
         {
@@ -229,13 +242,28 @@ public sealed class FirmwareCenterService(
                 $"Mismatch: device is '{deviceMfr}' but firmware is for '{pkg.Manufacturer}'."));
         }
 
-        // 6. Exact Model / Board / Product match
+        // 6. Exact Model / Board / Product & Bootloader Version Match (fail-closed)
         var deviceProduct = device?.FastbootInfo?.Product ?? device?.ListingDevice ?? device?.Info?.Model ?? device?.ListingProduct ?? device?.ListingModel;
         var pkgModelOrBoard = inspection?.DetectedBoard ?? pkg.Model;
+        var missingBoardManifestOnZip = inspection?.Kind == FirmwareArchiveKind.FastbootUpdateZip && string.IsNullOrWhiteSpace(inspection.DetectedBoard);
+        var bootloaderMismatch = !string.IsNullOrWhiteSpace(inspection?.RequiredBootloaderVersion)
+                                 && !string.IsNullOrWhiteSpace(device?.FastbootInfo?.BootloaderVersion)
+                                 && !device.FastbootInfo.BootloaderVersion.Equals(inspection.RequiredBootloaderVersion, StringComparison.OrdinalIgnoreCase);
+
         if (string.IsNullOrWhiteSpace(deviceProduct))
         {
             checks.Add(new FirmwareCompatibilityCheck(6, "Exact Model / Board Match", FirmwareCheckStatus.Block,
-                "Device model/product identifier unavailable — cannot safely verify cross-device match."));
+                "Device model/product identifier unavailable — fail-closed to prevent cross-device flashing."));
+        }
+        else if (missingBoardManifestOnZip)
+        {
+            checks.Add(new FirmwareCompatibilityCheck(6, "Exact Model / Board Match", FirmwareCheckStatus.Block,
+                "Fail-closed: Fastboot ZIP archive has no android-info.txt board/product constraint."));
+        }
+        else if (bootloaderMismatch)
+        {
+            checks.Add(new FirmwareCompatibilityCheck(6, "Exact Model / Board Match", FirmwareCheckStatus.Block,
+                $"Bootloader version mismatch: device has '{device!.FastbootInfo!.BootloaderVersion}', archive requires '{inspection!.RequiredBootloaderVersion}'."));
         }
         else if (MatchesDeviceIdentity(deviceProduct, pkg.Model, inspection?.DetectedBoard, device?.Info?.Model))
         {
@@ -249,21 +277,32 @@ public sealed class FirmwareCenterService(
                 (string.IsNullOrWhiteSpace(inspection?.DetectedBoard) ? "." : $" (board '{inspection.DetectedBoard}').")));
         }
 
-        // 7. Hardware variant check
+        // 7. Hardware variant & A/B slot configuration (fail-closed on invalid A/B slot)
         var deviceVariant = device?.FastbootInfo?.Variant ?? device?.Info?.Hardware;
-        if (string.IsNullOrWhiteSpace(pkg.HardwareVariant) || string.IsNullOrWhiteSpace(deviceVariant))
+        var slotCount = device?.FastbootInfo?.SlotCount;
+        var currentSlot = device?.FastbootInfo?.CurrentSlot;
+        var invalidAbSlot = slotCount >= 2 && (string.IsNullOrWhiteSpace(currentSlot)
+                                               || (!currentSlot.Equals("a", StringComparison.OrdinalIgnoreCase)
+                                                   && !currentSlot.Equals("b", StringComparison.OrdinalIgnoreCase)));
+        if (invalidAbSlot)
         {
-            checks.Add(new FirmwareCompatibilityCheck(7, "Hardware Variant", FirmwareCheckStatus.Warning,
-                $"Hardware variant check advisory (device: {deviceVariant ?? "Unavailable"}, package: {pkg.HardwareVariant ?? "Unspecified"})."));
+            checks.Add(new FirmwareCompatibilityCheck(7, "Hardware Variant & A/B Slot", FirmwareCheckStatus.Block,
+                $"Fail-closed: device reports {slotCount} A/B slots but current-slot '{currentSlot ?? "Unavailable"}' is invalid."));
+        }
+        else if (string.IsNullOrWhiteSpace(pkg.HardwareVariant) || string.IsNullOrWhiteSpace(deviceVariant))
+        {
+            checks.Add(new FirmwareCompatibilityCheck(7, "Hardware Variant & A/B Slot", FirmwareCheckStatus.Warning,
+                $"Variant advisory (device: {deviceVariant ?? "Unavailable"}, package: {pkg.HardwareVariant ?? "Unspecified"}, slot: {currentSlot ?? "single"})."));
         }
         else if (deviceVariant.Contains(pkg.HardwareVariant, StringComparison.OrdinalIgnoreCase)
                  || pkg.HardwareVariant.Contains(deviceVariant, StringComparison.OrdinalIgnoreCase))
         {
-            checks.Add(new FirmwareCompatibilityCheck(7, "Hardware Variant", FirmwareCheckStatus.Pass, $"Variant matched ({deviceVariant})."));
+            checks.Add(new FirmwareCompatibilityCheck(7, "Hardware Variant & A/B Slot", FirmwareCheckStatus.Pass,
+                $"Variant matched ({deviceVariant}, active slot: {currentSlot ?? "single"})."));
         }
         else
         {
-            checks.Add(new FirmwareCompatibilityCheck(7, "Hardware Variant", FirmwareCheckStatus.Block,
+            checks.Add(new FirmwareCompatibilityCheck(7, "Hardware Variant & A/B Slot", FirmwareCheckStatus.Block,
                 $"Variant mismatch: device '{deviceVariant}' vs package '{pkg.HardwareVariant}'."));
         }
 
@@ -418,6 +457,40 @@ public sealed class FirmwareCenterService(
             },
             ExecuteAsync = async ctx =>
             {
+                // Anti-TOCTOU live revalidation immediately before flashing: re-check live Fastboot identity & archive SHA-256
+                ctx.ReportProgress(0.08, "Revalidating live Fastboot device identity & archive SHA-256...");
+                var liveInfoRes = await fastbootClient.GetBootloaderInfoAsync(serialObj, ctx.CancellationToken).ConfigureAwait(false);
+                if (!liveInfoRes.IsSuccess || liveInfoRes.Value.LockState != BootloaderLockState.Unlocked)
+                {
+                    var reason = !liveInfoRes.IsSuccess
+                        ? $"Live Fastboot identity check failed: {liveInfoRes.Error.Message}"
+                        : $"Live pre-flash revalidation blocked: bootloader lock state is '{liveInfoRes.Value.LockState}'.";
+                    await repository.RecordHistoryAsync(
+                        new FirmwareHistoryEntry(Guid.NewGuid().ToString("N"), pkg.Id, serialObj.Value, "Fastboot Flash", $"Aborted: {reason}", timeProvider.GetUtcNow()),
+                        ctx.CancellationToken).ConfigureAwait(false);
+                    return Result<string>.Failure(ErrorCode.VerificationFailed, reason);
+                }
+
+                var liveProduct = liveInfoRes.Value.Product;
+                if (string.IsNullOrWhiteSpace(liveProduct) || !MatchesDeviceIdentity(liveProduct, pkg.Model, inspection.DetectedBoard, null))
+                {
+                    var reason = $"Live pre-flash cross-device abort: connected Fastboot product '{liveProduct ?? "Unknown"}' does not match package '{inspection.DetectedBoard ?? pkg.Model}'.";
+                    await repository.RecordHistoryAsync(
+                        new FirmwareHistoryEntry(Guid.NewGuid().ToString("N"), pkg.Id, serialObj.Value, "Fastboot Flash", $"Aborted: {reason}", timeProvider.GetUtcNow()),
+                        ctx.CancellationToken).ConfigureAwait(false);
+                    return Result<string>.Failure(ErrorCode.VerificationFailed, reason);
+                }
+
+                var liveInspection = await FirmwareArchiveInspector.InspectAsync(pkg.ArchivePath, ctx.CancellationToken).ConfigureAwait(false);
+                if (liveInspection.HasUnsafeArchiveEntries || !string.Equals(liveInspection.ComputedSha256, pkg.Sha256, StringComparison.OrdinalIgnoreCase))
+                {
+                    var reason = "Live pre-flash abort: archive changed on disk or failed security inspection before flash.";
+                    await repository.RecordHistoryAsync(
+                        new FirmwareHistoryEntry(Guid.NewGuid().ToString("N"), pkg.Id, serialObj.Value, "Fastboot Flash", $"Aborted: {reason}", timeProvider.GetUtcNow()),
+                        ctx.CancellationToken).ConfigureAwait(false);
+                    return Result<string>.Failure(ErrorCode.VerificationFailed, reason);
+                }
+
                 ctx.ReportProgress(0.2, "Executing audited Fastboot flash...");
                 Result<string> flashRes;
                 if (inspection.Kind == FirmwareArchiveKind.SinglePartitionImage && inspection.Partitions.Count == 1)

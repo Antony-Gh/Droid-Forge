@@ -137,7 +137,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         _confirmationService = confirmationService ?? throw new ArgumentNullException(nameof(confirmationService));
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
 
-        _statusBarHostText = $"{platformService.OperatingSystem} • DroidForge 1.0.0";
+        _statusBarHostText = $"{platformService.OperatingSystem} • DroidForge 1.0.0-rc.1";
 
         _pages = new Dictionary<NavigationSectionId, ViewModelBase>
         {

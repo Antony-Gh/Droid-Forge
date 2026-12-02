@@ -54,7 +54,8 @@ public sealed record FirmwareArchiveInspection(
     bool HasAndroidInfo,
     bool HasPayloadBin,
     IReadOnlyList<FirmwarePartitionEntry> Partitions,
-    IReadOnlyList<string> Notes);
+    IReadOnlyList<string> Notes,
+    bool HasUnsafeArchiveEntries = false);
 
 public sealed record FirmwareCompatibilityCheck(
     int Index,

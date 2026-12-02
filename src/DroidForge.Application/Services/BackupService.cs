@@ -405,7 +405,13 @@ public sealed class BackupService(
                     progress?.Report(new BackupProgressInfo("Verifying", i, manifest.Files.Count, 0, manifest.TotalBytes, normalizedRel));
                     ctx.ReportProgress((double)i / Math.Max(1, manifest.Files.Count), $"Checking {normalizedRel}");
 
-                    var localPath = Path.Combine(filesRoot, normalizedRel.Replace('/', Path.DirectorySeparatorChar));
+                    if (!TryResolveContainedArchivePath(filesRoot, entry.RelativePath, out var localPath))
+                    {
+                        corrupted++;
+                        issues.Add($"Blocked unsafe path traversal entry in manifest: {entry.RelativePath}");
+                        continue;
+                    }
+
                     if (!File.Exists(localPath))
                     {
                         missing++;
@@ -414,6 +420,13 @@ public sealed class BackupService(
                     }
 
                     var fi = new FileInfo(localPath);
+                    if ((fi.Attributes & FileAttributes.ReparsePoint) != 0)
+                    {
+                        corrupted++;
+                        issues.Add($"Refused symlink/reparse point inside backup archive: {normalizedRel}");
+                        continue;
+                    }
+
                     if (fi.Length != entry.SizeBytes)
                     {
                         corrupted++;
@@ -631,11 +644,24 @@ public sealed class BackupService(
                         continue;
                     }
 
-                    var localSource = Path.Combine(filesRoot, entry.RelativePath.Replace('/', Path.DirectorySeparatorChar));
+                    if (!TryResolveContainedArchivePath(filesRoot, entry.RelativePath, out var localSource))
+                    {
+                        failed++;
+                        warnings.Add($"Blocked path traversal entry in backup manifest: {entry.RelativePath}");
+                        continue;
+                    }
+
                     if (!File.Exists(localSource))
                     {
                         failed++;
                         warnings.Add($"Missing local archive file: {entry.RelativePath}");
+                        continue;
+                    }
+
+                    if ((File.GetAttributes(localSource) & FileAttributes.ReparsePoint) != 0)
+                    {
+                        failed++;
+                        warnings.Add($"Blocked symlink/reparse point inside backup archive: {entry.RelativePath}");
                         continue;
                     }
 
@@ -679,6 +705,15 @@ public sealed class BackupService(
 
                     if (sendRes.IsSuccess)
                     {
+                        // Post-restore independent size verification on the remote device
+                        var postStat = await syncClient.StatAsync(validatedSerial, remoteDest.Value, followSymlinks: true, ct).ConfigureAwait(false);
+                        if (!postStat.IsSuccess || !postStat.Value.Exists || postStat.Value.Size != entry.SizeBytes)
+                        {
+                            failed++;
+                            warnings.Add($"Post-restore size verification failed for {entry.RelativePath}: expected {entry.SizeBytes} B, device reports {(postStat.IsSuccess && postStat.Value.Exists ? postStat.Value.Size.ToString() : "missing")}.");
+                            continue;
+                        }
+
                         restored++;
                         restoredBytes += sendRes.Value;
                     }
@@ -889,12 +924,67 @@ public sealed class BackupService(
                     "Backup manifest integrity check failed (root SHA-256 mismatch). Run Verify Integrity to inspect issues.");
             }
 
+            var filesRoot = Path.Combine(backupPath, FilesDirectoryName);
+            foreach (var entry in manifest.Files)
+            {
+                if (!TryResolveContainedArchivePath(filesRoot, entry.RelativePath, out _))
+                {
+                    return Result<BackupManifest>.Failure(
+                        ErrorCode.ValidationFailed,
+                        $"Backup manifest rejected due to unsafe relative path: '{entry.RelativePath}'.");
+                }
+
+                var remoteDest = ResolveRemoteDestination(entry);
+                if (!IsAllowedSharedStoragePath(remoteDest))
+                {
+                    return Result<BackupManifest>.Failure(
+                        ErrorCode.ValidationFailed,
+                        $"Backup manifest rejected due to unsafe remote path outside shared storage: '{remoteDest}'.");
+                }
+            }
+
             return Result<BackupManifest>.Success(manifest);
         }
         catch (Exception ex)
         {
             return Result<BackupManifest>.Failure(ErrorCode.ValidationFailed, $"Failed to load backup manifest: {ex.Message}");
         }
+    }
+
+    public static bool TryResolveContainedArchivePath(string filesRoot, string relativePath, out string fullPath)
+    {
+        fullPath = string.Empty;
+        if (string.IsNullOrWhiteSpace(relativePath) || relativePath.Contains('\0') || relativePath.Contains(':'))
+        {
+            return false;
+        }
+
+        var normalized = relativePath.Replace('\\', '/');
+        if (normalized.StartsWith('/'))
+        {
+            return false;
+        }
+
+        var segments = normalized.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (segments.Length == 0 || segments.Any(s => s is "." or ".."))
+        {
+            return false;
+        }
+
+        var rootFull = Path.GetFullPath(filesRoot);
+        if (!rootFull.EndsWith(Path.DirectorySeparatorChar))
+        {
+            rootFull += Path.DirectorySeparatorChar;
+        }
+
+        var candidate = Path.GetFullPath(Path.Combine(rootFull, Path.Combine(segments)));
+        if (!candidate.StartsWith(rootFull, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        fullPath = candidate;
+        return true;
     }
 
     public static string ComputeCanonicalManifestHash(IReadOnlyList<BackupFileEntry> files)

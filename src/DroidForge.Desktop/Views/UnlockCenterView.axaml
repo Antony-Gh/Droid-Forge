@@ -69,7 +69,7 @@
               <StackPanel Spacing="8">
                 <TextBlock FontWeight="SemiBold" Foreground="{DynamicResource ErrorBrush}" Text="Audited Official Fastboot Unlock (Advanced Mode)" />
                 <CheckBox IsChecked="{Binding AcknowledgedDataErasure, Mode=TwoWay}"
-                          Content="I understand unlocking permanently erases ALL device data and requires on-device confirmation." />
+                          Content="I understand unlocking is irreversible without another wipe, permanently erases ALL user data, may trip OEM fuses, and requires physical confirmation." />
                 <Button Classes="danger" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="12,8"
                         Command="{Binding ExecuteUnlockCommand}" IsEnabled="{Binding CanExecuteUnlock}">
                   <TextBlock Text="Run Official 'fastboot flashing unlock'" Foreground="#FFFFFF" FontWeight="SemiBold" />

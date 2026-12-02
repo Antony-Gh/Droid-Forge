@@ -2,7 +2,15 @@
 
 All notable changes to **DroidForge** are documented in this file.
 
-## [1.0.0] — 2026-12-02 (Phases 2–7 Complete — All 12 Workstation Modules Active)
+## [1.0.0-rc.1] — 2026-12-02 (Release Candidate 1 — Phases 2–7 + Security Audit Hardening)
+
+### Security & Release Candidate Hardening (`1.0.0-rc.1`)
+
+- **Backup & Restore**: Added strict manifest relative-path containment (`TryResolveContainedArchivePath`), host symlink/reparse-point blocking, and post-restore remote byte-size verification.
+- **Diagnostics & Repair**: Expanded `LogcatPrivacyRedactor` to cover URL credentials, query secrets, multiline HTTP Authorization/Cookie/API-key headers, JSON/KV secrets, MAC addresses, and IPv6; enforced mandatory redaction on exported diagnostic bundles.
+- **Firmware Center**: Added ZIP path-traversal and decompression-bomb guards, fail-closed checks for non-allowlisted partitions (`efs`/`persist`/etc.), missing board manifests, bootloader version mismatches, and invalid A/B slot configurations, plus live anti-TOCTOU Fastboot identity & SHA-256 revalidation immediately before flashing.
+- **Recovery & Bootloader Unlock**: Added OTA ZIP traversal/bomb guards, explicit OEM-signature and irreversibility disclosures, and live anti-TOCTOU Fastboot product/lock/`get_unlock_ability` revalidation immediately before unlocking.
+- **Qualification Report**: Added `docs/release/rc1-security-audit.md` and adversarial regression suite (`ReleaseCandidateSecurityTests`).
 
 ### Added in Phase 7 (Cross-Platform Packaging & Release Automation)
 

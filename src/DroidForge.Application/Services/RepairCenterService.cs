@@ -372,8 +372,13 @@ public sealed class RepairCenterService(
 
             if (logcat is not null)
             {
-                var header = $"# DroidForge Authorized Logcat Capture ({logcat.Buffer}, PrivacyRedacted={logcat.PrivacyRedacted}, RedactedMatches={logcat.RedactedMatches})\n";
-                await File.WriteAllTextAsync(Path.Combine(outDir, $"logcat-{logcat.Buffer.ToString().ToLowerInvariant()}.txt"), header + logcat.Content, Encoding.UTF8, cancellationToken).ConfigureAwait(false);
+                // Always enforce privacy redaction on exported bundles so unredacted logs can never leak accidentally.
+                var (safeContent, extraRedactions) = logcat.PrivacyRedacted
+                    ? (logcat.Content, 0)
+                    : LogcatPrivacyRedactor.Redact(logcat.Content, logcat.DeviceSerial);
+                var totalRedacted = logcat.RedactedMatches + extraRedactions;
+                var header = $"# DroidForge Authorized Logcat Capture ({logcat.Buffer}, ExportPrivacyRedacted=True, RedactedMatches={totalRedacted})\n";
+                await File.WriteAllTextAsync(Path.Combine(outDir, $"logcat-{logcat.Buffer.ToString().ToLowerInvariant()}.txt"), header + safeContent, Encoding.UTF8, cancellationToken).ConfigureAwait(false);
             }
 
             return Result<string>.Success(outDir);

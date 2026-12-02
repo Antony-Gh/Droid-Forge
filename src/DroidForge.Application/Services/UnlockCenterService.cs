@@ -67,7 +67,8 @@ public sealed class UnlockCenterService(
 
         var prereqs = new List<string>
         {
-            "Back up all photos, documents, and credentials before unlocking (full factory reset is mandatory).",
+            "IRREVERSIBLE IMPACT: Bootloader unlocking permanently erases all user data, may blow OEM hardware fuses permanently (e.g. Samsung Knox 0x1), and re-locking later performs another full factory reset.",
+            "Back up all photos, documents, and credentials before unlocking.",
             "Remove Google/OEM accounts cleanly in Settings beforehand to avoid Factory Reset Protection (FRP) prompts.",
             "Enable 'OEM unlocking' inside Android Settings -> Developer Options.",
             "Ensure battery charge is >= 50% and use a reliable direct USB cable.",
@@ -164,6 +165,7 @@ public sealed class UnlockCenterService(
         }
 
         var serialObj = validatedSerial.Value;
+        var expectedProduct = status.Product;
         var def = new OperationDefinition<string>
         {
             Name = $"Official Fastboot Bootloader Unlock ({status.Product})",
@@ -173,8 +175,8 @@ public sealed class UnlockCenterService(
             LockMode = DeviceLockMode.Exclusive,
             Confirmation = new ConfirmationRequest
             {
-                Title = "CRITICAL: Official Bootloader Unlock (ALL DATA ERASED)",
-                Message = $"Send official 'fastboot flashing unlock' to {status.Product} ({serialObj.Value})?\n\nALL USER DATA ON THE DEVICE WILL BE PERMANENTLY WIPED.",
+                Title = "CRITICAL: Irreversible Bootloader Unlock (ALL DATA ERASED)",
+                Message = $"Send official 'fastboot flashing unlock' to {status.Product} ({serialObj.Value})?\n\nTHIS IS NOT A REVERSIBLE ZERO-IMPACT ACTION. ALL USER DATA WILL BE PERMANENTLY WIPED.",
                 Risk = RiskLevel.Critical,
                 DataLossPossible = true,
                 ConfirmButtonText = "Send Official Unlock Command",
@@ -183,13 +185,46 @@ public sealed class UnlockCenterService(
                 Details =
                 [
                     "This uses only Android's official 'fastboot flashing unlock' interface and requires physical on-device confirmation.",
+                    "Bootloader unlocking is NOT cleanly reversible: it factory-resets the device immediately, may permanently trip OEM security fuses, and re-locking later wipes the device again.",
                     "DroidForge NEVER bypasses FRP, Google account locks, screen locks, or enterprise controls.",
-                    "Confirm you have backed up all important files first.",
                 ],
             },
             ExecuteAsync = async ctx =>
             {
-                ctx.ReportProgress(0.3, "Sending official 'fastboot flashing unlock'...");
+                // Anti-TOCTOU live revalidation immediately before sending unlock command
+                ctx.ReportProgress(0.10, "Revalidating live Fastboot identity, lock state, and OEM unlock ability...");
+                var liveInfoRes = await fastbootClient.GetBootloaderInfoAsync(serialObj, ctx.CancellationToken).ConfigureAwait(false);
+                if (!liveInfoRes.IsSuccess)
+                {
+                    return Result<string>.Failure(
+                        ErrorCode.VerificationFailed,
+                        $"Live pre-unlock identity check failed: {liveInfoRes.Error.Message}");
+                }
+
+                var liveProduct = liveInfoRes.Value.Product;
+                if (!string.IsNullOrWhiteSpace(liveProduct)
+                    && !string.IsNullOrWhiteSpace(expectedProduct)
+                    && !liveProduct.Equals(expectedProduct, StringComparison.OrdinalIgnoreCase))
+                {
+                    return Result<string>.Failure(
+                        ErrorCode.VerificationFailed,
+                        $"Live pre-unlock abort: connected device product changed from '{expectedProduct}' to '{liveProduct}'.");
+                }
+
+                if (liveInfoRes.Value.LockState == BootloaderLockState.Unlocked)
+                {
+                    return Result<string>.Failure(ErrorCode.ValidationFailed, "Live check indicates bootloader is already unlocked.");
+                }
+
+                var liveAbility = await unlockClient.QueryUnlockAbilityAsync(serialObj, ctx.CancellationToken).ConfigureAwait(false);
+                if (liveAbility.IsSuccess && liveAbility.Value == false)
+                {
+                    return Result<string>.Failure(
+                        ErrorCode.PermissionDenied,
+                        "Live pre-unlock abort: OEM Unlocking is disabled (get_unlock_ability = 0).");
+                }
+
+                ctx.ReportProgress(0.35, "Sending official 'fastboot flashing unlock'...");
                 var res = await unlockClient.ExecuteFlashingUnlockAsync(serialObj, ctx.CancellationToken).ConfigureAwait(false);
                 if (res.IsSuccess) ctx.ReportProgress(1.0, "Unlock command sent. Confirm on the device screen.");
                 return res;

@@ -10,10 +10,10 @@
     <Deterministic>true</Deterministic>
     <InvariantGlobalization>false</InvariantGlobalization>
 
-    <Version>1.0.0</Version>
+    <Version>1.0.0-rc.1</Version>
     <AssemblyVersion>1.0.0.0</AssemblyVersion>
     <FileVersion>1.0.0.0</FileVersion>
-    <InformationalVersion>1.0.0</InformationalVersion>
+    <InformationalVersion>1.0.0-rc.1</InformationalVersion>
     <Product>DroidForge</Product>
     <Company>DroidForge Contributors</Company>
     <Copyright>Copyright (c) DroidForge Contributors</Copyright>

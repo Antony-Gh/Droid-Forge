@@ -12,7 +12,7 @@ DroidForge is an independent software product designed for everyday Android user
 
 ---
 
-## Implemented Capabilities (v1.0.0 — All 7 Phases / 12 Modules Active)
+## Implemented Capabilities (v1.0.0-rc.1 — Release Candidate; All 12 Modules Active)
 
 - **Unified Dual-Mode Workstation**:
   - **Normal Mode** (default): Dark graphite workstation UI (`#090D14` / `#101724`) with electric cyan/blue/violet accents, collapsible sidebar, multi-device cards, guided empty/unauthorized/offline states, auto-dismiss toasts, and confirmation-gated actions.

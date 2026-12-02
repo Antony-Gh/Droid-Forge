@@ -1,16 +1,24 @@
 using System.IO.Compression;
 using System.Security.Cryptography;
+using System.Text;
 using DroidForge.Core.Models;
 
 namespace DroidForge.Application.Services;
 
 /// <summary>
-/// Pure-.NET local firmware archive inspector and streaming SHA-256 verifier.
+/// Pure-.NET local firmware archive inspector and streaming SHA-256 verifier with strict
+/// ZIP path-traversal and decompression-bomb safeguards.
 /// Inspects <c>android-info.txt</c>, <c>META-INF/com/android/metadata</c>, <c>payload.bin</c>,
 /// and <c>.img</c> partition entries without executing any embedded scripts.
 /// </summary>
 public static class FirmwareArchiveInspector
 {
+    public const int MaxZipEntries = 20_000;
+    public const long MaxTotalUncompressedBytes = 32L * 1024 * 1024 * 1024; // 32 GiB
+    public const int MaxMetadataTextBytes = 512 * 1024; // 512 KiB
+    public const long BombRatioMinBytes = 10L * 1024 * 1024; // 10 MiB
+    public const double MaxSafeCompressionRatio = 100.0;
+
     private static readonly HashSet<string> AllowlistedPartitions = new(StringComparer.OrdinalIgnoreCase)
     {
         "boot", "init_boot", "vendor_boot", "dtbo", "recovery", "vbmeta", "super", "system", "vendor", "product"
@@ -38,6 +46,7 @@ public static class FirmwareArchiveInspector
         string? requiredBootloader = null;
         var hasAndroidInfo = false;
         var hasPayloadBin = false;
+        var hasUnsafeEntries = false;
 
         if (archivePath.EndsWith(".img", StringComparison.OrdinalIgnoreCase))
         {
@@ -60,57 +69,98 @@ public static class FirmwareArchiveInspector
                 HasAndroidInfo: false,
                 HasPayloadBin: false,
                 Partitions: partitions,
-                Notes: notes);
+                Notes: notes,
+                HasUnsafeArchiveEntries: !allowed);
         }
 
         if (archivePath.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
         {
             using var zip = ZipFile.OpenRead(archivePath);
-            foreach (var entry in zip.Entries)
+            if (zip.Entries.Count > MaxZipEntries)
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                var name = entry.FullName.Replace('\\', '/');
+                hasUnsafeEntries = true;
+                notes.Add($"Blocked archive: entry count ({zip.Entries.Count:N0}) exceeds safety limit ({MaxZipEntries:N0}).");
+            }
+            else
+            {
+                long totalUncompressed = 0;
+                foreach (var entry in zip.Entries)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var rawName = entry.FullName;
 
-                if (name.Equals("android-info.txt", StringComparison.OrdinalIgnoreCase)
-                    || name.EndsWith("/android-info.txt", StringComparison.OrdinalIgnoreCase))
-                {
-                    hasAndroidInfo = true;
-                    using var sr = new StreamReader(entry.Open());
-                    var content = await sr.ReadToEndAsync(cancellationToken).ConfigureAwait(false);
-                    ParseAndroidInfo(content, ref detectedBoard, ref requiredBootloader);
-                }
-                else if (name.Equals("META-INF/com/android/metadata", StringComparison.OrdinalIgnoreCase))
-                {
-                    using var sr = new StreamReader(entry.Open());
-                    var content = await sr.ReadToEndAsync(cancellationToken).ConfigureAwait(false);
-                    ParseOtaMetadata(content, ref detectedBoard, ref detectedBuild, ref detectedPatch);
-                }
-                else if (name.Equals("payload.bin", StringComparison.OrdinalIgnoreCase))
-                {
-                    hasPayloadBin = true;
-                }
-                else if (name.EndsWith(".img", StringComparison.OrdinalIgnoreCase))
-                {
-                    var imgFile = Path.GetFileName(name);
-                    var partName = Path.GetFileNameWithoutExtension(imgFile).ToLowerInvariant();
-                    partitions.Add(new FirmwarePartitionEntry(
-                        name,
-                        partName,
-                        entry.Length,
-                        AllowlistedPartitions.Contains(partName)));
+                    if (IsUnsafeZipEntryName(rawName))
+                    {
+                        hasUnsafeEntries = true;
+                        notes.Add($"Blocked unsafe ZIP path-traversal entry: '{rawName}'.");
+                        continue;
+                    }
+
+                    if (entry.Length < 0 || totalUncompressed > MaxTotalUncompressedBytes - entry.Length)
+                    {
+                        hasUnsafeEntries = true;
+                        notes.Add("Blocked archive: declared uncompressed size exceeds safety ceiling (potential decompression bomb).");
+                        break;
+                    }
+
+                    totalUncompressed += entry.Length;
+
+                    if (entry.Length >= BombRatioMinBytes && entry.CompressedLength > 0)
+                    {
+                        var ratio = (double)entry.Length / entry.CompressedLength;
+                        if (ratio > MaxSafeCompressionRatio)
+                        {
+                            hasUnsafeEntries = true;
+                            notes.Add($"Blocked potential decompression bomb entry '{rawName}' (compression ratio {ratio:F0}:1).");
+                            continue;
+                        }
+                    }
+
+                    var name = rawName.Replace('\\', '/');
+                    if (name.Equals("android-info.txt", StringComparison.OrdinalIgnoreCase)
+                        || name.EndsWith("/android-info.txt", StringComparison.OrdinalIgnoreCase))
+                    {
+                        hasAndroidInfo = true;
+                        var content = await ReadBoundedUtf8Async(entry, MaxMetadataTextBytes, cancellationToken).ConfigureAwait(false);
+                        ParseAndroidInfo(content, ref detectedBoard, ref requiredBootloader);
+                    }
+                    else if (name.Equals("META-INF/com/android/metadata", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var content = await ReadBoundedUtf8Async(entry, MaxMetadataTextBytes, cancellationToken).ConfigureAwait(false);
+                        ParseOtaMetadata(content, ref detectedBoard, ref detectedBuild, ref detectedPatch);
+                    }
+                    else if (name.Equals("payload.bin", StringComparison.OrdinalIgnoreCase))
+                    {
+                        hasPayloadBin = true;
+                    }
+                    else if (name.EndsWith(".img", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var imgFile = Path.GetFileName(name);
+                        var partName = Path.GetFileNameWithoutExtension(imgFile).ToLowerInvariant();
+                        partitions.Add(new FirmwarePartitionEntry(
+                            name,
+                            partName,
+                            entry.Length,
+                            AllowlistedPartitions.Contains(partName)));
+                    }
                 }
             }
 
-            var kind = hasPayloadBin
-                ? FirmwareArchiveKind.OtaPayloadZip
-                : (hasAndroidInfo || partitions.Count > 0)
-                    ? FirmwareArchiveKind.FastbootUpdateZip
-                    : FirmwareArchiveKind.Unknown;
+            var kind = hasUnsafeEntries
+                ? FirmwareArchiveKind.Unknown
+                : hasPayloadBin
+                    ? FirmwareArchiveKind.OtaPayloadZip
+                    : (hasAndroidInfo || partitions.Count > 0)
+                        ? FirmwareArchiveKind.FastbootUpdateZip
+                        : FirmwareArchiveKind.Unknown;
 
-            if (hasPayloadBin) notes.Add("Detected A/B OTA payload.bin package (suitable for authorized ADB Sideload in Recovery Center).");
-            if (hasAndroidInfo) notes.Add("Detected Fastboot android-info.txt board/bootloader constraints.");
-            if (partitions.Count > 0) notes.Add($"Found {partitions.Count} partition image(s) inside archive.");
-            if (kind == FirmwareArchiveKind.Unknown) notes.Add("Archive does not contain android-info.txt, payload.bin, or partition .img files.");
+            if (!hasUnsafeEntries)
+            {
+                if (hasPayloadBin) notes.Add("Detected A/B OTA payload.bin package (suitable for authorized ADB Sideload in Recovery Center).");
+                if (hasAndroidInfo) notes.Add("Detected Fastboot android-info.txt board/bootloader constraints.");
+                if (partitions.Count > 0) notes.Add($"Found {partitions.Count} partition image(s) inside archive.");
+                if (kind == FirmwareArchiveKind.Unknown) notes.Add("Archive does not contain android-info.txt, payload.bin, or partition .img files.");
+            }
 
             return new FirmwareArchiveInspection(
                 ArchivePath: archivePath,
@@ -124,13 +174,48 @@ public static class FirmwareArchiveInspector
                 HasAndroidInfo: hasAndroidInfo,
                 HasPayloadBin: hasPayloadBin,
                 Partitions: partitions,
-                Notes: notes);
+                Notes: notes,
+                HasUnsafeArchiveEntries: hasUnsafeEntries);
         }
 
         notes.Add("Unsupported archive extension. Expected .zip or .img.");
         return new FirmwareArchiveInspection(
             archivePath, FirmwareArchiveKind.Unknown, fi.Length, sha256,
-            null, null, null, null, false, false, [], notes);
+            null, null, null, null, false, false, [], notes, HasUnsafeArchiveEntries: true);
+    }
+
+    public static bool IsUnsafeZipEntryName(string rawName)
+    {
+        if (string.IsNullOrWhiteSpace(rawName) || rawName.Contains('\0') || rawName.Contains(':'))
+        {
+            return true;
+        }
+
+        var normalized = rawName.Replace('\\', '/');
+        if (normalized.StartsWith('/'))
+        {
+            return true;
+        }
+
+        var segments = normalized.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        return segments.Any(s => s is "." or "..");
+    }
+
+    public static async Task<string> ReadBoundedUtf8Async(ZipArchiveEntry entry, int maxBytes, CancellationToken ct)
+    {
+        await using var stream = entry.Open();
+        using var ms = new MemoryStream();
+        var buffer = new byte[8192];
+        var remaining = maxBytes;
+        while (remaining > 0)
+        {
+            var read = await stream.ReadAsync(buffer.AsMemory(0, Math.Min(buffer.Length, remaining)), ct).ConfigureAwait(false);
+            if (read <= 0) break;
+            ms.Write(buffer, 0, read);
+            remaining -= read;
+        }
+
+        return Encoding.UTF8.GetString(ms.ToArray());
     }
 
     private static void ParseAndroidInfo(string content, ref string? board, ref string? bootloader)

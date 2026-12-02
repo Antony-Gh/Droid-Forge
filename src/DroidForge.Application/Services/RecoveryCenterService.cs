@@ -91,9 +91,43 @@ public sealed class RecoveryCenterService(
             var notes = new List<string>();
 
             using var zip = ZipFile.OpenRead(localZipPath);
+            if (zip.Entries.Count > FirmwareArchiveInspector.MaxZipEntries)
+            {
+                return Result<OtaPackageValidation>.Failure(
+                    ErrorCode.ValidationFailed,
+                    $"OTA archive rejected: entry count ({zip.Entries.Count:N0}) exceeds safety ceiling.");
+            }
+
+            long totalUncompressed = 0;
             foreach (var entry in zip.Entries)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                if (FirmwareArchiveInspector.IsUnsafeZipEntryName(entry.FullName))
+                {
+                    return Result<OtaPackageValidation>.Failure(
+                        ErrorCode.ValidationFailed,
+                        $"OTA archive rejected: unsafe ZIP path-traversal entry '{entry.FullName}'.");
+                }
+
+                if (entry.Length < 0 || totalUncompressed > FirmwareArchiveInspector.MaxTotalUncompressedBytes - entry.Length)
+                {
+                    return Result<OtaPackageValidation>.Failure(
+                        ErrorCode.ValidationFailed,
+                        "OTA archive rejected: uncompressed size exceeds safety limit (potential decompression bomb).");
+                }
+
+                totalUncompressed += entry.Length;
+                if (entry.Length >= FirmwareArchiveInspector.BombRatioMinBytes && entry.CompressedLength > 0)
+                {
+                    var ratio = (double)entry.Length / entry.CompressedLength;
+                    if (ratio > FirmwareArchiveInspector.MaxSafeCompressionRatio)
+                    {
+                        return Result<OtaPackageValidation>.Failure(
+                            ErrorCode.ValidationFailed,
+                            $"OTA archive rejected: potential decompression bomb entry '{entry.FullName}' ({ratio:F0}:1 ratio).");
+                    }
+                }
+
                 var name = entry.FullName.Replace('\\', '/');
                 if (name.Equals("payload.bin", StringComparison.OrdinalIgnoreCase))
                 {
@@ -105,8 +139,10 @@ public sealed class RecoveryCenterService(
                 }
                 else if (name.Equals("META-INF/com/android/metadata", StringComparison.OrdinalIgnoreCase))
                 {
-                    using var sr = new StreamReader(entry.Open());
-                    var text = await sr.ReadToEndAsync(cancellationToken).ConfigureAwait(false);
+                    var text = await FirmwareArchiveInspector.ReadBoundedUtf8Async(
+                        entry,
+                        FirmwareArchiveInspector.MaxMetadataTextBytes,
+                        cancellationToken).ConfigureAwait(false);
                     foreach (var line in text.Split('\n'))
                     {
                         var eq = line.IndexOf('=');
@@ -124,6 +160,7 @@ public sealed class RecoveryCenterService(
             if (hasPayload) notes.Add("Valid A/B OTA package (payload.bin found).");
             if (hasUpdater) notes.Add("Valid legacy recovery updater-script found.");
             if (!isValid) notes.Add("Archive does not contain payload.bin or META-INF updater-script — not a valid Android OTA zip.");
+            notes.Add("Integrity notice: DroidForge validates ZIP safety and local SHA-256 only; OEM cryptographic signature verification is enforced exclusively by Android Recovery on the device.");
 
             return Result<OtaPackageValidation>.Success(new OtaPackageValidation(
                 localZipPath,
@@ -201,10 +238,27 @@ public sealed class RecoveryCenterService(
             },
             ExecuteAsync = async ctx =>
             {
+                ctx.ReportProgress(0.08, "Re-verifying OTA archive SHA-256 before sideload...");
+                var recheck = await ValidateOtaPackageAsync(localZipPath, validation.Value.Sha256, ctx.CancellationToken).ConfigureAwait(false);
+                if (!recheck.IsSuccess || !recheck.Value.IsValidOtaZip)
+                {
+                    return Result<string>.Failure(
+                        ErrorCode.VerificationFailed,
+                        "Aborted sideload: OTA archive changed on disk or failed re-verification before transfer.");
+                }
+
                 ctx.ReportProgress(0.15, "Streaming OTA package via adb sideload...");
                 var res = await recoveryClient.SideloadPackageAsync(serialObj, localZipPath, ctx.CancellationToken).ConfigureAwait(false);
-                if (res.IsSuccess) ctx.ReportProgress(1.0, "ADB sideload completed.");
-                return res;
+                if (res.IsSuccess)
+                {
+                    ctx.ReportProgress(1.0, "ADB sideload completed.");
+                    return res;
+                }
+
+                return Result<string>.Failure(
+                    res.Error.Code,
+                    $"{res.Error.Message} — If recovery rejected the package signature or connection dropped, do not force-power-off during active flashing; wait for recovery prompt and inspect /tmp/recovery.log.",
+                    res.Error.TechnicalDetails);
             },
         };
 
