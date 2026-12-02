@@ -42,9 +42,10 @@
     <!-- Main Shell Grid -->
     <Grid ColumnDefinitions="Auto,*" RowDefinitions="*,30">
 
-      <!-- Left Navigation Sidebar (Collapsible) -->
+      <!-- Left Navigation Sidebar (Collapsible, hidden in Enlarged Focus Mode) -->
       <Border Grid.Row="0" Grid.RowSpan="2" Grid.Column="0"
               Width="{Binding SidebarWidth}"
+              IsVisible="{Binding !IsFocusMode}"
               Background="{DynamicResource SidebarBgBrush}"
               BorderBrush="{DynamicResource BorderSubtleBrush}"
               BorderThickness="0,0,1,0"
@@ -160,8 +161,9 @@
       <!-- Right Workspace Column -->
       <Grid Grid.Row="0" Grid.Column="1" RowDefinitions="Auto,Auto,*">
 
-        <!-- Top Application Header -->
+        <!-- Top Application Header (Hidden in Enlarged Focus Mode to give File Manager 100% viewport) -->
         <Border Grid.Row="0"
+                IsVisible="{Binding !IsFocusMode}"
                 Background="{DynamicResource MainBgBrush}"
                 BorderBrush="{DynamicResource BorderSubtleBrush}"
                 BorderThickness="0,0,0,1"

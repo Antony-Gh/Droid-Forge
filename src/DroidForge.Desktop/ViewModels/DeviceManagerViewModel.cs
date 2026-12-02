@@ -188,6 +188,8 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
 
     private void OnExternalChanged(object? sender, EventArgs e) => _dispatcher.Post(Synchronize);
 
+    private string _lastDevicesSignature = string.Empty;
+
     private void Synchronize()
     {
         var all = _deviceRegistry.Devices;
@@ -197,11 +199,21 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
 
         IsAdvancedMode = adv;
 
-        Devices.Clear();
-        foreach (var d in all)
+        var sig = string.Join(';', all.Select(d => $"{d.Serial}:{(int)d.Status}:{(int)d.Mode}:{(int)d.Engine}:{d.DisplayName}:{d.Info?.Battery?.Percent}:{d.Info?.Storage?.AvailableBytes}"))
+            + $"|{selected?.Serial}|{mask}|{adv}";
+        if (!string.Equals(sig, _lastDevicesSignature, StringComparison.Ordinal))
         {
-            var isSel = selected is not null && string.Equals(selected.Serial, d.Serial, StringComparison.Ordinal);
-            Devices.Add(new DeviceCardViewModel(d, isSel, mask, adv, _deviceRegistry.SelectDevice));
+            _lastDevicesSignature = sig;
+            Devices.Clear();
+            foreach (var d in all)
+            {
+                var isSel = selected is not null && string.Equals(selected.Serial, d.Serial, StringComparison.Ordinal);
+                Devices.Add(new DeviceCardViewModel(d, isSel, mask, adv, _deviceRegistry.SelectDevice));
+            }
+
+            SelectedCard = selected is not null
+                ? new DeviceCardViewModel(selected, true, mask, adv, _deviceRegistry.SelectDevice)
+                : null;
         }
 
         HasDevices = Devices.Count > 0;
@@ -224,7 +236,6 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
 
         HasSelectedDevice = true;
         IsSelectedFastboot = selected.Engine == DeviceEngine.Fastboot;
-        SelectedCard = new DeviceCardViewModel(selected, true, mask, adv, _deviceRegistry.SelectDevice);
 
         if (selected.Engine == DeviceEngine.Fastboot)
         {

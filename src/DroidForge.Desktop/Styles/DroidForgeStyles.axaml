@@ -1,5 +1,5 @@
 <Styles xmlns="https://github.com/avaloniaui"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
   <Style Selector="Window">
     <Setter Property="Background" Value="{DynamicResource MainBgBrush}" />
@@ -345,8 +345,9 @@
 
   <Style Selector="Border.fm-icon-badge">
     <Setter Property="CornerRadius" Value="7" />
-    <Setter Property="Width" Value="30" />
-    <Setter Property="Height" Value="30" />
+    <Setter Property="Width" Value="32" />
+    <Setter Property="Height" Value="32" />
+    <Setter Property="ClipToBounds" Value="True" />
     <Setter Property="BorderThickness" Value="1" />
     <Setter Property="Background" Value="{DynamicResource ElevatedBgBrush}" />
     <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}" />
@@ -354,11 +355,13 @@
       <Transitions>
         <BrushTransition Property="Background" Duration="0:0:0.15" />
         <BrushTransition Property="BorderBrush" Duration="0:0:0.15" />
+        <DoubleTransition Property="Width" Duration="0:0:0.18" Easing="CubicEaseOut" />
+        <DoubleTransition Property="Height" Duration="0:0:0.18" Easing="CubicEaseOut" />
       </Transitions>
     </Setter>
   </Style>
 
-  <Style Selector="Border.fm-icon-badge > PathIcon">
+  <Style Selector="Border.fm-icon-badge PathIcon">
     <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
   </Style>
 
@@ -367,7 +370,7 @@
     <Setter Property="BorderBrush" Value="{DynamicResource PrimaryBlueBrush}" />
   </Style>
 
-  <Style Selector="Border.fm-icon-badge.folder > PathIcon">
+  <Style Selector="Border.fm-icon-badge.folder PathIcon">
     <Setter Property="Foreground" Value="{DynamicResource PrimaryBlueBrush}" />
   </Style>
 
@@ -376,7 +379,7 @@
     <Setter Property="BorderBrush" Value="{DynamicResource AccentCyanBrush}" />
   </Style>
 
-  <Style Selector="Border.fm-icon-badge.image > PathIcon">
+  <Style Selector="Border.fm-icon-badge.image PathIcon">
     <Setter Property="Foreground" Value="{DynamicResource AccentCyanBrush}" />
   </Style>
 
@@ -385,7 +388,7 @@
     <Setter Property="BorderBrush" Value="{DynamicResource SecondaryPurpleBrush}" />
   </Style>
 
-  <Style Selector="Border.fm-icon-badge.video > PathIcon">
+  <Style Selector="Border.fm-icon-badge.video PathIcon">
     <Setter Property="Foreground" Value="{DynamicResource SecondaryPurpleBrush}" />
   </Style>
 
@@ -394,7 +397,7 @@
     <Setter Property="BorderBrush" Value="{DynamicResource SuccessBrush}" />
   </Style>
 
-  <Style Selector="Border.fm-icon-badge.audio > PathIcon">
+  <Style Selector="Border.fm-icon-badge.audio PathIcon">
     <Setter Property="Foreground" Value="{DynamicResource SuccessBrush}" />
   </Style>
 
@@ -403,7 +406,7 @@
     <Setter Property="BorderBrush" Value="{DynamicResource SuccessBrush}" />
   </Style>
 
-  <Style Selector="Border.fm-icon-badge.apk > PathIcon">
+  <Style Selector="Border.fm-icon-badge.apk PathIcon">
     <Setter Property="Foreground" Value="{DynamicResource SuccessBrush}" />
   </Style>
 
@@ -412,7 +415,7 @@
     <Setter Property="BorderBrush" Value="{DynamicResource WarningBrush}" />
   </Style>
 
-  <Style Selector="Border.fm-icon-badge.archive > PathIcon">
+  <Style Selector="Border.fm-icon-badge.archive PathIcon">
     <Setter Property="Foreground" Value="{DynamicResource WarningBrush}" />
   </Style>
 
@@ -421,7 +424,7 @@
     <Setter Property="BorderBrush" Value="{DynamicResource AccentCyanBrush}" />
   </Style>
 
-  <Style Selector="Border.fm-icon-badge.code > PathIcon">
+  <Style Selector="Border.fm-icon-badge.code PathIcon">
     <Setter Property="Foreground" Value="{DynamicResource AccentCyanBrush}" />
   </Style>
 
@@ -430,7 +433,7 @@
     <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}" />
   </Style>
 
-  <Style Selector="Border.fm-icon-badge.document > PathIcon">
+  <Style Selector="Border.fm-icon-badge.document PathIcon">
     <Setter Property="Foreground" Value="{DynamicResource PrimaryBlueBrush}" />
   </Style>
 
@@ -439,7 +442,7 @@
     <Setter Property="BorderBrush" Value="{DynamicResource SecondaryPurpleBrush}" />
   </Style>
 
-  <Style Selector="Border.fm-icon-badge.symlink > PathIcon">
+  <Style Selector="Border.fm-icon-badge.symlink PathIcon">
     <Setter Property="Foreground" Value="{DynamicResource SecondaryPurpleBrush}" />
   </Style>
 
@@ -448,7 +451,7 @@
     <Setter Property="BorderBrush" Value="{DynamicResource WarningBrush}" />
   </Style>
 
-  <Style Selector="Border.fm-icon-badge.special > PathIcon">
+  <Style Selector="Border.fm-icon-badge.special PathIcon">
     <Setter Property="Foreground" Value="{DynamicResource WarningBrush}" />
   </Style>
 
@@ -568,5 +571,43 @@
         <DoubleTransition Property="Value" Duration="0:0:0.18" Easing="CubicEaseOut" />
       </Transitions>
     </Setter>
+  </Style>
+
+  <!-- Animated Selection Checkbox Slot (Hidden at Width=0 until long-click selection mode) -->
+  <Style Selector="Border.fm-select-slot">
+    <Setter Property="Width" Value="0" />
+    <Setter Property="Opacity" Value="0" />
+    <Setter Property="IsHitTestVisible" Value="False" />
+    <Setter Property="ClipToBounds" Value="True" />
+    <Setter Property="RenderTransformOrigin" Value="0.5,0.5" />
+    <Setter Property="RenderTransform" Value="scale(0.55)" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <DoubleTransition Property="Width" Duration="0:0:0.20" Easing="CubicEaseOut" />
+        <DoubleTransition Property="Opacity" Duration="0:0:0.18" Easing="CubicEaseOut" />
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.20" Easing="CubicEaseOut" />
+      </Transitions>
+    </Setter>
+  </Style>
+
+  <Style Selector="Border.fm-select-slot.active">
+    <Setter Property="Width" Value="34" />
+    <Setter Property="Opacity" Value="1" />
+    <Setter Property="IsHitTestVisible" Value="True" />
+    <Setter Property="RenderTransform" Value="scale(1)" />
+  </Style>
+
+  <!-- Smooth Fade-In for Decoded Image Thumbnails -->
+  <Style Selector="Border.fm-thumb-fade">
+    <Style.Animations>
+      <Animation Duration="0:0:0.22" Easing="CubicEaseOut" FillMode="Forward">
+        <KeyFrame Cue="0%">
+          <Setter Property="Opacity" Value="0" />
+        </KeyFrame>
+        <KeyFrame Cue="100%">
+          <Setter Property="Opacity" Value="1" />
+        </KeyFrame>
+      </Animation>
+    </Style.Animations>
   </Style>
 </Styles>

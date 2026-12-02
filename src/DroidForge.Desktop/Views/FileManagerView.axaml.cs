@@ -5,18 +5,35 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using DroidForge.Desktop.ViewModels;
 
 namespace DroidForge.Desktop.Views;
 
 public partial class FileManagerView : UserControl
 {
+    private const double LongPressDragThresholdPx = 8.0;
+    private static readonly TimeSpan LongPressDuration = TimeSpan.FromMilliseconds(420);
+
+    private readonly DispatcherTimer _longPressTimer;
     private FileManagerViewModel? _observedViewModel;
     private bool _isSyncingListSelection;
+    private RemoteFileItemViewModel? _longPressCandidateItem;
+    private Point _longPressOrigin;
+    private bool _longPressTriggered;
 
     public FileManagerView()
     {
         InitializeComponent();
+
+        _longPressTimer = new DispatcherTimer { Interval = LongPressDuration };
+        _longPressTimer.Tick += OnLongPressTimerTick;
+
+        EntriesListBox.AddHandler(PointerPressedEvent, OnEntriesPointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
+        EntriesListBox.AddHandler(PointerMovedEvent, OnEntriesPointerMoved, RoutingStrategies.Tunnel, handledEventsToo: true);
+        EntriesListBox.AddHandler(PointerReleasedEvent, OnEntriesPointerReleased, RoutingStrategies.Tunnel, handledEventsToo: true);
+        EntriesListBox.AddHandler(PointerCaptureLostEvent, OnEntriesPointerCaptureLost, RoutingStrategies.Tunnel, handledEventsToo: true);
+
         DataContextChanged += OnDataContextChanged;
         AttachedToVisualTree += OnAttachedToVisualTree;
         DetachedFromVisualTree += OnDetachedFromVisualTree;
@@ -24,6 +41,7 @@ public partial class FileManagerView : UserControl
 
     private void OnDataContextChanged(object? sender, EventArgs e)
     {
+        CancelLongPress();
         DetachObservedViewModel();
         AttachObservedViewModel();
     }
@@ -31,8 +49,11 @@ public partial class FileManagerView : UserControl
     private void OnAttachedToVisualTree(object? sender, VisualTreeAttachmentEventArgs e) =>
         AttachObservedViewModel();
 
-    private void OnDetachedFromVisualTree(object? sender, VisualTreeAttachmentEventArgs e) =>
+    private void OnDetachedFromVisualTree(object? sender, VisualTreeAttachmentEventArgs e)
+    {
+        CancelLongPress();
         DetachObservedViewModel();
+    }
 
     private void AttachObservedViewModel()
     {
@@ -53,6 +74,99 @@ public partial class FileManagerView : UserControl
             _observedViewModel.SelectedEntries.CollectionChanged -= OnViewModelSelectedEntriesChanged;
             _observedViewModel = null;
         }
+    }
+
+    private void OnEntriesPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        CancelLongPress();
+
+        if (DataContext is not FileManagerViewModel vm || vm.IsBusy)
+        {
+            return;
+        }
+
+        var point = e.GetCurrentPoint(EntriesListBox);
+        if (!point.Properties.IsLeftButtonPressed)
+        {
+            return;
+        }
+
+        var sourceControl = e.Source as Visual;
+        if (FindAncestor<CheckBox>(sourceControl) is not null)
+        {
+            return;
+        }
+
+        var listBoxItem = FindAncestor<ListBoxItem>(sourceControl);
+        if (listBoxItem?.DataContext is not RemoteFileItemViewModel item)
+        {
+            return;
+        }
+
+        // In animated selection mode, clicking any folder or file row toggles its selection directly
+        // without clearing the rest of the multi-selection.
+        if (vm.IsSelectionMode)
+        {
+            e.Handled = true;
+            vm.ToggleEntrySelection(item);
+            EntriesListBox.Focus();
+            return;
+        }
+
+        // Outside selection mode, holding the pointer on a row reveals selection checkboxes with animation.
+        _longPressCandidateItem = item;
+        _longPressOrigin = point.Position;
+        _longPressTriggered = false;
+        _longPressTimer.Start();
+    }
+
+    private void OnEntriesPointerMoved(object? sender, PointerEventArgs e)
+    {
+        if (!_longPressTimer.IsEnabled)
+        {
+            return;
+        }
+
+        var current = e.GetPosition(EntriesListBox);
+        var dx = current.X - _longPressOrigin.X;
+        var dy = current.Y - _longPressOrigin.Y;
+        if ((dx * dx) + (dy * dy) > LongPressDragThresholdPx * LongPressDragThresholdPx)
+        {
+            CancelLongPress();
+        }
+    }
+
+    private void OnEntriesPointerReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        var wasLongPress = _longPressTriggered;
+        CancelLongPress();
+        if (wasLongPress)
+        {
+            e.Handled = true;
+        }
+    }
+
+    private void OnEntriesPointerCaptureLost(object? sender, PointerCaptureLostEventArgs e) =>
+        CancelLongPress();
+
+    private void OnLongPressTimerTick(object? sender, EventArgs e)
+    {
+        _longPressTimer.Stop();
+        var item = _longPressCandidateItem;
+        _longPressCandidateItem = null;
+
+        if (item is not null && DataContext is FileManagerViewModel vm && vm.Entries.Contains(item))
+        {
+            _longPressTriggered = true;
+            vm.EnterSelectionMode(item);
+        }
+    }
+
+    private void CancelLongPress()
+    {
+        _longPressTimer.Stop();
+        _longPressCandidateItem = null;
+        _longPressTriggered = false;
     }
 
     private void OnViewModelSelectedEntriesChanged(object? sender, NotifyCollectionChangedEventArgs e)
@@ -104,6 +218,11 @@ public partial class FileManagerView : UserControl
         try
         {
             var selected = EntriesListBox.SelectedItems.OfType<RemoteFileItemViewModel>().ToArray();
+            if (selected.Length > 1 && !vm.IsSelectionMode)
+            {
+                vm.IsSelectionMode = true;
+            }
+
             vm.SetSelection(selected);
         }
         finally
@@ -158,30 +277,32 @@ public partial class FileManagerView : UserControl
 
     private void OnEntriesDoubleTapped(object? sender, TappedEventArgs e)
     {
-        if (e.Source is Control source && FindAncestorCheckBox(source) is not null)
+        CancelLongPress();
+        if (e.Source is Visual source && FindAncestor<CheckBox>(source) is not null)
         {
             return;
         }
 
         if (DataContext is FileManagerViewModel vm
+            && !vm.IsSelectionMode
             && vm.SelectedCount == 1
-            && vm.SelectedEntry is { CanOpenInBrowser: true } item)
+            && vm.SelectedEntry is { CanOpenAny: true } item)
         {
             _ = vm.OpenEntryAsync(item);
         }
     }
 
-    private static CheckBox? FindAncestorCheckBox(Control? control)
+    private static T? FindAncestor<T>(Visual? visual) where T : Visual
     {
-        var current = control;
+        var current = visual;
         while (current is not null)
         {
-            if (current is CheckBox cb)
+            if (current is T match)
             {
-                return cb;
+                return match;
             }
 
-            current = current.Parent as Control;
+            current = current.GetVisualParent();
         }
 
         return null;
@@ -200,12 +321,28 @@ public partial class FileManagerView : UserControl
             e.Handled = true;
             vm.SelectAllCommand.Execute(null);
         }
-        else if (e.Key == Key.Escape && vm.HasSelection)
+        else if (e.Key == Key.Escape)
+        {
+            if (vm.IsSelectionMode || vm.HasSelection)
+            {
+                e.Handled = true;
+                vm.ClearSelectionCommand.Execute(null);
+            }
+            else if (vm.IsEnlarged)
+            {
+                e.Handled = true;
+                vm.ToggleEnlargeCommand.Execute(null);
+            }
+        }
+        else if (e.Key == Key.F11)
         {
             e.Handled = true;
-            vm.ClearSelectionCommand.Execute(null);
+            vm.ToggleEnlargeCommand.Execute(null);
         }
-        else if (e.Key == Key.Enter && vm.SelectedCount == 1 && vm.SelectedEntry is { CanOpenInBrowser: true } item)
+        else if (e.Key == Key.Enter
+                 && !vm.IsSelectionMode
+                 && vm.SelectedCount == 1
+                 && vm.SelectedEntry is { CanOpenAny: true } item)
         {
             e.Handled = true;
             _ = vm.OpenEntryAsync(item);

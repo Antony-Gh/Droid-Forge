@@ -177,6 +177,39 @@ public sealed class HeadlessDesktopUiTests : IDisposable
         Assert.False(mainVm.HasActiveConfirmation);
         Assert.Contains(runner.RebootedSerials, s => s == "ONLINE112233");
 
+        // 4. Verify 5-second background device rescans with unchanged devices do NOT flicker
+        //    the Scan Devices button (IsRefreshing) or recreate Dashboard DeviceCards!
+        mainVm.NavigateTo(NavigationSectionId.Dashboard);
+        Dispatcher.UIThread.RunJobs();
+        var cardsBeforeRescan = dashboardVm.DeviceCards.ToArray();
+        Assert.False(mainVm.IsRefreshing);
+        Assert.False(dashboardVm.IsScanning);
+
+        await sp.GetRequiredService<IDeviceRegistry>().RefreshAsync();
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.False(mainVm.IsRefreshing);
+        Assert.False(dashboardVm.IsScanning);
+        Assert.Equal(cardsBeforeRescan.Length, dashboardVm.DeviceCards.Count);
+        for (var i = 0; i < cardsBeforeRescan.Length; i++)
+        {
+            Assert.Same(cardsBeforeRescan[i], dashboardVm.DeviceCards[i]);
+        }
+
+        // 5. Verify File Manager Enlarge Mode toggles MainWindow Focus Mode cleanly
+        mainVm.NavigateTo(NavigationSectionId.FileManager);
+        Dispatcher.UIThread.RunJobs();
+        var fmVm = Assert.IsType<FileManagerViewModel>(mainVm.CurrentPage);
+        Assert.False(mainVm.IsFocusMode);
+        fmVm.ToggleEnlargeCommand.Execute(null);
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(mainVm.IsFocusMode);
+        Assert.True(fmVm.IsEnlarged);
+        mainVm.NavigateTo(NavigationSectionId.Dashboard);
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(mainVm.IsFocusMode);
+        Assert.False(fmVm.IsEnlarged);
+
         window.Close();
     }
 

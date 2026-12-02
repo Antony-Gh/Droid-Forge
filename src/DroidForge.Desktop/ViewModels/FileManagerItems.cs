@@ -202,6 +202,10 @@ public sealed partial class RemoteFileItemViewModel : ViewModelBase
 
     public bool CanOpenInBrowser => Entry.IsDirectory || Entry.IsSymlink;
 
+    public bool CanOpenFile => Entry.IsRegularFile;
+
+    public bool CanOpenAny => CanOpenInBrowser || CanOpenFile;
+
     public long SizeBytes => Entry.IsRegularFile ? Entry.Size : 0;
 
     public DateTimeOffset? ModifiedAt => Entry.ModifiedAt;
@@ -220,6 +224,34 @@ public sealed partial class RemoteFileItemViewModel : ViewModelBase
 
     [ObservableProperty]
     private bool _isSelected;
+
+    [ObservableProperty]
+    private Avalonia.Media.IImage? _thumbnail;
+
+    public bool HasThumbnail => Thumbnail is not null;
+
+    partial void OnThumbnailChanged(Avalonia.Media.IImage? oldValue, Avalonia.Media.IImage? newValue)
+    {
+        if (oldValue is IDisposable disposable && !ReferenceEquals(oldValue, newValue))
+        {
+            disposable.Dispose();
+        }
+
+        OnPropertyChanged(nameof(HasThumbnail));
+    }
+
+    public void DisposeThumbnail()
+    {
+        if (Thumbnail is IDisposable disposable)
+        {
+            Thumbnail = null;
+            disposable.Dispose();
+        }
+        else
+        {
+            Thumbnail = null;
+        }
+    }
 
     [RelayCommand]
     private Task OpenAsync() => _openAction(this);

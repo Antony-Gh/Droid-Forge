@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:DroidForge.Desktop.ViewModels"
              xmlns:views="using:DroidForge.Desktop.Views"
+             x:Name="FileManagerRoot"
              x:Class="DroidForge.Desktop.Views.FileManagerView"
              x:DataType="vm:FileManagerViewModel">
   <Grid RowDefinitions="Auto,Auto,*,Auto,Auto" RowSpacing="8" Margin="0,0,2,4">
@@ -10,9 +11,22 @@
     <Border Grid.Row="0" Classes="card" Padding="12,10">
       <Grid RowDefinitions="Auto,Auto" RowSpacing="8">
 
-        <!-- Row 0: Primary Operations, Conflict Policy, Search Filter & Destructive Delete -->
+        <!-- Row 0: Primary Operations, Conflict Policy, Search Filter, Delete & Enlarge -->
         <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
           <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <Button Classes="secondary"
+                    Command="{Binding OpenSelectedCommand}"
+                    IsEnabled="{Binding CanOpenSelected}"
+                    Padding="10,6"
+                    Margin="0,0,7,0"
+                    AutomationProperties.Name="Open selected file or folder"
+                    ToolTip.Tip="Open selected folder in browser or open selected file on this computer (Double-click / Enter)">
+              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <PathIcon Data="{StaticResource IconOpenExternal}" Width="14" Height="14" />
+                <TextBlock Text="{Binding OpenSelectedLabel}" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+
             <Button Classes="primary"
                     Command="{Binding UploadFileCommand}"
                     IsEnabled="{Binding CanUpload}"
@@ -56,12 +70,25 @@
                     Command="{Binding BeginRenameCommand}"
                     IsEnabled="{Binding CanRename}"
                     Padding="10,6"
-                    Margin="0,0,10,0"
+                    Margin="0,0,7,0"
                     AutomationProperties.Name="Rename selected remote item"
                     ToolTip.Tip="Rename a single selected file or directory (F2)">
               <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                 <PathIcon Data="{StaticResource IconRename}" Width="14" Height="14" />
                 <TextBlock Text="Rename" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+
+            <Button Classes="secondary"
+                    Command="{Binding ToggleSelectionModeCommand}"
+                    IsEnabled="{Binding CanSelectAll}"
+                    Padding="10,6"
+                    Margin="0,0,10,0"
+                    AutomationProperties.Name="Toggle multi-selection checkboxes"
+                    ToolTip.Tip="Show or hide selection checkboxes (or long-click any file or folder)">
+              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <PathIcon Data="{StaticResource IconCheckAll}" Width="14" Height="14" />
+                <TextBlock Text="Select" VerticalAlignment="Center" />
               </StackPanel>
             </Button>
 
@@ -84,8 +111,8 @@
                   BorderThickness="1"
                   CornerRadius="7"
                   Padding="8,0,4,0"
-                  MinWidth="190"
-                  MaxWidth="240"
+                  MinWidth="180"
+                  MaxWidth="230"
                   VerticalAlignment="Center">
             <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
               <PathIcon Grid.Column="0"
@@ -117,20 +144,36 @@
             </Grid>
           </Border>
 
-          <!-- Visually separated destructive action -->
-          <Button Grid.Column="2"
-                  Classes="danger"
-                  Command="{Binding DeleteSelectedCommand}"
-                  IsEnabled="{Binding CanDelete}"
-                  Padding="10,6"
-                  VerticalAlignment="Center"
-                  AutomationProperties.Name="Delete selected remote items"
-                  ToolTip.Tip="Permanently delete selected remote file(s) or folder(s) (requires explicit confirmation)">
-            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-              <PathIcon Data="{StaticResource IconTrash}" Width="14" Height="14" />
-              <TextBlock Text="{Binding DeleteButtonLabel}" VerticalAlignment="Center" />
-            </StackPanel>
-          </Button>
+          <!-- Visually separated destructive action + Enlarge View toggle -->
+          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+            <Button Classes="danger"
+                    Command="{Binding DeleteSelectedCommand}"
+                    IsEnabled="{Binding CanDelete}"
+                    Padding="10,6"
+                    VerticalAlignment="Center"
+                    AutomationProperties.Name="Delete selected remote items"
+                    ToolTip.Tip="Permanently delete selected remote file(s) or folder(s) (requires explicit confirmation)">
+              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <PathIcon Data="{StaticResource IconTrash}" Width="14" Height="14" />
+                <TextBlock Text="{Binding DeleteButtonLabel}" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+
+            <Button Classes="secondary"
+                    Command="{Binding ToggleEnlargeCommand}"
+                    Padding="10,6"
+                    VerticalAlignment="Center"
+                    AutomationProperties.Name="Enlarge or restore File Manager view"
+                    ToolTip.Tip="{Binding EnlargeButtonToolTip}">
+              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <Panel>
+                  <PathIcon Data="{StaticResource IconEnlarge}" Width="14" Height="14" IsVisible="{Binding !IsEnlarged}" />
+                  <PathIcon Data="{StaticResource IconRestore}" Width="14" Height="14" IsVisible="{Binding IsEnlarged}" />
+                </Panel>
+                <TextBlock Text="{Binding EnlargeButtonLabel}" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+          </StackPanel>
         </Grid>
 
         <!-- Row 1: Navigation Buttons, Breadcrumb Trail, Device Pill & Access Badge -->
@@ -235,17 +278,28 @@
 
     <!-- Animated Banners: Contextual Selection Bar, Inline Editor, Operation Feedback, Notices & Errors -->
     <StackPanel Grid.Row="1" Spacing="6">
-      <!-- Animated Contextual Multi-Select Action Bar -->
-      <Border Classes="fm-selection-bar" IsVisible="{Binding HasSelection}">
+      <!-- Animated Contextual Multi-Select Action Bar (Revealed in long-click selection mode) -->
+      <Border Classes="fm-selection-bar" IsVisible="{Binding ShowSelectionActionBar}">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
           <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
             <Border Background="{DynamicResource PrimaryBlueBrush}" CornerRadius="10" Padding="8,2">
               <TextBlock FontSize="11" FontWeight="Bold" Foreground="#FFFFFF" Text="{Binding SelectedCount}" />
             </Border>
-            <TextBlock Classes="h3" Text="{Binding SelectionSummaryText}" VerticalAlignment="Center" />
+            <TextBlock Classes="h3" Text="{Binding SelectionBarHeadline}" VerticalAlignment="Center" />
           </StackPanel>
 
           <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <Button Classes="secondary"
+                    Padding="10,4"
+                    FontSize="12"
+                    Command="{Binding OpenSelectedCommand}"
+                    IsVisible="{Binding CanOpenSelected}"
+                    IsEnabled="{Binding CanOpenSelected}">
+              <StackPanel Orientation="Horizontal" Spacing="5">
+                <PathIcon Data="{StaticResource IconOpenExternal}" Width="12" Height="12" />
+                <TextBlock Text="{Binding OpenSelectedLabel}" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
             <Button Classes="primary"
                     Padding="10,4"
                     FontSize="12"
@@ -271,7 +325,8 @@
                     Padding="10,4"
                     FontSize="12"
                     Command="{Binding DeleteSelectedCommand}"
-                    IsEnabled="{Binding CanDelete}">
+                    IsEnabled="{Binding CanDelete}"
+                    IsVisible="{Binding HasSelection}">
               <StackPanel Orientation="Horizontal" Spacing="5">
                 <PathIcon Data="{StaticResource IconTrash}" Width="12" Height="12" />
                 <TextBlock Text="{Binding DeleteButtonLabel}" VerticalAlignment="Center" />
@@ -291,9 +346,9 @@
             <Button Classes="secondary"
                     Padding="9,4"
                     FontSize="11.5"
-                    Content="Clear"
+                    Content="Done"
                     Command="{Binding ClearSelectionCommand}"
-                    ToolTip.Tip="Clear selection (Esc)" />
+                    ToolTip.Tip="Exit selection mode and clear selection (Esc)" />
           </StackPanel>
         </Grid>
       </Border>
@@ -550,48 +605,51 @@
       <Border Grid.Column="1" Classes="card" Padding="0">
         <Grid RowDefinitions="Auto,*">
 
-          <!-- Select-All Checkbox & Sortable Column Headers -->
+          <!-- Animated Select-All Checkbox & Sortable Column Headers -->
           <Border Grid.Row="0"
                   Background="{DynamicResource ElevatedBgBrush}"
                   BorderBrush="{DynamicResource BorderSubtleBrush}"
                   BorderThickness="0,0,0,1"
                   CornerRadius="10,10,0,0"
                   Padding="12,7">
-            <Grid ColumnSpacing="10">
+            <Grid>
               <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="32" />
+                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" MinWidth="180" />
-                <ColumnDefinition Width="104" />
-                <ColumnDefinition Width="104" />
+                <ColumnDefinition Width="114" />
+                <ColumnDefinition Width="114" />
                 <ColumnDefinition Width="164" />
               </Grid.ColumnDefinitions>
 
-              <CheckBox Grid.Column="0"
-                        IsChecked="{Binding AllVisibleSelected, Mode=OneWay}"
-                        Command="{Binding ToggleSelectAllCommand}"
-                        IsEnabled="{Binding CanSelectAll}"
-                        VerticalAlignment="Center"
-                        HorizontalAlignment="Center"
-                        MinWidth="0"
-                        Padding="0"
-                        AutomationProperties.Name="Select or deselect all visible items"
-                        ToolTip.Tip="Select or deselect all visible items (Ctrl+A)" />
+              <Border Grid.Column="0"
+                      Classes="fm-select-slot"
+                      Classes.active="{Binding IsSelectionMode}">
+                <CheckBox IsChecked="{Binding AllVisibleSelected, Mode=OneWay}"
+                          Command="{Binding ToggleSelectAllCommand}"
+                          IsEnabled="{Binding CanSelectAll}"
+                          VerticalAlignment="Center"
+                          HorizontalAlignment="Center"
+                          MinWidth="0"
+                          Padding="0"
+                          AutomationProperties.Name="Select or deselect all visible items"
+                          ToolTip.Tip="Select or deselect all visible items (Ctrl+A)" />
+              </Border>
 
-              <Button Grid.Column="1" Classes="fm-sort-header" HorizontalAlignment="Left" Command="{Binding SortByCommand}" CommandParameter="Name">
+              <Button Grid.Column="1" Classes="fm-sort-header" HorizontalAlignment="Left" Margin="0,0,10,0" Command="{Binding SortByCommand}" CommandParameter="Name">
                 <StackPanel Orientation="Horizontal" Spacing="5">
                   <TextBlock Classes="section-header" Text="NAME" />
                   <TextBlock Classes="section-header" Foreground="{DynamicResource PrimaryBlueBrush}" Text="{Binding NameSortGlyph}" />
                 </StackPanel>
               </Button>
 
-              <Button Grid.Column="2" Classes="fm-sort-header" HorizontalAlignment="Left" Command="{Binding SortByCommand}" CommandParameter="Type">
+              <Button Grid.Column="2" Classes="fm-sort-header" HorizontalAlignment="Left" Margin="0,0,10,0" Command="{Binding SortByCommand}" CommandParameter="Type">
                 <StackPanel Orientation="Horizontal" Spacing="5">
                   <TextBlock Classes="section-header" Text="TYPE" />
                   <TextBlock Classes="section-header" Foreground="{DynamicResource PrimaryBlueBrush}" Text="{Binding TypeSortGlyph}" />
                 </StackPanel>
               </Button>
 
-              <Button Grid.Column="3" Classes="fm-sort-header" HorizontalAlignment="Right" Command="{Binding SortByCommand}" CommandParameter="Size">
+              <Button Grid.Column="3" Classes="fm-sort-header" HorizontalAlignment="Right" Margin="0,0,10,0" Command="{Binding SortByCommand}" CommandParameter="Size">
                 <StackPanel Orientation="Horizontal" Spacing="5">
                   <TextBlock Classes="section-header" Foreground="{DynamicResource PrimaryBlueBrush}" Text="{Binding SizeSortGlyph}" />
                   <TextBlock Classes="section-header" Text="SIZE" />
@@ -748,7 +806,7 @@
                      KeyDown="OnEntriesKeyDown">
               <ListBox.ContextMenu>
                 <ContextMenu>
-                  <MenuItem Header="Open Folder"
+                  <MenuItem Header="{Binding OpenSelectedLabel}"
                             Command="{Binding OpenSelectedCommand}"
                             IsVisible="{Binding CanOpenSelected}"
                             IsEnabled="{Binding CanOpenSelected}" />
@@ -767,12 +825,16 @@
                             IsVisible="{Binding CanRename}"
                             IsEnabled="{Binding CanRename}" />
                   <Separator />
+                  <MenuItem Header="Select Items..."
+                            Command="{Binding ToggleSelectionModeCommand}"
+                            IsVisible="{Binding !IsSelectionMode}"
+                            IsEnabled="{Binding CanSelectAll}" />
                   <MenuItem Header="Select All"
                             Command="{Binding SelectAllCommand}"
                             IsEnabled="{Binding CanSelectAll}" />
-                  <MenuItem Header="Clear Selection"
+                  <MenuItem Header="Exit Selection Mode"
                             Command="{Binding ClearSelectionCommand}"
-                            IsVisible="{Binding HasSelection}" />
+                            IsVisible="{Binding IsSelectionMode}" />
                   <Separator IsVisible="{Binding HasSelection}" />
                   <MenuItem Header="{Binding DeleteButtonLabel}"
                             Command="{Binding DeleteSelectedCommand}"
@@ -786,27 +848,32 @@
               </ListBox.ContextMenu>
               <ListBox.ItemTemplate>
                 <DataTemplate x:DataType="vm:RemoteFileItemViewModel">
-                  <Grid ColumnSpacing="10" Margin="0,2">
+                  <Grid Margin="0,2">
                     <Grid.ColumnDefinitions>
-                      <ColumnDefinition Width="32" />
+                      <ColumnDefinition Width="Auto" />
                       <ColumnDefinition Width="*" MinWidth="180" />
-                      <ColumnDefinition Width="104" />
-                      <ColumnDefinition Width="104" />
+                      <ColumnDefinition Width="114" />
+                      <ColumnDefinition Width="114" />
                       <ColumnDefinition Width="164" />
                     </Grid.ColumnDefinitions>
 
-                    <CheckBox Grid.Column="0"
-                              IsChecked="{Binding IsSelected, Mode=OneWay}"
-                              Click="OnRowCheckBoxClick"
-                              VerticalAlignment="Center"
-                              HorizontalAlignment="Center"
-                              MinWidth="0"
-                              Padding="0"
-                              AutomationProperties.Name="{Binding Name, StringFormat='Select {0}'}" />
+                    <Border Grid.Column="0"
+                            Classes="fm-select-slot"
+                            Classes.active="{Binding #FileManagerRoot.((vm:FileManagerViewModel)DataContext).IsSelectionMode}">
+                      <CheckBox IsChecked="{Binding IsSelected, Mode=OneWay}"
+                                Click="OnRowCheckBoxClick"
+                                VerticalAlignment="Center"
+                                HorizontalAlignment="Center"
+                                MinWidth="0"
+                                Padding="0"
+                                AutomationProperties.Name="{Binding Name, StringFormat='Select {0}'}" />
+                    </Border>
 
-                    <Grid Grid.Column="1" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10" VerticalAlignment="Center">
-                      <!-- Crisp Category-Colored Vector Icon Badge -->
+                    <Grid Grid.Column="1" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10" Margin="0,0,10,0" VerticalAlignment="Center">
+                      <!-- Category Vector Icon Badge or Live Image Thumbnail -->
                       <Border Grid.Column="0"
+                              Width="{Binding #FileManagerRoot.((vm:FileManagerViewModel)DataContext).ThumbnailTileSize}"
+                              Height="{Binding #FileManagerRoot.((vm:FileManagerViewModel)DataContext).ThumbnailTileSize}"
                               Classes="fm-icon-badge"
                               Classes.folder="{Binding IsDirectory}"
                               Classes.image="{Binding IsImageFile}"
@@ -818,11 +885,20 @@
                               Classes.document="{Binding IsDocumentFile}"
                               Classes.symlink="{Binding IsSymlink}"
                               Classes.special="{Binding IsSpecialEntry}">
-                        <PathIcon Data="{Binding IconData, Converter={StaticResource PathDataToGeometryConverter}}"
-                                  Width="16"
-                                  Height="16"
-                                  HorizontalAlignment="Center"
-                                  VerticalAlignment="Center" />
+                        <Panel>
+                          <PathIcon Data="{Binding IconData, Converter={StaticResource PathDataToGeometryConverter}}"
+                                    Width="{Binding #FileManagerRoot.((vm:FileManagerViewModel)DataContext).ThumbnailIconSize}"
+                                    Height="{Binding #FileManagerRoot.((vm:FileManagerViewModel)DataContext).ThumbnailIconSize}"
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Center"
+                                    IsVisible="{Binding !HasThumbnail}" />
+                          <Border Classes="fm-thumb-fade"
+                                  CornerRadius="6"
+                                  ClipToBounds="True"
+                                  IsVisible="{Binding HasThumbnail}">
+                            <Image Source="{Binding Thumbnail}" Stretch="UniformToFill" />
+                          </Border>
+                        </Panel>
                       </Border>
 
                       <TextBlock Grid.Column="1"
@@ -845,11 +921,13 @@
                     <TextBlock Grid.Column="2"
                                Classes="secondary"
                                FontSize="12"
+                               Margin="0,0,10,0"
                                Text="{Binding TypeLabel}"
                                VerticalAlignment="Center"
                                TextTrimming="CharacterEllipsis" />
                     <TextBlock Grid.Column="3"
                                Classes="mono secondary"
+                               Margin="0,0,10,0"
                                Text="{Binding SizeDisplay}"
                                HorizontalAlignment="Right"
                                VerticalAlignment="Center" />
@@ -873,11 +951,16 @@
     <Border Grid.Row="4" Classes="elevated-card" Padding="12,5">
       <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="14">
         <TextBlock Grid.Column="0" Classes="muted" Text="{Binding StatusSummary}" TextTrimming="CharacterEllipsis" />
-        <TextBlock Grid.Column="1"
-                   Classes="muted"
-                   Text="{Binding SelectionSummaryText}"
-                   IsVisible="{Binding HasSelection}"
-                   TextTrimming="CharacterEllipsis" />
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10">
+          <TextBlock Classes="muted"
+                     Text="Double-click to open • Long-click to select multiple"
+                     IsVisible="{Binding !IsSelectionMode}"
+                     TextTrimming="CharacterEllipsis" />
+          <TextBlock Classes="muted"
+                     Text="{Binding SelectionSummaryText}"
+                     IsVisible="{Binding HasSelection}"
+                     TextTrimming="CharacterEllipsis" />
+        </StackPanel>
         <TextBlock Grid.Column="2"
                    Classes="mono muted"
                    Text="{Binding CurrentMountSummary}"

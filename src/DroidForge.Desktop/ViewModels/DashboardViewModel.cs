@@ -24,6 +24,11 @@ public sealed partial class DashboardViewModel : ViewModelBase, IDisposable
     private readonly IWorkspaceContext _workspace;
     private readonly IUiDispatcher _dispatcher;
 
+    private string _lastDeviceCardsSignature = string.Empty;
+    private string _lastOperationsSignature = string.Empty;
+    private string _lastLogsSignature = string.Empty;
+    private bool _isManualRefresh;
+
     [ObservableProperty]
     private int _connectedCount;
 
@@ -166,10 +171,20 @@ public sealed partial class DashboardViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     private async Task RefreshDevicesAsync()
     {
-        var (_, outcome) = await _maintenanceService.ScanDevicesAsync().ConfigureAwait(true);
-        if (!outcome.IsSuccess)
+        _isManualRefresh = true;
+        IsScanning = true;
+        try
         {
-            _workspace.Notify(outcome.Error.Message, NotificationTone.Error);
+            var (_, outcome) = await _maintenanceService.ScanDevicesAsync().ConfigureAwait(true);
+            if (!outcome.IsSuccess)
+            {
+                _workspace.Notify(outcome.Error.Message, NotificationTone.Error);
+            }
+        }
+        finally
+        {
+            _isManualRefresh = false;
+            Synchronize();
         }
     }
 
@@ -245,7 +260,9 @@ public sealed partial class DashboardViewModel : ViewModelBase, IDisposable
         var adv = _workspace.IsAdvancedMode;
 
         IsAdvancedMode = adv;
-        IsScanning = state.IsScanning;
+        // Only surface scanning state on initial startup scan or explicit manual refresh, not silent 5s background polling.
+        var showScanningIndicator = _isManualRefresh || (state.IsScanning && state.LastScan.CompletedAt is null);
+        IsScanning = showScanningIndicator;
         ConnectedCount = state.TotalConnectedDevices;
         AuthorizedCount = state.AuthorizedDevices;
         UnauthorizedCount = state.UnauthorizedDevices;
@@ -315,7 +332,7 @@ public sealed partial class DashboardViewModel : ViewModelBase, IDisposable
 
         ConnectionSummaryText = !state.AdbTool.IsAvailable
             ? "ADB unavailable"
-            : state.IsScanning
+            : showScanningIndicator
                 ? "Scanning ADB transports..."
                 : state.TotalConnectedDevices == 0
                     ? "Ready — No devices connected"
@@ -325,11 +342,25 @@ public sealed partial class DashboardViewModel : ViewModelBase, IDisposable
             ? $"Last scan at {completed.ToLocalTime():HH:mm:ss} ({state.LastScan.Duration.TotalMilliseconds:0} ms)"
             : "Initial scan pending";
 
-        DeviceCards.Clear();
-        foreach (var dev in devices)
+        var cardsSignature = BuildDeviceCardsSignature(devices, selected?.Serial, mask, adv);
+        if (!string.Equals(cardsSignature, _lastDeviceCardsSignature, StringComparison.Ordinal))
         {
-            var isSel = selected is not null && string.Equals(selected.Serial, dev.Serial, StringComparison.Ordinal);
-            DeviceCards.Add(new DeviceCardViewModel(dev, isSel, mask, adv, _deviceRegistry.SelectDevice));
+            _lastDeviceCardsSignature = cardsSignature;
+            DeviceCards.Clear();
+            foreach (var dev in devices)
+            {
+                var isSel = selected is not null && string.Equals(selected.Serial, dev.Serial, StringComparison.Ordinal);
+                DeviceCards.Add(new DeviceCardViewModel(dev, isSel, mask, adv, _deviceRegistry.SelectDevice));
+            }
+
+            if (selected is not null)
+            {
+                SelectedDeviceCard = new DeviceCardViewModel(selected, true, mask, adv, _deviceRegistry.SelectDevice);
+            }
+            else
+            {
+                SelectedDeviceCard = null;
+            }
         }
 
         HasConnectedDevices = DeviceCards.Count > 0;
@@ -338,7 +369,6 @@ public sealed partial class DashboardViewModel : ViewModelBase, IDisposable
         if (selected is not null)
         {
             HasSelectedDevice = true;
-            SelectedDeviceCard = new DeviceCardViewModel(selected, true, mask, adv, _deviceRegistry.SelectDevice);
             SelectedSecurityPatch = DisplayFormatters.OrUnavailable(selected.Info?.SecurityPatch);
             SelectedBuildFingerprint = DisplayFormatters.OrUnavailable(selected.Info?.BuildFingerprint);
             CanRebootSelected = selected.Capabilities.CanReboot;
@@ -346,7 +376,6 @@ public sealed partial class DashboardViewModel : ViewModelBase, IDisposable
         else
         {
             HasSelectedDevice = false;
-            SelectedDeviceCard = null;
             SelectedSecurityPatch = "Unavailable";
             SelectedBuildFingerprint = "Unavailable";
             CanRebootSelected = false;
@@ -371,6 +400,16 @@ public sealed partial class DashboardViewModel : ViewModelBase, IDisposable
         var mask = _workspace.MaskSerialNumbers;
         var adv = _workspace.IsAdvancedMode;
         var ops = _operationEngine.Operations;
+        var scanErr = _deviceRegistry.ConnectionState.LastScan.Error?.Message;
+
+        var opsSig = string.Join('|', ops.Take(6).Select(o => $"{o.Id}:{(int)o.State}:{o.StatusMessage}:{o.Error?.Message}:{o.CancellationRequested}:{o.Log.Count}"))
+            + $"|{scanErr}|{mask}|{adv}";
+        if (string.Equals(opsSig, _lastOperationsSignature, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _lastOperationsSignature = opsSig;
 
         RecentOperations.Clear();
         foreach (var op in ops.Take(6))
@@ -379,9 +418,9 @@ public sealed partial class DashboardViewModel : ViewModelBase, IDisposable
         }
 
         RecentErrors.Clear();
-        if (_deviceRegistry.ConnectionState.LastScan.Error is { } scanErr)
+        if (scanErr is not null)
         {
-            RecentErrors.Add($"[Scan] {scanErr.Message}");
+            RecentErrors.Add($"[Scan] {scanErr}");
         }
 
         foreach (var failed in ops.Where(o => o.State == OperationState.Failed && o.Error is not null).Take(4))
@@ -395,10 +434,45 @@ public sealed partial class DashboardViewModel : ViewModelBase, IDisposable
 
     private void SynchronizeLogs()
     {
+        var entries = _liveLogBuffer.Entries.Take(10).ToArray();
+        var sig = string.Join('|', entries.Select(e => $"{e.Timestamp.UtcTicks}:{e.Severity}:{e.Message}"));
+        if (string.Equals(sig, _lastLogsSignature, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _lastLogsSignature = sig;
         LiveLogPreview.Clear();
-        foreach (var entry in _liveLogBuffer.Entries.Take(10))
+        foreach (var entry in entries)
         {
             LiveLogPreview.Add($"[{entry.Timestamp.ToLocalTime():HH:mm:ss}] [{entry.Severity}] ({entry.Source}) {entry.Message}");
         }
+    }
+
+    private static string BuildDeviceCardsSignature(
+        IReadOnlyList<DroidForge.Core.Models.AndroidDevice> devices,
+        string? selectedSerial,
+        bool mask,
+        bool adv)
+    {
+        var sb = new System.Text.StringBuilder(256);
+        sb.Append(selectedSerial ?? string.Empty).Append('|').Append(mask).Append('|').Append(adv);
+        foreach (var d in devices)
+        {
+            sb.Append(';').Append(d.Serial)
+              .Append(',').Append((int)d.Status)
+              .Append(',').Append((int)d.Mode)
+              .Append(',').Append((int)d.Engine)
+              .Append(',').Append((int)d.ConnectionType)
+              .Append(',').Append(d.DisplayName)
+              .Append(',').Append(d.Info?.AndroidVersion)
+              .Append(',').Append(d.Info?.SdkLevel)
+              .Append(',').Append(d.Info?.Battery?.Percent)
+              .Append(',').Append(d.Info?.Storage?.AvailableBytes)
+              .Append(',').Append(d.Info?.SharedStorage?.AvailableBytes)
+              .Append(',').Append(d.StateMessage);
+        }
+
+        return sb.ToString();
     }
 }

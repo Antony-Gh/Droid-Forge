@@ -21,6 +21,8 @@ public interface IWorkspaceContext
 
     bool MaskSerialNumbers { get; set; }
 
+    bool IsFocusMode { get; set; }
+
     NavigationSectionId CurrentSection { get; }
 
     string? NotificationMessage { get; }
@@ -30,6 +32,8 @@ public interface IWorkspaceContext
     event EventHandler? ModeChanged;
 
     event EventHandler? PrivacyChanged;
+
+    event EventHandler? FocusModeChanged;
 
     event EventHandler<NavigationSectionId>? SectionChanged;
 
@@ -51,6 +55,9 @@ public sealed partial class WorkspaceContext : ObservableObject, IWorkspaceConte
     private bool _maskSerialNumbers = true;
 
     [ObservableProperty]
+    private bool _isFocusMode;
+
+    [ObservableProperty]
     private NavigationSectionId _currentSection = NavigationSectionId.Dashboard;
 
     [ObservableProperty]
@@ -63,6 +70,8 @@ public sealed partial class WorkspaceContext : ObservableObject, IWorkspaceConte
 
     public event EventHandler? PrivacyChanged;
 
+    public event EventHandler? FocusModeChanged;
+
     public event EventHandler<NavigationSectionId>? SectionChanged;
 
     public event EventHandler? NotificationChanged;
@@ -71,8 +80,15 @@ public sealed partial class WorkspaceContext : ObservableObject, IWorkspaceConte
 
     partial void OnMaskSerialNumbersChanged(bool value) => PrivacyChanged?.Invoke(this, EventArgs.Empty);
 
+    partial void OnIsFocusModeChanged(bool value) => FocusModeChanged?.Invoke(this, EventArgs.Empty);
+
     public void NavigateTo(NavigationSectionId section)
     {
+        if (section != NavigationSectionId.FileManager && IsFocusMode)
+        {
+            IsFocusMode = false;
+        }
+
         CurrentSection = section;
         SectionChanged?.Invoke(this, section);
     }

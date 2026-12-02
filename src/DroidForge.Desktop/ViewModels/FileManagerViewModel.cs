@@ -30,12 +30,16 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
     private readonly IWorkspaceContext _workspace;
     private readonly IHostFilePicker _hostFilePicker;
     private readonly IUiDispatcher _dispatcher;
+    private readonly IRemoteFilePreviewService? _previewService;
+    private readonly IHostFileOpener? _hostFileOpener;
+    private readonly IImageThumbnailDecoder? _thumbnailDecoder;
 
     private readonly ConcurrentDictionary<Guid, string> _trackedJobNames = new();
     private readonly List<RemoteFileItemViewModel> _allDirectoryEntries = [];
 
     private CancellationTokenSource? _activeLoadCts;
     private CancellationTokenSource? _activeOperationCts;
+    private CancellationTokenSource? _activeThumbnailCts;
     private long _loadGeneration;
     private string? _activeDeviceSerial;
     private DeviceStatus? _lastObservedStatus;
@@ -186,11 +190,35 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
     [ObservableProperty]
     private bool _isRootsPaneExpanded;
 
+    [ObservableProperty]
+    private bool _isSelectionMode;
+
+    [ObservableProperty]
+    private bool _isEnlarged;
+
     public double RootsPaneWidth => IsRootsPaneExpanded ? 248 : 62;
 
     public string RootsPaneToggleToolTip => IsRootsPaneExpanded
         ? "Minimize Storage Roots panel"
         : "Expand Storage Roots panel";
+
+    public string EnlargeButtonLabel => IsEnlarged ? "Restore" : "Enlarge";
+
+    public string EnlargeButtonToolTip => IsEnlarged
+        ? "Restore normal window layout (F11 / Esc)"
+        : "Enlarge File Manager to fill the window (F11)";
+
+    public double ThumbnailTileSize => IsEnlarged ? 42 : 32;
+
+    public double ThumbnailIconSize => IsEnlarged ? 20 : 16;
+
+    public bool ShowSelectionActionBar => IsSelectionMode;
+
+    public bool CanClearOrExitSelection => HasSelection || IsSelectionMode;
+
+    public string SelectionBarHeadline => HasSelection
+        ? SelectionSummaryText
+        : "Selection mode — click folders or files to choose";
 
     partial void OnIsRootsPaneExpandedChanged(bool value)
     {
@@ -198,8 +226,70 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(RootsPaneToggleToolTip));
     }
 
+    partial void OnIsSelectionModeChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ShowSelectionActionBar));
+        OnPropertyChanged(nameof(CanClearOrExitSelection));
+        OnPropertyChanged(nameof(SelectionBarHeadline));
+        ClearSelectionCommand.NotifyCanExecuteChanged();
+    }
+
+    partial void OnIsEnlargedChanged(bool value)
+    {
+        if (_workspace.IsFocusMode != value)
+        {
+            _workspace.IsFocusMode = value;
+        }
+
+        if (value && IsRootsPaneExpanded)
+        {
+            IsRootsPaneExpanded = false;
+        }
+
+        OnPropertyChanged(nameof(EnlargeButtonLabel));
+        OnPropertyChanged(nameof(EnlargeButtonToolTip));
+        OnPropertyChanged(nameof(ThumbnailTileSize));
+        OnPropertyChanged(nameof(ThumbnailIconSize));
+    }
+
     [RelayCommand]
     public void ToggleRootsPane() => IsRootsPaneExpanded = !IsRootsPaneExpanded;
+
+    [RelayCommand]
+    public void ToggleEnlarge() => IsEnlarged = !IsEnlarged;
+
+    [RelayCommand]
+    public void ToggleSelectionMode()
+    {
+        if (IsSelectionMode)
+        {
+            ClearSelection();
+        }
+        else if (CanSelectAll)
+        {
+            IsSelectionMode = true;
+        }
+    }
+
+    /// <summary>Enters animated checkbox selection mode (e.g. via long-click on a file or folder).</summary>
+    public void EnterSelectionMode(RemoteFileItemViewModel? initialItem = null)
+    {
+        if (!IsDeviceBrowsable || IsBusy)
+        {
+            return;
+        }
+
+        IsSelectionMode = true;
+        if (initialItem is not null && Entries.Contains(initialItem))
+        {
+            if (!SelectedEntries.Contains(initialItem))
+            {
+                var next = SelectedEntries.ToList();
+                next.Add(initialItem);
+                SetSelection(next);
+            }
+        }
+    }
 
     public FileManagerViewModel(
         IFileManagerService fileManagerService,
@@ -208,7 +298,10 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
         IWorkspaceContext workspace,
         IHostFilePicker hostFilePicker,
         IUiDispatcher dispatcher,
-        TransferQueueViewModel? transferQueueViewModel = null)
+        TransferQueueViewModel? transferQueueViewModel = null,
+        IRemoteFilePreviewService? previewService = null,
+        IHostFileOpener? hostFileOpener = null,
+        IImageThumbnailDecoder? thumbnailDecoder = null)
     {
         _fileManagerService = fileManagerService ?? throw new ArgumentNullException(nameof(fileManagerService));
         _transferQueueService = transferQueueService ?? throw new ArgumentNullException(nameof(transferQueueService));
@@ -216,6 +309,9 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
         _workspace = workspace ?? throw new ArgumentNullException(nameof(workspace));
         _hostFilePicker = hostFilePicker ?? throw new ArgumentNullException(nameof(hostFilePicker));
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
+        _previewService = previewService;
+        _hostFileOpener = hostFileOpener;
+        _thumbnailDecoder = thumbnailDecoder;
 
         TransferQueue = transferQueueViewModel
             ?? new TransferQueueViewModel(_transferQueueService, _deviceRegistry, _workspace, _dispatcher);
@@ -230,11 +326,13 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
 
         _isAdvancedMode = _workspace.IsAdvancedMode;
         _lastAdvancedMode = _isAdvancedMode;
+        _isEnlarged = _workspace.IsFocusMode;
 
         _deviceRegistry.StateChanged += OnRegistryStateChanged;
         _workspace.ModeChanged += OnWorkspaceModeChanged;
         _workspace.PrivacyChanged += OnWorkspacePrivacyChanged;
         _workspace.SectionChanged += OnWorkspaceSectionChanged;
+        _workspace.FocusModeChanged += OnWorkspaceFocusModeChanged;
         _transferQueueService.JobUpdated += OnTransferJobUpdated;
 
         SynchronizeDeviceContext(triggerLoadIfActive: _workspace.CurrentSection == NavigationSectionId.FileManager);
@@ -384,7 +482,14 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
 
     public string ModifiedSortGlyph => SortColumn == FileSortColumn.Modified ? (SortAscending ? "▲" : "▼") : string.Empty;
 
-    public bool CanOpenSelected => IsDeviceBrowsable && !IsBusy && SelectedEntries.Count == 1 && SelectedEntry is { CanOpenInBrowser: true };
+    public bool CanOpenSelected => IsDeviceBrowsable
+        && !IsBusy
+        && !IsOperationRunning
+        && SelectedEntries.Count == 1
+        && SelectedEntry is { } entry
+        && (entry.CanOpenInBrowser || (entry.IsRegularFile && _previewService is not null && _hostFileOpener is not null));
+
+    public string OpenSelectedLabel => SelectedEntry is { IsRegularFile: true } ? "Open File" : "Open Folder";
 
     public bool CanUpload => IsDeviceBrowsable && !IsBusy && !IsOperationRunning && CurrentPath is not null && CurrentCanUpload;
 
@@ -518,10 +623,15 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
         var next = SelectedEntries.ToList();
         if (!next.Remove(item))
         {
+            IsSelectionMode = true;
             next.Add(item);
         }
 
         SetSelection(next);
+        if (next.Count == 0)
+        {
+            IsSelectionMode = false;
+        }
     }
 
     [RelayCommand(CanExecute = nameof(CanSelectAll))]
@@ -532,22 +642,27 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
             return;
         }
 
+        IsSelectionMode = true;
         SetSelection(Entries);
     }
 
-    [RelayCommand(CanExecute = nameof(HasSelection))]
-    public void ClearSelection() => SetSelection([]);
+    [RelayCommand(CanExecute = nameof(CanClearOrExitSelection))]
+    public void ClearSelection()
+    {
+        SetSelection([]);
+        IsSelectionMode = false;
+    }
 
     [RelayCommand(CanExecute = nameof(CanSelectAll))]
     public void ToggleSelectAll()
     {
         if (AllVisibleSelected)
         {
-            SetSelection([]);
+            ClearSelection();
         }
         else
         {
-            SetSelection(Entries);
+            SelectAll();
         }
     }
 
@@ -789,20 +904,97 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
 
     public async Task OpenEntryAsync(RemoteFileItemViewModel? item)
     {
-        if (item is null || !item.CanOpenInBrowser || !IsDeviceBrowsable || string.IsNullOrWhiteSpace(_activeDeviceSerial))
+        if (item is null || !IsDeviceBrowsable || string.IsNullOrWhiteSpace(_activeDeviceSerial))
         {
             return;
         }
 
-        if (!RemotePath.TryCreate(item.FullPath, out var targetPath))
+        if (item.CanOpenInBrowser)
         {
-            HasError = true;
-            ErrorMessage = $"Cannot open invalid remote path '{item.FullPath}'.";
+            if (!RemotePath.TryCreate(item.FullPath, out var targetPath))
+            {
+                HasError = true;
+                ErrorMessage = $"Cannot open invalid remote path '{item.FullPath}'.";
+                return;
+            }
+
+            CloseInlineEditor();
+            IsSelectionMode = false;
+            await LoadDirectoryInternalAsync(_activeDeviceSerial, targetPath.Value).ConfigureAwait(true);
+            return;
+        }
+
+        if (item.IsRegularFile)
+        {
+            await OpenRegularFileInternalAsync(item).ConfigureAwait(true);
+        }
+    }
+
+    private async Task OpenRegularFileInternalAsync(RemoteFileItemViewModel item)
+    {
+        if (_previewService is null || _hostFileOpener is null)
+        {
+            SetOperationFeedback("Direct file opening is unavailable in this host environment.", isWarning: true, isError: false, isSuccess: false);
+            return;
+        }
+
+        var capturedSerial = _activeDeviceSerial;
+        var capturedDirectory = CurrentPath;
+        if (string.IsNullOrWhiteSpace(capturedSerial) || capturedDirectory is null || IsOperationRunning)
+        {
+            return;
+        }
+
+        if (!RemotePath.TryCreate(item.FullPath, out var remotePath))
+        {
+            SetOperationFeedback($"Cannot open invalid remote path '{item.FullPath}'.", isWarning: false, isError: true, isSuccess: false);
             return;
         }
 
         CloseInlineEditor();
-        await LoadDirectoryInternalAsync(_activeDeviceSerial, targetPath.Value).ConfigureAwait(true);
+        var opToken = BeginOperation();
+        try
+        {
+            SetOperationFeedback($"Opening '{item.Name}'...", isWarning: false, isError: false, isSuccess: false);
+            var staged = await _previewService.StageFileForOpenAsync(capturedSerial, remotePath.Value, opToken).ConfigureAwait(true);
+            if (!staged.IsSuccess)
+            {
+                var isCancelled = staged.Error.Code == ErrorCode.Cancelled;
+                SetOperationFeedback(
+                    isCancelled ? $"Opening '{item.Name}' cancelled." : $"Could not open '{item.Name}': {staged.Error.Message}",
+                    isWarning: isCancelled,
+                    isError: !isCancelled,
+                    isSuccess: false);
+                return;
+            }
+
+            if (!TryValidateCapturedTarget(capturedSerial, capturedDirectory, out var staleError))
+            {
+                SetOperationFeedback(staleError!, isWarning: true, isError: false, isSuccess: false);
+                return;
+            }
+
+            var opened = await _hostFileOpener.OpenFileAsync(staged.Value, opToken).ConfigureAwait(true);
+            if (!opened.IsSuccess)
+            {
+                SetOperationFeedback($"Could not launch viewer for '{item.Name}': {opened.Error.Message}", isWarning: false, isError: true, isSuccess: false);
+                return;
+            }
+
+            SetOperationFeedback($"Opened '{item.Name}' from device cache.", isWarning: false, isError: false, isSuccess: true);
+        }
+        catch (OperationCanceledException)
+        {
+            SetOperationFeedback($"Opening '{item.Name}' cancelled.", isWarning: true, isError: false, isSuccess: false);
+        }
+        catch (Exception ex)
+        {
+            SetOperationFeedback($"Could not open '{item.Name}': {ex.Message}", isWarning: false, isError: true, isSuccess: false);
+        }
+        finally
+        {
+            EndOperation();
+        }
     }
 
     public async Task NavigateToPathAsync(RemotePath path)
@@ -1219,8 +1411,11 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
         _workspace.ModeChanged -= OnWorkspaceModeChanged;
         _workspace.PrivacyChanged -= OnWorkspacePrivacyChanged;
         _workspace.SectionChanged -= OnWorkspaceSectionChanged;
+        _workspace.FocusModeChanged -= OnWorkspaceFocusModeChanged;
         _transferQueueService.JobUpdated -= OnTransferJobUpdated;
 
+        CancelAndDisposeActiveThumbnails();
+        DisposeDirectoryThumbnails();
         CancelAndDisposeActiveLoad();
         CancelAndDisposeActiveOperation();
         TransferQueue.Dispose();
@@ -1585,10 +1780,17 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
                 RebuildBreadcrumbs(listing.Path);
                 UpdateSelectedRootForPath(listing.Path);
 
+                CancelAndDisposeActiveThumbnails();
+                DisposeDirectoryThumbnails();
                 _allDirectoryEntries.Clear();
                 foreach (var entry in listing.Entries)
                 {
                     _allDirectoryEntries.Add(new RemoteFileItemViewModel(entry, OpenEntryAsync));
+                }
+
+                if (navigatedToDifferentDir)
+                {
+                    IsSelectionMode = false;
                 }
 
                 if (navigatedToDifferentDir && !string.IsNullOrEmpty(SearchQuery))
@@ -1605,6 +1807,7 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
                     : $"{_allDirectoryEntries.Count} item(s) • {(listing.UsedProtocolV2 ? "ADB Sync v2" : "ADB Sync v1")}";
 
                 NotifyComputedStateChanged();
+                StartThumbnailLoadingForCurrentEntries(targetSerial, generation);
             }).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
@@ -1912,6 +2115,9 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
         CurrentAccessState = PathAccessState.Unverified;
         CurrentPath = null;
         SearchQuery = string.Empty;
+        IsSelectionMode = false;
+        CancelAndDisposeActiveThumbnails();
+        DisposeDirectoryThumbnails();
         _allDirectoryEntries.Clear();
         SelectedEntries.Clear();
         SelectedEntry = null;
@@ -1922,6 +2128,134 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
         StatusSummary = HasSelectedDevice ? DeviceUnavailableMessage : "No device selected";
         NotifySelectionStateChanged();
         NotifyComputedStateChanged();
+    }
+
+    private void OnWorkspaceFocusModeChanged(object? sender, EventArgs e)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _dispatcher.Post(() =>
+        {
+            if (!_disposed && IsEnlarged != _workspace.IsFocusMode)
+            {
+                IsEnlarged = _workspace.IsFocusMode;
+            }
+        });
+    }
+
+    private void StartThumbnailLoadingForCurrentEntries(string targetSerial, long generation)
+    {
+        if (_previewService is null || _thumbnailDecoder is null || _disposed)
+        {
+            return;
+        }
+
+        var imageItems = _allDirectoryEntries
+            .Where(e => e.IsImageFile && e.SizeBytes > 0 && e.SizeBytes <= RemoteFilePreviewService.MaxThumbnailSourceBytes)
+            .Take(120)
+            .ToArray();
+
+        if (imageItems.Length == 0)
+        {
+            return;
+        }
+
+        var cts = new CancellationTokenSource();
+        var prev = Interlocked.Exchange(ref _activeThumbnailCts, cts);
+        if (prev is not null)
+        {
+            try { prev.Cancel(); } catch (ObjectDisposedException) { } finally { prev.Dispose(); }
+        }
+
+        var token = cts.Token;
+        _ = Task.Run(async () =>
+        {
+            foreach (var item in imageItems)
+            {
+                if (_disposed || token.IsCancellationRequested || generation != Interlocked.Read(ref _loadGeneration))
+                {
+                    return;
+                }
+
+                if (!RemotePath.TryCreate(item.FullPath, out var remotePath))
+                {
+                    continue;
+                }
+
+                var bytesRes = await _previewService.GetImageThumbnailBytesAsync(
+                    targetSerial,
+                    remotePath.Value,
+                    item.SizeBytes,
+                    item.ModifiedAt,
+                    token).ConfigureAwait(false);
+
+                if (!bytesRes.IsSuccess || token.IsCancellationRequested || generation != Interlocked.Read(ref _loadGeneration))
+                {
+                    continue;
+                }
+
+                var decoded = _thumbnailDecoder.DecodeThumbnail(bytesRes.Value, decodeWidth: 96);
+                if (decoded is null)
+                {
+                    continue;
+                }
+
+                if (_disposed || token.IsCancellationRequested || generation != Interlocked.Read(ref _loadGeneration))
+                {
+                    if (decoded is IDisposable d)
+                    {
+                        d.Dispose();
+                    }
+
+                    return;
+                }
+
+                _dispatcher.Post(() =>
+                {
+                    if (_disposed || token.IsCancellationRequested || generation != Interlocked.Read(ref _loadGeneration))
+                    {
+                        if (decoded is IDisposable d)
+                        {
+                            d.Dispose();
+                        }
+
+                        return;
+                    }
+
+                    item.Thumbnail = decoded;
+                });
+            }
+        }, token);
+    }
+
+    private void CancelAndDisposeActiveThumbnails()
+    {
+        var previous = Interlocked.Exchange(ref _activeThumbnailCts, null);
+        if (previous is not null)
+        {
+            try
+            {
+                previous.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+            finally
+            {
+                previous.Dispose();
+            }
+        }
+    }
+
+    private void DisposeDirectoryThumbnails()
+    {
+        foreach (var item in _allDirectoryEntries)
+        {
+            item.DisposeThumbnail();
+        }
     }
 
     private void ApplyFilterAndSort(bool preserveSelection)
@@ -1983,6 +2317,10 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(SelectionSummaryText));
         OnPropertyChanged(nameof(DownloadButtonLabel));
         OnPropertyChanged(nameof(DeleteButtonLabel));
+        OnPropertyChanged(nameof(OpenSelectedLabel));
+        OnPropertyChanged(nameof(ShowSelectionActionBar));
+        OnPropertyChanged(nameof(CanClearOrExitSelection));
+        OnPropertyChanged(nameof(SelectionBarHeadline));
     }
 
     private void NotifySortGlyphsChanged()
@@ -2081,6 +2419,10 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(SelectionSummaryText));
         OnPropertyChanged(nameof(DownloadButtonLabel));
         OnPropertyChanged(nameof(DeleteButtonLabel));
+        OnPropertyChanged(nameof(OpenSelectedLabel));
+        OnPropertyChanged(nameof(ShowSelectionActionBar));
+        OnPropertyChanged(nameof(CanClearOrExitSelection));
+        OnPropertyChanged(nameof(SelectionBarHeadline));
         OnPropertyChanged(nameof(CanOpenSelected));
         OnPropertyChanged(nameof(CanUpload));
         OnPropertyChanged(nameof(CanDownload));

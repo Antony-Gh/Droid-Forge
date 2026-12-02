@@ -86,6 +86,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     [ObservableProperty]
     private bool _isSidebarCollapsed;
 
+    [ObservableProperty]
+    private bool _isFocusMode;
+
     public double SidebarWidth => IsSidebarCollapsed ? 68 : 236;
 
     public string SidebarToggleToolTip => IsSidebarCollapsed ? "Expand navigation sidebar" : "Minimize navigation sidebar";
@@ -155,6 +158,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         _workspace.SectionChanged += OnSectionChanged;
         _workspace.ModeChanged += OnWorkspaceModeChanged;
         _workspace.PrivacyChanged += OnRegistryChanged;
+        _workspace.FocusModeChanged += OnFocusModeChanged;
         _workspace.NotificationChanged += OnNotificationChanged;
         _deviceRegistry.StateChanged += OnRegistryChanged;
         _operationEngine.OperationUpdated += OnOperationUpdated;
@@ -182,10 +186,23 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     private async Task RefreshDevicesAsync()
     {
-        var (_, outcome) = await _maintenanceService.ScanDevicesAsync().ConfigureAwait(true);
-        if (!outcome.IsSuccess)
+        if (IsRefreshing)
         {
-            _workspace.Notify(outcome.Error.Message, NotificationTone.Error);
+            return;
+        }
+
+        IsRefreshing = true;
+        try
+        {
+            var (_, outcome) = await _maintenanceService.ScanDevicesAsync().ConfigureAwait(true);
+            if (!outcome.IsSuccess)
+            {
+                _workspace.Notify(outcome.Error.Message, NotificationTone.Error);
+            }
+        }
+        finally
+        {
+            IsRefreshing = false;
         }
     }
 
@@ -199,6 +216,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         _workspace.SectionChanged -= OnSectionChanged;
         _workspace.ModeChanged -= OnWorkspaceModeChanged;
         _workspace.PrivacyChanged -= OnRegistryChanged;
+        _workspace.FocusModeChanged -= OnFocusModeChanged;
         _workspace.NotificationChanged -= OnNotificationChanged;
         _deviceRegistry.StateChanged -= OnRegistryChanged;
         _operationEngine.OperationUpdated -= OnOperationUpdated;
@@ -225,6 +243,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     private void OnRegistryChanged(object? sender, EventArgs e) =>
         _dispatcher.Post(SynchronizeHeaderAndStatus);
+
+    private void OnFocusModeChanged(object? sender, EventArgs e) =>
+        _dispatcher.Post(() => IsFocusMode = _workspace.IsFocusMode);
 
     private void OnOperationUpdated(object? sender, OperationRecord record) =>
         _dispatcher.Post(() =>
@@ -271,7 +292,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         var state = _deviceRegistry.ConnectionState;
         var selected = _deviceRegistry.SelectedDevice;
 
-        IsRefreshing = state.IsScanning;
+        // Do not tie IsRefreshing to silent background polling (which fires every 5s and flickers the Scan Devices button).
         StatusBarAdbText = state.AdbTool.IsAvailable
             ? $"ADB {state.AdbTool.Version}"
             : $"ADB: {state.AdbTool.Status}";
