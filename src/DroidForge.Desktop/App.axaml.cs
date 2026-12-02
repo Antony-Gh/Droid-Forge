@@ -81,7 +81,7 @@ public partial class App : Avalonia.Application
     public static async Task InitializeRuntimeAsync(IServiceProvider services, bool startAutoRefresh = true)
     {
         var logger = services.GetRequiredService<ILoggerFactory>().CreateLogger("DroidForge.Startup");
-        logger.LogInformation("DroidForge 0.1.0 initializing...");
+        logger.LogInformation("DroidForge 1.0.0 initializing...");
 
         var workspace = services.GetRequiredService<IWorkspaceContext>();
         var legacyMigrator = services.GetService<ILegacyDataMigrator>();

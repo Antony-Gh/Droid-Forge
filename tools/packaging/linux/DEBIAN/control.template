@@ -1,0 +1,11 @@
+Package: droidforge
+Version: __VERSION__
+Section: utils
+Priority: optional
+Architecture: __DEB_ARCH__
+Maintainer: DroidForge Contributors <maintainers@droidforge.invalid>
+Recommends: android-sdk-platform-tools, android-sdk-platform-tools-common
+Description: DroidForge — Android Device Management & Engineering Workstation
+ Modern cross-platform Android device management, file transfer, application
+ management, SHA-256 verified backup/restore, diagnostics, firmware validation,
+ and audited recovery/fastboot workstation built with .NET 10 and Avalonia UI.

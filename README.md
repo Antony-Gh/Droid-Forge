@@ -12,25 +12,29 @@ DroidForge is an independent software product designed for everyday Android user
 
 ---
 
-## Implemented Capabilities (v0.1.0 — Phase 1 & Phase 1.5)
+## Implemented Capabilities (v1.0.0 — All 7 Phases / 12 Modules Active)
 
 - **Unified Dual-Mode Workstation**:
-  - **Normal Mode** (default): Dark graphite workstation UI (`#090D14` / `#101724`) with electric cyan/blue/violet accents, multi-device cards, guided empty/unauthorized/offline states, and confirmation-gated quick actions.
-  - **Advanced Mode**: Instant header switch exposing resolved tool paths, ADB protocol version, USB hot-plug monitor status, searchable `getprop` & `fastboot getvar` inspector, technical error details, and a live structured log stream—without losing the selected device or current page.
-- **Unified ADB, Fastboot & Wireless Connection Engine**:
-  - Automatic discovery and version validation for `adb` and `fastboot` across configured overrides, bundled `tools/`, `ANDROID_HOME`/`ANDROID_SDK_ROOT`, `PATH`, and standard OS SDK directories.
-  - Unified enumeration across **ADB** (`adb devices -l`) and **Fastboot** (`fastboot devices -l`), classifying `System`, `Recovery`, `Sideload`, `Rescue`, `Bootloader`, and userspace `Fastbootd` alongside `Online`, `Unauthorized`, `Offline`, and `NoPermissions` states.
-  - **Native USB Hot-Plug Monitoring**: Win32 `WM_DEVICECHANGE` (`HWND_MESSAGE`) listener on Windows and `/dev/bus/usb` `inotify` watcher on Linux trigger debounced (400 ms) scans; macOS uses configurable periodic polling until native `IOKit` monitoring is added.
-  - **Android 11+ Wireless Debugging**: mDNS LAN service discovery (`adb mdns services`), one-time pairing-code workflow (`adb pair` with ephemeral redacted secrets never stored on disk or logged), and verified `adb connect` / `adb disconnect`.
-  - **Device Telemetry**: Hardware model/manufacturer/brand, Android version, SDK level, security patch, bootloader lock/verified-boot state, active A/B slot, baseband, Linux kernel release, battery telemetry (`dumpsys battery`), `/data` + `/storage/emulated` storage, uptime, and read-only Fastboot `getvar` metadata—representing unavailable properties honestly as `"Unavailable"`.
+  - **Normal Mode** (default): Dark graphite workstation UI (`#090D14` / `#101724`) with electric cyan/blue/violet accents, collapsible sidebar, multi-device cards, guided empty/unauthorized/offline states, auto-dismiss toasts, and confirmation-gated actions.
+  - **Advanced Mode**: Instant header switch exposing resolved tool paths, ADB protocol version, USB hot-plug monitor status, searchable `getprop` & `fastboot getvar` inspector, technical error details, live structured log stream, and guarded servicing operations (Fastboot flashing / audited bootloader unlock).
+- **Phase 1 & 1.5 — Unified ADB, Fastboot & Wireless Connection Engine**:
+  - Automatic discovery and validation for `adb` and `fastboot`, unified ADB/Fastboot enumeration (`System`, `Recovery`, `Sideload`, `Rescue`, `Bootloader`, `Fastbootd`), native Win32/Linux USB hot-plug monitoring, Android 11+ Wireless Debugging (`mdns`, `pair`, `connect`, `disconnect`), and full device telemetry.
+- **Phase 2 — File Manager & Application Manager**:
+  - Explorer-style Android storage browser with multi-select, drag-and-drop Copy/Move, image/video thumbnails, file opening, and a SQLite-persisted Transfer Queue with retry/recovery and SHA-256 verification.
+  - Application Manager with pure-.NET AXML/ARSC icon & real label extraction (including R8-obfuscated and split APKs), priority selected-app loading, Open App launch, single/split APK install, APK export, force-stop, disable, and uninstall.
+- **Phase 3 — Backup & Restore Center**:
+  - Selective shared-storage backups with versioned `manifest.json`, per-file SHA-256 checksums, incomplete-archive detection, standalone integrity verification, restore previews (`New` vs `Exists`), and confirmation-gated selective restore.
+- **Phase 4 — Diagnostics & Repair Center**:
+  - Multi-point device health reports persisted in SQLite, authorized `logcat` & crash-buffer capture with built-in privacy redaction (emails, IPs, tokens, IMEIs, serials), diagnostics export, and documented non-destructive maintenance workflows.
+- **Phase 5 — Firmware Center**:
+  - Local firmware archive library with streaming SHA-256 verification, partition/OTA manifest inspection, an **11-point pre-flash compatibility validator**, allowlisted Fastboot flashing (Advanced Mode + Critical confirmation), and SQLite audit history.
+- **Phase 6 — Recovery Center & Bootloader Unlock Center**:
+  - Recovery Center with OTA `.zip` SHA-256/payload validation, audited `adb sideload`, `/tmp/recovery.log` inspection, and OEM recovery entry guides.
+  - Bootloader Unlock Center with read-only Fastboot lock & `get_unlock_ability` inspection, official OEM unlock policies, and multi-step audited `fastboot flashing unlock` (never bypasses FRP, account locks, screen locks, or MDM).
+- **Phase 7 — Cross-Platform Packaging & Release Automation**:
+  - Packaging templates and scripts for Windows (`.zip`, WiX v5 `.msi`, MSIX manifest, Authenticode signing), macOS (`.app`, Hardened Runtime entitlements, `notarytool`, `.dmg`), Linux (`.tar.gz`, `.deb`), and `.github/workflows/release.yml`.
 - **Command Safety, Auditing & Persistence**:
-  - Safe process execution via `System.Diagnostics.Process` + `ProcessStartInfo.ArgumentList` (`SafeProcessRunner`), rejecting shell intermediaries (`cmd.exe`, `powershell`, `sh`, `bash`), relative executable paths, and NUL arguments.
-  - Explicit `-s <serial>` binding on every device command using validated `DeviceSerial` identifiers.
-  - Central `OperationEngine` enforcing lifecycle states (`Created -> Validating -> WaitingForConfirmation -> Running -> Verifying -> Completed / Failed / Cancelled`), per-device shared/exclusive locks, timeouts, cancellation, and modal confirmation dialogs.
-  - Versioned SQLite migrations (`Microsoft.Data.Sqlite` + `Dapper`), rolling Serilog logs, `.zip` diagnostic bundle export, and **automatic non-destructive migration from legacy pre-rebranding `DroidLab` user data**.
-
-### Planned Modules (Not Yet Implemented)
-The sidebar includes roadmap modules explicitly marked as **Planned** (with zero fake controls): File Manager & Application Manager (**Phase 2**), Backup & Restore (**Phase 3**), Repair Center (**Phase 4**), Firmware Center (**Phase 5**), and Recovery & Bootloader Unlock Centers (**Phase 6**).
+  - Safe process execution via `ProcessStartInfo.ArgumentList` (`SafeProcessRunner`), explicit `-s <serial>` binding, central `OperationEngine` with per-device locks and modal confirmations, versioned SQLite migrations, rolling Serilog logs, and non-destructive `DroidLab -> DroidForge` migration.
 
 ---
 
@@ -67,6 +71,7 @@ DroidForge/
 ## Quick Start
 
 ### 1. Prerequisites
+
 - **.NET 10 SDK** (`10.0.100+`; install locally without admin rights via `./scripts/bootstrap-dotnet.ps1` or `./scripts/bootstrap-dotnet.sh` if needed)
 - **Android SDK Platform-Tools** (`adb` / `fastboot` on `PATH`, in standard Android Studio SDK location, or configured in DroidForge **Settings**)
 

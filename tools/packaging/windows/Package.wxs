@@ -1,0 +1,37 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="DroidForge"
+           Manufacturer="DroidForge Contributors"
+           Version="$(var.ProductVersion)"
+           UpgradeCode="{8F2E7D14-3B6A-4E21-9D4C-1A8B7E6F5023}"
+           Scope="perUser">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of DroidForge is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Icon Id="DroidForgeIcon" SourceFile="$(var.IconPath)" />
+    <Property Id="ARPPRODUCTICON" Value="DroidForgeIcon" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="INSTALLFOLDER" Name="DroidForge" />
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="ApplicationProgramsFolder" Name="DroidForge" />
+    </StandardDirectory>
+
+    <Feature Id="MainApplication" Title="DroidForge Workstation" Level="1">
+      <Files Directory="INSTALLFOLDER" Include="$(var.PublishDir)\**" />
+      <ComponentRef Id="StartMenuShortcut" />
+    </Feature>
+
+    <Component Id="StartMenuShortcut" Directory="ApplicationProgramsFolder" Guid="{A7C931B2-95F0-4C61-B2A3-4E5D891F0C44}">
+      <Shortcut Id="DroidForgeShortcut"
+                Name="DroidForge"
+                Description="Control. Diagnose. Engineer."
+                Target="[INSTALLFOLDER]DroidForge.exe"
+                WorkingDirectory="INSTALLFOLDER"
+                Icon="DroidForgeIcon" />
+      <RemoveFolder Id="RemoveAppProgramsFolder" On="uninstall" />
+      <RegistryValue Root="HKCU" Key="Software\DroidForge" Name="installed" Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+  </Package>
+</Wix>

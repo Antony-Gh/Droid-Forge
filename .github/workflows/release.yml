@@ -1,0 +1,86 @@
+name: Release Packaging (Phase 7)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release semantic version (e.g. 1.0.0)'
+        required: true
+        default: '1.0.0'
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet restore DroidForge.sln
+      - run: dotnet test DroidForge.sln -c Release --no-restore
+
+  package-windows:
+    needs: verify
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build Windows Release Artifacts
+        shell: pwsh
+        run: |
+          $ver = "${{ github.event.inputs.version || github.ref_name }}".TrimStart('v')
+          .\scripts\package-windows.ps1 -Runtime win-x64 -Version $ver
+      - uses: actions/upload-artifact@v4
+        with:
+          name: droidforge-win-x64
+          path: |
+            artifacts/release/win-x64/*.zip
+            artifacts/release/win-x64/*.msi
+            artifacts/release/win-x64/SHA256SUMS.txt
+
+  package-linux:
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build Linux Release Artifacts
+        run: |
+          VER="${{ github.event.inputs.version || github.ref_name }}"
+          VER="${VER#v}"
+          bash ./scripts/package-linux.sh linux-x64 "$VER"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: droidforge-linux-x64
+          path: |
+            artifacts/release/linux-x64/*.tar.gz
+            artifacts/release/linux-x64/*.deb
+            artifacts/release/linux-x64/SHA256SUMS.txt
+
+  package-macos:
+    needs: verify
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build macOS Release Artifacts
+        run: |
+          VER="${{ github.event.inputs.version || github.ref_name }}"
+          VER="${VER#v}"
+          bash ./scripts/package-macos.sh osx-arm64 "$VER"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: droidforge-osx-arm64
+          path: |
+            artifacts/release/osx-arm64/*.dmg
+            artifacts/release/osx-arm64/*.tar.gz
+            artifacts/release/osx-arm64/SHA256SUMS.txt

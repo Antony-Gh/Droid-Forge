@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+RUNTIME="${1:-osx-arm64}"
+VERSION="${2:-1.0.0}"
+REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+OUT_ROOT="$REPO_ROOT/artifacts/release/$RUNTIME"
+PUBLISH_DIR="$OUT_ROOT/publish"
+APP_BUNDLE="$OUT_ROOT/DroidForge.app"
+
+rm -rf "$OUT_ROOT"
+mkdir -p "$PUBLISH_DIR" "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources"
+
+echo "Publishing DroidForge $VERSION for $RUNTIME..."
+dotnet publish "$REPO_ROOT/src/DroidForge.Desktop/DroidForge.Desktop.csproj" \
+  -c Release -r "$RUNTIME" --self-contained true \
+  -p:Version="$VERSION" \
+  -o "$PUBLISH_DIR"
+
+cp -R "$PUBLISH_DIR/"* "$APP_BUNDLE/Contents/MacOS/"
+sed "s/__VERSION__/$VERSION/g" "$REPO_ROOT/tools/packaging/macos/Info.plist.template" > "$APP_BUNDLE/Contents/Info.plist"
+cp "$REPO_ROOT/tools/packaging/icons/droidforge-512.png" "$APP_BUNDLE/Contents/Resources/droidforge.png"
+chmod +x "$APP_BUNDLE/Contents/MacOS/DroidForge"
+
+if [[ -n "${APPLE_DEVELOPER_ID:-}" ]]; then
+  echo "Signing DroidForge.app with Developer ID..."
+  codesign --deep --force --verify --verbose --options runtime \
+    --entitlements "$REPO_ROOT/tools/packaging/macos/entitlements.plist" \
+    --sign "$APPLE_DEVELOPER_ID" \
+    "$APP_BUNDLE"
+fi
+
+DMG_PATH="$OUT_ROOT/DroidForge-$VERSION-$RUNTIME.dmg"
+if command -v hdiutil >/dev/null 2>&1; then
+  hdiutil create -volname "DroidForge" -srcfolder "$APP_BUNDLE" -ov -format UDZO "$DMG_PATH"
+  if [[ -n "${APPLE_NOTARY_PROFILE:-}" ]]; then
+    xcrun notarytool submit "$DMG_PATH" --keychain-profile "$APPLE_NOTARY_PROFILE" --wait
+    xcrun stapler staple "$DMG_PATH"
+  fi
+else
+  tar -czf "$OUT_ROOT/DroidForge-$VERSION-$RUNTIME.tar.gz" -C "$OUT_ROOT" "DroidForge.app"
+fi
+
+(cd "$OUT_ROOT" && shasum -a 256 DroidForge-* > SHA256SUMS.txt)
+echo "macOS packaging complete: $OUT_ROOT"
