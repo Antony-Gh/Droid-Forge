@@ -946,6 +946,13 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
         IsLoadingDetails = true;
         try
         {
+            // Prioritize selected app: launch dumpsys inspection AND high-priority icon/label extraction in parallel
+            var loadGen = Interlocked.Read(ref _loadGeneration);
+            var initialApkPath = item.Summary.BaseApkPath;
+            var iconTask = (!item.HasIcon && _appIconService is not null && _iconDecoder is not null && !string.IsNullOrWhiteSpace(initialApkPath))
+                ? TryLoadSingleIconAsync(serial, item, initialApkPath, loadGen, token, highPriority: true)
+                : Task.CompletedTask;
+
             var res = await _appManagerService.GetPackageDetailsAsync(serial, item.Summary.PackageName, token).ConfigureAwait(false);
             if (_disposed || token.IsCancellationRequested || gen != Interlocked.Read(ref _detailsGeneration))
             {
@@ -966,13 +973,14 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
                 }
             }).ConfigureAwait(false);
 
-            // Also ensure the selected item's icon is extracted at high priority if not loaded yet
-            if (!item.HasIcon && _appIconService is not null && _iconDecoder is not null)
+            await iconTask.ConfigureAwait(false);
+
+            // If BaseApkPath wasn't present on the initial summary, retry high-priority icon/label load now that details resolved it
+            if (!item.HasIcon && _appIconService is not null && _iconDecoder is not null && string.IsNullOrWhiteSpace(initialApkPath)
+                && res.IsSuccess && !string.IsNullOrWhiteSpace(res.Value.BaseApkPath))
             {
-                var apkPath = res.IsSuccess && !string.IsNullOrWhiteSpace(res.Value.BaseApkPath)
-                    ? res.Value.BaseApkPath
-                    : item.Summary.BaseApkPath;
-                await TryLoadSingleIconAsync(serial, item, apkPath, Interlocked.Read(ref _loadGeneration), token).ConfigureAwait(false);
+                await TryLoadSingleIconAsync(serial, item, res.Value.BaseApkPath, Interlocked.Read(ref _loadGeneration), token, highPriority: true)
+                    .ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException)
@@ -1035,7 +1043,8 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
         PackageItemViewModel item,
         string? baseApkPath,
         long generation,
-        CancellationToken token)
+        CancellationToken token,
+        bool highPriority = false)
     {
         if (_appIconService is null || _iconDecoder is null || _disposed || string.IsNullOrWhiteSpace(baseApkPath))
         {
@@ -1056,7 +1065,7 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
 
         try
         {
-            var metaRes = await _appIconService.GetPackageIconAndLabelAsync(serial, item.Summary.PackageName, baseApkPath, token)
+            var metaRes = await _appIconService.GetPackageIconAndLabelAsync(serial, item.Summary.PackageName, baseApkPath, token, highPriority)
                 .ConfigureAwait(false);
 
             if (!metaRes.IsSuccess || _disposed || token.IsCancellationRequested || generation != Interlocked.Read(ref _loadGeneration))
@@ -1064,13 +1073,15 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
                 return;
             }
 
-            var decoded = _iconDecoder.DecodeThumbnail(metaRes.Value.IconBytes, decodeWidth: 96);
-            if (decoded is null)
+            var decoded = metaRes.Value.IconBytes.Length > 0
+                ? _iconDecoder.DecodeThumbnail(metaRes.Value.IconBytes, decodeWidth: 96)
+                : null;
+            var resolvedLabel = metaRes.Value.AppLabel;
+            if (decoded is null && string.IsNullOrWhiteSpace(resolvedLabel))
             {
                 return;
             }
 
-            var resolvedLabel = metaRes.Value.AppLabel;
             _dispatcher.Post(() =>
             {
                 if (_disposed || token.IsCancellationRequested || generation != Interlocked.Read(ref _loadGeneration))
@@ -1083,7 +1094,11 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
                     return;
                 }
 
-                item.Icon = decoded;
+                if (decoded is not null)
+                {
+                    item.Icon = decoded;
+                }
+
                 if (!string.IsNullOrWhiteSpace(resolvedLabel))
                 {
                     item.ShortName = resolvedLabel;

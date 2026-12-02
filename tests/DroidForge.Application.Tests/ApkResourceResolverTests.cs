@@ -123,6 +123,47 @@ public sealed class ApkResourceResolverTests : IDisposable
         Assert.Equal(splitIconBytes, res.Value.IconBytes);
     }
 
+    [Fact]
+    public async Task GetPackageIconAndLabelAsync_ReturnsLabel_WhenApkHasLabelWithoutRasterIcon()
+    {
+        var manifest = BuildBinaryXml(
+            elementName: "application",
+            attributes:
+            [
+                ("label", 0x01010001u, (byte)0x01, 0x7f020000u)
+            ]);
+        var arsc = BuildResourcesArsc(
+            type1Strings: ["res/ic_vector.xml"],
+            type2Strings: ["CamScanner"]);
+
+        byte[] apkBytes;
+        using (var ms = new MemoryStream())
+        {
+            using (var zip = new ZipArchive(ms, ZipArchiveMode.Create, leaveOpen: true))
+            {
+                WriteZipEntry(zip, "AndroidManifest.xml", manifest);
+                WriteZipEntry(zip, "resources.arsc", arsc);
+            }
+            apkBytes = ms.ToArray();
+        }
+
+        var files = new Dictionary<string, byte[]>(StringComparer.Ordinal)
+        {
+            ["/data/app/com.intsig.camscanner/base.apk"] = apkBytes
+        };
+
+        var sync = new MultiFileSyncClient(files);
+        var registry = new OnlineAdbRegistry("DEV001");
+        var service = new AppIconService(sync, registry, NullLogger<AppIconService>.Instance, _cacheDir);
+
+        var pkg = AndroidPackageName.Create("com.intsig.camscanner");
+        var res = await service.GetPackageIconAndLabelAsync("DEV001", pkg, "/data/app/com.intsig.camscanner/base.apk", highPriority: true);
+
+        Assert.True(res.IsSuccess);
+        Assert.Equal("CamScanner", res.Value.AppLabel);
+        Assert.Empty(res.Value.IconBytes);
+    }
+
     private static void WriteZipEntry(ZipArchive zip, string name, byte[] data)
     {
         var entry = zip.CreateEntry(name);

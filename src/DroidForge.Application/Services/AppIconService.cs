@@ -28,7 +28,8 @@ public interface IAppIconService
         string serial,
         AndroidPackageName packageName,
         string? baseApkPath,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool highPriority = false)
     {
         var bytesResult = await GetPackageIconBytesAsync(serial, packageName, baseApkPath, cancellationToken)
             .ConfigureAwait(false);
@@ -44,8 +45,10 @@ public sealed class AppIconService(
     ILogger<AppIconService> logger,
     string? cacheRootOverride = null) : IAppIconService
 {
-    /// <summary>Maximum APK size pulled automatically for background icon extraction (80 MiB).</summary>
-    public const long MaxApkBytesForIconExtraction = 80L * 1024 * 1024;
+    /// <summary>Maximum APK size pulled automatically during background list scanning (160 MiB).</summary>
+    public const long MaxApkBytesForIconExtraction = 160L * 1024 * 1024;
+    /// <summary>Maximum APK size pulled on demand when an app is explicitly selected (600 MiB).</summary>
+    public const long MaxSelectedApkBytesForIconExtraction = 600L * 1024 * 1024;
     public const int MaxInMemoryIcons = 400;
 
     private static readonly string[] SplitDensityCandidates =
@@ -61,7 +64,8 @@ public sealed class AppIconService(
         ? Path.Combine(Path.GetTempPath(), "DroidForge", "app-icons")
         : cacheRootOverride;
 
-    private readonly SemaphoreSlim _extractGate = new(3, 3);
+    private readonly SemaphoreSlim _backgroundGate = new(2, 2);
+    private readonly SemaphoreSlim _priorityGate = new(2, 2);
     private readonly ConcurrentDictionary<string, PackageVisualMetadata> _memoryCache = new(StringComparer.Ordinal);
     private readonly ConcurrentQueue<string> _memoryOrder = new();
     private readonly ConcurrentDictionary<string, byte> _negativeCache = new(StringComparer.Ordinal);
@@ -72,18 +76,19 @@ public sealed class AppIconService(
         string? baseApkPath,
         CancellationToken cancellationToken = default)
     {
-        var res = await GetPackageIconAndLabelAsync(serial, packageName, baseApkPath, cancellationToken)
+        var res = await GetPackageIconAndLabelAsync(serial, packageName, baseApkPath, cancellationToken, highPriority: false)
             .ConfigureAwait(false);
-        return res.IsSuccess
+        return res.IsSuccess && res.Value.IconBytes.Length > 0
             ? Result<byte[]>.Success(res.Value.IconBytes)
-            : Result<byte[]>.Failure(res.Error);
+            : Result<byte[]>.Failure(res.IsSuccess ? new ErrorInfo(ErrorCode.CommandFailed, "No raster launcher icon found in APK.") : res.Error);
     }
 
     public async Task<Result<PackageVisualMetadata>> GetPackageIconAndLabelAsync(
         string serial,
         AndroidPackageName packageName,
         string? baseApkPath,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool highPriority = false)
     {
         if (string.IsNullOrWhiteSpace(baseApkPath) || !RemotePath.TryCreate(baseApkPath, out var remoteApk))
         {
@@ -143,7 +148,9 @@ public sealed class AppIconService(
             }
         }
 
-        await _extractGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var gate = highPriority ? _priorityGate : _backgroundGate;
+        var maxBytes = highPriority ? MaxSelectedApkBytesForIconExtraction : MaxApkBytesForIconExtraction;
+        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         var tempApkPath = Path.Combine(_iconCacheDir, $"{Guid.NewGuid():N}.apk.part");
         try
         {
@@ -159,9 +166,13 @@ public sealed class AppIconService(
                 return Result<PackageVisualMetadata>.Failure(ErrorCode.PermissionDenied, "APK is not readable over ADB Sync.");
             }
 
-            if (stat.Value.Size <= 0 || stat.Value.Size > MaxApkBytesForIconExtraction)
+            if (stat.Value.Size <= 0 || stat.Value.Size > maxBytes)
             {
-                _negativeCache.TryAdd(cacheKey, 1);
+                if (highPriority)
+                {
+                    _negativeCache.TryAdd(cacheKey, 1);
+                }
+
                 return Result<PackageVisualMetadata>.Failure(ErrorCode.ValidationFailed, "APK size exceeds automatic icon extraction cap.");
             }
 
@@ -194,25 +205,31 @@ public sealed class AppIconService(
                         cancellationToken).ConfigureAwait(false);
                 }
 
-                if (iconBytes is null || iconBytes.Length == 0)
+                var hasIcon = iconBytes is { Length: > 0 };
+                var hasLabel = !string.IsNullOrWhiteSpace(resolved.AppLabel);
+                if (!hasIcon && !hasLabel)
                 {
                     _negativeCache.TryAdd(cacheKey, 1);
-                    return Result<PackageVisualMetadata>.Failure(ErrorCode.CommandFailed, "No raster launcher icon found in APK.");
+                    return Result<PackageVisualMetadata>.Failure(ErrorCode.CommandFailed, "No launcher icon or label found in APK.");
                 }
 
                 try
                 {
-                    await File.WriteAllBytesAsync(diskCachePath, iconBytes, cancellationToken).ConfigureAwait(false);
-                    if (!string.IsNullOrWhiteSpace(resolved.AppLabel))
+                    if (hasIcon)
                     {
-                        await File.WriteAllTextAsync(labelCachePath, resolved.AppLabel, cancellationToken).ConfigureAwait(false);
+                        await File.WriteAllBytesAsync(diskCachePath, iconBytes!, cancellationToken).ConfigureAwait(false);
+                    }
+
+                    if (hasLabel)
+                    {
+                        await File.WriteAllTextAsync(labelCachePath, resolved.AppLabel!, cancellationToken).ConfigureAwait(false);
                     }
                 }
                 catch
                 {
                 }
 
-                var meta = new PackageVisualMetadata(iconBytes, resolved.AppLabel);
+                var meta = new PackageVisualMetadata(iconBytes ?? [], resolved.AppLabel);
                 CacheInMemory(cacheKey, meta);
                 return Result<PackageVisualMetadata>.Success(meta);
             }
@@ -230,7 +247,7 @@ public sealed class AppIconService(
         finally
         {
             TryDeleteQuietly(tempApkPath);
-            _extractGate.Release();
+            gate.Release();
         }
     }
 
