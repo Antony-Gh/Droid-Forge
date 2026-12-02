@@ -1,0 +1,221 @@
+using DroidForge.Application.Operations;
+using DroidForge.Application.Services;
+using DroidForge.Core.Entities;
+using DroidForge.Core.Enums;
+using DroidForge.Core.Interfaces;
+using DroidForge.Core.Models;
+using DroidForge.Core.Results;
+using DroidForge.Core.ValueObjects;
+using Microsoft.Extensions.Logging.Abstractions;
+using Xunit;
+
+namespace DroidForge.Application.Tests;
+
+public sealed class RepairCenterServiceTests
+{
+    [Fact]
+    public void LogcatPrivacyRedactor_MasksEmailsIpsTokensImeisAndSerial_WhilePreservingLoopback()
+    {
+        var raw = "06-01 12:00:01.000 I/Auth: user=alice@example.com ip=192.168.1.42 local=127.0.0.1 token=Bearer secret123 imei=358240051111110 dev=RF8N90ABCDE";
+        var (redacted, count) = LogcatPrivacyRedactor.Redact(raw, "RF8N90ABCDE");
+
+        Assert.DoesNotContain("alice@example.com", redacted);
+        Assert.DoesNotContain("192.168.1.42", redacted);
+        Assert.DoesNotContain("secret123", redacted);
+        Assert.DoesNotContain("358240051111110", redacted);
+        Assert.DoesNotContain("RF8N90ABCDE", redacted);
+        Assert.Contains("127.0.0.1", redacted);
+        Assert.Contains("[REDACTED_EMAIL]", redacted);
+        Assert.Contains("[REDACTED_IP]", redacted);
+        Assert.Contains("[REDACTED_TOKEN]", redacted);
+        Assert.Contains("[REDACTED_ID]", redacted);
+        Assert.Contains("[REDACTED_SERIAL]", redacted);
+        Assert.Equal(5, count);
+    }
+
+    [Fact]
+    public async Task RunHealthReportAsync_FlagsCriticalStorageAndOverheatingAndPersistsReport()
+    {
+        var adb = new FakeRepairAdbClient
+        {
+            DataStorage = new StorageInfo { MountPoint = "/data", TotalBytes = 100_000_000_000, UsedBytes = 97_000_000_000, AvailableBytes = 3_000_000_000 },
+            SharedStorage = new StorageInfo { MountPoint = "/sdcard", TotalBytes = 100_000_000_000, UsedBytes = 50_000_000_000, AvailableBytes = 50_000_000_000 },
+            Battery = new BatteryInfo { Level = 80, Scale = 100, Status = BatteryChargingStatus.Charging, TemperatureCelsius = 49.5 },
+        };
+        var diagClient = new FakeDiagnosticsClient();
+        var repo = new InMemoryReportRepo();
+        var service = CreateService(adb, diagClient, repo, confirmAll: true);
+
+        var res = await service.RunHealthReportAsync("RF8N90ABCDE");
+
+        Assert.True(res.IsSuccess);
+        Assert.Equal(HealthCheckStatus.Critical, res.Value.OverallStatus);
+        Assert.True(res.Value.HealthScore <= 50);
+        Assert.Single(repo.Reports);
+        Assert.Contains(res.Value.Checks, c => c.Name == "Internal /data Partition" && c.Status == HealthCheckStatus.Critical);
+        Assert.Contains(res.Value.Checks, c => c.Name == "Battery Temperature" && c.Status == HealthCheckStatus.Critical);
+    }
+
+    [Fact]
+    public async Task CaptureLogcatAsync_AppliesPrivacyRedactionByDefault()
+    {
+        var diagClient = new FakeDiagnosticsClient
+        {
+            LogcatOutput = "06-01 12:00:01 E/Crash: email=bob@corp.org serial=RF8N90ABCDE\n06-01 12:00:02 E/Crash: boom",
+        };
+        var service = CreateService(new FakeRepairAdbClient(), diagClient, new InMemoryReportRepo(), confirmAll: true);
+
+        var res = await service.CaptureLogcatAsync("RF8N90ABCDE", LogcatBuffer.Crash, 200, applyPrivacyRedaction: true);
+
+        Assert.True(res.IsSuccess);
+        Assert.True(res.Value.PrivacyRedacted);
+        Assert.Equal(2, res.Value.LineCount);
+        Assert.Equal(2, res.Value.RedactedMatches);
+        Assert.DoesNotContain("bob@corp.org", res.Value.Content);
+    }
+
+    [Fact]
+    public async Task ExecuteMaintenanceWorkflowAsync_TrimsCachesWhenConfirmedAndCancelsWhenDeclined()
+    {
+        var diagClient = new FakeDiagnosticsClient();
+        var approvedService = CreateService(new FakeRepairAdbClient(), diagClient, new InMemoryReportRepo(), confirmAll: true);
+        var ok = await approvedService.ExecuteMaintenanceWorkflowAsync("RF8N90ABCDE", MaintenanceWorkflowKind.TrimAppCaches);
+        Assert.True(ok.IsSuccess);
+        Assert.Equal(1, diagClient.TrimCalls);
+
+        var declinedService = CreateService(new FakeRepairAdbClient(), diagClient, new InMemoryReportRepo(), confirmAll: false);
+        var declined = await declinedService.ExecuteMaintenanceWorkflowAsync("RF8N90ABCDE", MaintenanceWorkflowKind.TrimAppCaches);
+        Assert.False(declined.IsSuccess);
+        Assert.Equal(1, diagClient.TrimCalls);
+    }
+
+    private static RepairCenterService CreateService(
+        IAdbClient adb,
+        IAdbDiagnosticsClient diagClient,
+        IDiagnosticReportRepository repo,
+        bool confirmAll)
+    {
+        var engine = new OperationEngine(
+            new InMemoryOpRepo(),
+            new AutoConfirm(confirmAll),
+            new DeviceLockManager(),
+            NullLogger<OperationEngine>.Instance,
+            TimeProvider.System);
+
+        return new RepairCenterService(
+            adb,
+            diagClient,
+            new FakePkgClient(),
+            new OnlineRegistry("RF8N90ABCDE"),
+            repo,
+            engine,
+            TimeProvider.System,
+            NullLogger<RepairCenterService>.Instance);
+    }
+
+    private sealed class FakeDiagnosticsClient : IAdbDiagnosticsClient
+    {
+        public string LogcatOutput { get; set; } = string.Empty;
+        public int TrimCalls { get; private set; }
+
+        public Task<Result<string>> CaptureLogcatAsync(DeviceSerial serial, LogcatBuffer buffer, int maxLines = 400, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<string>.Success(LogcatOutput));
+
+        public Task<Result<string>> TrimAppCachesAsync(DeviceSerial serial, string targetSizeToken = "256M", CancellationToken cancellationToken = default)
+        {
+            TrimCalls++;
+            return Task.FromResult(Result<string>.Success($"Trimmed {targetSizeToken}"));
+        }
+    }
+
+    private sealed class FakeRepairAdbClient : IAdbClient
+    {
+        public StorageInfo DataStorage { get; set; } = new() { MountPoint = "/data", TotalBytes = 100_000_000_000, UsedBytes = 40_000_000_000, AvailableBytes = 60_000_000_000 };
+        public StorageInfo SharedStorage { get; set; } = new() { MountPoint = "/sdcard", TotalBytes = 100_000_000_000, UsedBytes = 40_000_000_000, AvailableBytes = 60_000_000_000 };
+        public BatteryInfo Battery { get; set; } = new() { Level = 85, Scale = 100, Status = BatteryChargingStatus.Discharging, TemperatureCelsius = 31.0 };
+
+        public Task<Result<IReadOnlyList<DeviceListEntry>>> ListDevicesAsync(CancellationToken cancellationToken = default) => Task.FromResult(Result<IReadOnlyList<DeviceListEntry>>.Success([]));
+        public Task<Result<IReadOnlyList<DeviceProperty>>> GetPropertiesAsync(DeviceSerial serial, CancellationToken cancellationToken = default) => Task.FromResult(Result<IReadOnlyList<DeviceProperty>>.Success([]));
+        public Task<Result<BatteryInfo>> GetBatteryAsync(DeviceSerial serial, CancellationToken cancellationToken = default) => Task.FromResult(Result<BatteryInfo>.Success(Battery));
+        public Task<Result<StorageInfo>> GetStorageAsync(DeviceSerial serial, CancellationToken cancellationToken = default) => Task.FromResult(Result<StorageInfo>.Success(DataStorage));
+        public Task<Result<StorageInfo>> GetSharedStorageAsync(DeviceSerial serial, CancellationToken cancellationToken = default) => Task.FromResult(Result<StorageInfo>.Success(SharedStorage));
+        public Task<Result<string?>> GetUserDeviceNameAsync(DeviceSerial serial, CancellationToken cancellationToken = default) => Task.FromResult(Result<string?>.Success("Test Phone"));
+        public Task<Result<string?>> GetKernelVersionAsync(DeviceSerial serial, CancellationToken cancellationToken = default) => Task.FromResult(Result<string?>.Success("5.10"));
+        public Task<Result<TimeSpan>> GetUptimeAsync(DeviceSerial serial, CancellationToken cancellationToken = default) => Task.FromResult(Result<TimeSpan>.Success(TimeSpan.FromHours(12)));
+        public Task<Result> RebootAsync(DeviceSerial serial, RebootMode mode, CancellationToken cancellationToken = default) => Task.FromResult(Result.Success());
+        public Task<Result<string>> CheckMdnsAsync(CancellationToken cancellationToken = default) => Task.FromResult(Result<string>.Success("ok"));
+        public Task<Result<IReadOnlyList<MdnsWirelessService>>> ListMdnsServicesAsync(CancellationToken cancellationToken = default) => Task.FromResult(Result<IReadOnlyList<MdnsWirelessService>>.Success([]));
+        public Task<Result<string>> PairWirelessAsync(NetworkEndpoint endpoint, PairingCode code, CancellationToken cancellationToken = default) => Task.FromResult(Result<string>.Success("ok"));
+        public Task<Result<string>> ConnectWirelessAsync(NetworkEndpoint endpoint, CancellationToken cancellationToken = default) => Task.FromResult(Result<string>.Success("ok"));
+        public Task<Result<string>> DisconnectWirelessAsync(NetworkEndpoint endpoint, CancellationToken cancellationToken = default) => Task.FromResult(Result<string>.Success("ok"));
+        public Task<Result> StartServerAsync(CancellationToken cancellationToken = default) => Task.FromResult(Result.Success());
+        public Task<Result> KillServerAsync(CancellationToken cancellationToken = default) => Task.FromResult(Result.Success());
+    }
+
+    private sealed class FakePkgClient : IAdbPackageClient
+    {
+        public Task<Result<IReadOnlyList<AndroidPackageSummary>>> ListPackagesAsync(DeviceSerial serial, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<IReadOnlyList<AndroidPackageSummary>>.Success([
+                new AndroidPackageSummary { PackageName = AndroidPackageName.Create("com.example.user"), IsSystemApp = false, IsDisabled = false }
+            ]));
+        public Task<Result<AndroidPackageDetails>> GetPackageDetailsAsync(DeviceSerial serial, AndroidPackageName packageName, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<AndroidPackageDetails>.Failure(ErrorCode.CommandFailed, "Unused"));
+        public Task<Result<string>> InstallApkAsync(DeviceSerial serial, string localApkPath, ApkInstallOptions options, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<string>.Success("Success"));
+        public Task<Result<string>> InstallSplitApksAsync(DeviceSerial serial, IReadOnlyList<string> localApkPaths, ApkInstallOptions options, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<string>.Success("Success"));
+        public Task<Result> UninstallPackageAsync(DeviceSerial serial, AndroidPackageName packageName, bool keepData, bool forCurrentUserOnly, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result.Success());
+        public Task<Result> SetPackageEnabledAsync(DeviceSerial serial, AndroidPackageName packageName, bool enabled, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result.Success());
+        public Task<Result> ForceStopPackageAsync(DeviceSerial serial, AndroidPackageName packageName, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result.Success());
+        public Task<Result<string>> LaunchPackageAsync(DeviceSerial serial, AndroidPackageName packageName, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<string>.Success("Launched"));
+    }
+
+    private sealed class InMemoryReportRepo : IDiagnosticReportRepository
+    {
+        public List<DeviceHealthReport> Reports { get; } = [];
+        public Task<IReadOnlyList<DeviceHealthReport>> GetRecentAsync(int limit = 50, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<DeviceHealthReport>>(Reports.Take(limit).ToList());
+        public Task SaveAsync(DeviceHealthReport report, CancellationToken cancellationToken = default) { Reports.Insert(0, report); return Task.CompletedTask; }
+        public Task DeleteAsync(string reportId, CancellationToken cancellationToken = default) { Reports.RemoveAll(r => r.Id == reportId); return Task.CompletedTask; }
+    }
+
+    private sealed class InMemoryOpRepo : IOperationRepository
+    {
+        public Task SaveAsync(OperationRecord operation, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task<IReadOnlyList<OperationRecord>> GetRecentAsync(int limit, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<OperationRecord>>([]);
+        public Task<OperationRecord?> GetAsync(Guid id, CancellationToken cancellationToken = default) => Task.FromResult<OperationRecord?>(null);
+        public Task<int> MarkInterruptedAsync(DateTimeOffset now, CancellationToken cancellationToken = default) => Task.FromResult(0);
+        public Task<int> DeleteOlderThanAsync(DateTimeOffset cutoff, CancellationToken cancellationToken = default) => Task.FromResult(0);
+        public Task<int> DeleteAllAsync(CancellationToken cancellationToken = default) => Task.FromResult(0);
+    }
+
+    private sealed class AutoConfirm(bool approve) : IConfirmationService
+    {
+        public Task<bool> ConfirmAsync(ConfirmationRequest request, CancellationToken cancellationToken = default) => Task.FromResult(approve);
+    }
+
+    private sealed class OnlineRegistry(string serial) : IDeviceRegistry
+    {
+        private readonly AndroidDevice _device = new()
+        {
+            Serial = serial,
+            ListingModel = "Pixel_8",
+            Engine = DeviceEngine.Adb,
+            Status = DeviceStatus.Online,
+            Mode = DeviceMode.System,
+            ConnectionType = ConnectionType.Usb,
+        };
+        public IReadOnlyList<AndroidDevice> Devices => [_device];
+        public AndroidDevice? SelectedDevice => _device;
+        public ConnectionState ConnectionState { get; } = new() { AdbTool = ToolInfo.NotChecked(ToolKind.Adb), FastbootTool = ToolInfo.NotChecked(ToolKind.Fastboot) };
+        public IReadOnlyList<DeviceSession> Sessions => [];
+        public IReadOnlyList<MdnsWirelessService> DiscoveredWirelessServices => [];
+        public event EventHandler? StateChanged { add { } remove { } }
+        public void SelectDevice(string? serial1) { }
+        public Task<Result<IReadOnlyList<AndroidDevice>>> RefreshAsync(CancellationToken cancellationToken = default) => Task.FromResult(Result<IReadOnlyList<AndroidDevice>>.Success(Devices));
+        public Task<Result<IReadOnlyList<MdnsWirelessService>>> RefreshWirelessServicesAsync(CancellationToken cancellationToken = default) => Task.FromResult(Result<IReadOnlyList<MdnsWirelessService>>.Success([]));
+    }
+}

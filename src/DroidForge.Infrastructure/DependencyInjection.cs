@@ -32,6 +32,7 @@ public static class DependencyInjection
         services.AddSingleton<IToolLocator, ToolLocator>();
         services.AddSingleton<IToolRegistry, ToolRegistry>();
         services.AddSingleton<IAdbClient, AdbClient>();
+        services.AddSingleton<IAdbDiagnosticsClient, AdbDiagnosticsClient>();
         services.AddSingleton<IAdbFileMutationClient, AdbFileMutationClient>();
         services.AddSingleton<IAdbPackageClient, AdbPackageClient>();
         services.AddSingleton<IAdbSocketFactory, LoopbackAdbSocketFactory>();
@@ -47,6 +48,7 @@ public static class DependencyInjection
         services.AddSingleton<IDeviceRepository, SqliteDeviceRepository>();
         services.AddSingleton<ITransferJobRepository, SqliteTransferJobRepository>();
         services.AddSingleton<IBackupRepository, SqliteBackupRepository>();
+        services.AddSingleton<IDiagnosticReportRepository, SqliteDiagnosticReportRepository>();
 
         services.AddSingleton<ISettingsStore>(sp =>
             new JsonSettingsStore(sp.GetRequiredService<IRuntimeStoragePaths>(), sp.GetRequiredService<ILogger<JsonSettingsStore>>()));

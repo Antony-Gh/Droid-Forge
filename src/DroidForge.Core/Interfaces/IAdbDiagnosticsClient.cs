@@ -1,0 +1,25 @@
+using DroidForge.Core.Models;
+using DroidForge.Core.Results;
+using DroidForge.Core.ValueObjects;
+
+namespace DroidForge.Core.Interfaces;
+
+/// <summary>
+/// Allowlisted ADB diagnostics and non-destructive maintenance commands.
+/// Uses strict ArgumentList invocations only — never shell intermediaries or arbitrary commands.
+/// </summary>
+public interface IAdbDiagnosticsClient
+{
+    /// <summary>Runs <c>adb -s SERIAL logcat -b &lt;buffer&gt; -d -t &lt;maxLines&gt; -v threadtime</c>.</summary>
+    Task<Result<string>> CaptureLogcatAsync(
+        DeviceSerial serial,
+        LogcatBuffer buffer,
+        int maxLines = 400,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Runs <c>adb -s SERIAL shell pm trim-caches &lt;sizeToken&gt;</c> (non-destructive app cache trim).</summary>
+    Task<Result<string>> TrimAppCachesAsync(
+        DeviceSerial serial,
+        string targetSizeToken = "256M",
+        CancellationToken cancellationToken = default);
+}

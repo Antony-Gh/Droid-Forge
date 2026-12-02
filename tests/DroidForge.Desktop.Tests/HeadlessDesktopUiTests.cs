@@ -126,6 +126,10 @@ public sealed class HeadlessDesktopUiTests : IDisposable
             {
                 Assert.IsType<BackupRestoreViewModel>(mainVm.CurrentPage);
             }
+            else if (section == NavigationSectionId.RepairCenter)
+            {
+                Assert.IsType<RepairCenterViewModel>(mainVm.CurrentPage);
+            }
         }
 
         // Return to Dashboard and verify multi-device state (ADB + Fastboot)
