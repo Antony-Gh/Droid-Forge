@@ -59,6 +59,52 @@ public sealed class ReleaseReadinessTests
         }
     }
 
+    [Fact]
+    public void LinuxPackagingMetadataAndScript_EnforceLauncherVersionDepsAndPermissions()
+    {
+        var repoRoot = FindRepoRoot();
+        Assert.NotNull(repoRoot);
+
+        var desktopPath = Path.Combine(repoRoot!, "tools", "packaging", "linux", "droidforge.desktop");
+        var controlPath = Path.Combine(repoRoot!, "tools", "packaging", "linux", "DEBIAN", "control.template");
+        var scriptPath = Path.Combine(repoRoot!, "scripts", "package-linux.sh");
+
+        var desktop = File.ReadAllText(desktopPath);
+        Assert.Contains("Exec=/usr/bin/droidforge\n", desktop.Replace("\r\n", "\n"), StringComparison.Ordinal);
+        Assert.DoesNotContain("Exec=DroidForge", desktop, StringComparison.Ordinal);
+        Assert.Contains("Icon=droidforge", desktop, StringComparison.Ordinal);
+        Assert.Contains("Type=Application", desktop, StringComparison.Ordinal);
+        Assert.Contains("Terminal=false", desktop, StringComparison.Ordinal);
+        Assert.False(File.ReadAllBytes(desktopPath).Contains((byte)'\r'), "droidforge.desktop must use LF line endings.");
+
+        var control = File.ReadAllText(controlPath);
+        Assert.Contains("Version: __VERSION__", control, StringComparison.Ordinal);
+        Assert.Contains("Architecture: __DEB_ARCH__", control, StringComparison.Ordinal);
+        var dependsLine = control
+            .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
+            .Single(l => l.StartsWith("Depends:", StringComparison.Ordinal));
+        foreach (var requiredDep in new[] { "libc6", "libfontconfig1", "libgcc-s1", "libice6", "libicu", "libsm6", "libstdc++6", "libx11-6" })
+        {
+            Assert.Contains(requiredDep, dependsLine, StringComparison.Ordinal);
+        }
+        Assert.Contains("Recommends: android-sdk-platform-tools, android-sdk-platform-tools-common", control, StringComparison.Ordinal);
+        Assert.False(File.ReadAllBytes(controlPath).Contains((byte)'\r'), "control.template must use LF line endings.");
+
+        var script = File.ReadAllText(scriptPath);
+        Assert.Contains("resolve_deb_version()", script, StringComparison.Ordinal);
+        Assert.Contains("printf '%s~%s\\n' \"${BASH_REMATCH[1]}\" \"${BASH_REMATCH[2]}\"", script, StringComparison.Ordinal);
+        Assert.Contains("DEB_VERSION=\"$(resolve_deb_version \"$VERSION\")\"", script, StringComparison.Ordinal);
+        Assert.Contains("droidforge_${DEB_VERSION}_${DEB_ARCH}.deb", script, StringComparison.Ordinal);
+        Assert.Contains("mktemp -d", script, StringComparison.Ordinal);
+        Assert.Contains("chmod 0755", script, StringComparison.Ordinal);
+        Assert.Contains("chmod 0644", script, StringComparison.Ordinal);
+        Assert.Contains("desktop-file-validate", script, StringComparison.Ordinal);
+        Assert.Contains("dpkg-deb --build --root-owner-group", script, StringComparison.Ordinal);
+        Assert.Contains("THIRD-PARTY-NOTICES.md", script, StringComparison.Ordinal);
+        Assert.DoesNotContain("chmod -R +x", script, StringComparison.Ordinal);
+        Assert.False(File.ReadAllBytes(scriptPath).Contains((byte)'\r'), "package-linux.sh must use LF line endings.");
+    }
+
     private static string? FindRepoRoot()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);

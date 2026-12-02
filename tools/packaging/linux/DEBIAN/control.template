@@ -4,6 +4,7 @@ Section: utils
 Priority: optional
 Architecture: __DEB_ARCH__
 Maintainer: DroidForge Contributors <maintainers@droidforge.invalid>
+Depends: libc6, libfontconfig1, libgcc-s1, libice6, libicu76 | libicu74 | libicu72 | libicu70 | libicu67 | libicu66 | libicu63, libsm6, libstdc++6, libx11-6
 Recommends: android-sdk-platform-tools, android-sdk-platform-tools-common
 Description: DroidForge — Android Device Management & Engineering Workstation
  Modern cross-platform Android device management, file transfer, application
