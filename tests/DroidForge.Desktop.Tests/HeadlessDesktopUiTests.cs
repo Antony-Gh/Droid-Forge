@@ -117,6 +117,10 @@ public sealed class HeadlessDesktopUiTests : IDisposable
             {
                 Assert.IsType<FileManagerViewModel>(mainVm.CurrentPage);
             }
+            else if (section == NavigationSectionId.AppManager)
+            {
+                Assert.IsType<AppManagerViewModel>(mainVm.CurrentPage);
+            }
         }
 
         // Return to Dashboard and verify multi-device state (ADB + Fastboot)

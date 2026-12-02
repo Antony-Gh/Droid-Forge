@@ -33,6 +33,7 @@ public static class DependencyInjection
         services.AddSingleton<IToolRegistry, ToolRegistry>();
         services.AddSingleton<IAdbClient, AdbClient>();
         services.AddSingleton<IAdbFileMutationClient, AdbFileMutationClient>();
+        services.AddSingleton<IAdbPackageClient, AdbPackageClient>();
         services.AddSingleton<IAdbSocketFactory, LoopbackAdbSocketFactory>();
         services.AddSingleton<AdbDaemonTransport>();
         services.AddSingleton<IAdbSyncClient, AdbSyncClient>();

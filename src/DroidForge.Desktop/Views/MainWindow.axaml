@@ -27,6 +27,9 @@
     <DataTemplate DataType="vm:FileManagerViewModel">
       <views:FileManagerView />
     </DataTemplate>
+    <DataTemplate DataType="vm:AppManagerViewModel">
+      <views:AppManagerView />
+    </DataTemplate>
     <DataTemplate DataType="vm:PlannedModuleViewModel">
       <views:PlannedModuleView />
     </DataTemplate>

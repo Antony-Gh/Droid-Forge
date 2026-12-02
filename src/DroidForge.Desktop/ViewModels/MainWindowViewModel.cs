@@ -120,6 +120,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         DeviceManagerViewModel deviceManagerViewModel,
         ConnectionCenterViewModel connectionCenterViewModel,
         FileManagerViewModel fileManagerViewModel,
+        AppManagerViewModel appManagerViewModel,
         LogsHistoryViewModel logsHistoryViewModel,
         SettingsViewModel settingsViewModel)
     {
@@ -139,6 +140,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             [NavigationSectionId.DeviceManager] = deviceManagerViewModel,
             [NavigationSectionId.ConnectionCenter] = connectionCenterViewModel,
             [NavigationSectionId.FileManager] = fileManagerViewModel,
+            [NavigationSectionId.AppManager] = appManagerViewModel,
             [NavigationSectionId.LogsAndHistory] = logsHistoryViewModel,
             [NavigationSectionId.Settings] = settingsViewModel,
         };

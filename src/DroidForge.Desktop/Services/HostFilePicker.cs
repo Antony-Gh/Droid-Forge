@@ -19,6 +19,10 @@ public interface IHostFilePicker
         return string.IsNullOrWhiteSpace(single) ? [] : [single];
     }
 
+    /// <summary>Prompts the user to select one or more local .apk files (single or split bundle) for installation.</summary>
+    Task<IReadOnlyList<string>> PickApkFilesForInstallAsync(string title, CancellationToken cancellationToken = default) =>
+        PickFilesForUploadAsync(title, cancellationToken);
+
     /// <summary>Prompts the user to select a local host destination directory for downloads. Returns <c>null</c> if cancelled.</summary>
     Task<string?> PickDestinationFolderAsync(string title, CancellationToken cancellationToken = default);
 }
@@ -27,16 +31,24 @@ public sealed class AvaloniaHostFilePicker : IHostFilePicker
 {
     public async Task<string?> PickFileForUploadAsync(string title, CancellationToken cancellationToken = default)
     {
-        var files = await PickFilesCoreAsync(title, allowMultiple: false, cancellationToken).ConfigureAwait(true);
+        var files = await PickFilesCoreAsync(title, allowMultiple: false, fileTypeFilter: null, cancellationToken).ConfigureAwait(true);
         return files.Count > 0 ? files[0] : null;
     }
 
     public Task<IReadOnlyList<string>> PickFilesForUploadAsync(string title, CancellationToken cancellationToken = default) =>
-        PickFilesCoreAsync(title, allowMultiple: true, cancellationToken);
+        PickFilesCoreAsync(title, allowMultiple: true, fileTypeFilter: null, cancellationToken);
+
+    public Task<IReadOnlyList<string>> PickApkFilesForInstallAsync(string title, CancellationToken cancellationToken = default) =>
+        PickFilesCoreAsync(
+            title,
+            allowMultiple: true,
+            fileTypeFilter: [new FilePickerFileType("Android Packages (*.apk)") { Patterns = ["*.apk"] }],
+            cancellationToken);
 
     private static async Task<IReadOnlyList<string>> PickFilesCoreAsync(
         string title,
         bool allowMultiple,
+        IReadOnlyList<FilePickerFileType>? fileTypeFilter,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -50,6 +62,7 @@ public sealed class AvaloniaHostFilePicker : IHostFilePicker
         {
             Title = title,
             AllowMultiple = allowMultiple,
+            FileTypeFilter = fileTypeFilter,
         }).ConfigureAwait(true);
 
         cancellationToken.ThrowIfCancellationRequested();

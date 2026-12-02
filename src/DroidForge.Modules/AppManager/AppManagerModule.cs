@@ -9,19 +9,19 @@ public static class AppManagerModule
         ShortTitle = "App Manager",
         Subtitle = "Inspect user and system packages, install single or split APKs, and export packages.",
         Group = NavigationGroup.Management,
-        Availability = ModuleAvailability.Planned,
-        RoadmapPhase = "Planned — Phase 2",
+        Availability = ModuleAvailability.Available,
+        RoadmapPhase = "Milestone 2C — Application Manager",
         IconKey = "Apps",
-        PlannedCapabilities =
+        ActiveCapabilities =
         [
-            "List user-installed and system packages with version and installer details",
-            "Install single APKs and split APK bundles (adb install-multiple) with progress reporting",
-            "Confirmation-gated application uninstall (never silently removing system packages)",
-            "Export base APK archives where permitted by Android package visibility",
+            "Enumerate user-installed, system, and disabled Android packages with instant search and scope filtering",
+            "Inspect package versions, SDK targets, installer source, APK paths, and granted/requested permissions",
+            "Install single APKs (adb install) and split APK bundles (adb install-multiple) with INSTALL_FAILED_* diagnostics",
+            "Confirmation-gated uninstall, enable/disable, force-stop, and atomic base APK export over ADB Sync",
         ],
         SafetyAndPlatformNotes =
         [
-            "Uninstalling or disabling system packages can prevent Android from booting and always requires explicit risk confirmation.",
+            "Critical Android OS packages are protected from removal or disabling; removing or disabling non-critical system packages requires Advanced Mode and explicit confirmation.",
         ],
     };
 }
