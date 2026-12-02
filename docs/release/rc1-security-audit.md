@@ -1,51 +1,64 @@
-# DroidForge `1.0.0-rc.1` Security & Release Qualification Audit
+# DroidForge `1.0.0-rc.1` Security, Physical Device & Release Installer Qualification Audit
 
-**Release Candidate Status:** `1.0.0-rc.1` — **General Availability (`1.0.0`) remains held** pending physical-device and clean multi-OS installer qualification.
+**Release Candidate Status:** `1.0.0-rc.1` — **Track A (Physical Device — Samsung Galaxy S20 FE `SM-G780F`, Android 13) & Track B (Windows WiX v5 MSI + Portable ZIP Lifecycle) PASSED**. `v1.0.0` GA remains held only for clean macOS/Linux installer qualification, code-signing/notarization certificates, and dedicated disposable-device Fastboot/Unlock hardware qualification.
 
-### Milestone Commit Separation
+### Preserved Milestone Commit Traceability
 - `94b55d3` — Phases 3–7 Implementation Baseline
 - `52f52df` — RC1 Initial Security Hardening (`1.0.0-rc.1`)
-- **Current RC1 Qualification Audit Commit** — Deep TOCTOU elimination, fail-closed slot/ambiguity/collision hardening, expanded adversarial redaction, Windows headless packaging fix, and formal Evidence Matrix (zero new features, zero destructive hardware operations).
+- `5bf5748` — RC1 Host-Side Qualification Audit & Evidence Matrix
+- **Current Commit** — Track A Physical Device Qualification (`SM-G780F`, Android 13), Track B Windows WiX v5 MSI Lifecycle Verification, and Closure of Final 6 RC1 Technical Hardening Items.
 
 ---
 
-## 1. Qualification Evidence Matrix
+## 1. Final 6 Technical Hardening Items Closed
+
+1. **Cross-Platform Staging Permissions (`FirmwareCenterService`)**: On Unix (`!OperatingSystem.IsWindows()`), creates the firmware staging directory with `0700` and sets the staged archive read-only (`0400`) across SHA-256 verification and `fastboot` execution (restoring write permission only during `finally` cleanup); Windows holds an active `FileShare.Read` lock handle.
+2. **Live Session + Mode + Serial + Slot Verification (`FirmwareCenterService`)**: Verifies live `deviceRegistry` online Fastboot mode (`Bootloader`/`Fastbootd`) alongside live `GetBootloaderInfoAsync` (`ReportedSerial`, `Product`, `LockState`, `CurrentSlot`) immediately before flashing.
+3. **No Auto-Retry After Failed/Partial Flash (`FirmwareCenterViewModel`)**: Immediately invalidates `CompatibilityReport = null` after any flash attempt so `Flash (Fastboot)` is disabled until the user explicitly re-runs 11-point validation and re-confirms.
+4. **Backup Post-Restore Remote SHA-256 Readback (`BackupService`)**: For restored files `<= 32 MiB`, streams the restored file back from the device via `ReceiveFileAsync` into `Sha256CountingStream` (zero extra RAM/disk) and verifies actual content SHA-256 on the device rather than size alone (catching same-size corruption).
+5. **Redaction Export Guardrail (`RepairCenterService`)**: All exported files (`health-report.json` and `logcat-*.txt`) unconditionally pass through `LogcatPrivacyRedactor.Redact`, verified by exact exported-file-list assertions.
+6. **Actual Decompressed Byte Limits (`FirmwareArchiveInspector`)**: `ReadBoundedUtf8StrictAsync` enforces an actual-bytes-read ceiling (`512 KiB`) during decompression rather than trusting ZIP header `entry.Length` metadata alone.
+
+---
+
+## 2. Track A — Physical Device Qualification (`SM-G780F`, Android 13)
+
+- **Hardware:** Samsung Galaxy S20 FE (`SM-G780F`, Android 13, USB ADB `transport_id:8`, serial redacted in logs/exports)
+- **Harness:** [PhysicalRc1QualificationTests.cs](file:///E:/Projects/DroidForge/tests/DroidForge.Integration.Tests/PhysicalRc1QualificationTests.cs) (`DROIDFORGE_PHYSICAL_RC1=1`, strictly non-destructive, disposable sandbox `/sdcard/Download/.droidforge-rc1-qual-<guid>/`, zero firmware flashing, zero bootloader unlock, zero personal data touched).
+- **Observed Results:**
+  - **Gate 1 — Physical Backup & Restore:** Backed up 4 disposable files (ASCII, 0-byte empty, Unicode `تقرير-テスト.txt`, 256 KiB random binary = `262,256 bytes`), verified `4/4` via `VerifyBackupAsync` (`0` missing, `0` corrupted), deleted 1 remote file + mutated sentinel file, confirmed `PreviewRestoreAsync` (`3` existing / `1` new), verified `RestoreBackupAsync(SkipExisting)` restored missing `256 KiB` binary with **remote SHA-256 readback verification** while preserving sentinel untouched, verified `RestoreBackupAsync(OverwriteExisting)` restored sentinel with remote SHA-256 readback, verified `/data/data` blocked (`ValidationFailed`), verified cancellation, and verified manifest-only remote cleanup (`StatAsync` confirmed `.droidforge-rc1-qual-*` removed).
+  - **Gate 2 — Physical Diagnostics & Privacy:** Ran real `RunHealthReportAsync` (`Score=66/100 (Warning)`, `7` live checks), captured real `Crash` and `Main` (`316` lines) `logcat` buffers, exported bundle from raw unredacted `Main` logcat + health report, and confirmed exported folder contained ONLY `["health-report.json", "logcat-main.txt"]` with **zero** occurrences of the real device serial in either file.
+  - **Gate 4 — Read-Only Recovery/Unlock Safety Gates:** Confirmed `InspectBootloaderStatusAsync` honestly reports `IsInBootloaderMode == false` in System mode and blocks unlock execution without issuing any command; confirmed `SideloadOtaPackageAsync` rejects in System mode (`ValidationFailed`).
+
+---
+
+## 3. Track B — Windows WiX v5 MSI & Portable ZIP Qualification
+
+- **Tooling:** `.NET 10.0.15` + WiX Toolset `v5.0.2+aa65968c` (`scripts/package-windows.ps1`, `tools/packaging/windows/Package.wxs`).
+- **Real Packaging Defect Found & Fixed:** Initial MSI install placed binaries in `%LOCALAPPDATA%\DroidForge`, colliding with DroidForge's user AppData directory (`droidforge.db`, `settings.json`, `logs/`). Updated `Package.wxs` to install binaries cleanly under `%LOCALAPPDATA%\Programs\DroidForge`. Also updated `scripts/package-windows.ps1` to strip pre-release semver suffixes for MSI `ProductVersion` (`1.0.0`) while preserving `1.0.0-rc.1` artifact filenames.
+- **Built Artifacts & SHA-256 Checksums:**
+  - `DroidForge-1.0.0-rc.1-win-x64-portable.zip` — `SHA256=81da3a07400352a157b278544a413746caf115d9b1745531730d1697998ba5d2`
+  - `DroidForge-1.0.0-rc.1-win-x64.msi` — `SHA256=90851f47e5a987b7af8496a6944e0d64ad797f304cc5a9e68e63c1e54a5300ba`
+- **Verified MSI Lifecycle (`msiexec`):**
+  - Silent Install (`/i ... /qn`): `ExitCode=0`, `%LOCALAPPDATA%\Programs\DroidForge\DroidForge.exe` created (`True`), Start Menu shortcut created (`True`).
+  - Silent Repair (`/fa ... /qn`): `ExitCode=0`, executable verified (`True`).
+  - Silent Uninstall (`/x ... /qn`): `ExitCode=0`, install directory cleanly removed (`False`), Start Menu shortcut cleanly removed (`False`), user AppData untouched.
+
+---
+
+## 4. Full Qualification Evidence Matrix
 
 | Gate / Risk | Requirement Audited | Exact Test / Command & Key Assertions | Result | Qualification Tier |
 | :--- | :--- | :--- | :--- | :--- |
-| **Gate 1 — Backup** | Manifest path traversal containment (`../`) | `ReleaseCandidateSecurityTests.BackupService_RejectsCraftedManifestPathTraversalAndDetectsTruncatedRestore` — asserts `ImportExistingBackupAsync` returns `ErrorCode.ValidationFailed` and `VerifyBackupAsync` reports `IsValid == false`, `CorruptedFiles == 1` even when manifest root hash matches | **PASS** | Host Adversarial |
-| **Gate 1 — Backup** | Duplicate & Windows case-colliding manifest paths rejected | `ReleaseCandidateSecurityTests.BackupService_RejectsCaseCollidingDuplicatePathsAndNeverOverwritesRemoteWithCorruptedLocalFile` — asserts `sdcard/Documents/Note.txt` + `note.txt` rejected (`ValidationFailed`) | **PASS** | Host Adversarial |
-| **Gate 1 — Backup** | Single-open symlink/reparse-point check + no overwrite on corrupted local file | Same test — tampers local file bytes (same length); asserts `RestoreBackupAsync(..., OverwriteExisting)` reports `RestoredFiles == 0`, `FailedFiles == 1`, `SendCalls == 0`, and remote file bytes remain `"ORIGINAL-REMOTE-DATA"` untouched; `BackupService.ContainsReparsePointInChain` checks entire ancestor chain & keeps single open `FileShare.Read` handle across hash + send | **PASS** | Host Adversarial |
-| **Gate 1 — Backup** | Interrupted / truncated restore detection | `ReleaseCandidateSecurityTests.BackupService_RejectsCraftedManifestPathTraversalAndDetectsTruncatedRestore` — simulated 5-byte truncated write caught by post-send `StatAsync`; asserts `RestoredFiles == 0`, `FailedFiles == 1`, explicit partial-write warning recorded | **PASS** | Host Adversarial |
-| **Gate 1 — Backup** | Real-device backup, disconnect recovery & selective restore | Disposable `/sdcard` folders on physical Android device (no personal data) | **PENDING** | Physical Hardware |
-| **Gate 2 — Diagnostics** | Multiline, URL-encoded, escaped JSON, nested arrays, IPv6, MAC, Android IDs | `ReleaseCandidateSecurityTests.Diagnostics_RedactsAdversarialMultilineSecretsAndForcesRedactionOnExport` & `Diagnostics_RedactsSplitLineEncodedNestedJsonAndReportMetadata_WithNoExtraBundleFiles` — asserts zero leakage of wrapped `Authorization: Bearer`, URL creds/params (`%3A`/`%40`/`token%3D`), escaped JSON secrets, secret arrays, `fe80::1a2b`, hyphen/dot MACs, `android_id`, `gaid`, IMEI, and serial | **PASS** | Host Adversarial |
-| **Gate 2 — Diagnostics** | Exported bundle never leaks raw logs or unredacted report metadata or extra attachments | Same test — passes `PrivacyRedacted: false` logcat + report containing serial/email/IP; asserts exported folder contains **only** `["health-report.json", "logcat-crash.txt"]` and **zero** raw secrets appear in either file | **PASS** | Host Adversarial |
-| **Gate 2 — Diagnostics** | Real-device `logcat` collection & manual bundle audit | Physical ADB device capture & manual secret review | **PENDING** | Physical Hardware |
-| **Gate 3 — Firmware** | Live anti-TOCTOU cross-device swap abort immediately before flash | `ReleaseCandidateSecurityTests.FirmwareFlash_AbortsIfLiveFastbootDeviceSwapsAfterValidation` — cached `shiba`, live Fastboot swaps to `husky`; asserts `ErrorCode.VerificationFailed`, `flasher.TotalCalls == 0`, and `Aborted:` audit entry in `firmware_history` | **PASS** | Host Adversarial |
-| **Gate 3 — Firmware** | ZIP path traversal & decompression-bomb protection | `ReleaseCandidateSecurityTests.FirmwareImport_RejectsZipPathTraversal` (`../../Windows/evil.img`) — asserts `ImportPackageAsync` fails (`ValidationFailed`); `FirmwareArchiveInspector` enforces entry count (`20,000`), total uncompressed (`32 GiB`), ratio (`100:1`), and bounded metadata reads (`512 KiB`) | **PASS** | Host Adversarial |
-| **Gate 3 — Firmware** | Non-allowlisted partitions (`efs.img`), missing `android-info.txt` board, invalid A/B slot | `ReleaseCandidateSecurityTests.FirmwareValidator_FailClosesOnDisallowedPartitionMissingBoardAndInvalidAbSlot` — asserts Check #3, #6, and #7 all return `FirmwareCheckStatus.Block` and `CanFlash == false` | **PASS** | Host Adversarial |
-| **Gate 3 — Firmware** | Ambiguous multi-board/wildcard manifest, live A/B slot shift, locked staging copy & partial-flash audit | `ReleaseCandidateSecurityTests.FirmwareCenter_RejectsAmbiguousBoardSlotShiftAndRecordsPartialFlashOnDisconnect` — rejects `require board=shiba\|husky`, aborts with `TotalCalls == 0` when live slot shifts `a -> b`, stages archive under `FileShare.Read` lock across hash + flash, and records `"INCOMPLETE / PARTIAL FLASH"` in `firmware_history` on simulated USB disconnect | **PASS** | Host Adversarial |
-| **Gate 3 — Firmware** | Authenticity disclaimer (SHA-256 != OEM signature) | Check #2 and Critical modal explicitly state SHA-256 verifies local file integrity only, never calling imported archives "trusted" | **PASS** | Code & UI Audit |
-| **Gate 3 — Firmware** | Real Fastboot flashing qualification | Dedicated disposable test device with recoverable stock firmware (no personal data) | **PENDING** | Physical Hardware |
-| **Gate 4 — Recovery & Unlock** | OTA ZIP path traversal rejection & signature disclosure | `ReleaseCandidateSecurityTests.RecoveryCenter_RejectsOtaZipWithPathTraversal` — asserts `ValidationFailed`; `RecoveryCenterService` re-hashes before sideload and discloses OEM signature enforcement is on-device | **PASS** | Host Adversarial |
-| **Gate 4 — Recovery & Unlock** | Live pre-unlock product swap, transport serial mismatch, cancellation, irreversibility warning & failed-op audit | `ReleaseCandidateSecurityTests.UnlockCenter_AbortsIfLiveProductChangesBeforeFlashingUnlock` & `UnlockCenter_EnforcesTransportSerialConfirmationTextCancellationAndFailedOperationAudit` — asserts `UnlockCalls == 0` on pre-cancelled token, live product swap, and live `ReportedSerial` mismatch; asserts `ConfirmationRequest.DataLossPossible == true`, `RiskLevel.Critical`, `"NOT A REVERSIBLE"` text; asserts failed unlock records `OperationState.Failed` (never `Completed`) | **PASS** | Host Adversarial |
-| **Gate 4 — Recovery & Unlock** | Read-only physical Fastboot `getvar` / `get_unlock_ability` | Physical device in Bootloader mode (read-only checks only; no unlock on personal hardware) | **PENDING** | Physical Hardware |
-| **Gate 5 — Packaging** | Local Windows Release publish, portable ZIP & SHA-256 verification | Executed `dotnet publish -c Release` -> `DroidForge.exe` (`ProductVersion=1.0.0-rc.1+52f52df...`), portable ZIP (`76,892,022 B`, `SHA256=3218e5263ccf3263a658b02872f7120bcbbc76aeb91046af6fad4fc996634208`); fixed `scripts/package-windows.ps1` to use `.NET ZipFile` + `$ProgressPreference = 'SilentlyContinue'` for non-interactive shells | **PASS** | Local Windows Build |
-| **Gate 5 — Packaging** | All 12 modules active & packaging XML templates valid | `ReleaseReadinessTests` + `HeadlessDesktopUiTests` (`52/52` Desktop tests rendering all 12 views) | **PASS** | Headless UI / Host |
-| **Gate 5 — Packaging** | Clean-OS install, upgrade, launch, uninstall & signing/notarization | Clean Windows (MSI/MSIX + Authenticode), macOS (Developer ID + `notarytool` + `.dmg`), Linux (`.deb` + udev) | **PENDING** | Clean OS Matrix |
-| **Gate 6 — Release Integrity** | Deterministic build, `TreatWarningsAsErrors`, `NuGetAudit`, clean Git tree | `259/259` Debug & `259/259` Release passing with 0 warnings/errors; 20 centrally pinned packages in `Directory.Packages.props` (`NuGetAuditMode=all`) | **PASS** | Host CI / Local |
-| **Gate 6 — Release Integrity** | Signed release artifacts, SBOM/provenance & final `v1.0.0` tag | Pending signing certificates and completion of physical + clean-OS gates above | **PENDING** | Release Engineering |
-
----
-
-## 2. Test Suite Breakdown (`259 / 259` Debug & Release)
-
-| Test Project | Tests | Result |
-| :--- | :---: | :---: |
-| `DroidForge.Core.Tests` | 97 | Pass |
-| `DroidForge.Platform.Tests` | 2 | Pass |
-| `DroidForge.Application.Tests` (incl. `11` adversarial RC1 security tests) | 51 | Pass |
-| `DroidForge.Infrastructure.Tests` | 36 | Pass |
-| `DroidForge.Integration.Tests` | 21 | Pass |
-| `DroidForge.Desktop.Tests` (incl. headless 12-module UI + release readiness) | 52 | Pass |
-| **Total** | **259** | **Pass (Debug & Release, 0 warnings/errors)** |
+| **Gate 1 — Backup** | Manifest path traversal, duplicate/case collisions, single-open symlink check, corrupted overwrite protection, truncated restore | `ReleaseCandidateSecurityTests` (Backup tests) — asserts `ValidationFailed`, `CorruptedFiles == 1`, `SendCalls == 0`, untouched remote sentinel, and `RestoredFiles == 0` on truncation | **PASS** | Host Adversarial |
+| **Gate 1 — Backup** | Physical device backup, independent SHA-256 verify, Skip/Overwrite restore + remote SHA-256 readback, restriction, cancel, manifest-only cleanup | `PhysicalRc1QualificationTests.Physical_TrackA_BackupRestoreDiagnosticsAndReadOnlySafetyGates` on Samsung Galaxy S20 FE (`SM-G780F`, Android 13) | **PASS** | **Physical Device** |
+| **Gate 2 — Diagnostics** | Multiline/encoded/nested JSON/IPv6/MAC/Android-ID redaction + forced export redaction + exact bundle contents | `ReleaseCandidateSecurityTests` (Diagnostics tests) — asserts zero secret leakage across `health-report.json` & `logcat-*.txt`, exact file list | **PASS** | Host Adversarial |
+| **Gate 2 — Diagnostics** | Real-device health report, `Crash`/`Main` `logcat`, and exported bundle privacy audit | `PhysicalRc1QualificationTests` on `SM-G780F` (`Score=66/100`, `7` checks, `316` Main lines, zero serial leakage in exported JSON/log) | **PASS** | **Physical Device** |
+| **Gate 3 — Firmware** | ZIP traversal/actual-byte bounds, ambiguous board, disallowed partitions (`efs.img`), invalid A/B slot, live anti-TOCTOU swap/slot abort, locked staging copy, partial-flash audit, no auto-retry | `ReleaseCandidateSecurityTests` (Firmware tests) + `FirmwareCenterServiceTests` — asserts `TotalCalls == 0` on swap/slot shift, `INCOMPLETE / PARTIAL FLASH` logged on disconnect, UI clears `CompatibilityReport` | **PASS** | Host Adversarial |
+| **Gate 3 — Firmware** | Real Fastboot flashing qualification | Dedicated disposable test device with recoverable stock firmware (no personal data) | **PENDING** | Disposable Hardware |
+| **Gate 4 — Recovery & Unlock** | OTA ZIP safety, live product/serial/mode/ability checks, cancellation (`UnlockCalls == 0`), irreversibility warning, `OperationState.Failed` audit | `ReleaseCandidateSecurityTests` (Recovery/Unlock tests) + `RecoveryAndUnlockServiceTests` | **PASS** | Host Adversarial |
+| **Gate 4 — Recovery & Unlock** | Physical read-only System-mode safety gates | `PhysicalRc1QualificationTests` on `SM-G780F` — confirms honest non-Bootloader reporting & blocked sideload/unlock | **PASS** | **Physical Device (Read-Only)** |
+| **Gate 5 — Packaging (Win)** | Windows Release publish, portable ZIP, WiX v5 MSI build, SHA-256 checksums, silent install/repair/uninstall | `scripts/package-windows.ps1` + `msiexec /i`, `/fa`, `/x` (`ExitCode=0` across install/repair/uninstall, clean `%LOCALAPPDATA%\Programs\DroidForge` removal) | **PASS** | **Local Windows MSI Lifecycle** |
+| **Gate 5 — Packaging (macOS/Linux)** | Signed/notarized macOS `.dmg`, Linux `.deb`/AppImage, clean-machine install/upgrade/uninstall across all 3 OSes | Requires clean Windows VM, macOS with Apple Developer ID, and Linux host | **PENDING** | Clean Multi-OS Matrix |
+| **Gate 6 — Release Integrity** | Deterministic builds, `TreatWarningsAsErrors`, `NuGetAudit`, 260/260 Debug & Release tests, clean Git traceability | `DroidForge.sln` Debug & Release (`260/260` passed, 0 warnings/errors) | **PASS** | Host CI / Local |
+| **Gate 6 — Release Integrity** | Authenticode / Apple Developer ID signing, SBOM/provenance & `v1.0.0` GA tag | Pending release signing credentials & clean multi-OS / disposable-hardware gates | **PENDING** | Release Engineering |

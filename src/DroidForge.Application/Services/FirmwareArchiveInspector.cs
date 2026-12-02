@@ -121,16 +121,29 @@ public static class FirmwareArchiveInspector
                         || name.EndsWith("/android-info.txt", StringComparison.OrdinalIgnoreCase))
                     {
                         hasAndroidInfo = true;
-                        var content = await ReadBoundedUtf8Async(entry, MaxMetadataTextBytes, cancellationToken).ConfigureAwait(false);
-                        if (!ParseAndroidInfoStrict(content, ref detectedBoard, ref requiredBootloader, notes))
+                        var (content, exceeded) = await ReadBoundedUtf8StrictAsync(entry, MaxMetadataTextBytes, cancellationToken).ConfigureAwait(false);
+                        if (exceeded)
+                        {
+                            hasUnsafeEntries = true;
+                            notes.Add($"Blocked archive: '{rawName}' decompressed past actual-byte limit ({MaxMetadataTextBytes:N0} B).");
+                        }
+                        else if (!ParseAndroidInfoStrict(content, ref detectedBoard, ref requiredBootloader, notes))
                         {
                             hasUnsafeEntries = true;
                         }
                     }
                     else if (name.Equals("META-INF/com/android/metadata", StringComparison.OrdinalIgnoreCase))
                     {
-                        var content = await ReadBoundedUtf8Async(entry, MaxMetadataTextBytes, cancellationToken).ConfigureAwait(false);
-                        ParseOtaMetadata(content, ref detectedBoard, ref detectedBuild, ref detectedPatch);
+                        var (content, exceeded) = await ReadBoundedUtf8StrictAsync(entry, MaxMetadataTextBytes, cancellationToken).ConfigureAwait(false);
+                        if (exceeded)
+                        {
+                            hasUnsafeEntries = true;
+                            notes.Add($"Blocked archive: '{rawName}' decompressed past actual-byte limit ({MaxMetadataTextBytes:N0} B).");
+                        }
+                        else
+                        {
+                            ParseOtaMetadata(content, ref detectedBoard, ref detectedBuild, ref detectedPatch);
+                        }
                     }
                     else if (name.Equals("payload.bin", StringComparison.OrdinalIgnoreCase))
                     {
@@ -206,19 +219,35 @@ public static class FirmwareArchiveInspector
 
     public static async Task<string> ReadBoundedUtf8Async(ZipArchiveEntry entry, int maxBytes, CancellationToken ct)
     {
+        var (text, _) = await ReadBoundedUtf8StrictAsync(entry, maxBytes, ct).ConfigureAwait(false);
+        return text;
+    }
+
+    /// <summary>
+    /// Reads actual decompressed bytes up to <paramref name="maxBytes"/> without trusting ZIP header declared length.
+    /// Reports <c>ExceededLimit = true</c> if the stream yields more than <paramref name="maxBytes"/> actual bytes.
+    /// </summary>
+    public static async Task<(string Text, bool ExceededLimit)> ReadBoundedUtf8StrictAsync(ZipArchiveEntry entry, int maxBytes, CancellationToken ct)
+    {
         await using var stream = entry.Open();
         using var ms = new MemoryStream();
         var buffer = new byte[8192];
-        var remaining = maxBytes;
-        while (remaining > 0)
+        var totalRead = 0;
+        while (true)
         {
-            var read = await stream.ReadAsync(buffer.AsMemory(0, Math.Min(buffer.Length, remaining)), ct).ConfigureAwait(false);
+            var toRead = Math.Min(buffer.Length, (maxBytes - totalRead) + 1);
+            var read = await stream.ReadAsync(buffer.AsMemory(0, toRead), ct).ConfigureAwait(false);
             if (read <= 0) break;
+            if (totalRead + read > maxBytes)
+            {
+                return (string.Empty, true);
+            }
+
             ms.Write(buffer, 0, read);
-            remaining -= read;
+            totalRead += read;
         }
 
-        return Encoding.UTF8.GetString(ms.ToArray());
+        return (Encoding.UTF8.GetString(ms.ToArray()), false);
     }
 
     private static bool ParseAndroidInfoStrict(string content, ref string? board, ref string? bootloader, List<string> notes)

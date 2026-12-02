@@ -8,8 +8,9 @@
 param(
     [ValidateSet("win-x64", "win-arm64")]
     [string]$Runtime = "win-x64",
-    [string]$Version = "1.0.0",
-    [switch]$SelfContained = $true
+    [string]$Version = "1.0.0-rc.1",
+    [switch]$SelfContained = $true,
+    [switch]$NoRestore = $false
 )
 
 $ErrorActionPreference = "Stop"
@@ -23,12 +24,23 @@ $PublishDir = Join-Path $OutRoot "publish"
 if (Test-Path $OutRoot) { Remove-Item -Recurse -Force $OutRoot }
 New-Item -ItemType Directory -Force -Path $PublishDir | Out-Null
 
-Write-Host "Publishing DroidForge $Version for $Runtime..."
-& $DotNet publish (Join-Path $RepoRoot "src\DroidForge.Desktop\DroidForge.Desktop.csproj") `
-    -c Release -r $Runtime --self-contained:$SelfContained `
-    -p:PublishSingleFile=false `
-    -p:Version=$Version `
-    -o $PublishDir
+Write-Host "Publishing DroidForge $Version for $Runtime (SelfContained=$SelfContained, NoRestore=$NoRestore)..."
+$PublishArgs = @(
+    "publish", (Join-Path $RepoRoot "src\DroidForge.Desktop\DroidForge.Desktop.csproj"),
+    "-c", "Release",
+    "-p:PublishSingleFile=false",
+    "-p:Version=$Version",
+    "--disable-build-servers",
+    "-m:1",
+    "-o", $PublishDir
+)
+if ($SelfContained) {
+    $PublishArgs += @("-r", $Runtime, "--self-contained", "true")
+}
+if ($NoRestore) {
+    $PublishArgs += "--no-restore"
+}
+& $DotNet @PublishArgs
 
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed with exit code $LASTEXITCODE" }
 
@@ -45,12 +57,13 @@ $ZipPath = Join-Path $OutRoot "DroidForge-$Version-$Runtime-portable.zip"
 if (Test-Path $ZipPath) { Remove-Item -Force $ZipPath }
 [System.IO.Compression.ZipFile]::CreateFromDirectory($PublishDir, $ZipPath, [System.IO.Compression.CompressionLevel]::Optimal, $false)
 
-# Optional WiX Toolset v5 MSI installer
+# Optional WiX Toolset v5 MSI installer (MSI ProductVersion requires numeric Major.Minor.Build)
 if (Get-Command wix -ErrorAction SilentlyContinue) {
+    $MsiVersion = ($Version -split '-')[0]
     $MsiPath = Join-Path $OutRoot "DroidForge-$Version-$Runtime.msi"
-    Write-Host "Building MSI installer ($MsiPath)..."
+    Write-Host "Building MSI installer ($MsiPath, MSI version $MsiVersion)..."
     & wix build (Join-Path $RepoRoot "tools\packaging\windows\Package.wxs") `
-        -d "ProductVersion=$Version" `
+        -d "ProductVersion=$MsiVersion" `
         -d "PublishDir=$PublishDir" `
         -d "IconPath=$(Join-Path $RepoRoot 'tools\packaging\icons\droidforge.ico')" `
         -o $MsiPath

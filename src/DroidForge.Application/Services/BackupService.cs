@@ -729,13 +729,25 @@ public sealed class BackupService(
 
                     if (sendRes.IsSuccess)
                     {
-                        // Post-restore independent size verification on the remote device (note: size only; full content hash requires remote SHA-256 readback)
+                        // Post-restore independent size + streaming SHA-256 readback verification (up to 32 MiB) to detect truncation or same-size corruption
                         var postStat = await syncClient.StatAsync(validatedSerial, remoteDest.Value, followSymlinks: true, ct).ConfigureAwait(false);
                         if (!postStat.IsSuccess || !postStat.Value.Exists || postStat.Value.Size != entry.SizeBytes)
                         {
                             failed++;
                             warnings.Add($"Post-restore size verification failed for {entry.RelativePath} (partial/incomplete remote write possible): expected {entry.SizeBytes} B, device reports {(postStat.IsSuccess && postStat.Value.Exists ? postStat.Value.Size.ToString() : "missing")}.");
                             continue;
+                        }
+
+                        if (entry.SizeBytes <= 32L * 1024 * 1024)
+                        {
+                            using var hashSink = new Sha256CountingStream();
+                            var readback = await syncClient.ReceiveFileAsync(validatedSerial, remoteDest.Value, hashSink, entry.SizeBytes, null, ct).ConfigureAwait(false);
+                            if (!readback.IsSuccess || hashSink.BytesWritten != entry.SizeBytes || !string.Equals(hashSink.GetHexHash(), entry.Sha256, StringComparison.OrdinalIgnoreCase))
+                            {
+                                failed++;
+                                warnings.Add($"Post-restore remote SHA-256 readback mismatch for {entry.RelativePath} (possible same-size corruption on device).");
+                                continue;
+                            }
                         }
 
                         restored++;
@@ -1169,6 +1181,43 @@ public sealed class BackupService(
         }
         catch
         {
+        }
+    }
+
+    private sealed class Sha256CountingStream : Stream
+    {
+        private readonly IncrementalHash _hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        public long BytesWritten { get; private set; }
+        public string GetHexHash() => Convert.ToHexStringLower(_hash.GetHashAndReset());
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override long Length => BytesWritten;
+        public override long Position { get => BytesWritten; set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            _hash.AppendData(buffer, offset, count);
+            BytesWritten += count;
+        }
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            _hash.AppendData(buffer);
+            BytesWritten += buffer.Length;
+        }
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            _hash.AppendData(buffer.Span);
+            BytesWritten += buffer.Length;
+            return ValueTask.CompletedTask;
+        }
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) _hash.Dispose();
+            base.Dispose(disposing);
         }
     }
 }

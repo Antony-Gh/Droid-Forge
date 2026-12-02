@@ -257,7 +257,11 @@ public sealed partial class FirmwareCenterViewModel : ViewModelBase, IDisposable
             var res = await _firmwareService.FlashVerifiedPackageAsync(_activeSerial, SelectedPackage.Id, IsAdvancedMode).ConfigureAwait(false);
             await DispatchAsync(async () =>
             {
-                FeedbackMessage = res.IsSuccess ? "Audited Fastboot flash completed." : res.Error.Message;
+                // Always invalidate prior validation after a flash attempt — never allow retry without fresh 11-point revalidation & confirmation
+                CompatibilityReport = null;
+                FeedbackMessage = res.IsSuccess
+                    ? "Audited Fastboot flash completed. Re-run validation before any further operations."
+                    : $"Flash did NOT complete ({res.Error.Code}): {res.Error.Message} — Verify bootloader state and re-run 11-point validation before retrying.";
                 _workspace.Notify(FeedbackMessage, res.IsSuccess ? NotificationTone.Success : NotificationTone.Error);
                 await LoadHistoryAsync(SelectedPackage.Id).ConfigureAwait(true);
             }).ConfigureAwait(false);

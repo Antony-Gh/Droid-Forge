@@ -464,6 +464,20 @@ public sealed class FirmwareCenterService(
             {
                 ctx.CancellationToken.ThrowIfCancellationRequested();
 
+                // Verify live device remains online in Fastboot Bootloader/Fastbootd mode in the registry
+                var liveRegistryDev = deviceRegistry.Devices.FirstOrDefault(d => string.Equals(d.Serial, serialObj.Value, StringComparison.Ordinal));
+                if (liveRegistryDev is null
+                    || liveRegistryDev.Status != DeviceStatus.Online
+                    || liveRegistryDev.Engine != DeviceEngine.Fastboot
+                    || liveRegistryDev.Mode is not (DeviceMode.Bootloader or DeviceMode.Fastbootd))
+                {
+                    var reason = $"Live pre-flash mode abort: device is no longer online in Fastboot mode (current: {liveRegistryDev?.Mode.ToString() ?? "Disconnected"}).";
+                    await repository.RecordHistoryAsync(
+                        new FirmwareHistoryEntry(Guid.NewGuid().ToString("N"), pkg.Id, serialObj.Value, "Fastboot Flash", $"Aborted: {reason}", timeProvider.GetUtcNow()),
+                        ctx.CancellationToken).ConfigureAwait(false);
+                    return Result<string>.Failure(ErrorCode.VerificationFailed, reason);
+                }
+
                 // Anti-TOCTOU live revalidation immediately before flashing: re-check live Fastboot identity, serial, slot & lock state
                 ctx.ReportProgress(0.08, "Revalidating live Fastboot device identity, slot state & archive SHA-256...");
                 var liveInfoRes = await fastbootClient.GetBootloaderInfoAsync(serialObj, ctx.CancellationToken).ConfigureAwait(false);
@@ -513,9 +527,14 @@ public sealed class FirmwareCenterService(
                     }
                 }
 
-                // Stage into a private read-locked copy while verifying SHA-256 to eliminate file-replacement TOCTOU races
+                // Stage into an owner-private, read-locked copy while verifying SHA-256 to eliminate file-replacement TOCTOU races
                 var stageDir = Path.Combine(Path.GetTempPath(), "DroidForge", "fw-stage");
                 Directory.CreateDirectory(stageDir);
+                if (!OperatingSystem.IsWindows())
+                {
+                    try { File.SetUnixFileMode(stageDir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute); } catch { }
+                }
+
                 var stagedPath = Path.Combine(stageDir, $"{Guid.NewGuid():N}{Path.GetExtension(pkg.ArchivePath)}");
                 FileStream? readLockHandle = null;
                 try
@@ -527,7 +546,13 @@ public sealed class FirmwareCenterService(
                         await dst.FlushAsync(ctx.CancellationToken).ConfigureAwait(false);
                     }
 
-                    // Hold FileShare.Read lock handle across verification AND fastboot invocation so no process can overwrite/swap stagedPath
+                    // On Unix, mark staged file owner-read-only (0400) before verifying & launching fastboot
+                    if (!OperatingSystem.IsWindows())
+                    {
+                        try { File.SetUnixFileMode(stagedPath, UnixFileMode.UserRead); } catch { }
+                    }
+
+                    // Hold FileShare.Read lock handle across verification AND fastboot invocation so no process can overwrite/swap stagedPath on Windows
                     readLockHandle = new FileStream(stagedPath, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, useAsync: true);
                     var liveInspection = await FirmwareArchiveInspector.InspectAsync(stagedPath, ctx.CancellationToken).ConfigureAwait(false);
                     if (liveInspection.HasUnsafeArchiveEntries || !string.Equals(liveInspection.ComputedSha256, pkg.Sha256, StringComparison.OrdinalIgnoreCase))
@@ -586,6 +611,11 @@ public sealed class FirmwareCenterService(
                     if (readLockHandle is not null)
                     {
                         await readLockHandle.DisposeAsync().ConfigureAwait(false);
+                    }
+
+                    if (!OperatingSystem.IsWindows())
+                    {
+                        try { if (File.Exists(stagedPath)) File.SetUnixFileMode(stagedPath, UnixFileMode.UserRead | UnixFileMode.UserWrite); } catch { }
                     }
 
                     try { if (File.Exists(stagedPath)) File.Delete(stagedPath); } catch { }
