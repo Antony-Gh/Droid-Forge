@@ -122,7 +122,10 @@ public static class FirmwareArchiveInspector
                     {
                         hasAndroidInfo = true;
                         var content = await ReadBoundedUtf8Async(entry, MaxMetadataTextBytes, cancellationToken).ConfigureAwait(false);
-                        ParseAndroidInfo(content, ref detectedBoard, ref requiredBootloader);
+                        if (!ParseAndroidInfoStrict(content, ref detectedBoard, ref requiredBootloader, notes))
+                        {
+                            hasUnsafeEntries = true;
+                        }
                     }
                     else if (name.Equals("META-INF/com/android/metadata", StringComparison.OrdinalIgnoreCase))
                     {
@@ -218,24 +221,59 @@ public static class FirmwareArchiveInspector
         return Encoding.UTF8.GetString(ms.ToArray());
     }
 
-    private static void ParseAndroidInfo(string content, ref string? board, ref string? bootloader)
+    private static bool ParseAndroidInfoStrict(string content, ref string? board, ref string? bootloader, List<string> notes)
     {
+        var boards = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (!string.IsNullOrWhiteSpace(board))
+        {
+            boards.Add(board);
+        }
+
         foreach (var rawLine in content.Split('\n'))
         {
             var line = rawLine.Trim();
+            string? candidateBoard = null;
             if (line.StartsWith("require board=", StringComparison.OrdinalIgnoreCase))
             {
-                board ??= line["require board=".Length..].Trim();
+                candidateBoard = line["require board=".Length..].Trim();
             }
             else if (line.StartsWith("require product=", StringComparison.OrdinalIgnoreCase))
             {
-                board ??= line["require product=".Length..].Trim();
+                candidateBoard = line["require product=".Length..].Trim();
             }
             else if (line.StartsWith("require version-bootloader=", StringComparison.OrdinalIgnoreCase))
             {
                 bootloader ??= line["require version-bootloader=".Length..].Trim();
             }
+
+            if (candidateBoard is not null)
+            {
+                if (string.IsNullOrWhiteSpace(candidateBoard)
+                    || candidateBoard.Contains('*')
+                    || candidateBoard.Contains('|')
+                    || candidateBoard.Contains(',')
+                    || candidateBoard.Contains(' '))
+                {
+                    notes.Add($"Rejected ambiguous or wildcard board constraint in android-info.txt: '{candidateBoard}'.");
+                    return false;
+                }
+
+                boards.Add(candidateBoard);
+            }
         }
+
+        if (boards.Count > 1)
+        {
+            notes.Add($"Rejected conflicting multi-device board constraints in android-info.txt ({string.Join(", ", boards)}).");
+            return false;
+        }
+
+        if (boards.Count == 1)
+        {
+            board = boards.First();
+        }
+
+        return true;
     }
 
     private static void ParseOtaMetadata(string content, ref string? board, ref string? build, ref string? patch)

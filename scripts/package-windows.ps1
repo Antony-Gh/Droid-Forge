@@ -13,6 +13,8 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+$ProgressPreference = "SilentlyContinue"
+Add-Type -AssemblyName System.IO.Compression.FileSystem
 $RepoRoot = Resolve-Path (Join-Path $PSScriptRoot "..")
 $DotNet = if (Test-Path (Join-Path $RepoRoot ".dotnet\dotnet.exe")) { Join-Path $RepoRoot ".dotnet\dotnet.exe" } else { "dotnet" }
 $OutRoot = Join-Path $RepoRoot "artifacts\release\$Runtime"
@@ -38,9 +40,10 @@ if ($env:SIGN_CERT_THUMBPRINT -and (Get-Command signtool -ErrorAction SilentlyCo
     if ($LASTEXITCODE -ne 0) { throw "signtool failed." }
 }
 
-# Portable ZIP package
+# Portable ZIP package (uses .NET ZipFile directly to avoid non-interactive Write-Progress issues)
 $ZipPath = Join-Path $OutRoot "DroidForge-$Version-$Runtime-portable.zip"
-Compress-Archive -Path (Join-Path $PublishDir "*") -DestinationPath $ZipPath -Force
+if (Test-Path $ZipPath) { Remove-Item -Force $ZipPath }
+[System.IO.Compression.ZipFile]::CreateFromDirectory($PublishDir, $ZipPath, [System.IO.Compression.CompressionLevel]::Optimal, $false)
 
 # Optional WiX Toolset v5 MSI installer
 if (Get-Command wix -ErrorAction SilentlyContinue) {

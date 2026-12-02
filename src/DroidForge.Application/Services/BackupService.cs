@@ -400,7 +400,12 @@ public sealed class BackupService(
                     ct.ThrowIfCancellationRequested();
                     var entry = manifest.Files[i];
                     var normalizedRel = entry.RelativePath.Replace('\\', '/').TrimStart('/');
-                    expectedSet.Add(normalizedRel);
+                    if (!expectedSet.Add(normalizedRel))
+                    {
+                        corrupted++;
+                        issues.Add($"Duplicate or case-colliding path in manifest: {normalizedRel}");
+                        continue;
+                    }
 
                     progress?.Report(new BackupProgressInfo("Verifying", i, manifest.Files.Count, 0, manifest.TotalBytes, normalizedRel));
                     ctx.ReportProgress((double)i / Math.Max(1, manifest.Files.Count), $"Checking {normalizedRel}");
@@ -420,7 +425,7 @@ public sealed class BackupService(
                     }
 
                     var fi = new FileInfo(localPath);
-                    if ((fi.Attributes & FileAttributes.ReparsePoint) != 0)
+                    if (ContainsReparsePointInChain(filesRoot, localPath))
                     {
                         corrupted++;
                         issues.Add($"Refused symlink/reparse point inside backup archive: {normalizedRel}");
@@ -620,6 +625,13 @@ public sealed class BackupService(
             ExecuteAsync = async ctx =>
             {
                 var ct = ctx.CancellationToken;
+                // Re-verify canonical manifest root hash & collision rules immediately after user confirmation
+                var liveManifestRes = await LoadManifestFromDiskAsync(record.BackupPath, ct).ConfigureAwait(false);
+                if (!liveManifestRes.IsSuccess)
+                {
+                    return Result<BackupRestoreSummary>.Failure(liveManifestRes.Error);
+                }
+
                 var filesRoot = Path.Combine(record.BackupPath, FilesDirectoryName);
                 var createdDirs = new HashSet<string>(StringComparer.Ordinal);
                 var warnings = new List<string>();
@@ -658,23 +670,35 @@ public sealed class BackupService(
                         continue;
                     }
 
-                    if ((File.GetAttributes(localSource) & FileAttributes.ReparsePoint) != 0)
+                    if (ContainsReparsePointInChain(filesRoot, localSource))
                     {
                         failed++;
                         warnings.Add($"Blocked symlink/reparse point inside backup archive: {entry.RelativePath}");
                         continue;
                     }
 
-                    // Verify SHA-256 before writing to device
-                    await using (var verifyStream = new FileStream(localSource, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, useAsync: true))
+                    // Single-open verification + send (FileShare.Read denies concurrent modifications on Windows)
+                    await using var sourceStream = new FileStream(localSource, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, useAsync: true);
+                    if (ContainsReparsePointInChain(filesRoot, localSource))
                     {
-                        var actualHash = await ComputeSha256HexAsync(verifyStream, ct).ConfigureAwait(false);
-                        if (!string.Equals(actualHash, entry.Sha256, StringComparison.OrdinalIgnoreCase))
-                        {
-                            failed++;
-                            warnings.Add($"Skipped corrupted backup file (SHA-256 mismatch): {entry.RelativePath}");
-                            continue;
-                        }
+                        failed++;
+                        warnings.Add($"Blocked symlink/reparse point detected on open: {entry.RelativePath}");
+                        continue;
+                    }
+
+                    if (sourceStream.Length != entry.SizeBytes)
+                    {
+                        failed++;
+                        warnings.Add($"Skipped backup file with size mismatch before touching device: {entry.RelativePath} (expected {entry.SizeBytes} B, found {sourceStream.Length} B).");
+                        continue;
+                    }
+
+                    var actualHash = await ComputeSha256HexAsync(sourceStream, ct).ConfigureAwait(false);
+                    if (!string.Equals(actualHash, entry.Sha256, StringComparison.OrdinalIgnoreCase))
+                    {
+                        failed++;
+                        warnings.Add($"Skipped corrupted backup file (SHA-256 mismatch): {entry.RelativePath}");
+                        continue;
                     }
 
                     if (!overwrite)
@@ -693,11 +717,11 @@ public sealed class BackupService(
                         await mutationClient.CreateDirectoryAsync(validatedSerial, parentRp.Value, ct).ConfigureAwait(false);
                     }
 
-                    await using var sendStream = new FileStream(localSource, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, useAsync: true);
+                    sourceStream.Position = 0;
                     var sendRes = await syncClient.SendFileAsync(
                         validatedSerial,
-                        sendStream,
-                        sendStream.Length,
+                        sourceStream,
+                        sourceStream.Length,
                         remoteDest.Value,
                         modifiedAt: entry.ModifiedAt,
                         progress: null,
@@ -705,12 +729,12 @@ public sealed class BackupService(
 
                     if (sendRes.IsSuccess)
                     {
-                        // Post-restore independent size verification on the remote device
+                        // Post-restore independent size verification on the remote device (note: size only; full content hash requires remote SHA-256 readback)
                         var postStat = await syncClient.StatAsync(validatedSerial, remoteDest.Value, followSymlinks: true, ct).ConfigureAwait(false);
                         if (!postStat.IsSuccess || !postStat.Value.Exists || postStat.Value.Size != entry.SizeBytes)
                         {
                             failed++;
-                            warnings.Add($"Post-restore size verification failed for {entry.RelativePath}: expected {entry.SizeBytes} B, device reports {(postStat.IsSuccess && postStat.Value.Exists ? postStat.Value.Size.ToString() : "missing")}.");
+                            warnings.Add($"Post-restore size verification failed for {entry.RelativePath} (partial/incomplete remote write possible): expected {entry.SizeBytes} B, device reports {(postStat.IsSuccess && postStat.Value.Exists ? postStat.Value.Size.ToString() : "missing")}.");
                             continue;
                         }
 
@@ -720,7 +744,7 @@ public sealed class BackupService(
                     else
                     {
                         failed++;
-                        warnings.Add($"Failed to push {entry.RelativePath}: {sendRes.Error.Message}");
+                        warnings.Add($"Failed to push {entry.RelativePath} (partial remote write possible if interrupted): {sendRes.Error.Message}");
                     }
                 }
 
@@ -925,6 +949,8 @@ public sealed class BackupService(
             }
 
             var filesRoot = Path.Combine(backupPath, FilesDirectoryName);
+            var seenRelative = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var seenRemote = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var entry in manifest.Files)
             {
                 if (!TryResolveContainedArchivePath(filesRoot, entry.RelativePath, out _))
@@ -934,12 +960,27 @@ public sealed class BackupService(
                         $"Backup manifest rejected due to unsafe relative path: '{entry.RelativePath}'.");
                 }
 
+                var normalizedRel = entry.RelativePath.Replace('\\', '/').TrimStart('/');
+                if (!seenRelative.Add(normalizedRel))
+                {
+                    return Result<BackupManifest>.Failure(
+                        ErrorCode.ValidationFailed,
+                        $"Backup manifest rejected due to duplicate or case-colliding path: '{entry.RelativePath}'.");
+                }
+
                 var remoteDest = ResolveRemoteDestination(entry);
                 if (!IsAllowedSharedStoragePath(remoteDest))
                 {
                     return Result<BackupManifest>.Failure(
                         ErrorCode.ValidationFailed,
                         $"Backup manifest rejected due to unsafe remote path outside shared storage: '{remoteDest}'.");
+                }
+
+                if (!seenRemote.Add(remoteDest))
+                {
+                    return Result<BackupManifest>.Failure(
+                        ErrorCode.ValidationFailed,
+                        $"Backup manifest rejected due to duplicate or case-colliding remote destination: '{remoteDest}'.");
                 }
             }
 
@@ -948,6 +989,46 @@ public sealed class BackupService(
         catch (Exception ex)
         {
             return Result<BackupManifest>.Failure(ErrorCode.ValidationFailed, $"Failed to load backup manifest: {ex.Message}");
+        }
+    }
+
+    public static bool ContainsReparsePointInChain(string filesRoot, string fullTargetPath)
+    {
+        try
+        {
+            var rootFull = Path.GetFullPath(filesRoot).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            var current = Path.GetFullPath(fullTargetPath);
+
+            while (current.Length >= rootFull.Length)
+            {
+                if (File.Exists(current) || Directory.Exists(current))
+                {
+                    if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
+                    {
+                        return true;
+                    }
+                }
+
+                if (string.Equals(current, rootFull, StringComparison.OrdinalIgnoreCase))
+                {
+                    break;
+                }
+
+                var parent = Path.GetDirectoryName(current);
+                if (string.IsNullOrEmpty(parent) || string.Equals(parent, current, StringComparison.OrdinalIgnoreCase))
+                {
+                    break;
+                }
+
+                current = parent;
+            }
+
+            return false;
+        }
+        catch
+        {
+            // Fail closed if attributes cannot be inspected
+            return true;
         }
     }
 

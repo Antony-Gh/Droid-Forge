@@ -191,14 +191,33 @@ public sealed class UnlockCenterService(
             },
             ExecuteAsync = async ctx =>
             {
+                ctx.CancellationToken.ThrowIfCancellationRequested();
+
+                // Verify device remains in Bootloader (Fastboot) mode in registry
+                var liveRegistryDev = deviceRegistry.Devices.FirstOrDefault(d => string.Equals(d.Serial, serialObj.Value, StringComparison.Ordinal));
+                if (liveRegistryDev is null || liveRegistryDev.Engine != DeviceEngine.Fastboot || liveRegistryDev.Mode != DeviceMode.Bootloader || liveRegistryDev.Status != DeviceStatus.Online)
+                {
+                    return Result<string>.Failure(
+                        ErrorCode.VerificationFailed,
+                        $"Live pre-unlock abort: device is no longer online in Fastboot Bootloader mode (current: {liveRegistryDev?.Mode.ToString() ?? "Disconnected"}).");
+                }
+
                 // Anti-TOCTOU live revalidation immediately before sending unlock command
-                ctx.ReportProgress(0.10, "Revalidating live Fastboot identity, lock state, and OEM unlock ability...");
+                ctx.ReportProgress(0.10, "Revalidating live Fastboot transport identity, lock state, and OEM unlock ability...");
                 var liveInfoRes = await fastbootClient.GetBootloaderInfoAsync(serialObj, ctx.CancellationToken).ConfigureAwait(false);
                 if (!liveInfoRes.IsSuccess)
                 {
                     return Result<string>.Failure(
                         ErrorCode.VerificationFailed,
                         $"Live pre-unlock identity check failed: {liveInfoRes.Error.Message}");
+                }
+
+                if (!string.IsNullOrWhiteSpace(liveInfoRes.Value.ReportedSerial)
+                    && !liveInfoRes.Value.ReportedSerial.Equals(serialObj.Value, StringComparison.OrdinalIgnoreCase))
+                {
+                    return Result<string>.Failure(
+                        ErrorCode.VerificationFailed,
+                        $"Live pre-unlock transport mismatch: Fastboot reported serial '{liveInfoRes.Value.ReportedSerial}' instead of '{serialObj.Value}'.");
                 }
 
                 var liveProduct = liveInfoRes.Value.Product;
@@ -224,6 +243,7 @@ public sealed class UnlockCenterService(
                         "Live pre-unlock abort: OEM Unlocking is disabled (get_unlock_ability = 0).");
                 }
 
+                ctx.CancellationToken.ThrowIfCancellationRequested();
                 ctx.ReportProgress(0.35, "Sending official 'fastboot flashing unlock'...");
                 var res = await unlockClient.ExecuteFlashingUnlockAsync(serialObj, ctx.CancellationToken).ConfigureAwait(false);
                 if (res.IsSuccess) ctx.ReportProgress(1.0, "Unlock command sent. Confirm on the device screen.");

@@ -431,6 +431,10 @@ public sealed class FirmwareCenterService(
         var pkg = (await repository.GetPackageByIdAsync(packageId, cancellationToken).ConfigureAwait(false))!;
         var inspection = await FirmwareArchiveInspector.InspectAsync(pkg.ArchivePath, cancellationToken).ConfigureAwait(false);
 
+        var expectedSlot = deviceRegistry.Devices
+            .FirstOrDefault(d => string.Equals(d.Serial, serial, StringComparison.Ordinal))
+            ?.FastbootInfo?.CurrentSlot;
+
         var serialObj = validatedSerial.Value;
         var def = new OperationDefinition<string>
         {
@@ -442,29 +446,42 @@ public sealed class FirmwareCenterService(
             Confirmation = new ConfirmationRequest
             {
                 Title = "CRITICAL: Confirm Audited Fastboot Flash",
-                Message = $"Flash verified archive '{Path.GetFileName(pkg.ArchivePath)}' onto device {serialObj.Value}?",
+                Message = $"Flash integrity-checked archive '{Path.GetFileName(pkg.ArchivePath)}' onto device {serialObj.Value}?\n\nNote: SHA-256 verifies local file integrity only — NOT OEM cryptographic authenticity.",
                 Risk = RiskLevel.Critical,
                 DataLossPossible = true,
-                ConfirmButtonText = "Flash Verified Firmware",
+                ConfirmButtonText = "Flash Firmware Archive",
                 DeviceSerial = serialObj.Value,
                 DeviceName = $"{pkg.Manufacturer} {pkg.Model}",
                 Details =
                 [
-                    $"SHA-256: {pkg.Sha256[..24]}...",
+                    $"Local SHA-256 (integrity only): {pkg.Sha256[..24]}...",
                     $"11-Point Validation: {compat.Value.PassCount} passed, {compat.Value.WarningCount} advisory warnings, 0 blockers.",
+                    $"Target A/B Slot: {expectedSlot ?? "single-slot / bootloader default"}",
                     "Do NOT disconnect USB cable or power off the device during flashing.",
                 ],
             },
             ExecuteAsync = async ctx =>
             {
-                // Anti-TOCTOU live revalidation immediately before flashing: re-check live Fastboot identity & archive SHA-256
-                ctx.ReportProgress(0.08, "Revalidating live Fastboot device identity & archive SHA-256...");
+                ctx.CancellationToken.ThrowIfCancellationRequested();
+
+                // Anti-TOCTOU live revalidation immediately before flashing: re-check live Fastboot identity, serial, slot & lock state
+                ctx.ReportProgress(0.08, "Revalidating live Fastboot device identity, slot state & archive SHA-256...");
                 var liveInfoRes = await fastbootClient.GetBootloaderInfoAsync(serialObj, ctx.CancellationToken).ConfigureAwait(false);
                 if (!liveInfoRes.IsSuccess || liveInfoRes.Value.LockState != BootloaderLockState.Unlocked)
                 {
                     var reason = !liveInfoRes.IsSuccess
                         ? $"Live Fastboot identity check failed: {liveInfoRes.Error.Message}"
                         : $"Live pre-flash revalidation blocked: bootloader lock state is '{liveInfoRes.Value.LockState}'.";
+                    await repository.RecordHistoryAsync(
+                        new FirmwareHistoryEntry(Guid.NewGuid().ToString("N"), pkg.Id, serialObj.Value, "Fastboot Flash", $"Aborted: {reason}", timeProvider.GetUtcNow()),
+                        ctx.CancellationToken).ConfigureAwait(false);
+                    return Result<string>.Failure(ErrorCode.VerificationFailed, reason);
+                }
+
+                if (!string.IsNullOrWhiteSpace(liveInfoRes.Value.ReportedSerial)
+                    && !liveInfoRes.Value.ReportedSerial.Equals(serialObj.Value, StringComparison.OrdinalIgnoreCase))
+                {
+                    var reason = $"Live pre-flash transport mismatch: Fastboot reported serial '{liveInfoRes.Value.ReportedSerial}' instead of '{serialObj.Value}'.";
                     await repository.RecordHistoryAsync(
                         new FirmwareHistoryEntry(Guid.NewGuid().ToString("N"), pkg.Id, serialObj.Value, "Fastboot Flash", $"Aborted: {reason}", timeProvider.GetUtcNow()),
                         ctx.CancellationToken).ConfigureAwait(false);
@@ -481,45 +498,98 @@ public sealed class FirmwareCenterService(
                     return Result<string>.Failure(ErrorCode.VerificationFailed, reason);
                 }
 
-                var liveInspection = await FirmwareArchiveInspector.InspectAsync(pkg.ArchivePath, ctx.CancellationToken).ConfigureAwait(false);
-                if (liveInspection.HasUnsafeArchiveEntries || !string.Equals(liveInspection.ComputedSha256, pkg.Sha256, StringComparison.OrdinalIgnoreCase))
+                if (liveInfoRes.Value.SlotCount >= 2)
                 {
-                    var reason = "Live pre-flash abort: archive changed on disk or failed security inspection before flash.";
+                    var liveSlot = liveInfoRes.Value.CurrentSlot;
+                    var slotValid = !string.IsNullOrWhiteSpace(liveSlot)
+                                    && (liveSlot.Equals("a", StringComparison.OrdinalIgnoreCase) || liveSlot.Equals("b", StringComparison.OrdinalIgnoreCase));
+                    if (!slotValid || (!string.IsNullOrWhiteSpace(expectedSlot) && !liveSlot!.Equals(expectedSlot, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        var reason = $"Live pre-flash A/B slot mismatch: expected slot '{expectedSlot ?? "a/b"}', live slot is '{liveSlot ?? "invalid"}'.";
+                        await repository.RecordHistoryAsync(
+                            new FirmwareHistoryEntry(Guid.NewGuid().ToString("N"), pkg.Id, serialObj.Value, "Fastboot Flash", $"Aborted: {reason}", timeProvider.GetUtcNow()),
+                            ctx.CancellationToken).ConfigureAwait(false);
+                        return Result<string>.Failure(ErrorCode.VerificationFailed, reason);
+                    }
+                }
+
+                // Stage into a private read-locked copy while verifying SHA-256 to eliminate file-replacement TOCTOU races
+                var stageDir = Path.Combine(Path.GetTempPath(), "DroidForge", "fw-stage");
+                Directory.CreateDirectory(stageDir);
+                var stagedPath = Path.Combine(stageDir, $"{Guid.NewGuid():N}{Path.GetExtension(pkg.ArchivePath)}");
+                FileStream? readLockHandle = null;
+                try
+                {
+                    await using (var src = new FileStream(pkg.ArchivePath, FileMode.Open, FileAccess.Read, FileShare.Read, 128 * 1024, useAsync: true))
+                    await using (var dst = new FileStream(stagedPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 128 * 1024, useAsync: true))
+                    {
+                        await src.CopyToAsync(dst, ctx.CancellationToken).ConfigureAwait(false);
+                        await dst.FlushAsync(ctx.CancellationToken).ConfigureAwait(false);
+                    }
+
+                    // Hold FileShare.Read lock handle across verification AND fastboot invocation so no process can overwrite/swap stagedPath
+                    readLockHandle = new FileStream(stagedPath, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, useAsync: true);
+                    var liveInspection = await FirmwareArchiveInspector.InspectAsync(stagedPath, ctx.CancellationToken).ConfigureAwait(false);
+                    if (liveInspection.HasUnsafeArchiveEntries || !string.Equals(liveInspection.ComputedSha256, pkg.Sha256, StringComparison.OrdinalIgnoreCase))
+                    {
+                        var reason = "Live pre-flash abort: staged archive SHA-256 mismatch or security inspection failure.";
+                        await repository.RecordHistoryAsync(
+                            new FirmwareHistoryEntry(Guid.NewGuid().ToString("N"), pkg.Id, serialObj.Value, "Fastboot Flash", $"Aborted: {reason}", timeProvider.GetUtcNow()),
+                            ctx.CancellationToken).ConfigureAwait(false);
+                        return Result<string>.Failure(ErrorCode.VerificationFailed, reason);
+                    }
+
+                    ctx.CancellationToken.ThrowIfCancellationRequested();
+                    ctx.ReportProgress(0.2, "Executing audited Fastboot flash from integrity-locked staging file...");
+                    Result<string> flashRes;
+                    if (liveInspection.Kind == FirmwareArchiveKind.SinglePartitionImage && liveInspection.Partitions.Count == 1)
+                    {
+                        flashRes = await flashClient.FlashPartitionAsync(
+                            serialObj,
+                            liveInspection.Partitions[0].PartitionName,
+                            stagedPath,
+                            ctx.CancellationToken).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        flashRes = await flashClient.FlashUpdateZipAsync(
+                            serialObj,
+                            stagedPath,
+                            ctx.CancellationToken).ConfigureAwait(false);
+                    }
+
+                    var outcomeText = flashRes.IsSuccess
+                        ? "Completed"
+                        : $"INCOMPLETE / PARTIAL FLASH — Verify bootloader state before rebooting: {flashRes.Error.Message}";
+
                     await repository.RecordHistoryAsync(
-                        new FirmwareHistoryEntry(Guid.NewGuid().ToString("N"), pkg.Id, serialObj.Value, "Fastboot Flash", $"Aborted: {reason}", timeProvider.GetUtcNow()),
-                        ctx.CancellationToken).ConfigureAwait(false);
-                    return Result<string>.Failure(ErrorCode.VerificationFailed, reason);
-                }
+                        new FirmwareHistoryEntry(
+                            Guid.NewGuid().ToString("N"),
+                            pkg.Id,
+                            serialObj.Value,
+                            "Fastboot Flash",
+                            outcomeText,
+                            timeProvider.GetUtcNow()),
+                        CancellationToken.None).ConfigureAwait(false);
 
-                ctx.ReportProgress(0.2, "Executing audited Fastboot flash...");
-                Result<string> flashRes;
-                if (inspection.Kind == FirmwareArchiveKind.SinglePartitionImage && inspection.Partitions.Count == 1)
+                    return flashRes;
+                }
+                catch (OperationCanceledException)
                 {
-                    flashRes = await flashClient.FlashPartitionAsync(
-                        serialObj,
-                        inspection.Partitions[0].PartitionName,
-                        pkg.ArchivePath,
-                        ctx.CancellationToken).ConfigureAwait(false);
+                    await repository.RecordHistoryAsync(
+                        new FirmwareHistoryEntry(Guid.NewGuid().ToString("N"), pkg.Id, serialObj.Value, "Fastboot Flash", "Cancelled before completion — verify bootloader state.", timeProvider.GetUtcNow()),
+                        CancellationToken.None).ConfigureAwait(false);
+                    return Result<string>.Failure(ErrorCode.Cancelled, "Fastboot flash cancelled.");
                 }
-                else
+                finally
                 {
-                    flashRes = await flashClient.FlashUpdateZipAsync(
-                        serialObj,
-                        pkg.ArchivePath,
-                        ctx.CancellationToken).ConfigureAwait(false);
+                    if (readLockHandle is not null)
+                    {
+                        await readLockHandle.DisposeAsync().ConfigureAwait(false);
+                    }
+
+                    try { if (File.Exists(stagedPath)) File.Delete(stagedPath); } catch { }
                 }
-
-                await repository.RecordHistoryAsync(
-                    new FirmwareHistoryEntry(
-                        Guid.NewGuid().ToString("N"),
-                        pkg.Id,
-                        serialObj.Value,
-                        "Fastboot Flash",
-                        flashRes.IsSuccess ? "Completed" : $"Failed: {flashRes.Error.Message}",
-                        timeProvider.GetUtcNow()),
-                    ctx.CancellationToken).ConfigureAwait(false);
-
-                return flashRes;
             },
         };
 

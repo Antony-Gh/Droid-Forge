@@ -254,6 +254,220 @@ public sealed class ReleaseCandidateSecurityTests : IDisposable
         Assert.DoesNotContain("R5CT1234567", exportedText);
     }
 
+    // ── RC1 QUALIFICATION DEPTH TESTS ───────────────────────────────────────────────────────
+    [Fact]
+    public async Task BackupService_RejectsCaseCollidingDuplicatePathsAndNeverOverwritesRemoteWithCorruptedLocalFile()
+    {
+        // A. Case-colliding duplicate paths on Windows must be rejected fail-closed
+        var dupDir = Path.Combine(_tempDir, "dup-archive");
+        Directory.CreateDirectory(Path.Combine(dupDir, "files"));
+        var h = Convert.ToHexStringLower(SHA256.HashData("A"u8));
+        var e1 = new BackupFileEntry("sdcard/Documents/Note.txt", "/sdcard/Documents/Note.txt", 1, h);
+        var e2 = new BackupFileEntry("sdcard/Documents/note.txt", "/sdcard/Documents/note.txt", 1, h);
+        var dupManifest = new BackupManifest
+        {
+            BackupId = "dup-1",
+            DeviceSerial = "DEV-DUP",
+            CreatedAt = DateTimeOffset.UtcNow,
+            FileCount = 2,
+            TotalBytes = 2,
+            ManifestSha256 = BackupService.ComputeCanonicalManifestHash([e1, e2]),
+            Files = [e1, e2],
+        };
+        await File.WriteAllTextAsync(Path.Combine(dupDir, "manifest.json"),
+            JsonSerializer.Serialize(dupManifest, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase }));
+
+        var dev = new AndroidDevice { Serial = "DEV-DUP", Engine = DeviceEngine.Adb, Status = DeviceStatus.Online, Mode = DeviceMode.System, ConnectionType = ConnectionType.Usb };
+        var spySync = new SpyRestoreSyncClient(new Dictionary<string, byte[]> { ["/sdcard/Documents/important.txt"] = "ORIGINAL-REMOTE-DATA"u8.ToArray() });
+        var repo = new MemBackupRepo();
+        var svc = new BackupService(spySync, new NoOpMutationClient(), new StaticRegistry(dev), repo, CreateEngine(), TimeProvider.System, NullLogger<BackupService>.Instance);
+
+        var dupImport = await svc.ImportExistingBackupAsync(dupDir);
+        Assert.False(dupImport.IsSuccess);
+        Assert.Equal(ErrorCode.ValidationFailed, dupImport.Error.Code);
+
+        // B. Local archive file tampered after import -> OverwriteExisting MUST NOT touch remote file (SendCalls == 0)!
+        var corruptDir = Path.Combine(_tempDir, "corrupt-overwrite");
+        var localFile = Path.Combine(corruptDir, "files", "sdcard", "Documents", "important.txt");
+        Directory.CreateDirectory(Path.GetDirectoryName(localFile)!);
+        var origBytes = "GOOD-BACKUP-BYTES-123"u8.ToArray();
+        await File.WriteAllBytesAsync(localFile, origBytes);
+        var entry = new BackupFileEntry("sdcard/Documents/important.txt", "/sdcard/Documents/important.txt", origBytes.Length, Convert.ToHexStringLower(SHA256.HashData(origBytes)));
+        var manifest = new BackupManifest
+        {
+            BackupId = "corrupt-1",
+            DeviceSerial = "DEV-DUP",
+            CreatedAt = DateTimeOffset.UtcNow,
+            FileCount = 1,
+            TotalBytes = origBytes.Length,
+            ManifestSha256 = BackupService.ComputeCanonicalManifestHash([entry]),
+            Files = [entry],
+        };
+        await File.WriteAllTextAsync(Path.Combine(corruptDir, "manifest.json"),
+            JsonSerializer.Serialize(manifest, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase }));
+
+        Assert.True((await svc.ImportExistingBackupAsync(corruptDir)).IsSuccess);
+        // Tamper local file (same length, different content!)
+        await File.WriteAllBytesAsync(localFile, "EVIL-BACKUP-BYTES-999"u8.ToArray());
+
+        var restoreRes = await svc.RestoreBackupAsync("DEV-DUP", "corrupt-1", ["sdcard/Documents/important.txt"], BackupRestoreConflictMode.OverwriteExisting);
+        Assert.True(restoreRes.IsSuccess);
+        Assert.Equal(0, restoreRes.Value.RestoredFiles);
+        Assert.Equal(1, restoreRes.Value.FailedFiles);
+        Assert.Equal(0, spySync.SendCalls);
+        Assert.Equal("ORIGINAL-REMOTE-DATA"u8.ToArray(), spySync.RemoteFiles["/sdcard/Documents/important.txt"]);
+    }
+
+    [Fact]
+    public async Task Diagnostics_RedactsSplitLineEncodedNestedJsonAndReportMetadata_WithNoExtraBundleFiles()
+    {
+        var complexLog = """
+            06-01 11:00:00.001 D/Auth: Authorization: Bearer
+              wrapped_secret_token_line2
+            06-01 11:00:00.002 D/Net: url=https://svc%3APass99%40host.local/cb?token%3Dencoded_tok_42&android_id=0123456789abcdef
+            06-01 11:00:00.003 D/Json: {\"nested\":{\"access_token\":\"escaped_json_secret\"},\"tokens\":[\"arr_tok_1\",\"arr_tok_2\"]}
+            06-01 11:00:00.004 D/Net: ipv6=fe80::1a2b:3c4d:5e6f mac1=AA-BB-CC-DD-EE-FF mac2=aabb.ccdd.eeff gaid=550e8400-e29b-41d4-a716-446655440000
+            """;
+
+        var report = new DeviceHealthReport(
+            "rep-1",
+            "SER987654321",
+            "Pixel Test",
+            "15",
+            DateTimeOffset.UtcNow,
+            85,
+            HealthCheckStatus.Warning,
+            [new DeviceHealthCheckItem("Packages", "Check", HealthCheckStatus.Warning, "email=leak@corp.net", "ip=10.20.30.40")]);
+
+        var rawLog = new LogcatCaptureResult("SER987654321", LogcatBuffer.Crash, 5, PrivacyRedacted: false, 0, DateTimeOffset.UtcNow, complexLog);
+        var dev = new AndroidDevice { Serial = "SER987654321", Engine = DeviceEngine.Adb, Status = DeviceStatus.Online, Mode = DeviceMode.System, ConnectionType = ConnectionType.Usb };
+        var repairSvc = new RepairCenterService(new DummyAdbClient(), new DummyDiagClient(), new DummyPkgClient(), new StaticRegistry(dev), new MemDiagRepo(), CreateEngine(), TimeProvider.System, NullLogger<RepairCenterService>.Instance);
+
+        var exportDir = await repairSvc.ExportDiagnosticsBundleAsync(report, rawLog, _tempDir);
+        Assert.True(exportDir.IsSuccess);
+
+        // Verify ONLY the two expected redacted files exist (no secondary unredacted attachments!)
+        var exportedFiles = Directory.GetFiles(exportDir.Value).Select(p => Path.GetFileName(p)!).OrderBy(x => x).ToArray();
+        Assert.Equal(["health-report.json", "logcat-crash.txt"], exportedFiles);
+
+        var logText = await File.ReadAllTextAsync(Path.Combine(exportDir.Value, "logcat-crash.txt"));
+        Assert.DoesNotContain("wrapped_secret_token_line2", logText);
+        Assert.DoesNotContain("Pass99", logText);
+        Assert.DoesNotContain("encoded_tok_42", logText);
+        Assert.DoesNotContain("0123456789abcdef", logText);
+        Assert.DoesNotContain("escaped_json_secret", logText);
+        Assert.DoesNotContain("arr_tok_1", logText);
+        Assert.DoesNotContain("fe80::1a2b", logText);
+        Assert.DoesNotContain("AA-BB-CC-DD-EE-FF", logText);
+        Assert.DoesNotContain("aabb.ccdd.eeff", logText);
+        Assert.DoesNotContain("550e8400-e29b-41d4-a716-446655440000", logText);
+
+        var reportJson = await File.ReadAllTextAsync(Path.Combine(exportDir.Value, "health-report.json"));
+        Assert.DoesNotContain("SER987654321", reportJson);
+        Assert.DoesNotContain("leak@corp.net", reportJson);
+        Assert.DoesNotContain("10.20.30.40", reportJson);
+    }
+
+    [Fact]
+    public async Task FirmwareCenter_RejectsAmbiguousBoardSlotShiftAndRecordsPartialFlashOnDisconnect()
+    {
+        // A. Ambiguous multi-board / wildcard android-info.txt rejected
+        var ambiguousZip = CreateZip("ambiguous.zip", ("android-info.txt", "require board=shiba|husky\n"), ("boot.img", "BOOT"));
+        var dev = MakeFastbootDevice("FB-AMB", "shiba", BootloaderLockState.Unlocked, slotCount: 2, currentSlot: "a");
+        var repo = new MemFirmwareRepo();
+        var flasher = new SpyFlashClient();
+        var svc = new FirmwareCenterService(repo, new DynamicFastbootClient(() => dev.FastbootInfo!), flasher, new StaticRegistry(dev), CreateEngine(), TimeProvider.System, NullLogger<FirmwareCenterService>.Instance);
+
+        var ambImp = await svc.ImportPackageAsync(new FirmwareImportRequest(ambiguousZip, "Google", "shiba", null, "GLOBAL", "B1"));
+        Assert.False(ambImp.IsSuccess);
+        Assert.Equal(ErrorCode.ValidationFailed, ambImp.Error.Code);
+
+        // B. Live A/B slot shift (cached 'a', live 'b') aborts before flashing!
+        var validZip = CreateZip("valid-shiba.zip", ("android-info.txt", "require board=shiba\n"), ("boot.img", "BOOT"));
+        var slotShiftSvc = new FirmwareCenterService(
+            repo,
+            new DynamicFastbootClient(() => new FastbootDeviceInfo { Product = "shiba", LockState = BootloaderLockState.Unlocked, SlotCount = 2, CurrentSlot = "b", ReportedSerial = "FB-AMB" }),
+            flasher,
+            new StaticRegistry(dev),
+            CreateEngine(),
+            TimeProvider.System,
+            NullLogger<FirmwareCenterService>.Instance);
+
+        var okImp = await slotShiftSvc.ImportPackageAsync(new FirmwareImportRequest(validZip, "Google", "shiba", null, "GLOBAL", "B2"));
+        Assert.True(okImp.IsSuccess);
+        var slotAbort = await slotShiftSvc.FlashVerifiedPackageAsync("FB-AMB", okImp.Value.Record.Id, isAdvancedMode: true);
+        Assert.False(slotAbort.IsSuccess);
+        Assert.Equal(0, flasher.TotalCalls);
+
+        // C. USB disconnect / Fastboot failure mid-flash records explicit INCOMPLETE / PARTIAL FLASH audit state
+        var failingFlasher = new FailingFlashClient("USB write failed: device disconnected");
+        var disconnectSvc = new FirmwareCenterService(
+            repo,
+            new DynamicFastbootClient(() => new FastbootDeviceInfo { Product = "shiba", LockState = BootloaderLockState.Unlocked, SlotCount = 2, CurrentSlot = "a", ReportedSerial = "FB-AMB" }),
+            failingFlasher,
+            new StaticRegistry(dev),
+            CreateEngine(),
+            TimeProvider.System,
+            NullLogger<FirmwareCenterService>.Instance);
+
+        var failedFlash = await disconnectSvc.FlashVerifiedPackageAsync("FB-AMB", okImp.Value.Record.Id, isAdvancedMode: true);
+        Assert.False(failedFlash.IsSuccess);
+        Assert.Contains(repo.History, h => h.Outcome.Contains("INCOMPLETE / PARTIAL FLASH", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task UnlockCenter_EnforcesTransportSerialConfirmationTextCancellationAndFailedOperationAudit()
+    {
+        var dev = MakeFastbootDevice("ULK-CHECK", "shiba", BootloaderLockState.Locked);
+        var opRepo = new RecordingOpRepo();
+        ConfirmationRequest? capturedConfirm = null;
+
+        // 1. Pre-cancelled token sends ZERO destructive commands
+        var cancelClient = new SpyUnlockClient { UnlockAbility = true };
+        var cancelEngine = new OperationEngine(opRepo, new CapturingConfirm(r => { capturedConfirm = r; return true; }), new DeviceLockManager(), NullLogger<OperationEngine>.Instance, TimeProvider.System);
+        var cancelSvc = new UnlockCenterService(
+            new DynamicFastbootClient(() => new FastbootDeviceInfo { Product = "shiba", LockState = BootloaderLockState.Locked, ReportedSerial = "ULK-CHECK" }),
+            cancelClient,
+            new StaticRegistry(dev),
+            cancelEngine);
+
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        var cancelledRes = await cancelSvc.ExecuteAuditedUnlockAsync("ULK-CHECK", isAdvancedMode: true, acknowledgedDataErasure: true, cts.Token);
+        Assert.False(cancelledRes.IsSuccess);
+        Assert.Equal(0, cancelClient.UnlockCalls);
+
+        // 2. Live transport serial mismatch aborts BEFORE calling unlockClient AND captures explicit irreversible data-loss confirmation
+        var mismatchClient = new SpyUnlockClient { UnlockAbility = true };
+        var mismatchSvc = new UnlockCenterService(
+            new DynamicFastbootClient(() => new FastbootDeviceInfo { Product = "shiba", LockState = BootloaderLockState.Locked, ReportedSerial = "OTHER-DEVICE-999" }),
+            mismatchClient,
+            new StaticRegistry(dev),
+            cancelEngine);
+
+        var mismatchRes = await mismatchSvc.ExecuteAuditedUnlockAsync("ULK-CHECK", isAdvancedMode: true, acknowledgedDataErasure: true);
+        Assert.False(mismatchRes.IsSuccess);
+        Assert.Equal(ErrorCode.VerificationFailed, mismatchRes.Error.Code);
+        Assert.Equal(0, mismatchClient.UnlockCalls);
+        Assert.NotNull(capturedConfirm);
+        Assert.True(capturedConfirm!.DataLossPossible);
+        Assert.Equal(RiskLevel.Critical, capturedConfirm.Risk);
+        Assert.Contains("NOT A REVERSIBLE", capturedConfirm.Message, StringComparison.OrdinalIgnoreCase);
+
+        // 3. Failed unlock command records Failed operation state (never Completed)
+        var failUnlockClient = new FailingUnlockClient();
+        var failSvc = new UnlockCenterService(
+            new DynamicFastbootClient(() => new FastbootDeviceInfo { Product = "shiba", LockState = BootloaderLockState.Locked, ReportedSerial = "ULK-CHECK" }),
+            failUnlockClient,
+            new StaticRegistry(dev),
+            cancelEngine);
+
+        var failRes = await failSvc.ExecuteAuditedUnlockAsync("ULK-CHECK", isAdvancedMode: true, acknowledgedDataErasure: true);
+        Assert.False(failRes.IsSuccess);
+        Assert.Contains(opRepo.Saved, o => o.Category == OperationCategory.Unlock && o.State == OperationState.Failed);
+        Assert.DoesNotContain(opRepo.Saved, o => o.Category == OperationCategory.Unlock && o.State == OperationState.Completed);
+    }
+
     // ── Test helpers ────────────────────────────────────────────────────────────────────────
     private string CreateZip(string name, params (string EntryName, string Content)[] entries)
     {
@@ -413,6 +627,56 @@ public sealed class ReleaseCandidateSecurityTests : IDisposable
     private sealed class AlwaysConfirm : IConfirmationService
     {
         public Task<bool> ConfirmAsync(ConfirmationRequest request, CancellationToken ct = default) => Task.FromResult(true);
+    }
+
+    private sealed class CapturingConfirm(Func<ConfirmationRequest, bool> handler) : IConfirmationService
+    {
+        public Task<bool> ConfirmAsync(ConfirmationRequest request, CancellationToken ct = default) => Task.FromResult(handler(request));
+    }
+
+    private sealed class RecordingOpRepo : IOperationRepository
+    {
+        public List<OperationRecord> Saved { get; } = [];
+        public Task SaveAsync(OperationRecord operation, CancellationToken ct = default) { Saved.RemoveAll(o => o.Id == operation.Id); Saved.Add(operation); return Task.CompletedTask; }
+        public Task<IReadOnlyList<OperationRecord>> GetRecentAsync(int limit, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<OperationRecord>>(Saved);
+        public Task<OperationRecord?> GetAsync(Guid id, CancellationToken ct = default) => Task.FromResult(Saved.FirstOrDefault(o => o.Id == id));
+        public Task<int> MarkInterruptedAsync(DateTimeOffset now, CancellationToken ct = default) => Task.FromResult(0);
+        public Task<int> DeleteOlderThanAsync(DateTimeOffset cutoff, CancellationToken ct = default) => Task.FromResult(0);
+        public Task<int> DeleteAllAsync(CancellationToken ct = default) => Task.FromResult(0);
+    }
+
+    private sealed class FailingFlashClient(string err) : IFastbootFlashClient
+    {
+        public Task<Result<string>> FlashPartitionAsync(DeviceSerial serial, string partitionName, string localImagePath, CancellationToken ct = default) => Task.FromResult(Result<string>.Failure(ErrorCode.DeviceOffline, err));
+        public Task<Result<string>> FlashUpdateZipAsync(DeviceSerial serial, string localZipPath, CancellationToken ct = default) => Task.FromResult(Result<string>.Failure(ErrorCode.DeviceOffline, err));
+    }
+
+    private sealed class FailingUnlockClient : IFastbootUnlockClient
+    {
+        public Task<Result<bool?>> QueryUnlockAbilityAsync(DeviceSerial serial, CancellationToken ct = default) => Task.FromResult(Result<bool?>.Success(true));
+        public Task<Result<string>> ExecuteFlashingUnlockAsync(DeviceSerial serial, CancellationToken ct = default) => Task.FromResult(Result<string>.Failure(ErrorCode.CommandFailed, "FAILED (remote: 'User rejected unlock')"));
+    }
+
+    private sealed class SpyRestoreSyncClient(Dictionary<string, byte[]> remoteFiles) : IAdbSyncClient
+    {
+        public Dictionary<string, byte[]> RemoteFiles => remoteFiles;
+        public int SendCalls { get; private set; }
+        public Task<Result<AdbSyncCapabilities>> GetCapabilitiesAsync(DeviceSerial serial, CancellationToken ct = default) => Task.FromResult(Result<AdbSyncCapabilities>.Success(new AdbSyncCapabilities(true, true, false, new HashSet<string>())));
+        public Task<Result<AdbSyncEntry>> StatAsync(DeviceSerial serial, RemotePath path, bool followSymlinks = false, CancellationToken ct = default) =>
+            Task.FromResult(remoteFiles.TryGetValue(path.Value, out var data)
+                ? Result<AdbSyncEntry>.Success(new AdbSyncEntry { Name = path.FileName, FullPath = path.Value, Mode = AdbSyncEntry.RegularFileMode | 0x1A4u, Size = data.Length, IsProtocolV2 = true })
+                : Result<AdbSyncEntry>.Success(new AdbSyncEntry { Name = path.FileName, FullPath = path.Value, Mode = 0, Errno = 2 }));
+        public Task<Result<IReadOnlyList<AdbSyncEntry>>> ListDirectoryAsync(DeviceSerial serial, RemotePath path, CancellationToken ct = default) => Task.FromResult(Result<IReadOnlyList<AdbSyncEntry>>.Success([]));
+        public async Task<Result<long>> SendFileAsync(DeviceSerial serial, Stream localSource, long? totalBytes, RemotePath remoteDestination, uint unixMode = 0x81A4, DateTimeOffset? modifiedAt = null, IProgress<TransferProgress>? progress = null, CancellationToken ct = default)
+        {
+            SendCalls++;
+            using var ms = new MemoryStream();
+            await localSource.CopyToAsync(ms, ct).ConfigureAwait(false);
+            remoteFiles[remoteDestination.Value] = ms.ToArray();
+            return Result<long>.Success(remoteFiles[remoteDestination.Value].Length);
+        }
+        public Task<Result<long>> ReceiveFileAsync(DeviceSerial serial, RemotePath remoteSource, Stream localDestination, long? expectedTotalBytes = null, IProgress<TransferProgress>? progress = null, CancellationToken ct = default) =>
+            Task.FromResult(Result<long>.Failure(ErrorCode.CommandFailed, "unused"));
     }
 
     private sealed class StaticRegistry(AndroidDevice device) : IDeviceRegistry

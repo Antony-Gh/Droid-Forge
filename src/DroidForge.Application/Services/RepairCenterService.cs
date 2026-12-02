@@ -366,16 +366,15 @@ public sealed class RepairCenterService(
 
             if (report is not null)
             {
-                var json = JsonSerializer.Serialize(report, ExportJsonOptions);
-                await File.WriteAllTextAsync(Path.Combine(outDir, "health-report.json"), json, Encoding.UTF8, cancellationToken).ConfigureAwait(false);
+                var rawJson = JsonSerializer.Serialize(report, ExportJsonOptions);
+                var (redactedJson, _) = LogcatPrivacyRedactor.Redact(rawJson, report.DeviceSerial);
+                await File.WriteAllTextAsync(Path.Combine(outDir, "health-report.json"), redactedJson, Encoding.UTF8, cancellationToken).ConfigureAwait(false);
             }
 
             if (logcat is not null)
             {
                 // Always enforce privacy redaction on exported bundles so unredacted logs can never leak accidentally.
-                var (safeContent, extraRedactions) = logcat.PrivacyRedacted
-                    ? (logcat.Content, 0)
-                    : LogcatPrivacyRedactor.Redact(logcat.Content, logcat.DeviceSerial);
+                var (safeContent, extraRedactions) = LogcatPrivacyRedactor.Redact(logcat.Content, logcat.DeviceSerial);
                 var totalRedacted = logcat.RedactedMatches + extraRedactions;
                 var header = $"# DroidForge Authorized Logcat Capture ({logcat.Buffer}, ExportPrivacyRedacted=True, RedactedMatches={totalRedacted})\n";
                 await File.WriteAllTextAsync(Path.Combine(outDir, $"logcat-{logcat.Buffer.ToString().ToLowerInvariant()}.txt"), header + safeContent, Encoding.UTF8, cancellationToken).ConfigureAwait(false);
