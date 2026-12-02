@@ -41,8 +41,8 @@ public sealed partial class PackageItemViewModel : ViewModelBase
     {
         Summary = summary ?? throw new ArgumentNullException(nameof(summary));
         PackageName = summary.PackageName.Value;
-        ShortName = DeriveShortName(summary.PackageName.Value);
-        MonogramLetter = ShortName.Length > 0 ? char.ToUpperInvariant(ShortName[0]).ToString() : "A";
+        _shortName = DeriveShortName(summary.PackageName.Value);
+        _monogramLetter = _shortName.Length > 0 ? char.ToUpperInvariant(_shortName[0]).ToString() : "A";
         MonogramColorHex = MonogramPalette[Math.Abs(StringComparer.Ordinal.GetHashCode(PackageName)) % MonogramPalette.Length];
 
         CategoryLabel = summary.IsSystemApp ? "System" : "User";
@@ -57,9 +57,18 @@ public sealed partial class PackageItemViewModel : ViewModelBase
 
     public string PackageName { get; }
 
-    public string ShortName { get; }
+    [ObservableProperty]
+    private string _shortName;
 
-    public string MonogramLetter { get; }
+    [ObservableProperty]
+    private string _monogramLetter;
+
+    partial void OnShortNameChanged(string value)
+    {
+        MonogramLetter = !string.IsNullOrWhiteSpace(value)
+            ? char.ToUpperInvariant(value[0]).ToString()
+            : "A";
+    }
 
     public string MonogramColorHex { get; }
 
@@ -120,15 +129,16 @@ public sealed partial class PackageItemViewModel : ViewModelBase
             return packageName;
         }
 
-        var last = parts[^1];
-        if ((last.Equals("android", StringComparison.OrdinalIgnoreCase)
-             || last.Equals("app", StringComparison.OrdinalIgnoreCase)
-             || last.Equals("mobile", StringComparison.OrdinalIgnoreCase))
-            && parts.Length >= 2)
+        var idx = parts.Length - 1;
+        while (idx > 0 && (parts[idx].Equals("android", StringComparison.OrdinalIgnoreCase)
+                           || parts[idx].Equals("app", StringComparison.OrdinalIgnoreCase)
+                           || parts[idx].Equals("mobile", StringComparison.OrdinalIgnoreCase)
+                           || parts[idx].Equals("client", StringComparison.OrdinalIgnoreCase)))
         {
-            last = parts[^2];
+            idx--;
         }
 
+        var last = parts[idx];
         return char.ToUpperInvariant(last[0]) + last[1..];
     }
 }
@@ -405,6 +415,10 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(IsScopeDisabled));
         OnPropertyChanged(nameof(IsScopeAll));
         ApplyFilter();
+        if (!string.IsNullOrWhiteSpace(_activeSerial))
+        {
+            StartIconLoadingForVisiblePackages(_activeSerial, Interlocked.Read(ref _loadGeneration));
+        }
     }
 
     partial void OnSortColumnChanged(PackageSortColumn value)
@@ -983,11 +997,13 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
             return;
         }
 
-        // Prioritize user apps first, then visible items (up to 60 per pass) to keep USB responsive
+        // Prioritize selected item and user apps, loading up to 300 visible icons per pass
+        var selected = SelectedPackage;
         var targets = VisiblePackages
             .Where(p => !p.HasIcon && !string.IsNullOrWhiteSpace(p.Summary.BaseApkPath))
-            .OrderBy(p => p.IsSystemApp)
-            .Take(60)
+            .OrderByDescending(p => ReferenceEquals(p, selected))
+            .ThenBy(p => p.IsSystemApp)
+            .Take(300)
             .ToArray();
 
         if (targets.Length == 0)
@@ -1040,20 +1056,21 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
 
         try
         {
-            var iconRes = await _appIconService.GetPackageIconBytesAsync(serial, item.Summary.PackageName, baseApkPath, token)
+            var metaRes = await _appIconService.GetPackageIconAndLabelAsync(serial, item.Summary.PackageName, baseApkPath, token)
                 .ConfigureAwait(false);
 
-            if (!iconRes.IsSuccess || _disposed || token.IsCancellationRequested || generation != Interlocked.Read(ref _loadGeneration))
+            if (!metaRes.IsSuccess || _disposed || token.IsCancellationRequested || generation != Interlocked.Read(ref _loadGeneration))
             {
                 return;
             }
 
-            var decoded = _iconDecoder.DecodeThumbnail(iconRes.Value, decodeWidth: 96);
+            var decoded = _iconDecoder.DecodeThumbnail(metaRes.Value.IconBytes, decodeWidth: 96);
             if (decoded is null)
             {
                 return;
             }
 
+            var resolvedLabel = metaRes.Value.AppLabel;
             _dispatcher.Post(() =>
             {
                 if (_disposed || token.IsCancellationRequested || generation != Interlocked.Read(ref _loadGeneration))
@@ -1067,6 +1084,10 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
                 }
 
                 item.Icon = decoded;
+                if (!string.IsNullOrWhiteSpace(resolvedLabel))
+                {
+                    item.ShortName = resolvedLabel;
+                }
             });
         }
         finally
