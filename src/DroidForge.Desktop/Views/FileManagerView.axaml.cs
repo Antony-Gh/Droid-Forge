@@ -21,6 +21,7 @@ public partial class FileManagerView : UserControl
     private readonly DispatcherTimer _longPressTimer;
     private FileManagerViewModel? _observedViewModel;
     private bool _isSyncingListSelection;
+    private bool _isSelectionSyncQueued;
 
     // Pointer press state for long-click selection vs. drag-and-drop initiation
     private RemoteFileItemViewModel? _pressedItem;
@@ -474,16 +475,28 @@ public partial class FileManagerView : UserControl
 
     private void OnViewModelSelectedEntriesChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
-        if (_observedViewModel is not null)
+        if (_observedViewModel is null || _isSyncingListSelection || _isSelectionSyncQueued)
         {
-            SyncAllListBoxesFromViewModel(_observedViewModel);
+            return;
         }
+
+        // Coalesce rapid Clear()+Add() bursts (e.g., Select All across hundreds of files)
+        // into a single batch update so the ListBox never thrashes or jumps scroll position.
+        _isSelectionSyncQueued = true;
+        Dispatcher.UIThread.Post(() =>
+        {
+            _isSelectionSyncQueued = false;
+            if (_observedViewModel is not null)
+            {
+                SyncAllListBoxesFromViewModel(_observedViewModel);
+            }
+        }, DispatcherPriority.Send);
     }
 
     private void SyncAllListBoxesFromViewModel(FileManagerViewModel vm)
     {
-        SyncListBoxSelectionFromViewModel(EntriesListBox, vm);
-        SyncListBoxSelectionFromViewModel(GridEntriesListBox, vm);
+        var activeList = vm.IsGridView ? GridEntriesListBox : EntriesListBox;
+        SyncListBoxSelectionFromViewModel(activeList, vm);
     }
 
     private void SyncListBoxSelectionFromViewModel(ListBox listBox, FileManagerViewModel vm)
@@ -494,20 +507,46 @@ public partial class FileManagerView : UserControl
         }
 
         _isSyncingListSelection = true;
+        var scrollViewer = listBox.Scroll as ScrollViewer;
+        var savedOffset = scrollViewer?.Offset;
         try
         {
             var desired = new HashSet<RemoteFileItemViewModel>(vm.SelectedEntries);
             var current = listBox.SelectedItems.OfType<RemoteFileItemViewModel>().ToList();
+            var currentSet = new HashSet<RemoteFileItemViewModel>(current);
 
             if (current.Count == desired.Count && current.All(desired.Contains))
             {
                 return;
             }
 
-            listBox.SelectedItems.Clear();
-            foreach (var item in vm.SelectedEntries)
+            listBox.Selection.BeginBatchUpdate();
+            try
             {
-                listBox.SelectedItems.Add(item);
+                foreach (var existing in current)
+                {
+                    if (!desired.Contains(existing))
+                    {
+                        listBox.SelectedItems.Remove(existing);
+                    }
+                }
+
+                foreach (var item in vm.SelectedEntries)
+                {
+                    if (!currentSet.Contains(item))
+                    {
+                        listBox.SelectedItems.Add(item);
+                    }
+                }
+            }
+            finally
+            {
+                listBox.Selection.EndBatchUpdate();
+            }
+
+            if (scrollViewer is not null && savedOffset is { } offset && scrollViewer.Offset != offset)
+            {
+                scrollViewer.Offset = offset;
             }
         }
         finally
@@ -592,6 +631,16 @@ public partial class FileManagerView : UserControl
                     AddressBarTextBox.SelectAll();
                 }
             });
+        }
+        else if (e.PropertyName == nameof(FileManagerViewModel.IsGridView))
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_observedViewModel is not null)
+                {
+                    SyncAllListBoxesFromViewModel(_observedViewModel);
+                }
+            }, DispatcherPriority.Loaded);
         }
         else if (e.PropertyName == nameof(FileManagerViewModel.IsLoadingDirectory)
                  && !vm.IsLoadingDirectory

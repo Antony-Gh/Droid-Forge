@@ -1,3 +1,4 @@
+using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
@@ -214,9 +215,18 @@ public sealed class HeadlessDesktopUiTests : IDisposable
         }
 
         // 5. Verify File Manager Enlarge Mode toggles MainWindow Focus Mode cleanly
+        //    and multi-selecting many files does NOT auto-scroll ListBoxes to the bottom
         mainVm.NavigateTo(NavigationSectionId.FileManager);
         Dispatcher.UIThread.RunJobs();
         var fmVm = Assert.IsType<FileManagerViewModel>(mainVm.CurrentPage);
+        var fmView = new FileManagerView { DataContext = fmVm };
+        var listBoxes = new[] { fmView.FindControl<Avalonia.Controls.ListBox>("EntriesListBox"), fmView.FindControl<Avalonia.Controls.ListBox>("GridEntriesListBox") };
+        foreach (var lb in listBoxes)
+        {
+            Assert.NotNull(lb);
+            Assert.False(lb!.AutoScrollToSelectedItem);
+        }
+
         Assert.False(mainVm.IsFocusMode);
         fmVm.ToggleEnlargeCommand.Execute(null);
         Dispatcher.UIThread.RunJobs();
