@@ -130,6 +130,10 @@ public sealed class HeadlessDesktopUiTests : IDisposable
             {
                 Assert.IsType<RepairCenterViewModel>(mainVm.CurrentPage);
             }
+            else if (section == NavigationSectionId.FirmwareCenter)
+            {
+                Assert.IsType<FirmwareCenterViewModel>(mainVm.CurrentPage);
+            }
         }
 
         // Return to Dashboard and verify multi-device state (ADB + Fastboot)

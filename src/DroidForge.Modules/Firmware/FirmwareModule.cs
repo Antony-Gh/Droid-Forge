@@ -9,18 +9,17 @@ public static class FirmwareModule
         ShortTitle = "Firmware Center",
         Subtitle = "Local firmware library, archive inspection, SHA-256 verification, and strict compatibility checks.",
         Group = NavigationGroup.Servicing,
-        Availability = ModuleAvailability.Planned,
-        RoadmapPhase = "Planned — Phase 5",
+        Availability = ModuleAvailability.Available,
+        RoadmapPhase = "Phase 5 — Active",
         IconKey = "Firmware",
-        PlannedCapabilities =
+        ActiveCapabilities =
         [
-            "Local firmware package import, SHA-256 checksum verification, and archive/partition manifest inspection",
-            "11-point pre-flash compatibility validation (exact model, hardware variant, carrier/region, anti-rollback, battery, bootloader state)",
-            "Documented flashing workflows restricted to verified, officially supported devices",
+            "Local firmware package import, streaming SHA-256 checksum verification, and archive/partition manifest inspection",
+            "11-point pre-flash compatibility validation (archive, SHA-256, manifest allowlist, serial, manufacturer, model/board, variant, region, anti-rollback, battery, bootloader state)",
+            "Audited Fastboot flashing restricted to Advanced Mode, 11-point validation pass, allowlisted partitions, and Critical confirmation",
         ],
         SafetyAndPlatformNotes =
         [
-            "Firmware flashing is intentionally disabled in Phase 1.",
             "DroidForge never downloads firmware from untrusted sources and never bypasses OEM signature verification, Secure Boot, or anti-rollback protections.",
         ],
     };

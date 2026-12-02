@@ -36,6 +36,9 @@
     <DataTemplate DataType="vm:RepairCenterViewModel">
       <views:RepairCenterView />
     </DataTemplate>
+    <DataTemplate DataType="vm:FirmwareCenterViewModel">
+      <views:FirmwareCenterView />
+    </DataTemplate>
     <DataTemplate DataType="vm:PlannedModuleViewModel">
       <views:PlannedModuleView />
     </DataTemplate>

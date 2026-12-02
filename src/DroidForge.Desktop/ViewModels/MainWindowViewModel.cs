@@ -123,6 +123,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         AppManagerViewModel appManagerViewModel,
         BackupRestoreViewModel backupRestoreViewModel,
         RepairCenterViewModel repairCenterViewModel,
+        FirmwareCenterViewModel firmwareCenterViewModel,
         LogsHistoryViewModel logsHistoryViewModel,
         SettingsViewModel settingsViewModel)
     {
@@ -145,6 +146,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             [NavigationSectionId.AppManager] = appManagerViewModel,
             [NavigationSectionId.BackupRestore] = backupRestoreViewModel,
             [NavigationSectionId.RepairCenter] = repairCenterViewModel,
+            [NavigationSectionId.FirmwareCenter] = firmwareCenterViewModel,
             [NavigationSectionId.LogsAndHistory] = logsHistoryViewModel,
             [NavigationSectionId.Settings] = settingsViewModel,
         };

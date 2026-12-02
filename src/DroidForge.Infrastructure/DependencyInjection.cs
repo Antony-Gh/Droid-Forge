@@ -39,6 +39,7 @@ public static class DependencyInjection
         services.AddSingleton<AdbDaemonTransport>();
         services.AddSingleton<IAdbSyncClient, AdbSyncClient>();
         services.AddSingleton<IFastbootClient, FastbootClient>();
+        services.AddSingleton<IFastbootFlashClient, FastbootFlashClient>();
         services.AddSingleton<IUsbMonitor>(sp => UsbMonitorFactory.CreateForCurrentPlatform(sp.GetRequiredService<ILoggerFactory>()));
 
         services.AddSingleton<ISqliteConnectionFactory>(sp =>
@@ -49,6 +50,7 @@ public static class DependencyInjection
         services.AddSingleton<ITransferJobRepository, SqliteTransferJobRepository>();
         services.AddSingleton<IBackupRepository, SqliteBackupRepository>();
         services.AddSingleton<IDiagnosticReportRepository, SqliteDiagnosticReportRepository>();
+        services.AddSingleton<IFirmwareRepository, SqliteFirmwareRepository>();
 
         services.AddSingleton<ISettingsStore>(sp =>
             new JsonSettingsStore(sp.GetRequiredService<IRuntimeStoragePaths>(), sp.GetRequiredService<ILogger<JsonSettingsStore>>()));

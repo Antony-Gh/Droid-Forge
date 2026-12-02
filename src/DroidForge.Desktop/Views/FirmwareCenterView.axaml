@@ -1,0 +1,164 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:DroidForge.Desktop.ViewModels"
+             xmlns:models="using:DroidForge.Core.Models"
+             x:Class="DroidForge.Desktop.Views.FirmwareCenterView"
+             x:DataType="vm:FirmwareCenterViewModel">
+  <Grid RowDefinitions="Auto,Auto,*" RowSpacing="10" Margin="0,0,2,4">
+
+    <!-- Header & Safety Policy Banner -->
+    <Border Grid.Row="0" Classes="card" Padding="14,10">
+      <StackPanel Spacing="3">
+        <TextBlock Classes="h3" Text="{Binding DeviceBannerText}" />
+        <TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap"
+                   Text="Local firmware library with SHA-256 verification and 11-point pre-flash compatibility checks. DroidForge never downloads untrusted firmware and never bypasses OEM signatures, Secure Boot, or anti-rollback protections." />
+      </StackPanel>
+    </Border>
+
+    <Border Grid.Row="1" Classes="card" Padding="10,7" IsVisible="{Binding HasFeedback}" BorderBrush="{DynamicResource PrimaryBlueBrush}">
+      <TextBlock Text="{Binding FeedbackMessage}" FontSize="12" TextWrapping="Wrap" />
+    </Border>
+
+    <Grid Grid.Row="2" ColumnDefinitions="430,*" ColumnSpacing="10">
+
+      <!-- Left Column: Import Local Firmware + Library -->
+      <Grid Grid.Column="0" RowDefinitions="Auto,*" RowSpacing="10">
+        <Border Grid.Row="0" Classes="card" Padding="12">
+          <StackPanel Spacing="7">
+            <TextBlock Classes="h2" Text="Import Local Firmware" />
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+              <TextBox Text="{Binding ImportArchivePath, Mode=TwoWay}" Watermark="Local .zip or .img path..." FontSize="11" />
+              <Button Grid.Column="1" Classes="secondary" Padding="10,5" Command="{Binding BrowseArchiveCommand}" Content="Browse..." />
+            </Grid>
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
+              <TextBox Grid.Column="0" Text="{Binding ImportManufacturer, Mode=TwoWay}" Watermark="Manufacturer (e.g. Google)" FontSize="12" />
+              <TextBox Grid.Column="1" Text="{Binding ImportModel, Mode=TwoWay}" Watermark="Model / Board (e.g. shiba)" FontSize="12" />
+            </Grid>
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
+              <TextBox Grid.Column="0" Text="{Binding ImportVariant, Mode=TwoWay}" Watermark="Variant (optional)" FontSize="12" />
+              <TextBox Grid.Column="1" Text="{Binding ImportRegion, Mode=TwoWay}" Watermark="Region / SKU (optional)" FontSize="12" />
+            </Grid>
+            <TextBox Text="{Binding ImportBuildNumber, Mode=TwoWay}" Watermark="Build Number (auto-detected if blank)" FontSize="12" />
+            <TextBox Text="{Binding ImportExpectedSha256, Mode=TwoWay}" Watermark="Expected SHA-256 checksum (optional strict check)" FontSize="11" />
+            <Button Classes="primary" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="10,7"
+                    Command="{Binding ImportPackageCommand}" IsEnabled="{Binding CanImport}">
+              <TextBlock Text="Import &amp; Verify SHA-256" Foreground="#FFFFFF" FontWeight="SemiBold" />
+            </Button>
+          </StackPanel>
+        </Border>
+
+        <Border Grid.Row="1" Classes="card" Padding="12">
+          <Grid RowDefinitions="Auto,*" RowSpacing="6">
+            <TextBlock Classes="h3" Text="Local Firmware Library" />
+            <ListBox Grid.Row="1" ItemsSource="{Binding Packages}" SelectedItem="{Binding SelectedPackage, Mode=TwoWay}" Background="Transparent">
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="models:FirmwarePackageRecord">
+                  <Border Padding="8,6" CornerRadius="6" Margin="0,2">
+                    <StackPanel Spacing="2">
+                      <TextBlock FontWeight="SemiBold" FontSize="13">
+                        <Run Text="{Binding Manufacturer}" />
+                        <Run Text=" " />
+                        <Run Text="{Binding Model}" />
+                      </TextBlock>
+                      <TextBlock Classes="muted" FontSize="11" Text="{Binding BuildNumber}" />
+                      <TextBlock Classes="mono muted" FontSize="10" Text="{Binding Sha256}" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                  </Border>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </Grid>
+        </Border>
+      </Grid>
+
+      <!-- Right Column: 11-Point Compatibility Validator, Partition Inspector & Audited Flash -->
+      <Border Grid.Column="1" Classes="card" Padding="14">
+        <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="10">
+          <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+            <StackPanel Spacing="2">
+              <TextBlock Classes="h2" Text="11-Point Pre-Flash Compatibility &amp; Audit" />
+              <TextBlock Classes="muted" FontSize="12" Text="{Binding CompatibilitySummary}" TextWrapping="Wrap" />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Top">
+              <Button Classes="secondary" Padding="10,6" Command="{Binding InspectSelectedPackageCommand}" IsEnabled="{Binding HasSelectedPackage}" Content="Verify &amp; Inspect" />
+              <Button Classes="primary" Padding="11,6" Command="{Binding RunCompatibilityCheckCommand}" IsEnabled="{Binding CanValidate}">
+                <TextBlock Text="Run 11-Point Check" Foreground="#FFFFFF" />
+              </Button>
+              <Button Classes="danger" Padding="11,6" Command="{Binding FlashSelectedPackageCommand}" IsEnabled="{Binding CanFlash}"
+                      ToolTip.Tip="Enabled only after 11-point check passes with 0 blockers AND Advanced Mode is active">
+                <TextBlock Text="Flash (Fastboot)" Foreground="#FFFFFF" FontWeight="SemiBold" />
+              </Button>
+              <Button Classes="secondary" Padding="8,6" Command="{Binding RemoveSelectedPackageCommand}" IsEnabled="{Binding HasSelectedPackage}" ToolTip.Tip="Remove from library">
+                <PathIcon Data="{StaticResource IconTrash}" Width="14" Height="14" />
+              </Button>
+            </StackPanel>
+          </Grid>
+
+          <!-- Partition Manifest Summary -->
+          <ItemsControl Grid.Row="1" ItemsSource="{Binding InspectedPartitions}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <WrapPanel Orientation="Horizontal" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="models:FirmwarePartitionEntry">
+                <Border Background="{DynamicResource ElevatedBgBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="6" Padding="8,4" Margin="0,0,6,6">
+                  <TextBlock Classes="mono" FontSize="11" Text="{Binding PartitionName}" />
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+
+          <!-- 11-Point Checklist -->
+          <ScrollViewer Grid.Row="2">
+            <ItemsControl ItemsSource="{Binding CompatibilityChecks}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="models:FirmwareCompatibilityCheck">
+                  <Border Background="{DynamicResource ElevatedBgBrush}" CornerRadius="7" Padding="10,7" Margin="0,0,0,5"
+                          BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1">
+                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                      <TextBlock Grid.Column="0" Classes="mono muted" FontSize="11" VerticalAlignment="Center" Text="{Binding Index, StringFormat='#{0:00}'}" />
+                      <StackPanel Grid.Column="1" Spacing="1">
+                        <TextBlock FontWeight="SemiBold" FontSize="12" Text="{Binding Name}" />
+                        <TextBlock Classes="muted" FontSize="11" Text="{Binding Detail}" TextWrapping="Wrap" />
+                      </StackPanel>
+                      <Border Grid.Column="2" Padding="8,2" CornerRadius="8" VerticalAlignment="Center"
+                              Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1">
+                        <TextBlock FontSize="11" FontWeight="SemiBold" Text="{Binding Status}" />
+                      </Border>
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+
+          <!-- Recent Firmware Audit History -->
+          <Border Grid.Row="3" Background="{DynamicResource ElevatedBgBrush}" CornerRadius="7" Padding="10,7" MaxHeight="110">
+            <Grid RowDefinitions="Auto,*" RowSpacing="4">
+              <TextBlock Classes="muted" FontSize="11" FontWeight="SemiBold" Text="Audit Trail" />
+              <ScrollViewer Grid.Row="1">
+                <ItemsControl ItemsSource="{Binding AuditHistory}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="models:FirmwareHistoryEntry">
+                      <TextBlock Classes="mono muted" FontSize="10">
+                        <Run Text="{Binding RecordedAt, StringFormat='{}{0:yyyy-MM-dd HH:mm}'}" />
+                        <Run Text=" • " />
+                        <Run Text="{Binding Action}" />
+                        <Run Text=" (" />
+                        <Run Text="{Binding DeviceSerial}" />
+                        <Run Text="): " />
+                        <Run Text="{Binding Outcome}" />
+                      </TextBlock>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ScrollViewer>
+            </Grid>
+          </Border>
+        </Grid>
+      </Border>
+    </Grid>
+  </Grid>
+</UserControl>
