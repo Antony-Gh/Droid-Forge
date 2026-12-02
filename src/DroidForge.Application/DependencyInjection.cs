@@ -24,6 +24,7 @@ public static class DependencyInjection
         services.AddSingleton<ITransferQueueService, TransferQueueService>();
         services.AddSingleton<IAppIconService, AppIconService>();
         services.AddSingleton<IAppManagerService, AppManagerService>();
+        services.AddSingleton<IBackupService, BackupService>();
         services.AddSingleton<IAutoRefreshCoordinator, AutoRefreshCoordinator>();
 
         return services;

@@ -9,15 +9,15 @@ public static class BackupModule
         ShortTitle = "Backup & Restore",
         Subtitle = "Selective file backups with SHA-256 manifests, integrity verification, and restore previews.",
         Group = NavigationGroup.Management,
-        Availability = ModuleAvailability.Planned,
-        RoadmapPhase = "Planned — Phase 3",
+        Availability = ModuleAvailability.Available,
+        RoadmapPhase = "Phase 3 — Active",
         IconKey = "Backup",
-        PlannedCapabilities =
+        ActiveCapabilities =
         [
-            "Selective backup jobs for accessible shared storage, photos, videos, and documents",
-            "Versioned JSON backup manifests with per-file SHA-256 checksums",
-            "Standalone backup archive integrity verification and incomplete-backup detection",
-            "Restore preview and selective file restoration without overwriting existing backups silently",
+            "Selective backup jobs for accessible shared storage (DCIM, Pictures, Movies, Documents, Downloads, Music, and custom folders)",
+            "Versioned JSON backup manifests with per-file SHA-256 checksums and canonical root hash verification",
+            "Standalone archive integrity verification and incomplete-backup marker detection",
+            "Restore preview (New vs Exists on device) and confirmation-gated selective restoration",
         ],
         SafetyAndPlatformNotes =
         [

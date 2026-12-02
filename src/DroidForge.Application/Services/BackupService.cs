@@ -1,0 +1,1003 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using DroidForge.Application.Operations;
+using DroidForge.Core.Enums;
+using DroidForge.Core.Interfaces;
+using DroidForge.Core.Models;
+using DroidForge.Core.Results;
+using DroidForge.Core.ValueObjects;
+using Microsoft.Extensions.Logging;
+
+namespace DroidForge.Application.Services;
+
+public interface IBackupService
+{
+    IReadOnlyList<BackupSourceTarget> DefaultPresets { get; }
+
+    Task<Result<IReadOnlyList<BackupRecord>>> ListBackupsAsync(CancellationToken cancellationToken = default);
+
+    Task<Result<BackupRecord>> CreateBackupAsync(
+        string serial,
+        string destinationRootDirectory,
+        IReadOnlyList<string> remoteSourcePaths,
+        IProgress<BackupProgressInfo>? progress = null,
+        CancellationToken cancellationToken = default);
+
+    Task<Result<BackupVerificationResult>> VerifyBackupAsync(
+        string backupIdOrPath,
+        IProgress<BackupProgressInfo>? progress = null,
+        CancellationToken cancellationToken = default);
+
+    Task<Result<BackupRestorePreview>> PreviewRestoreAsync(
+        string serial,
+        string backupId,
+        CancellationToken cancellationToken = default);
+
+    Task<Result<BackupRestoreSummary>> RestoreBackupAsync(
+        string serial,
+        string backupId,
+        IReadOnlyList<string> selectedRelativePaths,
+        BackupRestoreConflictMode conflictMode,
+        IProgress<BackupProgressInfo>? progress = null,
+        CancellationToken cancellationToken = default);
+
+    Task<Result<BackupRecord>> ImportExistingBackupAsync(
+        string backupFolderPath,
+        CancellationToken cancellationToken = default);
+
+    Task<Result> DeleteBackupAsync(
+        string backupId,
+        bool deleteFilesOnDisk,
+        CancellationToken cancellationToken = default);
+}
+
+public sealed class BackupService(
+    IAdbSyncClient syncClient,
+    IAdbFileMutationClient mutationClient,
+    IDeviceRegistry deviceRegistry,
+    IBackupRepository backupRepository,
+    IOperationEngine operationEngine,
+    TimeProvider timeProvider,
+    ILogger<BackupService> logger) : IBackupService
+{
+    private const string ManifestFileName = "manifest.json";
+    private const string IncompleteMarkerName = ".droidforge-incomplete";
+    private const string FilesDirectoryName = "files";
+
+    private static readonly JsonSerializerOptions ManifestJsonOptions = new()
+    {
+        WriteIndented = true,
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+    };
+
+    public IReadOnlyList<BackupSourceTarget> DefaultPresets { get; } =
+    [
+        new("dcim", "Camera & DCIM", "/sdcard/DCIM", BackupPresetCategory.Photos, "Camera photos, screenshots, and recorded clips"),
+        new("pictures", "Pictures", "/sdcard/Pictures", BackupPresetCategory.Photos, "Saved images, screenshots, and edited photos"),
+        new("movies", "Movies & Videos", "/sdcard/Movies", BackupPresetCategory.Videos, "Downloaded and exported videos"),
+        new("documents", "Documents", "/sdcard/Documents", BackupPresetCategory.Documents, "PDFs, office files, and user documents"),
+        new("downloads", "Downloads", "/sdcard/Download", BackupPresetCategory.Downloads, "Browser downloads and received files"),
+        new("music", "Music & Audio", "/sdcard/Music", BackupPresetCategory.Music, "Local audio tracks and voice exports"),
+    ];
+
+    public async Task<Result<IReadOnlyList<BackupRecord>>> ListBackupsAsync(CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var records = await backupRepository.GetAllAsync(cancellationToken).ConfigureAwait(false);
+            return Result<IReadOnlyList<BackupRecord>>.Success(records);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Failed to query backup history.");
+            return Result<IReadOnlyList<BackupRecord>>.Failure(ErrorCode.StorageError, "Failed to read backup archives from database.", ex.Message);
+        }
+    }
+
+    public async Task<Result<BackupRecord>> CreateBackupAsync(
+        string serial,
+        string destinationRootDirectory,
+        IReadOnlyList<string> remoteSourcePaths,
+        IProgress<BackupProgressInfo>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        var validated = ValidateOnlineAdbDevice(serial);
+        if (!validated.IsSuccess)
+        {
+            return Result<BackupRecord>.Failure(validated.Error);
+        }
+
+        if (string.IsNullOrWhiteSpace(destinationRootDirectory))
+        {
+            return Result<BackupRecord>.Failure(ErrorCode.ValidationFailed, "Choose a local destination folder for the backup archive.");
+        }
+
+        var normalizedSources = new List<RemotePath>();
+        foreach (var raw in remoteSourcePaths ?? [])
+        {
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                continue;
+            }
+
+            if (!RemotePath.TryCreate(raw.Trim(), out var rp) || !IsAllowedSharedStoragePath(rp.Value.Value))
+            {
+                return Result<BackupRecord>.Failure(
+                    ErrorCode.ValidationFailed,
+                    $"Source path '{raw}' is outside accessible shared storage (/sdcard or /storage).");
+            }
+
+            if (!normalizedSources.Any(s => string.Equals(s.Value, rp.Value.Value, StringComparison.Ordinal)))
+            {
+                normalizedSources.Add(rp.Value);
+            }
+        }
+
+        if (normalizedSources.Count == 0)
+        {
+            return Result<BackupRecord>.Failure(ErrorCode.ValidationFailed, "Select at least one shared-storage folder to back up.");
+        }
+
+        var (device, validatedSerial) = validated.Value;
+        var def = new OperationDefinition<BackupRecord>
+        {
+            Name = $"Backup {normalizedSources.Count} folder(s) from {device.DisplayName}",
+            Category = OperationCategory.Backup,
+            Risk = RiskLevel.Low,
+            DeviceSerial = validatedSerial.Value,
+            LockMode = DeviceLockMode.Shared,
+            ExecuteAsync = async ctx =>
+            {
+                var ct = ctx.CancellationToken;
+                var now = timeProvider.GetUtcNow();
+                var backupId = Guid.NewGuid().ToString("N");
+                var safeModel = SanitizeFolderToken(device.Info?.Model ?? device.DisplayName);
+                var baseFolderName = $"DroidForge_Backup_{safeModel}_{now:yyyyMMdd_HHmmss}";
+                var backupRoot = ReserveUniqueBackupFolder(destinationRootDirectory, baseFolderName);
+                var filesRoot = Path.Combine(backupRoot, FilesDirectoryName);
+                var incompletePath = Path.Combine(backupRoot, IncompleteMarkerName);
+
+                Directory.CreateDirectory(filesRoot);
+                await File.WriteAllTextAsync(
+                    incompletePath,
+                    $"BackupId={backupId}\nStartedAt={now:O}\nSerial={validatedSerial.Value}\n",
+                    ct).ConfigureAwait(false);
+
+                try
+                {
+                    ctx.ReportProgress(0.05, "Scanning selected shared-storage folders...");
+                    progress?.Report(new BackupProgressInfo("Scanning", 0, 0, 0, 0, "Enumerating remote files..."));
+
+                    var discovered = new List<(string RemotePath, string RelativePath, long Size, DateTimeOffset? Modified)>();
+                    foreach (var source in normalizedSources)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        await CollectRemoteFilesRecursiveAsync(validatedSerial, source, discovered, ct).ConfigureAwait(false);
+                    }
+
+                    if (discovered.Count == 0)
+                    {
+                        TryDeleteDirectoryQuietly(backupRoot);
+                        return Result<BackupRecord>.Failure(ErrorCode.ValidationFailed, "No readable files were found in the selected folders.");
+                    }
+
+                    var totalBytes = discovered.Sum(d => Math.Max(0, d.Size));
+                    var entries = new List<BackupFileEntry>(discovered.Count);
+                    long processedBytes = 0;
+
+                    for (var i = 0; i < discovered.Count; i++)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        var item = discovered[i];
+                        var localDest = Path.Combine(filesRoot, item.RelativePath.Replace('/', Path.DirectorySeparatorChar));
+                        var localDir = Path.GetDirectoryName(localDest);
+                        if (!string.IsNullOrWhiteSpace(localDir))
+                        {
+                            Directory.CreateDirectory(localDir);
+                        }
+
+                        var tempPart = localDest + ".part";
+                        progress?.Report(new BackupProgressInfo("Backing up", i, discovered.Count, processedBytes, totalBytes, item.RelativePath));
+                        ctx.ReportProgress(0.10 + (0.80 * i / Math.Max(1, discovered.Count)), $"Pulling {item.RelativePath}");
+
+                        if (!RemotePath.TryCreate(item.RemotePath, out var remoteFile))
+                        {
+                            continue;
+                        }
+
+                        string sha256Hex;
+                        long actualSize;
+                        try
+                        {
+                            await using (var fs = new FileStream(tempPart, FileMode.Create, FileAccess.ReadWrite, FileShare.None, 65536, useAsync: true))
+                            {
+                                var recv = await syncClient.ReceiveFileAsync(
+                                    validatedSerial,
+                                    remoteFile.Value,
+                                    fs,
+                                    expectedTotalBytes: item.Size > 0 ? item.Size : null,
+                                    progress: null,
+                                    ct).ConfigureAwait(false);
+
+                                if (!recv.IsSuccess)
+                                {
+                                    return Result<BackupRecord>.Failure(recv.Error);
+                                }
+
+                                await fs.FlushAsync(ct).ConfigureAwait(false);
+                                actualSize = fs.Length;
+                                fs.Position = 0;
+                                sha256Hex = await ComputeSha256HexAsync(fs, ct).ConfigureAwait(false);
+                            }
+
+                            File.Move(tempPart, localDest, overwrite: true);
+                        }
+                        finally
+                        {
+                            if (File.Exists(tempPart))
+                            {
+                                try { File.Delete(tempPart); } catch { }
+                            }
+                        }
+
+                        processedBytes += actualSize;
+                        entries.Add(new BackupFileEntry(item.RelativePath, item.RemotePath, actualSize, sha256Hex, item.Modified));
+                    }
+
+                    ctx.ReportProgress(0.94, "Writing SHA-256 backup manifest...");
+                    var manifestSha = ComputeCanonicalManifestHash(entries);
+                    var manifest = new BackupManifest
+                    {
+                        FormatVersion = BackupManifest.CurrentFormatVersion,
+                        BackupId = backupId,
+                        DeviceSerial = validatedSerial.Value,
+                        DeviceModel = device.Info?.Model ?? device.DisplayName,
+                        AndroidVersion = device.Info?.AndroidVersion,
+                        CreatedAt = now,
+                        SourcePaths = normalizedSources.Select(s => s.Value).ToList(),
+                        FileCount = entries.Count,
+                        TotalBytes = processedBytes,
+                        ManifestSha256 = manifestSha,
+                        Files = entries,
+                    };
+
+                    var manifestPath = Path.Combine(backupRoot, ManifestFileName);
+                    var manifestTemp = manifestPath + ".tmp";
+                    var json = JsonSerializer.Serialize(manifest, ManifestJsonOptions);
+                    await File.WriteAllTextAsync(manifestTemp, json, Encoding.UTF8, ct).ConfigureAwait(false);
+                    File.Move(manifestTemp, manifestPath, overwrite: true);
+
+                    if (File.Exists(incompletePath))
+                    {
+                        File.Delete(incompletePath);
+                    }
+
+                    var record = new BackupRecord(
+                        Id: backupId,
+                        DeviceSerial: validatedSerial.Value,
+                        DeviceModel: device.Info?.Model ?? device.DisplayName,
+                        AndroidVersion: device.Info?.AndroidVersion,
+                        BackupPath: backupRoot,
+                        FormatVersion: BackupManifest.CurrentFormatVersion,
+                        FileCount: entries.Count,
+                        TotalBytes: processedBytes,
+                        ManifestSha256: manifestSha,
+                        CreatedAt: now);
+
+                    await backupRepository.UpsertAsync(record, entries, ct).ConfigureAwait(false);
+
+                    progress?.Report(new BackupProgressInfo("Completed", entries.Count, entries.Count, processedBytes, processedBytes, "Manifest verified"));
+                    ctx.ReportProgress(1.0, $"Backed up {entries.Count} file(s).");
+                    return Result<BackupRecord>.Success(record);
+                }
+                catch (OperationCanceledException)
+                {
+                    return Result<BackupRecord>.Failure(ErrorCode.Cancelled, "Backup cancelled. Incomplete archive marker preserved for safety.");
+                }
+                catch (Exception ex)
+                {
+                    logger.LogError(ex, "Backup creation failed.");
+                    return Result<BackupRecord>.Failure(ErrorCode.CommandFailed, $"Backup failed: {ex.Message}", ex.ToString());
+                }
+            },
+        };
+
+        var (_, outcome) = await operationEngine.RunAsync(def, cancellationToken).ConfigureAwait(false);
+        return outcome;
+    }
+
+    public async Task<Result<BackupVerificationResult>> VerifyBackupAsync(
+        string backupIdOrPath,
+        IProgress<BackupProgressInfo>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(backupIdOrPath))
+        {
+            return Result<BackupVerificationResult>.Failure(ErrorCode.ValidationFailed, "Backup ID or folder path is required.");
+        }
+
+        string backupPath;
+        string backupId;
+        var existingRecord = await backupRepository.GetByIdAsync(backupIdOrPath, cancellationToken).ConfigureAwait(false);
+        if (existingRecord is not null)
+        {
+            backupPath = existingRecord.BackupPath;
+            backupId = existingRecord.Id;
+        }
+        else
+        {
+            backupPath = backupIdOrPath;
+            backupId = Path.GetFileName(backupPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+        }
+
+        var def = new OperationDefinition<BackupVerificationResult>
+        {
+            Name = $"Verify backup integrity ({Path.GetFileName(backupPath)})",
+            Category = OperationCategory.Backup,
+            Risk = RiskLevel.None,
+            LockMode = DeviceLockMode.None,
+            ExecuteAsync = async ctx =>
+            {
+                var ct = ctx.CancellationToken;
+                var issues = new List<string>();
+                if (!Directory.Exists(backupPath))
+                {
+                    issues.Add($"Backup folder does not exist on disk: {backupPath}");
+                    return Result<BackupVerificationResult>.Success(new BackupVerificationResult(
+                        backupId, backupPath, false, false, false, false, 0, 0, 0, 0, issues));
+                }
+
+                var isIncomplete = File.Exists(Path.Combine(backupPath, IncompleteMarkerName));
+                if (isIncomplete)
+                {
+                    issues.Add("Incomplete backup marker detected (.droidforge-incomplete). This archive was interrupted before completion.");
+                }
+
+                var manifestPath = Path.Combine(backupPath, ManifestFileName);
+                if (!File.Exists(manifestPath))
+                {
+                    issues.Add("Missing manifest.json file.");
+                    return Result<BackupVerificationResult>.Success(new BackupVerificationResult(
+                        backupId, backupPath, false, isIncomplete, false, false, 0, 0, 0, 0, issues));
+                }
+
+                BackupManifest? manifest;
+                try
+                {
+                    var raw = await File.ReadAllTextAsync(manifestPath, ct).ConfigureAwait(false);
+                    manifest = JsonSerializer.Deserialize<BackupManifest>(raw, ManifestJsonOptions);
+                }
+                catch (Exception ex)
+                {
+                    issues.Add($"Failed to parse manifest.json: {ex.Message}");
+                    return Result<BackupVerificationResult>.Success(new BackupVerificationResult(
+                        backupId, backupPath, false, isIncomplete, true, false, 0, 0, 0, 0, issues));
+                }
+
+                if (manifest is null)
+                {
+                    issues.Add("manifest.json deserialized to null.");
+                    return Result<BackupVerificationResult>.Success(new BackupVerificationResult(
+                        backupId, backupPath, false, isIncomplete, true, false, 0, 0, 0, 0, issues));
+                }
+
+                var expectedManifestHash = ComputeCanonicalManifestHash(manifest.Files);
+                var manifestHashMatches = string.Equals(expectedManifestHash, manifest.ManifestSha256, StringComparison.OrdinalIgnoreCase);
+                if (!manifestHashMatches)
+                {
+                    issues.Add("Manifest root SHA-256 mismatch (manifest.json may have been modified).");
+                }
+
+                var filesRoot = Path.Combine(backupPath, FilesDirectoryName);
+                var expectedSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var missing = 0;
+                var corrupted = 0;
+                var checkedCount = 0;
+
+                for (var i = 0; i < manifest.Files.Count; i++)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var entry = manifest.Files[i];
+                    var normalizedRel = entry.RelativePath.Replace('\\', '/').TrimStart('/');
+                    expectedSet.Add(normalizedRel);
+
+                    progress?.Report(new BackupProgressInfo("Verifying", i, manifest.Files.Count, 0, manifest.TotalBytes, normalizedRel));
+                    ctx.ReportProgress((double)i / Math.Max(1, manifest.Files.Count), $"Checking {normalizedRel}");
+
+                    var localPath = Path.Combine(filesRoot, normalizedRel.Replace('/', Path.DirectorySeparatorChar));
+                    if (!File.Exists(localPath))
+                    {
+                        missing++;
+                        issues.Add($"Missing file: {normalizedRel}");
+                        continue;
+                    }
+
+                    var fi = new FileInfo(localPath);
+                    if (fi.Length != entry.SizeBytes)
+                    {
+                        corrupted++;
+                        issues.Add($"Size mismatch for {normalizedRel}: expected {entry.SizeBytes} B, found {fi.Length} B.");
+                        continue;
+                    }
+
+                    await using var fs = new FileStream(localPath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, useAsync: true);
+                    var actualHash = await ComputeSha256HexAsync(fs, ct).ConfigureAwait(false);
+                    if (!string.Equals(actualHash, entry.Sha256, StringComparison.OrdinalIgnoreCase))
+                    {
+                        corrupted++;
+                        issues.Add($"SHA-256 checksum mismatch for {normalizedRel}.");
+                    }
+                    else
+                    {
+                        checkedCount++;
+                    }
+                }
+
+                var unexpected = 0;
+                if (Directory.Exists(filesRoot))
+                {
+                    foreach (var diskFile in Directory.EnumerateFiles(filesRoot, "*", SearchOption.AllDirectories))
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        var rel = Path.GetRelativePath(filesRoot, diskFile).Replace('\\', '/');
+                        if (!expectedSet.Contains(rel))
+                        {
+                            unexpected++;
+                            issues.Add($"Unexpected extra file not in manifest: {rel}");
+                        }
+                    }
+                }
+
+                var isValid = !isIncomplete && manifestHashMatches && missing == 0 && corrupted == 0 && unexpected == 0;
+                progress?.Report(new BackupProgressInfo("Verified", manifest.Files.Count, manifest.Files.Count, manifest.TotalBytes, manifest.TotalBytes, isValid ? "All files verified" : "Issues detected"));
+                ctx.ReportProgress(1.0, isValid ? $"Verified {checkedCount} file(s) with zero errors." : $"Verification found {issues.Count} issue(s).");
+
+                return Result<BackupVerificationResult>.Success(new BackupVerificationResult(
+                    BackupId: manifest.BackupId,
+                    BackupPath: backupPath,
+                    IsValid: isValid,
+                    IsIncomplete: isIncomplete,
+                    ManifestExists: true,
+                    ManifestHashMatches: manifestHashMatches,
+                    CheckedFileCount: checkedCount,
+                    MissingFiles: missing,
+                    CorruptedFiles: corrupted,
+                    UnexpectedFiles: unexpected,
+                    Issues: issues));
+            },
+        };
+
+        var (_, outcome) = await operationEngine.RunAsync(def, cancellationToken).ConfigureAwait(false);
+        return outcome;
+    }
+
+    public async Task<Result<BackupRestorePreview>> PreviewRestoreAsync(
+        string serial,
+        string backupId,
+        CancellationToken cancellationToken = default)
+    {
+        var validated = ValidateOnlineAdbDevice(serial);
+        if (!validated.IsSuccess)
+        {
+            return Result<BackupRestorePreview>.Failure(validated.Error);
+        }
+
+        var record = await backupRepository.GetByIdAsync(backupId, cancellationToken).ConfigureAwait(false);
+        if (record is null)
+        {
+            return Result<BackupRestorePreview>.Failure(ErrorCode.ValidationFailed, "Backup archive record not found.");
+        }
+
+        var manifestRes = await LoadManifestFromDiskAsync(record.BackupPath, cancellationToken).ConfigureAwait(false);
+        if (!manifestRes.IsSuccess)
+        {
+            return Result<BackupRestorePreview>.Failure(manifestRes.Error);
+        }
+
+        var (_, validatedSerial) = validated.Value;
+        var items = new List<BackupRestorePreviewItem>(manifestRes.Value.Files.Count);
+        var existingCount = 0;
+        var newCount = 0;
+
+        foreach (var entry in manifestRes.Value.Files)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var remoteDest = ResolveRemoteDestination(entry);
+            var exists = false;
+            long? existingSize = null;
+
+            if (RemotePath.TryCreate(remoteDest, out var rp))
+            {
+                var stat = await syncClient.StatAsync(validatedSerial, rp.Value, followSymlinks: true, cancellationToken).ConfigureAwait(false);
+                if (stat.IsSuccess && stat.Value.Exists)
+                {
+                    exists = true;
+                    existingSize = stat.Value.Size;
+                }
+            }
+
+            if (exists) existingCount++;
+            else newCount++;
+
+            items.Add(new BackupRestorePreviewItem(
+                RelativePath: entry.RelativePath,
+                RemoteDestinationPath: remoteDest,
+                SizeBytes: entry.SizeBytes,
+                ExpectedSha256: entry.Sha256,
+                AlreadyExistsOnDevice: exists,
+                ExistingRemoteSize: existingSize));
+        }
+
+        return Result<BackupRestorePreview>.Success(new BackupRestorePreview(
+            BackupId: record.Id,
+            TargetDeviceSerial: validatedSerial.Value,
+            Items: items,
+            ExistingCount: existingCount,
+            NewCount: newCount,
+            TotalBytes: items.Sum(i => Math.Max(0, i.SizeBytes))));
+    }
+
+    public async Task<Result<BackupRestoreSummary>> RestoreBackupAsync(
+        string serial,
+        string backupId,
+        IReadOnlyList<string> selectedRelativePaths,
+        BackupRestoreConflictMode conflictMode,
+        IProgress<BackupProgressInfo>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        var validated = ValidateOnlineAdbDevice(serial);
+        if (!validated.IsSuccess)
+        {
+            return Result<BackupRestoreSummary>.Failure(validated.Error);
+        }
+
+        if (selectedRelativePaths is null || selectedRelativePaths.Count == 0)
+        {
+            return Result<BackupRestoreSummary>.Failure(ErrorCode.ValidationFailed, "Select at least one file to restore.");
+        }
+
+        var record = await backupRepository.GetByIdAsync(backupId, cancellationToken).ConfigureAwait(false);
+        if (record is null)
+        {
+            return Result<BackupRestoreSummary>.Failure(ErrorCode.ValidationFailed, "Backup archive record not found.");
+        }
+
+        var manifestRes = await LoadManifestFromDiskAsync(record.BackupPath, cancellationToken).ConfigureAwait(false);
+        if (!manifestRes.IsSuccess)
+        {
+            return Result<BackupRestoreSummary>.Failure(manifestRes.Error);
+        }
+
+        var selectedSet = new HashSet<string>(selectedRelativePaths, StringComparer.OrdinalIgnoreCase);
+        var toRestore = manifestRes.Value.Files
+            .Where(f => selectedSet.Contains(f.RelativePath))
+            .ToList();
+
+        if (toRestore.Count == 0)
+        {
+            return Result<BackupRestoreSummary>.Failure(ErrorCode.ValidationFailed, "None of the selected paths were found in the backup manifest.");
+        }
+
+        var (device, validatedSerial) = validated.Value;
+        var overwrite = conflictMode == BackupRestoreConflictMode.OverwriteExisting;
+        var def = new OperationDefinition<BackupRestoreSummary>
+        {
+            Name = $"Restore {toRestore.Count} file(s) to {device.DisplayName}",
+            Category = OperationCategory.Backup,
+            Risk = overwrite ? RiskLevel.High : RiskLevel.Medium,
+            DeviceSerial = validatedSerial.Value,
+            LockMode = DeviceLockMode.Exclusive,
+            Confirmation = new ConfirmationRequest
+            {
+                Title = "Confirm Selective Restore",
+                Message = $"Restore {toRestore.Count} file(s) from backup archive to {device.DisplayName}?",
+                Risk = overwrite ? RiskLevel.High : RiskLevel.Medium,
+                DataLossPossible = overwrite,
+                ConfirmButtonText = overwrite ? "Restore & Overwrite" : "Restore (Skip Existing)",
+                DeviceSerial = validatedSerial.Value,
+                DeviceName = device.DisplayName,
+                Details =
+                [
+                    $"Archive: {Path.GetFileName(record.BackupPath)}",
+                    $"Conflict Policy: {(overwrite ? "Overwrite existing files on device" : "Skip files that already exist on device")}",
+                    "Every source file's SHA-256 checksum is verified locally before pushing to the device.",
+                ],
+            },
+            ExecuteAsync = async ctx =>
+            {
+                var ct = ctx.CancellationToken;
+                var filesRoot = Path.Combine(record.BackupPath, FilesDirectoryName);
+                var createdDirs = new HashSet<string>(StringComparer.Ordinal);
+                var warnings = new List<string>();
+                var restored = 0;
+                var skipped = 0;
+                var failed = 0;
+                long restoredBytes = 0;
+                var totalBytes = toRestore.Sum(t => Math.Max(0, t.SizeBytes));
+
+                for (var i = 0; i < toRestore.Count; i++)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var entry = toRestore[i];
+                    var remoteDestStr = ResolveRemoteDestination(entry);
+                    progress?.Report(new BackupProgressInfo("Restoring", i, toRestore.Count, restoredBytes, totalBytes, entry.RelativePath));
+                    ctx.ReportProgress((double)i / Math.Max(1, toRestore.Count), $"Restoring {entry.RelativePath}");
+
+                    if (!RemotePath.TryCreate(remoteDestStr, out var remoteDest) || !IsAllowedSharedStoragePath(remoteDest.Value.Value))
+                    {
+                        failed++;
+                        warnings.Add($"Blocked unsafe restore destination: {remoteDestStr}");
+                        continue;
+                    }
+
+                    var localSource = Path.Combine(filesRoot, entry.RelativePath.Replace('/', Path.DirectorySeparatorChar));
+                    if (!File.Exists(localSource))
+                    {
+                        failed++;
+                        warnings.Add($"Missing local archive file: {entry.RelativePath}");
+                        continue;
+                    }
+
+                    // Verify SHA-256 before writing to device
+                    await using (var verifyStream = new FileStream(localSource, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, useAsync: true))
+                    {
+                        var actualHash = await ComputeSha256HexAsync(verifyStream, ct).ConfigureAwait(false);
+                        if (!string.Equals(actualHash, entry.Sha256, StringComparison.OrdinalIgnoreCase))
+                        {
+                            failed++;
+                            warnings.Add($"Skipped corrupted backup file (SHA-256 mismatch): {entry.RelativePath}");
+                            continue;
+                        }
+                    }
+
+                    if (!overwrite)
+                    {
+                        var stat = await syncClient.StatAsync(validatedSerial, remoteDest.Value, followSymlinks: true, ct).ConfigureAwait(false);
+                        if (stat.IsSuccess && stat.Value.Exists)
+                        {
+                            skipped++;
+                            continue;
+                        }
+                    }
+
+                    var parentDir = GetRemoteParent(remoteDest.Value.Value);
+                    if (!string.IsNullOrWhiteSpace(parentDir) && createdDirs.Add(parentDir) && RemotePath.TryCreate(parentDir, out var parentRp))
+                    {
+                        await mutationClient.CreateDirectoryAsync(validatedSerial, parentRp.Value, ct).ConfigureAwait(false);
+                    }
+
+                    await using var sendStream = new FileStream(localSource, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, useAsync: true);
+                    var sendRes = await syncClient.SendFileAsync(
+                        validatedSerial,
+                        sendStream,
+                        sendStream.Length,
+                        remoteDest.Value,
+                        modifiedAt: entry.ModifiedAt,
+                        progress: null,
+                        cancellationToken: ct).ConfigureAwait(false);
+
+                    if (sendRes.IsSuccess)
+                    {
+                        restored++;
+                        restoredBytes += sendRes.Value;
+                    }
+                    else
+                    {
+                        failed++;
+                        warnings.Add($"Failed to push {entry.RelativePath}: {sendRes.Error.Message}");
+                    }
+                }
+
+                progress?.Report(new BackupProgressInfo("Restored", toRestore.Count, toRestore.Count, restoredBytes, totalBytes, $"{restored} restored, {skipped} skipped"));
+                ctx.ReportProgress(1.0, $"Restored {restored}, skipped {skipped}, failed {failed}.");
+
+                return Result<BackupRestoreSummary>.Success(new BackupRestoreSummary(
+                    BackupId: record.Id,
+                    TargetDeviceSerial: validatedSerial.Value,
+                    RestoredFiles: restored,
+                    SkippedFiles: skipped,
+                    FailedFiles: failed,
+                    RestoredBytes: restoredBytes,
+                    Warnings: warnings));
+            },
+        };
+
+        var (_, outcome) = await operationEngine.RunAsync(def, cancellationToken).ConfigureAwait(false);
+        return outcome;
+    }
+
+    public async Task<Result<BackupRecord>> ImportExistingBackupAsync(
+        string backupFolderPath,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(backupFolderPath) || !Directory.Exists(backupFolderPath))
+        {
+            return Result<BackupRecord>.Failure(ErrorCode.ValidationFailed, "Selected backup folder does not exist.");
+        }
+
+        var manifestRes = await LoadManifestFromDiskAsync(backupFolderPath, cancellationToken).ConfigureAwait(false);
+        if (!manifestRes.IsSuccess)
+        {
+            return Result<BackupRecord>.Failure(manifestRes.Error);
+        }
+
+        var m = manifestRes.Value;
+        var record = new BackupRecord(
+            Id: m.BackupId,
+            DeviceSerial: m.DeviceSerial,
+            DeviceModel: m.DeviceModel,
+            AndroidVersion: m.AndroidVersion,
+            BackupPath: backupFolderPath,
+            FormatVersion: m.FormatVersion,
+            FileCount: m.Files.Count,
+            TotalBytes: m.TotalBytes,
+            ManifestSha256: m.ManifestSha256,
+            CreatedAt: m.CreatedAt);
+
+        await backupRepository.UpsertAsync(record, m.Files, cancellationToken).ConfigureAwait(false);
+        return Result<BackupRecord>.Success(record);
+    }
+
+    public async Task<Result> DeleteBackupAsync(
+        string backupId,
+        bool deleteFilesOnDisk,
+        CancellationToken cancellationToken = default)
+    {
+        var record = await backupRepository.GetByIdAsync(backupId, cancellationToken).ConfigureAwait(false);
+        if (record is null)
+        {
+            return Result.Failure(ErrorCode.ValidationFailed, "Backup archive record not found.");
+        }
+
+        if (!deleteFilesOnDisk)
+        {
+            await backupRepository.DeleteAsync(backupId, cancellationToken).ConfigureAwait(false);
+            return Result.Success();
+        }
+
+        var def = new OperationDefinition
+        {
+            Name = $"Delete backup archive ({Path.GetFileName(record.BackupPath)})",
+            Category = OperationCategory.Backup,
+            Risk = RiskLevel.High,
+            LockMode = DeviceLockMode.None,
+            Confirmation = new ConfirmationRequest
+            {
+                Title = "Delete Backup Archive From Disk",
+                Message = $"Permanently delete backup folder '{Path.GetFileName(record.BackupPath)}' ({record.FileCount} files)?",
+                Risk = RiskLevel.High,
+                DataLossPossible = true,
+                ConfirmButtonText = "Delete Permanently",
+                Details = [$"Local path: {record.BackupPath}"],
+            },
+            ExecuteAsync = async ctx =>
+            {
+                if (Directory.Exists(record.BackupPath))
+                {
+                    var hasMarker = File.Exists(Path.Combine(record.BackupPath, ManifestFileName))
+                                    || File.Exists(Path.Combine(record.BackupPath, IncompleteMarkerName));
+                    if (!hasMarker)
+                    {
+                        return Result.Failure(
+                            ErrorCode.ValidationFailed,
+                            "Refused to delete folder because it does not contain a DroidForge backup manifest or marker.");
+                    }
+
+                    Directory.Delete(record.BackupPath, recursive: true);
+                }
+
+                await backupRepository.DeleteAsync(backupId, ctx.CancellationToken).ConfigureAwait(false);
+                return Result.Success();
+            },
+        };
+
+        var (_, outcome) = await operationEngine.RunAsync(def, cancellationToken).ConfigureAwait(false);
+        return outcome;
+    }
+
+    private Result<(AndroidDevice Device, DeviceSerial Serial)> ValidateOnlineAdbDevice(string serial)
+    {
+        if (!DeviceSerial.TryCreate(serial, out var validatedSerial))
+        {
+            return Result<(AndroidDevice, DeviceSerial)>.Failure(ErrorCode.InvalidArgument, "Invalid device serial.");
+        }
+
+        var device = deviceRegistry.Devices.FirstOrDefault(d => string.Equals(d.Serial, serial, StringComparison.Ordinal));
+        if (device is null || device.Engine != DeviceEngine.Adb || device.Status != DeviceStatus.Online || device.Mode != DeviceMode.System)
+        {
+            return Result<(AndroidDevice, DeviceSerial)>.Failure(
+                ErrorCode.DeviceOffline,
+                "Backup and Restore requires an online Android device in normal ADB System mode.");
+        }
+
+        return Result<(AndroidDevice, DeviceSerial)>.Success((device, validatedSerial.Value));
+    }
+
+    private async Task CollectRemoteFilesRecursiveAsync(
+        DeviceSerial serial,
+        RemotePath folder,
+        List<(string RemotePath, string RelativePath, long Size, DateTimeOffset? Modified)> output,
+        CancellationToken ct)
+    {
+        var listRes = await syncClient.ListDirectoryAsync(serial, folder, ct).ConfigureAwait(false);
+        if (!listRes.IsSuccess)
+        {
+            return;
+        }
+
+        foreach (var entry in listRes.Value)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (entry.Name is "." or "..")
+            {
+                continue;
+            }
+
+            if (entry.IsSymlink)
+            {
+                continue;
+            }
+
+            if (entry.IsDirectory)
+            {
+                if (RemotePath.TryCreate(entry.FullPath, out var childDir))
+                {
+                    await CollectRemoteFilesRecursiveAsync(serial, childDir.Value, output, ct).ConfigureAwait(false);
+                }
+            }
+            else if (entry.IsRegularFile)
+            {
+                var rel = ToBackupRelativePath(entry.FullPath);
+                if (!string.IsNullOrWhiteSpace(rel))
+                {
+                    output.Add((entry.FullPath, rel, entry.Size, entry.ModifiedAt));
+                }
+            }
+        }
+    }
+
+    private static async Task<Result<BackupManifest>> LoadManifestFromDiskAsync(string backupPath, CancellationToken ct)
+    {
+        if (File.Exists(Path.Combine(backupPath, IncompleteMarkerName)))
+        {
+            return Result<BackupManifest>.Failure(
+                ErrorCode.ValidationFailed,
+                "This backup archive is marked incomplete (.droidforge-incomplete) and cannot be restored safely.");
+        }
+
+        var manifestPath = Path.Combine(backupPath, ManifestFileName);
+        if (!File.Exists(manifestPath))
+        {
+            return Result<BackupManifest>.Failure(ErrorCode.ValidationFailed, "Backup manifest.json not found in archive folder.");
+        }
+
+        try
+        {
+            var raw = await File.ReadAllTextAsync(manifestPath, ct).ConfigureAwait(false);
+            var manifest = JsonSerializer.Deserialize<BackupManifest>(raw, ManifestJsonOptions);
+            if (manifest is null)
+            {
+                return Result<BackupManifest>.Failure(ErrorCode.ValidationFailed, "Backup manifest.json is empty or unreadable.");
+            }
+
+            var expectedHash = ComputeCanonicalManifestHash(manifest.Files);
+            if (!string.Equals(expectedHash, manifest.ManifestSha256, StringComparison.OrdinalIgnoreCase))
+            {
+                return Result<BackupManifest>.Failure(
+                    ErrorCode.ValidationFailed,
+                    "Backup manifest integrity check failed (root SHA-256 mismatch). Run Verify Integrity to inspect issues.");
+            }
+
+            return Result<BackupManifest>.Success(manifest);
+        }
+        catch (Exception ex)
+        {
+            return Result<BackupManifest>.Failure(ErrorCode.ValidationFailed, $"Failed to load backup manifest: {ex.Message}");
+        }
+    }
+
+    public static string ComputeCanonicalManifestHash(IReadOnlyList<BackupFileEntry> files)
+    {
+        var sb = new StringBuilder();
+        foreach (var f in files.OrderBy(x => x.RelativePath, StringComparer.Ordinal))
+        {
+            sb.Append(f.RelativePath).Append('|')
+              .Append(f.SizeBytes).Append('|')
+              .Append(f.Sha256.ToLowerInvariant()).Append('\n');
+        }
+
+        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString())));
+    }
+
+    private static async Task<string> ComputeSha256HexAsync(Stream stream, CancellationToken ct)
+    {
+        var hash = await SHA256.HashDataAsync(stream, ct).ConfigureAwait(false);
+        return Convert.ToHexStringLower(hash);
+    }
+
+    private static bool IsAllowedSharedStoragePath(string remotePath)
+    {
+        if (remotePath.Contains("..", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        return remotePath.Equals("/sdcard", StringComparison.Ordinal)
+               || remotePath.StartsWith("/sdcard/", StringComparison.Ordinal)
+               || remotePath.Equals("/storage/emulated/0", StringComparison.Ordinal)
+               || remotePath.StartsWith("/storage/emulated/0/", StringComparison.Ordinal)
+               || remotePath.StartsWith("/storage/", StringComparison.Ordinal);
+    }
+
+    private static string ToBackupRelativePath(string fullRemotePath)
+    {
+        var trimmed = fullRemotePath.TrimStart('/');
+        if (trimmed.StartsWith("storage/emulated/0/", StringComparison.Ordinal))
+        {
+            return "sdcard/" + trimmed["storage/emulated/0/".Length..];
+        }
+
+        return trimmed;
+    }
+
+    private static string ResolveRemoteDestination(BackupFileEntry entry)
+    {
+        if (!string.IsNullOrWhiteSpace(entry.RemoteSourcePath) && entry.RemoteSourcePath.StartsWith('/'))
+        {
+            return entry.RemoteSourcePath;
+        }
+
+        return "/" + entry.RelativePath.TrimStart('/');
+    }
+
+    private static string? GetRemoteParent(string remotePath)
+    {
+        var idx = remotePath.LastIndexOf('/');
+        return idx > 0 ? remotePath[..idx] : null;
+    }
+
+    private static string ReserveUniqueBackupFolder(string rootDir, string baseName)
+    {
+        Directory.CreateDirectory(rootDir);
+        var candidate = Path.Combine(rootDir, baseName);
+        if (!Directory.Exists(candidate))
+        {
+            return candidate;
+        }
+
+        var suffix = 2;
+        while (Directory.Exists($"{candidate}_{suffix}"))
+        {
+            suffix++;
+        }
+
+        return $"{candidate}_{suffix}";
+    }
+
+    private static string SanitizeFolderToken(string raw)
+    {
+        var sb = new StringBuilder(raw.Length);
+        foreach (var c in raw)
+        {
+            sb.Append(char.IsLetterOrDigit(c) ? c : '_');
+        }
+
+        var result = sb.ToString().Trim('_');
+        return string.IsNullOrWhiteSpace(result) ? "Device" : result[..Math.Min(28, result.Length)];
+    }
+
+    private static void TryDeleteDirectoryQuietly(string dir)
+    {
+        try
+        {
+            if (Directory.Exists(dir))
+            {
+                Directory.Delete(dir, recursive: true);
+            }
+        }
+        catch
+        {
+        }
+    }
+}

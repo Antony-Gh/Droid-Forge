@@ -13,6 +13,9 @@ namespace DroidForge.Desktop.Services;
 public interface IHostFileOpener
 {
     Task<Result> OpenFileAsync(string localFilePath, CancellationToken cancellationToken = default);
+
+    Task<Result> OpenFolderAsync(string localDirectoryPath, CancellationToken cancellationToken = default) =>
+        OpenFileAsync(localDirectoryPath, cancellationToken);
 }
 
 public sealed class ShellHostFileOpener : IHostFileOpener
@@ -25,11 +28,27 @@ public sealed class ShellHostFileOpener : IHostFileOpener
             return Task.FromResult(Result.Failure(ErrorCode.ValidationFailed, "Staged file could not be found on disk."));
         }
 
+        return LaunchShellTarget(localFilePath);
+    }
+
+    public Task<Result> OpenFolderAsync(string localDirectoryPath, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (string.IsNullOrWhiteSpace(localDirectoryPath) || !Directory.Exists(localDirectoryPath))
+        {
+            return Task.FromResult(Result.Failure(ErrorCode.ValidationFailed, "Folder could not be found on disk."));
+        }
+
+        return LaunchShellTarget(localDirectoryPath);
+    }
+
+    private static Task<Result> LaunchShellTarget(string path)
+    {
         try
         {
             var psi = new ProcessStartInfo
             {
-                FileName = localFilePath,
+                FileName = path,
                 UseShellExecute = true,
             };
             Process.Start(psi);
@@ -37,7 +56,7 @@ public sealed class ShellHostFileOpener : IHostFileOpener
         }
         catch (Exception ex)
         {
-            return Task.FromResult(Result.Failure(ErrorCode.CommandFailed, $"Could not open '{Path.GetFileName(localFilePath)}': {ex.Message}"));
+            return Task.FromResult(Result.Failure(ErrorCode.CommandFailed, $"Could not open '{Path.GetFileName(path)}': {ex.Message}"));
         }
     }
 }

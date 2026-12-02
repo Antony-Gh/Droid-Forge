@@ -1,0 +1,611 @@
+using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using DroidForge.Application.Services;
+using DroidForge.Core.Enums;
+using DroidForge.Core.Interfaces;
+using DroidForge.Core.Models;
+using DroidForge.Desktop.Navigation;
+using DroidForge.Desktop.Services;
+using DroidForge.Modules;
+
+namespace DroidForge.Desktop.ViewModels;
+
+public sealed partial class BackupPresetItemViewModel : ObservableObject
+{
+    public BackupPresetItemViewModel(BackupSourceTarget target, bool isSelected)
+    {
+        Target = target;
+        _isSelected = isSelected;
+    }
+
+    public BackupSourceTarget Target { get; }
+    public string Label => Target.Label;
+    public string RemotePath => Target.RemotePath;
+    public string Description => Target.Description;
+
+    [ObservableProperty]
+    private bool _isSelected;
+}
+
+public sealed partial class BackupArchiveItemViewModel : ObservableObject
+{
+    public BackupArchiveItemViewModel(BackupRecord record)
+    {
+        Record = record;
+    }
+
+    public BackupRecord Record { get; }
+    public string Id => Record.Id;
+    public string Title => string.IsNullOrWhiteSpace(Record.DeviceModel) ? Record.DeviceSerial : Record.DeviceModel;
+    public string Subtitle => $"{Record.CreatedAt.LocalDateTime:yyyy-MM-dd HH:mm} • {Record.FileCount} files • {FormatBytes(Record.TotalBytes)}";
+    public string ShortHash => Record.ManifestSha256.Length >= 12 ? Record.ManifestSha256[..12] : Record.ManifestSha256;
+    public string BackupPath => Record.BackupPath;
+
+    [ObservableProperty]
+    private string _verificationBadge = "Unchecked";
+
+    [ObservableProperty]
+    private bool _isVerifiedOk;
+
+    [ObservableProperty]
+    private bool _isVerifiedFailed;
+
+    public static string FormatBytes(long bytes)
+    {
+        if (bytes < 1024) return $"{bytes} B";
+        if (bytes < 1024 * 1024) return $"{bytes / 1024.0:F1} KB";
+        if (bytes < 1024L * 1024 * 1024) return $"{bytes / (1024.0 * 1024):F1} MB";
+        return $"{bytes / (1024.0 * 1024 * 1024):F2} GB";
+    }
+}
+
+public sealed partial class RestorePreviewItemViewModel : ObservableObject
+{
+    public RestorePreviewItemViewModel(BackupRestorePreviewItem item)
+    {
+        Item = item;
+        _isSelected = !item.AlreadyExistsOnDevice;
+    }
+
+    public BackupRestorePreviewItem Item { get; }
+    public string RelativePath => Item.RelativePath;
+    public string RemoteDestinationPath => Item.RemoteDestinationPath;
+    public string SizeText => BackupArchiveItemViewModel.FormatBytes(Item.SizeBytes);
+    public string StatusBadge => Item.AlreadyExistsOnDevice ? "Exists" : "New";
+    public bool AlreadyExistsOnDevice => Item.AlreadyExistsOnDevice;
+
+    [ObservableProperty]
+    private bool _isSelected;
+}
+
+public sealed partial class BackupRestoreViewModel : ViewModelBase, IDisposable
+{
+    private readonly IBackupService _backupService;
+    private readonly IDeviceRegistry _deviceRegistry;
+    private readonly IWorkspaceContext _workspace;
+    private readonly IHostFilePicker _filePicker;
+    private readonly IHostFileOpener _fileOpener;
+    private readonly IUiDispatcher _dispatcher;
+    private CancellationTokenSource? _activeCts;
+    private bool _disposed;
+    private string? _activeSerial;
+
+    public BackupRestoreViewModel(
+        IBackupService backupService,
+        IDeviceRegistry deviceRegistry,
+        IWorkspaceContext workspace,
+        IHostFilePicker filePicker,
+        IHostFileOpener fileOpener,
+        IUiDispatcher dispatcher)
+    {
+        _backupService = backupService ?? throw new ArgumentNullException(nameof(backupService));
+        _deviceRegistry = deviceRegistry ?? throw new ArgumentNullException(nameof(deviceRegistry));
+        _workspace = workspace ?? throw new ArgumentNullException(nameof(workspace));
+        _filePicker = filePicker ?? throw new ArgumentNullException(nameof(filePicker));
+        _fileOpener = fileOpener ?? throw new ArgumentNullException(nameof(fileOpener));
+        _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
+
+        foreach (var preset in _backupService.DefaultPresets)
+        {
+            var isDefault = preset.Id is "dcim" or "pictures" or "documents" or "downloads";
+            Presets.Add(new BackupPresetItemViewModel(preset, isDefault));
+        }
+
+        _destinationDirectory = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+            "DroidForge Backups");
+
+        _deviceRegistry.StateChanged += OnRegistryChanged;
+        _workspace.SectionChanged += OnSectionChanged;
+
+        SynchronizeDeviceState();
+        _ = LoadBackupsAsync();
+    }
+
+    public ObservableCollection<BackupPresetItemViewModel> Presets { get; } = [];
+    public ObservableCollection<BackupArchiveItemViewModel> Backups { get; } = [];
+    public ObservableCollection<RestorePreviewItemViewModel> RestoreItems { get; } = [];
+    public ObservableCollection<string> VerificationIssues { get; } = [];
+
+    [ObservableProperty]
+    private bool _isDeviceAvailable;
+
+    [ObservableProperty]
+    private string _deviceBannerText = "Connect an authorized Android device in ADB System mode to back up or restore shared storage.";
+
+    [ObservableProperty]
+    private string _destinationDirectory;
+
+    [ObservableProperty]
+    private string _customRemotePath = string.Empty;
+
+    [ObservableProperty]
+    private bool _isBusy;
+
+    [ObservableProperty]
+    private string _busyPhase = string.Empty;
+
+    [ObservableProperty]
+    private string _busyDetail = string.Empty;
+
+    [ObservableProperty]
+    private double _progressPercent;
+
+    [ObservableProperty]
+    private BackupArchiveItemViewModel? _selectedBackup;
+
+    [ObservableProperty]
+    private BackupVerificationResult? _lastVerification;
+
+    [ObservableProperty]
+    private string _verificationHeadline = "Select an archive and click Verify Integrity to validate every file's SHA-256 checksum.";
+
+    [ObservableProperty]
+    private bool _hasRestorePreview;
+
+    [ObservableProperty]
+    private string _restoreSummaryText = string.Empty;
+
+    [ObservableProperty]
+    private bool _overwriteExistingOnRestore;
+
+    [ObservableProperty]
+    private string _feedbackMessage = string.Empty;
+
+    [ObservableProperty]
+    private bool _isFeedbackError;
+
+    [ObservableProperty]
+    private bool _isFeedbackSuccess;
+
+    public bool HasSelectedBackup => SelectedBackup is not null;
+    public bool HasBackups => Backups.Count > 0;
+    public bool HasFeedback => !string.IsNullOrWhiteSpace(FeedbackMessage);
+    public bool CanCreateBackup => IsDeviceAvailable && !IsBusy;
+    public bool CanPreviewRestore => IsDeviceAvailable && HasSelectedBackup && !IsBusy;
+    public bool CanExecuteRestore => IsDeviceAvailable && HasSelectedBackup && HasRestorePreview && !IsBusy;
+    public bool CanVerifyOrManage => HasSelectedBackup && !IsBusy;
+
+    partial void OnSelectedBackupChanged(BackupArchiveItemViewModel? value)
+    {
+        RestoreItems.Clear();
+        HasRestorePreview = false;
+        RestoreSummaryText = string.Empty;
+        VerificationIssues.Clear();
+        LastVerification = null;
+        VerificationHeadline = value is null
+            ? "Select an archive to verify integrity or preview restoration."
+            : $"Archive ready: {value.Title} ({value.Record.FileCount} files, SHA-256 {value.ShortHash}...)";
+        NotifyCommandStates();
+    }
+
+    partial void OnIsBusyChanged(bool value) => NotifyCommandStates();
+    partial void OnIsDeviceAvailableChanged(bool value) => NotifyCommandStates();
+    partial void OnHasRestorePreviewChanged(bool value) => NotifyCommandStates();
+    partial void OnFeedbackMessageChanged(string value) => OnPropertyChanged(nameof(HasFeedback));
+
+    [RelayCommand]
+    public async Task BrowseDestinationFolderAsync()
+    {
+        var picked = await _filePicker.PickDestinationFolderAsync("Choose Backup Destination Folder").ConfigureAwait(true);
+        if (!string.IsNullOrWhiteSpace(picked))
+        {
+            DestinationDirectory = picked;
+        }
+    }
+
+    [RelayCommand]
+    public async Task RefreshBackupsAsync() => await LoadBackupsAsync().ConfigureAwait(true);
+
+    [RelayCommand(CanExecute = nameof(CanCreateBackup))]
+    public async Task StartBackupAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_activeSerial))
+        {
+            return;
+        }
+
+        var selectedPaths = Presets.Where(p => p.IsSelected).Select(p => p.RemotePath).ToList();
+        if (!string.IsNullOrWhiteSpace(CustomRemotePath))
+        {
+            selectedPaths.Add(CustomRemotePath.Trim());
+        }
+
+        if (selectedPaths.Count == 0)
+        {
+            SetFeedback("Select at least one preset folder or enter a custom /sdcard path.", isError: true);
+            return;
+        }
+
+        BeginBusy("Preparing backup...", "Scanning selected folders");
+        var cts = ReplaceCts();
+        var progress = new Progress<BackupProgressInfo>(ReportProgress);
+
+        try
+        {
+            var res = await _backupService.CreateBackupAsync(
+                _activeSerial,
+                DestinationDirectory,
+                selectedPaths,
+                progress,
+                cts.Token).ConfigureAwait(false);
+
+            await DispatchAsync(async () =>
+            {
+                if (res.IsSuccess)
+                {
+                    SetFeedback($"Backup completed: {res.Value.FileCount} file(s) ({BackupArchiveItemViewModel.FormatBytes(res.Value.TotalBytes)}) verified with SHA-256.", isError: false);
+                    _workspace.Notify($"Backup created ({res.Value.FileCount} files).", NotificationTone.Success);
+                    await LoadBackupsAsync(selectId: res.Value.Id).ConfigureAwait(true);
+                }
+                else
+                {
+                    SetFeedback(res.Error.Message, isError: true);
+                    _workspace.Notify(res.Error.Message, NotificationTone.Error);
+                }
+            }).ConfigureAwait(false);
+        }
+        finally
+        {
+            EndBusy();
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanVerifyOrManage))]
+    public async Task VerifySelectedBackupAsync()
+    {
+        if (SelectedBackup is null)
+        {
+            return;
+        }
+
+        var target = SelectedBackup;
+        BeginBusy("Verifying SHA-256 checksums...", target.BackupPath);
+        var cts = ReplaceCts();
+        var progress = new Progress<BackupProgressInfo>(ReportProgress);
+
+        try
+        {
+            var res = await _backupService.VerifyBackupAsync(target.Id, progress, cts.Token).ConfigureAwait(false);
+            await DispatchAsync(() =>
+            {
+                if (!res.IsSuccess)
+                {
+                    SetFeedback(res.Error.Message, isError: true);
+                    return;
+                }
+
+                var v = res.Value;
+                LastVerification = v;
+                VerificationIssues.Clear();
+                foreach (var issue in v.Issues)
+                {
+                    VerificationIssues.Add(issue);
+                }
+
+                target.IsVerifiedOk = v.IsValid;
+                target.IsVerifiedFailed = !v.IsValid;
+                target.VerificationBadge = v.IsValid ? "Verified" : (v.IsIncomplete ? "Incomplete" : "Issues Found");
+                VerificationHeadline = v.IsValid
+                    ? $"Integrity Verified — {v.CheckedFileCount} file(s) matched manifest SHA-256 with zero errors."
+                    : $"Verification Failed — {v.MissingFiles} missing, {v.CorruptedFiles} corrupted, {v.UnexpectedFiles} extra.";
+
+                SetFeedback(VerificationHeadline, isError: !v.IsValid);
+            }).ConfigureAwait(false);
+        }
+        finally
+        {
+            EndBusy();
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanPreviewRestore))]
+    public async Task PreviewRestoreAsync()
+    {
+        if (SelectedBackup is null || string.IsNullOrWhiteSpace(_activeSerial))
+        {
+            return;
+        }
+
+        var target = SelectedBackup;
+        BeginBusy("Building restore preview...", "Checking target files on device");
+        var cts = ReplaceCts();
+
+        try
+        {
+            var res = await _backupService.PreviewRestoreAsync(_activeSerial, target.Id, cts.Token).ConfigureAwait(false);
+            await DispatchAsync(() =>
+            {
+                if (!res.IsSuccess)
+                {
+                    SetFeedback(res.Error.Message, isError: true);
+                    return;
+                }
+
+                RestoreItems.Clear();
+                foreach (var item in res.Value.Items)
+                {
+                    RestoreItems.Add(new RestorePreviewItemViewModel(item));
+                }
+
+                HasRestorePreview = RestoreItems.Count > 0;
+                RestoreSummaryText = $"{res.Value.Items.Count} file(s) in archive: {res.Value.NewCount} new, {res.Value.ExistingCount} already on device ({BackupArchiveItemViewModel.FormatBytes(res.Value.TotalBytes)}).";
+                SetFeedback("Restore preview ready. Choose files below and click Restore Selected.", isError: false);
+            }).ConfigureAwait(false);
+        }
+        finally
+        {
+            EndBusy();
+        }
+    }
+
+    [RelayCommand]
+    public void SelectAllRestoreItems()
+    {
+        foreach (var item in RestoreItems) item.IsSelected = true;
+    }
+
+    [RelayCommand]
+    public void SelectNewRestoreItemsOnly()
+    {
+        foreach (var item in RestoreItems) item.IsSelected = !item.AlreadyExistsOnDevice;
+    }
+
+    [RelayCommand(CanExecute = nameof(CanExecuteRestore))]
+    public async Task ExecuteRestoreAsync()
+    {
+        if (SelectedBackup is null || string.IsNullOrWhiteSpace(_activeSerial))
+        {
+            return;
+        }
+
+        var chosen = RestoreItems.Where(i => i.IsSelected).Select(i => i.RelativePath).ToList();
+        if (chosen.Count == 0)
+        {
+            SetFeedback("Select at least one file in the restore preview list.", isError: true);
+            return;
+        }
+
+        var mode = OverwriteExistingOnRestore ? BackupRestoreConflictMode.OverwriteExisting : BackupRestoreConflictMode.SkipExisting;
+        BeginBusy("Restoring selected files...", $"{chosen.Count} file(s)");
+        var cts = ReplaceCts();
+        var progress = new Progress<BackupProgressInfo>(ReportProgress);
+
+        try
+        {
+            var res = await _backupService.RestoreBackupAsync(_activeSerial, SelectedBackup.Id, chosen, mode, progress, cts.Token).ConfigureAwait(false);
+            await DispatchAsync(() =>
+            {
+                if (res.IsSuccess)
+                {
+                    var s = res.Value;
+                    var msg = $"Restore complete: {s.RestoredFiles} restored ({BackupArchiveItemViewModel.FormatBytes(s.RestoredBytes)}), {s.SkippedFiles} skipped, {s.FailedFiles} failed.";
+                    SetFeedback(msg, isError: s.FailedFiles > 0);
+                    _workspace.Notify(msg, s.FailedFiles > 0 ? NotificationTone.Warning : NotificationTone.Success);
+                }
+                else
+                {
+                    SetFeedback(res.Error.Message, isError: true);
+                }
+            }).ConfigureAwait(false);
+        }
+        finally
+        {
+            EndBusy();
+        }
+    }
+
+    [RelayCommand]
+    public async Task ImportBackupFolderAsync()
+    {
+        if (IsBusy) return;
+        var folder = await _filePicker.PickDestinationFolderAsync("Select Existing DroidForge Backup Folder").ConfigureAwait(true);
+        if (string.IsNullOrWhiteSpace(folder)) return;
+
+        var res = await _backupService.ImportExistingBackupAsync(folder).ConfigureAwait(false);
+        await DispatchAsync(async () =>
+        {
+            if (res.IsSuccess)
+            {
+                SetFeedback($"Imported archive '{Path.GetFileName(res.Value.BackupPath)}' ({res.Value.FileCount} files).", isError: false);
+                await LoadBackupsAsync(selectId: res.Value.Id).ConfigureAwait(true);
+            }
+            else
+            {
+                SetFeedback(res.Error.Message, isError: true);
+            }
+        }).ConfigureAwait(false);
+    }
+
+    [RelayCommand(CanExecute = nameof(CanVerifyOrManage))]
+    public async Task OpenSelectedBackupFolderAsync()
+    {
+        if (SelectedBackup is not null && Directory.Exists(SelectedBackup.BackupPath))
+        {
+            await _fileOpener.OpenFolderAsync(SelectedBackup.BackupPath).ConfigureAwait(true);
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanVerifyOrManage))]
+    public async Task DeleteSelectedBackupAsync(string? mode)
+    {
+        if (SelectedBackup is null) return;
+        var deleteDisk = string.Equals(mode, "disk", StringComparison.OrdinalIgnoreCase);
+        var id = SelectedBackup.Id;
+
+        var res = await _backupService.DeleteBackupAsync(id, deleteFilesOnDisk: deleteDisk).ConfigureAwait(false);
+        await DispatchAsync(async () =>
+        {
+            if (res.IsSuccess)
+            {
+                SetFeedback(deleteDisk ? "Backup archive deleted from disk and history." : "Backup entry removed from history (files kept on disk).", isError: false);
+                await LoadBackupsAsync().ConfigureAwait(true);
+            }
+            else
+            {
+                SetFeedback(res.Error.Message, isError: true);
+            }
+        }).ConfigureAwait(false);
+    }
+
+    [RelayCommand]
+    public void CancelActiveOperation()
+    {
+        try { _activeCts?.Cancel(); } catch { }
+    }
+
+    private async Task LoadBackupsAsync(string? selectId = null)
+    {
+        var res = await _backupService.ListBackupsAsync().ConfigureAwait(false);
+        if (!res.IsSuccess) return;
+
+        await DispatchAsync(() =>
+        {
+            var prevId = selectId ?? SelectedBackup?.Id;
+            Backups.Clear();
+            foreach (var r in res.Value)
+            {
+                Backups.Add(new BackupArchiveItemViewModel(r));
+            }
+
+            OnPropertyChanged(nameof(HasBackups));
+            SelectedBackup = prevId is not null
+                ? Backups.FirstOrDefault(b => b.Id == prevId) ?? Backups.FirstOrDefault()
+                : Backups.FirstOrDefault();
+            NotifyCommandStates();
+        }).ConfigureAwait(false);
+    }
+
+    private void OnRegistryChanged(object? sender, EventArgs e) => _dispatcher.Post(SynchronizeDeviceState);
+
+    private void OnSectionChanged(object? sender, NavigationSectionId section)
+    {
+        if (section == NavigationSectionId.BackupRestore)
+        {
+            _dispatcher.Post(() =>
+            {
+                SynchronizeDeviceState();
+                _ = LoadBackupsAsync();
+            });
+        }
+    }
+
+    private void SynchronizeDeviceState()
+    {
+        var device = _deviceRegistry.SelectedDevice;
+        var available = device is not null
+                        && device.Engine == DeviceEngine.Adb
+                        && device.Status == DeviceStatus.Online
+                        && device.Mode == DeviceMode.System;
+
+        _activeSerial = available ? device!.Serial : null;
+        IsDeviceAvailable = available;
+        DeviceBannerText = available
+            ? $"Active Device: {device!.DisplayName} (Android {device.Info?.AndroidVersion ?? "Unknown"}) • Selective Shared Storage Backup"
+            : "Connect an authorized Android device in normal ADB System mode to create or restore backups. Offline archive verification works anytime.";
+    }
+
+    private void ReportProgress(BackupProgressInfo info) =>
+        _dispatcher.Post(() =>
+        {
+            BusyPhase = info.Phase;
+            BusyDetail = info.TotalFiles > 0
+                ? $"{info.ProcessedFiles}/{info.TotalFiles} • {info.CurrentItem}"
+                : info.CurrentItem;
+            ProgressPercent = info.Percent;
+        });
+
+    private void BeginBusy(string phase, string detail)
+    {
+        IsBusy = true;
+        BusyPhase = phase;
+        BusyDetail = detail;
+        ProgressPercent = 0;
+    }
+
+    private void EndBusy() => _dispatcher.Post(() => IsBusy = false);
+
+    private void SetFeedback(string message, bool isError)
+    {
+        FeedbackMessage = message;
+        IsFeedbackError = isError;
+        IsFeedbackSuccess = !isError;
+    }
+
+    private CancellationTokenSource ReplaceCts()
+    {
+        try { _activeCts?.Cancel(); } catch { }
+        _activeCts?.Dispose();
+        _activeCts = new CancellationTokenSource();
+        return _activeCts;
+    }
+
+    private void NotifyCommandStates()
+    {
+        OnPropertyChanged(nameof(HasSelectedBackup));
+        OnPropertyChanged(nameof(HasBackups));
+        OnPropertyChanged(nameof(CanCreateBackup));
+        OnPropertyChanged(nameof(CanPreviewRestore));
+        OnPropertyChanged(nameof(CanExecuteRestore));
+        OnPropertyChanged(nameof(CanVerifyOrManage));
+        StartBackupCommand.NotifyCanExecuteChanged();
+        VerifySelectedBackupCommand.NotifyCanExecuteChanged();
+        PreviewRestoreCommand.NotifyCanExecuteChanged();
+        ExecuteRestoreCommand.NotifyCanExecuteChanged();
+        OpenSelectedBackupFolderCommand.NotifyCanExecuteChanged();
+        DeleteSelectedBackupCommand.NotifyCanExecuteChanged();
+    }
+
+    private Task DispatchAsync(Action action)
+    {
+        var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _dispatcher.Post(() =>
+        {
+            try { action(); tcs.TrySetResult(); }
+            catch (Exception ex) { tcs.TrySetException(ex); }
+        });
+        return tcs.Task;
+    }
+
+    private Task DispatchAsync(Func<Task> action)
+    {
+        var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _dispatcher.Post(async () =>
+        {
+            try { await action().ConfigureAwait(true); tcs.TrySetResult(); }
+            catch (Exception ex) { tcs.TrySetException(ex); }
+        });
+        return tcs.Task;
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _deviceRegistry.StateChanged -= OnRegistryChanged;
+        _workspace.SectionChanged -= OnSectionChanged;
+        try { _activeCts?.Cancel(); } catch { }
+        _activeCts?.Dispose();
+    }
+}

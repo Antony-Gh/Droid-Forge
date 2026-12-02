@@ -30,6 +30,9 @@
     <DataTemplate DataType="vm:AppManagerViewModel">
       <views:AppManagerView />
     </DataTemplate>
+    <DataTemplate DataType="vm:BackupRestoreViewModel">
+      <views:BackupRestoreView />
+    </DataTemplate>
     <DataTemplate DataType="vm:PlannedModuleViewModel">
       <views:PlannedModuleView />
     </DataTemplate>

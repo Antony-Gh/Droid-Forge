@@ -30,6 +30,7 @@ public static class DependencyInjection
         services.AddSingleton<TransferQueueViewModel>();
         services.AddSingleton<FileManagerViewModel>();
         services.AddSingleton<AppManagerViewModel>();
+        services.AddSingleton<BackupRestoreViewModel>();
         services.AddSingleton<LogsHistoryViewModel>();
         services.AddSingleton<SettingsViewModel>();
         services.AddSingleton<MainWindowViewModel>();
