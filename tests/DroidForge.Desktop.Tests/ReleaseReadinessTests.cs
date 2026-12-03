@@ -72,6 +72,7 @@ public sealed class ReleaseReadinessTests
         var desktop = File.ReadAllText(desktopPath);
         Assert.Contains("Exec=/usr/bin/droidforge\n", desktop.Replace("\r\n", "\n"), StringComparison.Ordinal);
         Assert.DoesNotContain("Exec=DroidForge", desktop, StringComparison.Ordinal);
+        Assert.Contains("Categories=Utility;\n", desktop.Replace("\r\n", "\n"), StringComparison.Ordinal);
         Assert.Contains("Icon=droidforge", desktop, StringComparison.Ordinal);
         Assert.Contains("Type=Application", desktop, StringComparison.Ordinal);
         Assert.Contains("Terminal=false", desktop, StringComparison.Ordinal);

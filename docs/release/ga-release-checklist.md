@@ -78,18 +78,19 @@ All direct packages are centrally pinned in [Directory.Packages.props](file:///E
 
 ### 3.1 Preliminary WSL 2 Packaging & Lifecycle Smoke Evidence (`Ubuntu 24.04.2 LTS`, `e9fd206` payload)
 
-Preliminary checks on WSL 2 verified the corrected Linux packaging revision (staging on POSIX `TMPDIR`/`/tmp` across both native ext4 and DrvFs `/mnt/e`, Debian tilde prerelease mapping `1.0.0~rc.1 < 1.0.0`, `Exec=/usr/bin/droidforge`, and runtime `Depends:`):
+Preliminary checks on WSL 2 verified the corrected Linux packaging revision (staging on POSIX `TMPDIR`/`/tmp` across both native ext4 and DrvFs `/mnt/e`, Debian tilde prerelease mapping `1.0.0~rc.1 < 1.0.0`, `Exec=/usr/bin/droidforge`, zero-hint `Categories=Utility;`, and runtime `Depends:`):
 
 - **Artifact Checksums & Notices (from `e9fd206` payload):**
-  - `DroidForge-1.0.0-rc.1-linux-x64-portable.tar.gz` (`47,107,552` bytes, SHA-256 `60e2ff9b30018dc4a85ff3a5f85c66d68a050bd45e9c794f529266a544bb5d2f`): `0/0` ownership, `0755` executables/`*.so`, `0644` managed DLLs/notices, byte-for-byte `LICENSE` + `THIRD-PARTY-NOTICES.md`, `0` bundled `adb`/`fastboot`.
-  - `droidforge_1.0.0~rc.1_amd64.deb` (`37,523,732` bytes, SHA-256 `37b134d435f20a35e2fbd9a17a4178acecc5be8f0cacbb935cb391741a5b14f9`): `root/root` ownership, `0755` dirs/executables/`*.so`, `0644` regular files/control/desktop/notices, `Version: 1.0.0~rc.1`, byte-for-byte notices under `/opt/droidforge/` and `/usr/share/doc/droidforge/`.
-- **Verified ELF / Chroot Runtime Dependencies:**
+  - `DroidForge-1.0.0-rc.1-linux-x64-portable.tar.gz`: `0/0` ownership, `0755` executables/`*.so`, `0644` managed DLLs/notices, byte-for-byte `LICENSE` + `THIRD-PARTY-NOTICES.md`, `0` bundled `adb`/`fastboot`.
+  - `droidforge_1.0.0~rc.1_amd64.deb`: `root/root` ownership, `0755` dirs/executables/`*.so`, `0644` regular files/control/desktop/notices, `Version: 1.0.0~rc.1`, byte-for-byte notices under `/opt/droidforge/` and `/usr/share/doc/droidforge/`. *(Rebuild final Linux artifacts from the latest Linux packaging commit before GA.)*
+- **Verified ELF / Chroot / `apt` Runtime Dependencies:**
   - `Depends: libc6, libfontconfig1, libgcc-s1, libice6, libicu76 | libicu74 | libicu72 | libicu70 | libicu67 | libicu66 | libicu63, libsm6, libstdc++6, libx11-6`
-  - Minimal Ubuntu 24.04 chroot execution proved hard startup failures without `libicu*` (`InvariantGlobalization=false`), `libfontconfig1` (`libSkiaSharp.so`), or `libice6` (`Avalonia.X11` `IceAddConnectionWatch`), direct `DT_NEEDED libstdc++.so.6` on `DroidForge`/CoreCLR, and clean launch once `libx11-6`, `libice6`, `libsm6`, `libfontconfig1`, `libicu`, and `libstdc++6` are present.
+  - **Repository OR-Alternative Mapping:** `libicu76` (Debian 13 *trixie*), `libicu74` (Ubuntu 24.04 *noble*), `libicu72` (Debian 12 *bookworm*), `libicu70` (Ubuntu 22.04 *jammy*), `libicu67` (Debian 11 *bullseye*), `libicu66` (Ubuntu 20.04 *focal*). Simulated `apt-get install -s` on Ubuntu 24.04 verified clean resolution of `droidforge_1.0.0~rc.1_amd64.deb` + `Recommends` even when `libicu76` is absent.
+  - Minimal Ubuntu 24.04 chroot execution proved hard startup failures without `libicu*` (`InvariantGlobalization=false`), `libfontconfig1` (`libSkiaSharp.so`), or `libice6` (`Avalonia.X11` `IceAddConnectionWatch`), direct `DT_NEEDED libstdc++.so.6` on `DroidForge`/CoreCLR, and clean launch (`RC=124`) with **either** `libicu74` (Ubuntu 24.04) **or** `libicu72` only (Debian 12) alongside `libx11-6`, `libice6`, `libsm6`, `libfontconfig1`, and `libstdc++6`.
 - **Desktop Validation & Non-Root WSLg Lifecycle:**
-  - `desktop-file-validate` exited `0` (informational hint only: multi-category `Categories=Development;Utility;System;`); `Exec=/usr/bin/droidforge` resolves via symlink to `/opt/droidforge/DroidForge` (`0755`).
+  - `desktop-file-validate` exited **`0`** with **zero errors, warnings, or hints** (`Categories=Utility;`, `Exec=/usr/bin/droidforge` resolves via symlink to `/opt/droidforge/DroidForge` `0755`).
   - `dpkg -i` (without `--force-depends`), non-root launch as `uid=1001` under WSLg (`timeout` exit `124`), reinstall, live `1.0.0~rc.1 -> 1.0.0` `dpkg -i` upgrade, post-upgrade launch, user-data sentinel preservation, and `dpkg -r droidforge` cleanup all passed.
-  - **WSL Boundary:** WSL 2 lacks clean minimal-OS `apt` dependency installation from scratch, physical USB/`udev` hotplug, and a native desktop session manager; therefore **WSL results do not satisfy clean-VM qualification**.
+  - **WSL Boundary:** WSL 2 lacks clean minimal-OS `apt` installation across Ubuntu 24.04 / Ubuntu 22.04 / Debian 12, physical USB/`udev` hotplug, and a native desktop session manager; therefore **WSL results do not satisfy clean-VM qualification**.
 
 ### 3.2 Mandatory Clean-VM Steps (Still Pending)
 
