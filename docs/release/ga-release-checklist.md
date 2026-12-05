@@ -92,7 +92,19 @@ Preliminary checks on WSL 2 verified the corrected Linux packaging revision (sta
   - `dpkg -i` (without `--force-depends`), non-root launch as `uid=1001` under WSLg (`timeout` exit `124`), reinstall, live `1.0.0~rc.1 -> 1.0.0` `dpkg -i` upgrade, post-upgrade launch, user-data sentinel preservation, and `dpkg -r droidforge` cleanup all passed.
   - **WSL Boundary:** WSL 2 lacks clean minimal-OS `apt` installation across Ubuntu 24.04 / Ubuntu 22.04 / Debian 12, physical USB/`udev` hotplug, and a native desktop session manager; therefore **WSL results do not satisfy clean-VM qualification**.
 
-### 3.2 Mandatory Clean-VM Steps (Still Pending)
+### 3.2 Clean Minimal Container `apt`, Xvfb Launch, Upgrade & Uninstall Evidence (`09b309d` `.deb`)
+
+Verified inside fresh minimal official Docker images (`--platform linux/amd64`, zero preinstalled X11/ICU libraries, zero `--force-depends`):
+
+| Distribution Image | ICU Resolved via `Depends` | Fresh `apt-get install` | Non-Root `Xvfb :99` Launch (`1.0.0~rc.1`) | `1.0.0~rc.1` → `1.0.0` Upgrade + Sentinel | Post-Upgrade Launch | `apt-get remove` Cleanup + Data Preserved | `android-sdk-platform-tools(-common)` Candidate |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
+| **`ubuntu:24.04`** (`24.04.5 LTS`) | `libicu74=74.2-1ubuntu3.2` | **PASS** | **PASS** (`RC=124`) | **PASS** | **PASS** (`RC=124`) | **PASS** | `28.0.2+9` |
+| **`ubuntu:22.04`** (`22.04.5 LTS`) | `libicu70=70.1-2ubuntu1.1` | **PASS** | **PASS** (`RC=124`) | **PASS** | **PASS** (`RC=124`) | **PASS** | `28.0.2+6` |
+| **`debian:12`** (`bookworm`) | `libicu72=72.1-3+deb12u1` | **PASS** | **PASS** (`RC=124`) | **PASS** | **PASS** (`RC=124`) | **PASS** | `28.0.2+9` |
+
+- **Container Boundary:** Containers prove minimal-OS `apt` dependency resolution, `Depends` completeness, non-root X11 startup (`Xvfb`), RC→GA upgrade, and clean removal across Ubuntu 24.04, Ubuntu 22.04, and Debian 12; they **do not** prove real desktop-environment launcher UX or physical USB/`udev` Android hardware detection.
+
+### 3.3 Mandatory Hardware/Desktop VM Checks (Still Pending)
 
 1. **Build Portable `.tar.gz`, `.deb` & `SHA256SUMS.txt`** on a clean Ubuntu/Debian host:
 
