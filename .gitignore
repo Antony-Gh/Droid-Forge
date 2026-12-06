@@ -8,6 +8,8 @@
 .tmp/
 dotnet-install.ps1
 dotnet-install.sh
+**/scratch/**
+**/docs/research/**
 
 # Build output
 bin/
