@@ -53,6 +53,13 @@ public static class SettingsValidator
                 "Fastboot path override must be an absolute path to the fastboot executable.");
         }
 
+        if (!string.IsNullOrWhiteSpace(settings.ScrcpyPathOverride) && !IsAbsolutePath(settings.ScrcpyPathOverride))
+        {
+            return Result.Failure(
+                ErrorCode.ValidationFailed,
+                "scrcpy path override must be an absolute path to the scrcpy executable.");
+        }
+
         return Result.Success();
     }
 
@@ -61,6 +68,7 @@ public static class SettingsValidator
         SchemaVersion = AppSettings.CurrentSchemaVersion,
         AdbPathOverride = string.IsNullOrWhiteSpace(settings.AdbPathOverride) ? null : settings.AdbPathOverride.Trim(),
         FastbootPathOverride = string.IsNullOrWhiteSpace(settings.FastbootPathOverride) ? null : settings.FastbootPathOverride.Trim(),
+        ScrcpyPathOverride = string.IsNullOrWhiteSpace(settings.ScrcpyPathOverride) ? null : settings.ScrcpyPathOverride.Trim(),
     };
 
     private static bool IsAbsolutePath(string path) =>

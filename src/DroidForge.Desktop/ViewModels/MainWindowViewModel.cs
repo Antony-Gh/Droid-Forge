@@ -15,6 +15,14 @@ using DroidForge.Platform.Abstractions;
 
 namespace DroidForge.Desktop.ViewModels;
 
+public sealed record CommandPaletteItem(
+    string Id,
+    string Category,
+    string Title,
+    string Subtitle,
+    string ShortcutHint,
+    Action ExecuteAction);
+
 /// <summary>Shell ViewModel coordinating sidebar navigation, header context, Normal/Advanced mode, notifications, and modal confirmations.</summary>
 public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 {
@@ -94,6 +102,15 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     [ObservableProperty]
     private bool _isFocusMode;
+
+    [ObservableProperty]
+    private bool _isCommandPaletteOpen;
+
+    [ObservableProperty]
+    private string _commandPaletteQuery = string.Empty;
+
+    [ObservableProperty]
+    private CommandPaletteItem? _selectedPaletteItem;
 
     public double SidebarWidth => IsSidebarCollapsed ? 68 : 256;
 
@@ -187,6 +204,53 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     }
 
     public ObservableCollection<NavigationItemViewModel> NavigationItems { get; } = [];
+
+    public ObservableCollection<CommandPaletteItem> FilteredPaletteItems { get; } = [];
+
+    partial void OnCommandPaletteQueryChanged(string value) => RebuildCommandPaletteItems();
+
+    partial void OnIsCommandPaletteOpenChanged(bool value)
+    {
+        if (value)
+        {
+            CommandPaletteQuery = string.Empty;
+            RebuildCommandPaletteItems();
+        }
+    }
+
+    [RelayCommand]
+    public void ToggleCommandPalette() => IsCommandPaletteOpen = !IsCommandPaletteOpen;
+
+    [RelayCommand]
+    public void CloseCommandPalette() => IsCommandPaletteOpen = false;
+
+    [RelayCommand]
+    public void ExecutePaletteItem(CommandPaletteItem? item)
+    {
+        var target = item ?? SelectedPaletteItem ?? FilteredPaletteItems.FirstOrDefault();
+        if (target is null)
+        {
+            return;
+        }
+
+        IsCommandPaletteOpen = false;
+        target.ExecuteAction();
+    }
+
+    public void MovePaletteSelection(int delta)
+    {
+        if (FilteredPaletteItems.Count == 0)
+        {
+            SelectedPaletteItem = null;
+            return;
+        }
+
+        var currentIdx = SelectedPaletteItem is null ? -1 : FilteredPaletteItems.IndexOf(SelectedPaletteItem);
+        var nextIdx = currentIdx < 0
+            ? (delta >= 0 ? 0 : FilteredPaletteItems.Count - 1)
+            : Math.Clamp(currentIdx + delta, 0, FilteredPaletteItems.Count - 1);
+        SelectedPaletteItem = FilteredPaletteItems[nextIdx];
+    }
 
     partial void OnIsAdvancedModeChanged(bool value)
     {
@@ -402,4 +466,167 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     private void UpdateModeLabel(bool advanced) =>
         ModeLabel = advanced ? "Advanced Mode" : "Normal Mode";
+
+    private void RebuildCommandPaletteItems()
+    {
+        var allItems = new List<CommandPaletteItem>();
+
+        foreach (var descriptor in ModuleCatalog.All)
+        {
+            var sec = descriptor.Id;
+            allItems.Add(new CommandPaletteItem(
+                Id: $"nav:{sec}",
+                Category: "Navigate",
+                Title: $"Go to {descriptor.Title}",
+                Subtitle: descriptor.Subtitle,
+                ShortcutHint: descriptor.Group.ToString(),
+                ExecuteAction: () => _workspace.NavigateTo(sec)));
+        }
+
+        allItems.Add(new CommandPaletteItem(
+            "action:scan",
+            "Actions",
+            "Scan Connected Devices",
+            "Refresh ADB & Fastboot device inventory",
+            "Global",
+            () => _ = RefreshDevicesAsync()));
+
+        allItems.Add(new CommandPaletteItem(
+            "action:mode",
+            "Actions",
+            IsAdvancedMode ? "Switch to Normal Mode" : "Switch to Advanced Mode",
+            "Toggle guarded system/bootloader engineering controls",
+            "Mode",
+            ToggleAdvancedMode));
+
+        allItems.Add(new CommandPaletteItem(
+            "action:sidebar",
+            "Actions",
+            IsSidebarCollapsed ? "Expand Navigation Sidebar" : "Collapse Navigation Sidebar",
+            "Toggle compact navigation rail",
+            "View",
+            ToggleSidebar));
+
+        allItems.Add(new CommandPaletteItem(
+            "action:qr",
+            "Wireless",
+            "Pair Wireless Device via QR Code",
+            "Generate ephemeral Android 11+ ADB Wi-Fi pairing QR code",
+            "Connection",
+            () =>
+            {
+                _workspace.NavigateTo(NavigationSectionId.ConnectionCenter);
+                if (_pages[NavigationSectionId.ConnectionCenter] is ConnectionCenterViewModel cc)
+                {
+                    cc.StartQrPairingCommand.Execute(null);
+                }
+            }));
+
+        if (HasActiveOnlineDevice)
+        {
+            allItems.Add(new CommandPaletteItem(
+                "action:screenshot",
+                "Device",
+                "Capture Device Screenshot (.png)",
+                "Save lossless display PNG via adb exec-out screencap -p",
+                "Device",
+                () =>
+                {
+                    _workspace.NavigateTo(NavigationSectionId.DeviceManager);
+                    if (_pages[NavigationSectionId.DeviceManager] is DeviceManagerViewModel dm && dm.CaptureScreenshotCommand.CanExecute(null))
+                    {
+                        dm.CaptureScreenshotCommand.Execute(null);
+                    }
+                }));
+
+            allItems.Add(new CommandPaletteItem(
+                "action:scrcpy",
+                "Device",
+                "Mirror Device Screen (scrcpy)",
+                "Launch external scrcpy screen mirroring window",
+                "Device",
+                () =>
+                {
+                    _workspace.NavigateTo(NavigationSectionId.DeviceManager);
+                    if (_pages[NavigationSectionId.DeviceManager] is DeviceManagerViewModel dm && dm.StartMirroringCommand.CanExecute(null))
+                    {
+                        dm.StartMirroringCommand.Execute(null);
+                    }
+                }));
+
+            allItems.Add(new CommandPaletteItem(
+                "action:logcat",
+                "Diagnostics",
+                "Toggle Live Streaming Logcat",
+                "Open Repair Center and stream real-time device logs",
+                "Repair",
+                () =>
+                {
+                    _workspace.NavigateTo(NavigationSectionId.RepairCenter);
+                    if (_pages[NavigationSectionId.RepairCenter] is RepairCenterViewModel rc && rc.ToggleLiveLogcatCommand.CanExecute(null))
+                    {
+                        rc.ToggleLiveLogcatCommand.Execute(null);
+                    }
+                }));
+
+            allItems.Add(new CommandPaletteItem(
+                "action:health",
+                "Diagnostics",
+                "Run Device Health Check",
+                "Execute multi-point Android storage, battery, PM, and security diagnostics",
+                "Repair",
+                () =>
+                {
+                    _workspace.NavigateTo(NavigationSectionId.RepairCenter);
+                    if (_pages[NavigationSectionId.RepairCenter] is RepairCenterViewModel rc && rc.RunHealthCheckCommand.CanExecute(null))
+                    {
+                        rc.RunHealthCheckCommand.Execute(null);
+                    }
+                }));
+
+            allItems.Add(new CommandPaletteItem(
+                "action:installapk",
+                "Applications",
+                "Inspect & Install APK or App Bundle (.apk/.apks/.xapk)",
+                "Open Application Manager package installer & analyzer",
+                "Apps",
+                () =>
+                {
+                    _workspace.NavigateTo(NavigationSectionId.AppManager);
+                    if (_pages[NavigationSectionId.AppManager] is AppManagerViewModel am && am.InstallApkCommand.CanExecute(null))
+                    {
+                        am.InstallApkCommand.Execute(null);
+                    }
+                }));
+        }
+
+        foreach (var dev in _deviceRegistry.Devices.Where(d => d.IsConnected))
+        {
+            var serial = dev.Serial;
+            var displaySerial = _workspace.MaskSerialNumbers ? SerialMasker.Mask(serial) : serial;
+            allItems.Add(new CommandPaletteItem(
+                $"device:{serial}",
+                "Switch Device",
+                $"Select Device: {dev.DisplayName}",
+                $"{displaySerial} • {dev.Engine} / {dev.Status} / {dev.Mode}",
+                dev.ConnectionType.ToString(),
+                () => _deviceRegistry.SelectDevice(serial)));
+        }
+
+        var query = CommandPaletteQuery.Trim();
+        var filtered = string.IsNullOrEmpty(query)
+            ? allItems
+            : allItems.Where(i =>
+                i.Title.Contains(query, StringComparison.OrdinalIgnoreCase)
+                || i.Subtitle.Contains(query, StringComparison.OrdinalIgnoreCase)
+                || i.Category.Contains(query, StringComparison.OrdinalIgnoreCase)).ToList();
+
+        FilteredPaletteItems.Clear();
+        foreach (var item in filtered.Take(20))
+        {
+            FilteredPaletteItems.Add(item);
+        }
+
+        SelectedPaletteItem = FilteredPaletteItems.FirstOrDefault();
+    }
 }

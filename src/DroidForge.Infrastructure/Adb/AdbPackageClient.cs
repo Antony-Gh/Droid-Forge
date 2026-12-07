@@ -45,12 +45,21 @@ public sealed class AdbPackageClient(
             "cmd package query-activities",
             timeoutOverride: TimeSpan.FromSeconds(15),
             cancellationToken).ConfigureAwait(false);
+        var archivedRes = await RunAdbAsync(
+            serial,
+            ["shell", "pm", "list", "packages", "--archived"],
+            "pm list packages --archived",
+            timeoutOverride: TimeSpan.FromSeconds(10),
+            cancellationToken).ConfigureAwait(false);
 
         var sysSet = sysRes.IsSuccess ? AdbPackageParsers.ParseSimplePackageSet(sysRes.Value.StandardOutput) : [];
         var disSet = disRes.IsSuccess ? AdbPackageParsers.ParseSimplePackageSet(disRes.Value.StandardOutput) : [];
         var launchableSet = launchableRes.IsSuccess ? AdbPackageParsers.ParseLaunchablePackages(launchableRes.Value.StandardOutput) : [];
+        var archivedSet = archivedRes.IsSuccess && !LooksLikePmOptionError(archivedRes.Value.StandardOutput, archivedRes.Value.StandardError)
+            ? AdbPackageParsers.ParseSimplePackageSet(archivedRes.Value.StandardOutput)
+            : [];
 
-        var parsed = AdbPackageParsers.ParsePackageList(fullRes.Value.StandardOutput, sysSet, disSet, launchableSet);
+        var parsed = AdbPackageParsers.ParsePackageList(fullRes.Value.StandardOutput, sysSet, disSet, launchableSet, archivedSet);
         return Result<IReadOnlyList<AndroidPackageSummary>>.Success(parsed);
     }
 
@@ -307,6 +316,111 @@ public sealed class AdbPackageClient(
         return Result.Failure(
             ErrorCode.ValidationFailed,
             $"'{packageName.Value}' could not be launched (it may have no home-screen launcher activity or be restricted by the system).");
+    }
+
+    public async Task<Result> ClearPackageDataAsync(
+        DeviceSerial serial,
+        AndroidPackageName packageName,
+        CancellationToken cancellationToken = default)
+    {
+        var exec = await RunAdbAsync(
+            serial,
+            ["shell", "pm", "clear", packageName.Value],
+            "pm clear",
+            timeoutOverride: TimeSpan.FromSeconds(30),
+            cancellationToken).ConfigureAwait(false);
+
+        if (!exec.IsSuccess)
+        {
+            return Result.Failure(exec.Error);
+        }
+
+        var combined = $"{exec.Value.StandardOutput}\n{exec.Value.StandardError}";
+        if (combined.Contains("Success", StringComparison.OrdinalIgnoreCase)
+            && !combined.Contains("Failed", StringComparison.OrdinalIgnoreCase)
+            && !combined.Contains("Exception", StringComparison.OrdinalIgnoreCase))
+        {
+            return Result.Success();
+        }
+
+        if (combined.Contains("SecurityException", StringComparison.OrdinalIgnoreCase))
+        {
+            return Result.Failure(ErrorCode.PermissionDenied, $"Android denied clearing app data: {combined.Trim()}");
+        }
+
+        return Result.Failure(ErrorCode.CommandFailed, $"Could not clear app data: {combined.Trim()}");
+    }
+
+    public Task<Result> GrantPermissionAsync(
+        DeviceSerial serial,
+        AndroidPackageName packageName,
+        string permissionName,
+        CancellationToken cancellationToken = default) =>
+        ChangePermissionAsync(serial, packageName, permissionName, grant: true, cancellationToken);
+
+    public Task<Result> RevokePermissionAsync(
+        DeviceSerial serial,
+        AndroidPackageName packageName,
+        string permissionName,
+        CancellationToken cancellationToken = default) =>
+        ChangePermissionAsync(serial, packageName, permissionName, grant: false, cancellationToken);
+
+    private async Task<Result> ChangePermissionAsync(
+        DeviceSerial serial,
+        AndroidPackageName packageName,
+        string permissionName,
+        bool grant,
+        CancellationToken cancellationToken)
+    {
+        if (!AndroidPackageDetails.IsValidPermissionName(permissionName))
+        {
+            return Result.Failure(ErrorCode.ValidationFailed, $"'{permissionName}' is not a valid Android permission identifier.");
+        }
+
+        var verb = grant ? "grant" : "revoke";
+        var exec = await RunAdbAsync(
+            serial,
+            ["shell", "pm", verb, packageName.Value, permissionName],
+            $"pm {verb}",
+            timeoutOverride: TimeSpan.FromSeconds(20),
+            cancellationToken).ConfigureAwait(false);
+
+        if (!exec.IsSuccess)
+        {
+            var errMsg = exec.Error.TechnicalDetails ?? exec.Error.Message;
+            return Result.Failure(ClassifyPermissionChangeError(errMsg), FormatPermissionChangeError(permissionName, grant, errMsg));
+        }
+
+        var combined = $"{exec.Value.StandardOutput}\n{exec.Value.StandardError}".Trim();
+        if (combined.Contains("Exception", StringComparison.OrdinalIgnoreCase)
+            || combined.Contains("not a changeable", StringComparison.OrdinalIgnoreCase)
+            || combined.Contains("Unknown permission", StringComparison.OrdinalIgnoreCase)
+            || combined.Contains("Operation not allowed", StringComparison.OrdinalIgnoreCase))
+        {
+            return Result.Failure(ClassifyPermissionChangeError(combined), FormatPermissionChangeError(permissionName, grant, combined));
+        }
+
+        return Result.Success();
+    }
+
+    private static ErrorCode ClassifyPermissionChangeError(string message) =>
+        message.Contains("not a changeable", StringComparison.OrdinalIgnoreCase)
+        || message.Contains("SecurityException", StringComparison.OrdinalIgnoreCase)
+        || message.Contains("Operation not allowed", StringComparison.OrdinalIgnoreCase)
+            ? ErrorCode.PermissionDenied
+            : ErrorCode.CommandFailed;
+
+    private static string FormatPermissionChangeError(string permissionName, bool grant, string raw) =>
+        raw.Contains("not a changeable", StringComparison.OrdinalIgnoreCase)
+            ? $"'{permissionName}' is an install-time or signature permission and cannot be toggled at runtime."
+            : $"Failed to {(grant ? "grant" : "revoke")} '{permissionName}': {raw}";
+
+    private static bool LooksLikePmOptionError(string stdout, string stderr)
+    {
+        var combined = $"{stdout}\n{stderr}";
+        return combined.Contains("Error:", StringComparison.OrdinalIgnoreCase)
+            || combined.Contains("Unknown option", StringComparison.OrdinalIgnoreCase)
+            || combined.Contains("Exception", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool IsAmStartSuccessful(Result<ProcessResult> exec)

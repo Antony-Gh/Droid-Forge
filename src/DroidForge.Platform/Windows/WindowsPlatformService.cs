@@ -32,8 +32,19 @@ public sealed class WindowsPlatformService(IPlatformEnvironment environment) : P
         var localAppData = Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData);
         if (IsUsableAbsolutePath(localAppData))
         {
-            // winget (Google.PlatformTools) exposes command aliases here.
+            // winget (Google.PlatformTools / Genymobile.scrcpy) exposes command shims here.
             yield return Path.Combine(localAppData, "Microsoft", "WinGet", "Links");
+        }
+
+        if (IsUsableAbsolutePath(Home))
+        {
+            yield return Path.Combine(Home, "scoop", "shims");
+        }
+
+        var programData = Environment.GetFolderPath(System.Environment.SpecialFolder.CommonApplicationData);
+        if (IsUsableAbsolutePath(programData))
+        {
+            yield return Path.Combine(programData, "chocolatey", "bin");
         }
 
         var programFilesX86 = Environment.GetFolderPath(System.Environment.SpecialFolder.ProgramFilesX86);

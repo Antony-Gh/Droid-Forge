@@ -29,6 +29,7 @@ public static class DependencyInjection
 
         services.AddSingleton<IChildProcessRegistry, ChildProcessRegistry>();
         services.AddSingleton<IProcessRunner, SafeProcessRunner>();
+        services.AddSingleton<IScrcpyLauncher, ScrcpyProcessLauncher>();
         services.AddSingleton<IToolLocator, ToolLocator>();
         services.AddSingleton<IToolRegistry, ToolRegistry>();
         services.AddSingleton<IAdbClient, AdbClient>();

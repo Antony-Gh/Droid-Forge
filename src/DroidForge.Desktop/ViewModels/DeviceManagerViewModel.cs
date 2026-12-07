@@ -18,6 +18,9 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
     private readonly IWorkspaceContext _workspace;
     private readonly IUiDispatcher _dispatcher;
     private readonly IClipboardService? _clipboard;
+    private readonly IHostFilePicker? _filePicker;
+    private readonly IHostFileOpener? _fileOpener;
+    private readonly IScrcpyService? _scrcpyService;
 
     private IReadOnlyList<DeviceProperty> _allProperties = [];
 
@@ -97,6 +100,47 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
     private bool _canRebootRecoveryOrSideload;
 
     [ObservableProperty]
+    private bool _canRunAdbDeviceActions;
+
+    [ObservableProperty]
+    private bool _isBusyQuickAction;
+
+    [ObservableProperty]
+    private bool _isScrcpyAvailable;
+
+    [ObservableProperty]
+    private string _scrcpyStatusText = "External scrcpy not checked (optional).";
+
+    [ObservableProperty]
+    private bool _isMirroringActive;
+
+    [ObservableProperty]
+    private string _activeMirroringLabel = string.Empty;
+
+    [ObservableProperty]
+    private decimal? _scrcpyMaxSize = 1280;
+
+    [ObservableProperty]
+    private decimal? _scrcpyMaxFps = 60;
+
+    [ObservableProperty]
+    private bool _scrcpyStayAwake = true;
+
+    [ObservableProperty]
+    private bool _scrcpyTurnScreenOff;
+
+    [ObservableProperty]
+    private bool _scrcpyReadOnly;
+
+    [ObservableProperty]
+    private bool _scrcpyAlwaysOnTop;
+
+    [ObservableProperty]
+    private string? _lastCapturedArtifactPath;
+
+    public bool HasLastCapturedArtifact => !string.IsNullOrWhiteSpace(LastCapturedArtifactPath);
+
+    [ObservableProperty]
     private string _rebootHint = string.Empty;
 
     [ObservableProperty]
@@ -116,17 +160,27 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         IDeviceMaintenanceService maintenanceService,
         IWorkspaceContext workspace,
         IUiDispatcher dispatcher,
-        IClipboardService? clipboard = null)
+        IClipboardService? clipboard = null,
+        IHostFilePicker? filePicker = null,
+        IHostFileOpener? fileOpener = null,
+        IScrcpyService? scrcpyService = null)
     {
         _deviceRegistry = deviceRegistry ?? throw new ArgumentNullException(nameof(deviceRegistry));
         _maintenanceService = maintenanceService ?? throw new ArgumentNullException(nameof(maintenanceService));
         _workspace = workspace ?? throw new ArgumentNullException(nameof(workspace));
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         _clipboard = clipboard;
+        _filePicker = filePicker;
+        _fileOpener = fileOpener;
+        _scrcpyService = scrcpyService;
 
         _deviceRegistry.StateChanged += OnExternalChanged;
         _workspace.ModeChanged += OnExternalChanged;
         _workspace.PrivacyChanged += OnExternalChanged;
+        if (_scrcpyService is not null)
+        {
+            _scrcpyService.SessionsChanged += OnExternalChanged;
+        }
 
         Synchronize();
     }
@@ -142,6 +196,20 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
     partial void OnPropertySearchTextChanged(string value) => ApplyPropertyFilter();
 
     partial void OnHasSelectedDeviceChanged(bool value) => CopyDeviceInfoCommand.NotifyCanExecuteChanged();
+
+    partial void OnLastCapturedArtifactPathChanged(string? value) => OnPropertyChanged(nameof(HasLastCapturedArtifact));
+
+    partial void OnCanRunAdbDeviceActionsChanged(bool value) => NotifyQuickActionCommands();
+
+    partial void OnIsBusyQuickActionChanged(bool value) => NotifyQuickActionCommands();
+
+    partial void OnIsMirroringActiveChanged(bool value) => NotifyQuickActionCommands();
+
+    public bool CanExecuteQuickAction => CanRunAdbDeviceActions && !IsBusyQuickAction;
+
+    public bool CanStartMirroring => CanExecuteQuickAction && !IsMirroringActive && _scrcpyService is not null;
+
+    public bool CanStopMirroring => HasSelectedDevice && IsMirroringActive && _scrcpyService is not null;
 
     [RelayCommand(CanExecute = nameof(HasSelectedDevice))]
     private async Task CopyDeviceInfoAsync()
@@ -231,11 +299,199 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     private Task RebootSideloadAsync() => ExecuteRebootAsync(RebootMode.Sideload);
 
+    [RelayCommand(CanExecute = nameof(CanExecuteQuickAction))]
+    public async Task CaptureScreenshotAsync()
+    {
+        var selected = _deviceRegistry.SelectedDevice;
+        if (!CanExecuteQuickAction || selected is null || _filePicker is null)
+        {
+            return;
+        }
+
+        var suggested = $"droidforge_{SanitizeFileToken(selected.DisplayName)}_{DateTime.Now:yyyyMMdd_HHmmss}.png";
+        var destPath = await _filePicker.PickSaveFileAsync(
+            $"Save Screenshot ({selected.DisplayName})",
+            suggested,
+            "png",
+            "PNG Image (*.png)").ConfigureAwait(true);
+
+        if (string.IsNullOrWhiteSpace(destPath))
+        {
+            return;
+        }
+
+        IsBusyQuickAction = true;
+        try
+        {
+            var (_, outcome) = await _maintenanceService.CaptureScreenshotAsync(selected.Serial, destPath).ConfigureAwait(true);
+            if (outcome.IsSuccess)
+            {
+                LastCapturedArtifactPath = outcome.Value;
+                _workspace.Notify($"Screenshot saved to '{outcome.Value}'.", NotificationTone.Success);
+            }
+            else
+            {
+                _workspace.Notify(outcome.Error.Message, NotificationTone.Error);
+            }
+        }
+        finally
+        {
+            IsBusyQuickAction = false;
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanExecuteQuickAction))]
+    public async Task CollectBugreportAsync()
+    {
+        var selected = _deviceRegistry.SelectedDevice;
+        if (!CanExecuteQuickAction || selected is null || _filePicker is null)
+        {
+            return;
+        }
+
+        var suggested = $"droidforge-bugreport_{SanitizeFileToken(selected.DisplayName)}_{DateTime.Now:yyyyMMdd_HHmmss}.zip";
+        var destPath = await _filePicker.PickSaveFileAsync(
+            $"Save ADB Bugreport ({selected.DisplayName})",
+            suggested,
+            "zip",
+            "ZIP Archive (*.zip)").ConfigureAwait(true);
+
+        if (string.IsNullOrWhiteSpace(destPath))
+        {
+            return;
+        }
+
+        IsBusyQuickAction = true;
+        try
+        {
+            _workspace.Notify($"Collecting adb bugreport from {selected.DisplayName} (this may take a few minutes)...", NotificationTone.Info);
+            var (_, outcome) = await _maintenanceService.CaptureBugreportAsync(selected.Serial, destPath).ConfigureAwait(true);
+            if (outcome.IsSuccess)
+            {
+                LastCapturedArtifactPath = outcome.Value;
+                _workspace.Notify($"Bugreport saved to '{outcome.Value}'.", NotificationTone.Success);
+            }
+            else if (outcome.Error.Code != ErrorCode.ConfirmationDeclined)
+            {
+                _workspace.Notify(outcome.Error.Message, NotificationTone.Error);
+            }
+        }
+        finally
+        {
+            IsBusyQuickAction = false;
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanStartMirroring))]
+    public async Task StartMirroringAsync()
+    {
+        var selected = _deviceRegistry.SelectedDevice;
+        if (!CanStartMirroring || selected is null || _scrcpyService is null)
+        {
+            return;
+        }
+
+        IsBusyQuickAction = true;
+        try
+        {
+            var options = BuildScrcpyOptions(recordFilePath: null);
+            var (_, outcome) = await _scrcpyService.StartMirroringAsync(selected.Serial, options).ConfigureAwait(true);
+            if (outcome.IsSuccess)
+            {
+                Synchronize();
+                _workspace.Notify($"Started external scrcpy screen mirroring (PID {outcome.Value.ProcessId}).", NotificationTone.Success);
+            }
+            else
+            {
+                _workspace.Notify(outcome.Error.Message, NotificationTone.Error);
+            }
+        }
+        finally
+        {
+            IsBusyQuickAction = false;
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanStartMirroring))]
+    public async Task RecordMirroringAsync()
+    {
+        var selected = _deviceRegistry.SelectedDevice;
+        if (!CanStartMirroring || selected is null || _scrcpyService is null || _filePicker is null)
+        {
+            return;
+        }
+
+        var suggested = $"droidforge_screen_{SanitizeFileToken(selected.DisplayName)}_{DateTime.Now:yyyyMMdd_HHmmss}.mp4";
+        var destPath = await _filePicker.PickSaveFileAsync(
+            $"Record Screen via scrcpy ({selected.DisplayName})",
+            suggested,
+            "mp4",
+            "MP4 Video (*.mp4)").ConfigureAwait(true);
+
+        if (string.IsNullOrWhiteSpace(destPath))
+        {
+            return;
+        }
+
+        IsBusyQuickAction = true;
+        try
+        {
+            var options = BuildScrcpyOptions(destPath);
+            var (_, outcome) = await _scrcpyService.StartMirroringAsync(selected.Serial, options).ConfigureAwait(true);
+            if (outcome.IsSuccess)
+            {
+                Synchronize();
+                _workspace.Notify($"Mirroring & recording screen to '{destPath}'.", NotificationTone.Success);
+            }
+            else
+            {
+                _workspace.Notify(outcome.Error.Message, NotificationTone.Error);
+            }
+        }
+        finally
+        {
+            IsBusyQuickAction = false;
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanStopMirroring))]
+    public void StopMirroring()
+    {
+        var selected = _deviceRegistry.SelectedDevice;
+        if (selected is null || _scrcpyService is null)
+        {
+            return;
+        }
+
+        if (_scrcpyService.StopMirroring(selected.Serial))
+        {
+            Synchronize();
+            _workspace.Notify($"Stopped scrcpy session for {selected.DisplayName}.", NotificationTone.Info);
+        }
+    }
+
+    [RelayCommand]
+    private async Task OpenLastCapturedArtifactAsync()
+    {
+        if (!string.IsNullOrWhiteSpace(LastCapturedArtifactPath) && _fileOpener is not null)
+        {
+            var res = await _fileOpener.OpenFileAsync(LastCapturedArtifactPath).ConfigureAwait(true);
+            if (!res.IsSuccess)
+            {
+                _workspace.Notify(res.Error.Message, NotificationTone.Error);
+            }
+        }
+    }
+
     public void Dispose()
     {
         _deviceRegistry.StateChanged -= OnExternalChanged;
         _workspace.ModeChanged -= OnExternalChanged;
         _workspace.PrivacyChanged -= OnExternalChanged;
+        if (_scrcpyService is not null)
+        {
+            _scrcpyService.SessionsChanged -= OnExternalChanged;
+        }
     }
 
     private async Task ExecuteRebootAsync(RebootMode mode)
@@ -300,6 +556,9 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
             TelemetryWarnings.Clear();
             CanReboot = false;
             CanRebootRecoveryOrSideload = false;
+            CanRunAdbDeviceActions = false;
+            IsMirroringActive = false;
+            ActiveMirroringLabel = string.Empty;
             RebootHint = "Select an online ADB or Fastboot device to inspect hardware details or execute maintenance reboots.";
             OnPropertyChanged(nameof(HasWarnings));
             return;
@@ -379,6 +638,25 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
 
         CanReboot = selected.Capabilities.CanReboot;
         CanRebootRecoveryOrSideload = selected.Capabilities.CanRebootToRecoveryOrSideload;
+        CanRunAdbDeviceActions = selected.Engine == DeviceEngine.Adb
+            && selected.Status == DeviceStatus.Online
+            && selected.Mode == DeviceMode.System;
+
+        var scrcpyTool = _deviceRegistry.ConnectionState.ScrcpyTool;
+        IsScrcpyAvailable = scrcpyTool.IsAvailable;
+        ScrcpyStatusText = scrcpyTool.IsAvailable
+            ? $"External scrcpy {scrcpyTool.Version ?? "detected"} ({scrcpyTool.Source})"
+            : "External scrcpy not found in PATH or Settings (optional, never bundled).";
+
+        var activeSession = _scrcpyService?.GetActiveSession(selected.Serial);
+        IsMirroringActive = activeSession is not null;
+        ActiveMirroringLabel = activeSession is null
+            ? string.Empty
+            : (activeSession.IsRecording
+                ? $"Mirroring & recording (PID {activeSession.ProcessId})"
+                : $"Mirroring active (PID {activeSession.ProcessId})");
+
+        NotifyQuickActionCommands();
         RebootHint = CanReboot
             ? selected.Engine == DeviceEngine.Fastboot
                 ? "Fastboot device selected: Reboot to System or Bootloader is available via fastboot -s."
@@ -425,5 +703,39 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         {
             FilteredProperties.Add(prop);
         }
+    }
+
+    private ScrcpyLaunchOptions BuildScrcpyOptions(string? recordFilePath) => new()
+    {
+        MaxSize = ScrcpyMaxSize is { } ms and > 0 ? (int)Math.Round(ms) : null,
+        MaxFps = ScrcpyMaxFps is { } fps and > 0 ? (int)Math.Round(fps) : null,
+        StayAwake = ScrcpyStayAwake,
+        TurnScreenOff = ScrcpyTurnScreenOff,
+        ReadOnly = ScrcpyReadOnly,
+        AlwaysOnTop = ScrcpyAlwaysOnTop,
+        RecordFilePath = recordFilePath,
+    };
+
+    private void NotifyQuickActionCommands()
+    {
+        OnPropertyChanged(nameof(CanExecuteQuickAction));
+        OnPropertyChanged(nameof(CanStartMirroring));
+        OnPropertyChanged(nameof(CanStopMirroring));
+        CaptureScreenshotCommand.NotifyCanExecuteChanged();
+        CollectBugreportCommand.NotifyCanExecuteChanged();
+        StartMirroringCommand.NotifyCanExecuteChanged();
+        RecordMirroringCommand.NotifyCanExecuteChanged();
+        StopMirroringCommand.NotifyCanExecuteChanged();
+    }
+
+    private static string SanitizeFileToken(string? input)
+    {
+        if (string.IsNullOrWhiteSpace(input))
+        {
+            return "device";
+        }
+
+        var chars = input.Trim().Select(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' ? c : '_').ToArray();
+        return chars.Length > 0 ? new string(chars) : "device";
     }
 }

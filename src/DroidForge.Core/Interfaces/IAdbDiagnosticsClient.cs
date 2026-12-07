@@ -22,4 +22,16 @@ public interface IAdbDiagnosticsClient
         DeviceSerial serial,
         string targetSizeToken = "256M",
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Continuously streams <c>adb -s SERIAL logcat -b &lt;buffer&gt; -T &lt;tailLines&gt; -v threadtime</c>
+    /// until <paramref name="cancellationToken"/> is cancelled or the device disconnects.
+    /// </summary>
+    Task<Result> StreamLogcatAsync(
+        DeviceSerial serial,
+        LogcatBuffer buffer,
+        int tailLines,
+        Action<string> onLine,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result.Failure(Enums.ErrorCode.CommandFailed, "StreamLogcatAsync is not implemented by this diagnostics client."));
 }

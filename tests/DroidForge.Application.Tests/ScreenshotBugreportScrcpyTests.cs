@@ -1,0 +1,184 @@
+using DroidForge.Application.Operations;
+using DroidForge.Application.Services;
+using DroidForge.Application.UseCases;
+using DroidForge.Application.Validators;
+using DroidForge.Core.Entities;
+using DroidForge.Core.Enums;
+using DroidForge.Core.Interfaces;
+using DroidForge.Core.Models;
+using DroidForge.Core.Results;
+using DroidForge.Core.ValueObjects;
+using Microsoft.Extensions.Logging.Abstractions;
+using Xunit;
+
+namespace DroidForge.Application.Tests;
+
+public sealed class ScreenshotBugreportScrcpyTests : IDisposable
+{
+    private readonly string _tempDir;
+
+    public ScreenshotBugreportScrcpyTests()
+    {
+        _tempDir = Path.Combine(Path.GetTempPath(), "droidforge-step34-tests-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(_tempDir);
+    }
+
+    public void Dispose()
+    {
+        try
+        {
+            if (Directory.Exists(_tempDir)) Directory.Delete(_tempDir, recursive: true);
+        }
+        catch
+        {
+        }
+    }
+
+    [Fact]
+    public async Task CaptureScreenshotAndBugreport_WriteFilesSafely_AndRequireBugreportConfirmation()
+    {
+        var registry = new OnlineRegistry();
+        var confirm = new RecordingConfirm { ShouldConfirm = true };
+        var engine = new OperationEngine(new NoOpRepo(), confirm, new DeviceLockManager(), NullLogger<OperationEngine>.Instance);
+        var adbClient = new FakeCaptureAdbClient();
+        var service = new DeviceMaintenanceService(engine, registry, new UnusedToolRegistry(), adbClient);
+
+        var pngDest = Path.Combine(_tempDir, "screen.png");
+        var (_, shotRes) = await service.CaptureScreenshotAsync("DEV001", pngDest);
+        Assert.True(shotRes.IsSuccess);
+        Assert.True(File.Exists(pngDest));
+        Assert.Empty(Directory.GetFiles(_tempDir, "*.droidforge.part"));
+        var savedBytes = await File.ReadAllBytesAsync(pngDest);
+        Assert.Equal([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A], savedBytes[..8]);
+
+        // Bugreport declined -> does not call adbClient
+        confirm.ShouldConfirm = false;
+        var zipDest = Path.Combine(_tempDir, "report.zip");
+        var (_, declined) = await service.CaptureBugreportAsync("DEV001", zipDest);
+        Assert.False(declined.IsSuccess);
+        Assert.Equal(ErrorCode.ConfirmationDeclined, declined.Error.Code);
+        Assert.Equal(0, adbClient.BugreportCalls);
+
+        // Bugreport confirmed -> succeeds
+        confirm.ShouldConfirm = true;
+        var (_, okBug) = await service.CaptureBugreportAsync("DEV001", zipDest);
+        Assert.True(okBug.IsSuccess);
+        Assert.Equal(1, adbClient.BugreportCalls);
+    }
+
+    [Fact]
+    public async Task ScrcpyService_ManagesPerDeviceSessionsAndPreventsDuplicateLaunches()
+    {
+        var registry = new OnlineRegistry();
+        var engine = new OperationEngine(new NoOpRepo(), new RecordingConfirm(), new DeviceLockManager(), NullLogger<OperationEngine>.Instance);
+        var launcher = new FakeScrcpyLauncher();
+        var service = new ScrcpyService(launcher, registry, engine);
+
+        var (_, started) = await service.StartMirroringAsync("DEV001", new ScrcpyLaunchOptions { MaxSize = 1440, MaxFps = 60, ReadOnly = true });
+        Assert.True(started.IsSuccess);
+        Assert.NotNull(service.GetActiveSession("DEV001"));
+
+        // Duplicate start blocked
+        var (_, dup) = await service.StartMirroringAsync("DEV001");
+        Assert.False(dup.IsSuccess);
+        Assert.Equal(ErrorCode.OperationConflict, dup.Error.Code);
+
+        // Stop clears active session
+        Assert.True(service.StopMirroring("DEV001"));
+        Assert.Null(service.GetActiveSession("DEV001"));
+        Assert.Contains(started.Value.ProcessId, launcher.StoppedPids);
+
+        // SettingsValidator handles ScrcpyPathOverride
+        var bad = new AppSettings { ScrcpyPathOverride = "relative/scrcpy" };
+        Assert.False(SettingsValidator.Validate(bad).IsSuccess);
+        var good = new AppSettings { ScrcpyPathOverride = @"C:\Tools\scrcpy\scrcpy.exe" };
+        Assert.True(SettingsValidator.Validate(good).IsSuccess);
+    }
+
+    private sealed class FakeScrcpyLauncher : IScrcpyLauncher
+    {
+        public List<int> StoppedPids { get; } = [];
+
+        public Result<IReadOnlyList<string>> BuildArguments(DeviceSerial serial, string? windowTitle, ScrcpyLaunchOptions options) =>
+            Result<IReadOnlyList<string>>.Success(["--serial", serial.Value]);
+
+        public Task<Result<ScrcpySessionInfo>> LaunchAsync(DeviceSerial serial, string? windowTitle, ScrcpyLaunchOptions options, Action<int>? onExited = null, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<ScrcpySessionInfo>.Success(new ScrcpySessionInfo(4242, serial.Value, @"C:\Tools\scrcpy.exe", false, null, DateTimeOffset.UtcNow)));
+
+        public bool StopSession(int processId)
+        {
+            StoppedPids.Add(processId);
+            return true;
+        }
+    }
+
+    private sealed class FakeCaptureAdbClient : IAdbClient
+    {
+        public int BugreportCalls { get; private set; }
+        public Task<Result<IReadOnlyList<DeviceListEntry>>> ListDevicesAsync(CancellationToken ct = default) => Task.FromResult(Result<IReadOnlyList<DeviceListEntry>>.Success([]));
+        public Task<Result<IReadOnlyList<DeviceProperty>>> GetPropertiesAsync(DeviceSerial serial, CancellationToken ct = default) => Task.FromResult(Result<IReadOnlyList<DeviceProperty>>.Success([]));
+        public Task<Result<BatteryInfo>> GetBatteryAsync(DeviceSerial serial, CancellationToken ct = default) => Task.FromResult(Result<BatteryInfo>.Failure(ErrorCode.CommandFailed, "unused"));
+        public Task<Result<StorageInfo>> GetStorageAsync(DeviceSerial serial, CancellationToken ct = default) => Task.FromResult(Result<StorageInfo>.Failure(ErrorCode.CommandFailed, "unused"));
+        public Task<Result<StorageInfo>> GetSharedStorageAsync(DeviceSerial serial, CancellationToken ct = default) => Task.FromResult(Result<StorageInfo>.Failure(ErrorCode.CommandFailed, "unused"));
+        public Task<Result<string?>> GetUserDeviceNameAsync(DeviceSerial serial, CancellationToken ct = default) => Task.FromResult(Result<string?>.Success(null));
+        public Task<Result<string?>> GetKernelVersionAsync(DeviceSerial serial, CancellationToken ct = default) => Task.FromResult(Result<string?>.Success(null));
+        public Task<Result<TimeSpan>> GetUptimeAsync(DeviceSerial serial, CancellationToken ct = default) => Task.FromResult(Result<TimeSpan>.Success(TimeSpan.Zero));
+        public Task<Result> RebootAsync(DeviceSerial serial, RebootMode mode, CancellationToken ct = default) => Task.FromResult(Result.Success());
+        public Task<Result<string>> CheckMdnsAsync(CancellationToken ct = default) => Task.FromResult(Result<string>.Success("mdns"));
+        public Task<Result<IReadOnlyList<MdnsWirelessService>>> ListMdnsServicesAsync(CancellationToken ct = default) => Task.FromResult(Result<IReadOnlyList<MdnsWirelessService>>.Success([]));
+        public Task<Result<string>> PairWirelessAsync(NetworkEndpoint endpoint, PairingCode code, CancellationToken ct = default) => Task.FromResult(Result<string>.Success("ok"));
+        public Task<Result<string>> ConnectWirelessAsync(NetworkEndpoint endpoint, CancellationToken ct = default) => Task.FromResult(Result<string>.Success("ok"));
+        public Task<Result<string>> DisconnectWirelessAsync(NetworkEndpoint endpoint, CancellationToken ct = default) => Task.FromResult(Result<string>.Success("ok"));
+        public Task<Result> StartServerAsync(CancellationToken ct = default) => Task.FromResult(Result.Success());
+        public Task<Result> KillServerAsync(CancellationToken ct = default) => Task.FromResult(Result.Success());
+
+        public Task<Result<byte[]>> CaptureScreenshotAsync(DeviceSerial serial, CancellationToken ct = default) =>
+            Task.FromResult(Result<byte[]>.Success([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00]));
+
+        public async Task<Result<string>> CaptureBugreportAsync(DeviceSerial serial, string hostDestinationZipPath, IProgress<string>? progress = null, CancellationToken ct = default)
+        {
+            BugreportCalls++;
+            await File.WriteAllBytesAsync(hostDestinationZipPath, [0x50, 0x4B, 0x05, 0x06], ct);
+            return Result<string>.Success(hostDestinationZipPath);
+        }
+    }
+
+    private sealed class RecordingConfirm : IConfirmationService
+    {
+        public bool ShouldConfirm { get; set; } = true;
+        public Task<bool> ConfirmAsync(ConfirmationRequest request, CancellationToken ct = default) => Task.FromResult(ShouldConfirm);
+    }
+
+    private sealed class NoOpRepo : IOperationRepository
+    {
+        public Task SaveAsync(OperationRecord r, CancellationToken ct = default) => Task.CompletedTask;
+        public Task<OperationRecord?> GetAsync(Guid id, CancellationToken ct = default) => Task.FromResult<OperationRecord?>(null);
+        public Task<IReadOnlyList<OperationRecord>> GetRecentAsync(int limit = 100, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<OperationRecord>>([]);
+        public Task<int> MarkInterruptedAsync(DateTimeOffset recoveredAt, CancellationToken ct = default) => Task.FromResult(0);
+        public Task<int> DeleteOlderThanAsync(DateTimeOffset cutoff, CancellationToken ct = default) => Task.FromResult(0);
+        public Task<int> DeleteAllAsync(CancellationToken ct = default) => Task.FromResult(0);
+    }
+
+    private sealed class UnusedToolRegistry : IToolRegistry
+    {
+        public event EventHandler? ToolsChanged { add { } remove { } }
+        public ToolInfo Get(ToolKind kind) => ToolInfo.NotChecked(kind);
+        public Task<IReadOnlyList<ToolInfo>> DetectAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<ToolInfo>>([]);
+    }
+
+    private sealed class OnlineRegistry : IDeviceRegistry
+    {
+        public IReadOnlyList<AndroidDevice> Devices { get; } =
+        [
+            new AndroidDevice { Serial = "DEV001", Engine = DeviceEngine.Adb, Status = DeviceStatus.Online, Mode = DeviceMode.System, ConnectionType = ConnectionType.Usb },
+        ];
+        public AndroidDevice? SelectedDevice => Devices[0];
+        public ConnectionState ConnectionState { get; } = new();
+        public IReadOnlyList<DeviceSession> Sessions => [];
+        public IReadOnlyList<MdnsWirelessService> DiscoveredWirelessServices => [];
+        public event EventHandler? StateChanged { add { } remove { } }
+        public void SelectDevice(string? serial) { }
+        public Task<Result<IReadOnlyList<AndroidDevice>>> RefreshAsync(CancellationToken ct = default) => Task.FromResult(Result<IReadOnlyList<AndroidDevice>>.Success(Devices));
+        public Task<Result<IReadOnlyList<MdnsWirelessService>>> RefreshWirelessServicesAsync(CancellationToken ct = default) => Task.FromResult(Result<IReadOnlyList<MdnsWirelessService>>.Success([]));
+    }
+}

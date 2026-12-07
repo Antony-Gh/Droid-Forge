@@ -18,6 +18,8 @@
           <Button Classes="primary" Padding="12,7" Command="{Binding RunHealthCheckCommand}" IsEnabled="{Binding CanRunDeviceChecks}">
             <TextBlock Text="Run Health Check" Foreground="#FFFFFF" FontWeight="SemiBold" />
           </Button>
+          <Button Classes="secondary" Padding="10,7" Command="{Binding CaptureScreenshotCommand}" IsEnabled="{Binding CanRunDeviceChecks}" Content="Screenshot..." />
+          <Button Classes="secondary" Padding="10,7" Command="{Binding CollectBugreportCommand}" IsEnabled="{Binding CanRunDeviceChecks}" Content="Bugreport..." />
           <Button Classes="secondary" Padding="10,7" Command="{Binding ExportDiagnosticsCommand}" IsEnabled="{Binding CanExport}" Content="Export Report..." />
         </StackPanel>
       </Grid>
@@ -109,20 +111,33 @@
             </StackPanel>
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Top">
               <Button Classes="primary" Padding="11,6" Command="{Binding CaptureLogcatCommand}" IsEnabled="{Binding CanRunDeviceChecks}">
-                <TextBlock Text="Capture Buffer" Foreground="#FFFFFF" />
+                <TextBlock Text="Snapshot" Foreground="#FFFFFF" />
               </Button>
+              <Button Classes="secondary" Classes.primary="{Binding IsStreamingLogcat}" Padding="11,6" Command="{Binding ToggleLiveLogcatCommand}" IsEnabled="{Binding CanToggleLiveStream}">
+                <TextBlock Text="{Binding LiveStreamButtonLabel}" />
+              </Button>
+              <Button Classes="secondary" Padding="9,6" Command="{Binding TogglePauseLogcatCommand}" IsVisible="{Binding IsStreamingLogcat}" Content="{Binding PauseStreamButtonLabel}" />
+              <Button Classes="secondary" Padding="9,6" Command="{Binding ClearLogcatCommand}" Content="Clear" />
               <Button Classes="secondary" Padding="10,6" Command="{Binding CopyLogcatCommand}" Content="Copy" />
             </StackPanel>
           </Grid>
 
-          <!-- Buffer Selector & Privacy Redaction Toggle -->
+          <!-- Buffer Selector, Severity Filter & Privacy Redaction Toggle -->
           <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
-            <StackPanel Orientation="Horizontal" Spacing="6">
-              <Button Classes="secondary" Classes.primary="{Binding IsBufferCrash}" Padding="10,4" FontSize="12" Command="{Binding SelectBufferCommand}" CommandParameter="Crash" Content="Crash" />
-              <Button Classes="secondary" Classes.primary="{Binding IsBufferMain}" Padding="10,4" FontSize="12" Command="{Binding SelectBufferCommand}" CommandParameter="Main" Content="Main" />
-              <Button Classes="secondary" Classes.primary="{Binding IsBufferSystem}" Padding="10,4" FontSize="12" Command="{Binding SelectBufferCommand}" CommandParameter="System" Content="System" />
+            <StackPanel Orientation="Horizontal" Spacing="5">
+              <Button Classes="secondary" Classes.primary="{Binding IsBufferCrash}" Padding="9,4" FontSize="11.5" Command="{Binding SelectBufferCommand}" CommandParameter="Crash" Content="Crash" />
+              <Button Classes="secondary" Classes.primary="{Binding IsBufferMain}" Padding="9,4" FontSize="11.5" Command="{Binding SelectBufferCommand}" CommandParameter="Main" Content="Main" />
+              <Button Classes="secondary" Classes.primary="{Binding IsBufferSystem}" Padding="9,4" FontSize="11.5" Command="{Binding SelectBufferCommand}" CommandParameter="System" Content="System" />
+              <Button Classes="secondary" Classes.primary="{Binding IsBufferAll}" Padding="9,4" FontSize="11.5" Command="{Binding SelectBufferCommand}" CommandParameter="All" Content="All" />
             </StackPanel>
-            <CheckBox Grid.Column="2" IsChecked="{Binding PrivacyRedactionEnabled, Mode=TwoWay}" Content="Privacy Redaction (mask emails, IPs, tokens, serials)" FontSize="12" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" HorizontalAlignment="Center">
+              <Button Classes="secondary" Classes.primary="{Binding IsLevelVerbose}" Padding="7,4" FontSize="11" Command="{Binding SelectMinLevelCommand}" CommandParameter="Verbose" Content="V+" ToolTip.Tip="Verbose and above" />
+              <Button Classes="secondary" Classes.primary="{Binding IsLevelDebug}" Padding="7,4" FontSize="11" Command="{Binding SelectMinLevelCommand}" CommandParameter="Debug" Content="D+" ToolTip.Tip="Debug and above" />
+              <Button Classes="secondary" Classes.primary="{Binding IsLevelInfo}" Padding="7,4" FontSize="11" Command="{Binding SelectMinLevelCommand}" CommandParameter="Info" Content="I+" ToolTip.Tip="Info and above" />
+              <Button Classes="secondary" Classes.primary="{Binding IsLevelWarning}" Padding="7,4" FontSize="11" Command="{Binding SelectMinLevelCommand}" CommandParameter="Warning" Content="W+" ToolTip.Tip="Warnings and errors" />
+              <Button Classes="secondary" Classes.primary="{Binding IsLevelError}" Padding="7,4" FontSize="11" Command="{Binding SelectMinLevelCommand}" CommandParameter="Error" Content="E+" ToolTip.Tip="Errors and fatal only" />
+            </StackPanel>
+            <CheckBox Grid.Column="2" IsChecked="{Binding PrivacyRedactionEnabled, Mode=TwoWay}" Content="Privacy Redaction" FontSize="11.5" ToolTip.Tip="Mask emails, IPs, tokens, and device serials" />
           </Grid>
 
           <!-- Filter Box -->

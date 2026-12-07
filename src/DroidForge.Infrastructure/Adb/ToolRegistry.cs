@@ -15,8 +15,10 @@ public sealed class ToolRegistry : IToolRegistry, IDisposable
 
     private ToolInfo _adb = ToolInfo.NotChecked(ToolKind.Adb);
     private ToolInfo _fastboot = ToolInfo.NotChecked(ToolKind.Fastboot);
+    private ToolInfo _scrcpy = ToolInfo.NotChecked(ToolKind.Scrcpy);
     private string? _lastAdbOverride;
     private string? _lastFastbootOverride;
+    private string? _lastScrcpyOverride;
 
     public ToolRegistry(IToolLocator locator, ISettingsService settingsService)
     {
@@ -31,7 +33,13 @@ public sealed class ToolRegistry : IToolRegistry, IDisposable
     {
         lock (_sync)
         {
-            return kind == ToolKind.Adb ? _adb : _fastboot;
+            return kind switch
+            {
+                ToolKind.Adb => _adb,
+                ToolKind.Fastboot => _fastboot,
+                ToolKind.Scrcpy => _scrcpy,
+                _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unsupported tool kind."),
+            };
         }
     }
 
@@ -43,22 +51,26 @@ public sealed class ToolRegistry : IToolRegistry, IDisposable
             var settings = _settingsService.Current;
             var adbTask = _locator.LocateAsync(ToolKind.Adb, settings.AdbPathOverride, cancellationToken);
             var fastbootTask = _locator.LocateAsync(ToolKind.Fastboot, settings.FastbootPathOverride, cancellationToken);
+            var scrcpyTask = _locator.LocateAsync(ToolKind.Scrcpy, settings.ScrcpyPathOverride, cancellationToken);
 
-            await Task.WhenAll(adbTask, fastbootTask).ConfigureAwait(false);
+            await Task.WhenAll(adbTask, fastbootTask, scrcpyTask).ConfigureAwait(false);
 
             var adb = await adbTask.ConfigureAwait(false);
             var fastboot = await fastbootTask.ConfigureAwait(false);
+            var scrcpy = await scrcpyTask.ConfigureAwait(false);
 
             lock (_sync)
             {
                 _adb = adb;
                 _fastboot = fastboot;
+                _scrcpy = scrcpy;
                 _lastAdbOverride = settings.AdbPathOverride;
                 _lastFastbootOverride = settings.FastbootPathOverride;
+                _lastScrcpyOverride = settings.ScrcpyPathOverride;
             }
 
             ToolsChanged?.Invoke(this, EventArgs.Empty);
-            return [adb, fastboot];
+            return [adb, fastboot, scrcpy];
         }
         finally
         {
@@ -78,7 +90,8 @@ public sealed class ToolRegistry : IToolRegistry, IDisposable
         lock (_sync)
         {
             overridesChanged = !string.Equals(_lastAdbOverride, settings.AdbPathOverride, StringComparison.Ordinal)
-                || !string.Equals(_lastFastbootOverride, settings.FastbootPathOverride, StringComparison.Ordinal);
+                || !string.Equals(_lastFastbootOverride, settings.FastbootPathOverride, StringComparison.Ordinal)
+                || !string.Equals(_lastScrcpyOverride, settings.ScrcpyPathOverride, StringComparison.Ordinal);
         }
 
         if (overridesChanged)

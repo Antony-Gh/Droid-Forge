@@ -52,7 +52,7 @@
               <TextBlock Classes="muted" Text="Executable Path" />
               <SelectableTextBlock Classes="mono" Text="{Binding FastbootPath}" TextWrapping="Wrap" />
             </StackPanel>
-            <Grid ColumnDefinitions="*,*" ColumnSpacing="12" Margin="0,4,0,0">
+            <Grid ColumnDefinitions="*,*,*" ColumnSpacing="12" Margin="0,4,0,0">
               <StackPanel Spacing="2">
                 <TextBlock Classes="muted" Text="USB Hot-Plug Monitor" />
                 <TextBlock FontSize="12" Text="{Binding UsbMonitorSummary}" TextWrapping="Wrap" />
@@ -60,6 +60,10 @@
               <StackPanel Grid.Column="1" Spacing="2">
                 <TextBlock Classes="muted" Text="Wireless mDNS Engine" />
                 <TextBlock FontSize="12" Text="{Binding MdnsSummary}" TextWrapping="Wrap" />
+              </StackPanel>
+              <StackPanel Grid.Column="2" Spacing="2">
+                <TextBlock Classes="muted" Text="External scrcpy" />
+                <TextBlock FontSize="12" Text="{Binding ScrcpySummary}" TextWrapping="Wrap" />
               </StackPanel>
             </Grid>
           </StackPanel>
@@ -75,12 +79,46 @@
               <TextBlock Classes="muted" TextWrapping="Wrap"
                          Text="Pair Android 11+ devices using a one-time pairing code (Settings &gt; Developer options &gt; Wireless debugging &gt; Pair device with pairing code), or connect to an already paired host:port endpoint. Pairing codes are never stored." />
             </StackPanel>
-            <Button Grid.Column="1" Classes="secondary"
-                    Content="Scan LAN (mDNS)"
-                    Command="{Binding DiscoverWirelessCommand}"
-                    IsEnabled="{Binding IsAdbAvailable}"
-                    VerticalAlignment="Center" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+              <Button Classes="primary"
+                      Content="Pair via QR Code"
+                      Command="{Binding StartQrPairingCommand}"
+                      IsEnabled="{Binding IsAdbAvailable}" />
+              <Button Classes="secondary"
+                      Content="Scan LAN (mDNS)"
+                      Command="{Binding DiscoverWirelessCommand}"
+                      IsEnabled="{Binding IsAdbAvailable}" />
+            </StackPanel>
           </Grid>
+
+          <!-- Interactive Ephemeral QR Pairing Panel -->
+          <Border Classes="elevated-card fm-slide-in" IsVisible="{Binding IsQrPairingActive}">
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="16">
+              <Border Grid.Column="0"
+                      Background="#FFFFFF"
+                      CornerRadius="10"
+                      Padding="8"
+                      Width="172"
+                      Height="172"
+                      VerticalAlignment="Center">
+                <Viewbox Stretch="Uniform">
+                  <Canvas Width="{Binding QrCanvasSize}" Height="{Binding QrCanvasSize}">
+                    <Path Data="{Binding QrCodeGeometry}" Fill="#000000" />
+                  </Canvas>
+                </Viewbox>
+              </Border>
+              <StackPanel Grid.Column="1" Spacing="6" VerticalAlignment="Center">
+                <TextBlock Classes="h3" Text="Scan with Android Wireless Debugging" />
+                <TextBlock Classes="secondary" FontSize="12" Text="{Binding QrPairingStatusText}" TextWrapping="Wrap" />
+                <TextBlock Classes="mono muted" FontSize="11" Text="{Binding QrPairingServiceLabel, StringFormat='Service ID: {0}'}" />
+                <TextBlock Classes="muted" FontSize="11" Text="Ephemeral QR password is never written to disk or logs and auto-expires after 3 minutes." TextWrapping="Wrap" />
+              </StackPanel>
+              <StackPanel Grid.Column="2" Spacing="8" VerticalAlignment="Center">
+                <Button Classes="secondary" Content="Regenerate QR" Command="{Binding StartQrPairingCommand}" />
+                <Button Classes="secondary" Content="Stop QR" Command="{Binding StopQrPairingCommand}" />
+              </StackPanel>
+            </Grid>
+          </Border>
 
           <Grid ColumnDefinitions="*,*" ColumnSpacing="16">
             <!-- Left: Android 11+ Pairing Workflow -->

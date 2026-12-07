@@ -22,6 +22,9 @@ public sealed partial class SettingsViewModel : ViewModelBase
     private string _fastbootPathOverride = string.Empty;
 
     [ObservableProperty]
+    private string _scrcpyPathOverride = string.Empty;
+
+    [ObservableProperty]
     private bool _autoRefreshEnabled = true;
 
     [ObservableProperty]
@@ -96,6 +99,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
         {
             AdbPathOverride = string.IsNullOrWhiteSpace(AdbPathOverride) ? null : AdbPathOverride.Trim(),
             FastbootPathOverride = string.IsNullOrWhiteSpace(FastbootPathOverride) ? null : FastbootPathOverride.Trim(),
+            ScrcpyPathOverride = string.IsNullOrWhiteSpace(ScrcpyPathOverride) ? null : ScrcpyPathOverride.Trim(),
             AutoRefreshEnabled = AutoRefreshEnabled,
             AutoRefreshIntervalSeconds = (int)Math.Round(AutoRefreshIntervalSeconds ?? 5),
             CommandTimeoutSeconds = (int)Math.Round(CommandTimeoutSeconds ?? 20),
@@ -120,7 +124,8 @@ public sealed partial class SettingsViewModel : ViewModelBase
         LoadFromCurrent(_settingsService.Current);
 
         var pathsChanged = !string.Equals(previous.AdbPathOverride, _settingsService.Current.AdbPathOverride, StringComparison.Ordinal)
-            || !string.Equals(previous.FastbootPathOverride, _settingsService.Current.FastbootPathOverride, StringComparison.Ordinal);
+            || !string.Equals(previous.FastbootPathOverride, _settingsService.Current.FastbootPathOverride, StringComparison.Ordinal)
+            || !string.Equals(previous.ScrcpyPathOverride, _settingsService.Current.ScrcpyPathOverride, StringComparison.Ordinal);
 
         if (pathsChanged)
         {
@@ -144,10 +149,14 @@ public sealed partial class SettingsViewModel : ViewModelBase
     [RelayCommand]
     private void ClearFastbootOverride() => FastbootPathOverride = string.Empty;
 
+    [RelayCommand]
+    private void ClearScrcpyOverride() => ScrcpyPathOverride = string.Empty;
+
     private void LoadFromCurrent(AppSettings settings)
     {
         AdbPathOverride = settings.AdbPathOverride ?? string.Empty;
         FastbootPathOverride = settings.FastbootPathOverride ?? string.Empty;
+        ScrcpyPathOverride = settings.ScrcpyPathOverride ?? string.Empty;
         AutoRefreshEnabled = settings.AutoRefreshEnabled;
         AutoRefreshIntervalSeconds = settings.AutoRefreshIntervalSeconds;
         CommandTimeoutSeconds = settings.CommandTimeoutSeconds;

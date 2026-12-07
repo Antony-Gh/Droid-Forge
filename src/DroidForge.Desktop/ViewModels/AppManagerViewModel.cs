@@ -22,6 +22,12 @@ public enum PackageSortColumn
     State,
 }
 
+public sealed record PackagePermissionItemViewModel(string Name, bool IsGranted)
+{
+    public string StatusLabel => IsGranted ? "Granted" : "Denied";
+    public string ActionLabel => IsGranted ? "Revoke" : "Grant";
+}
+
 /// <summary>Presentation item for a single installed Android package in Application Manager.</summary>
 public sealed partial class PackageItemViewModel : ViewModelBase
 {
@@ -75,7 +81,7 @@ public sealed partial class PackageItemViewModel : ViewModelBase
 
     public string CategoryLabel { get; }
 
-    public string StatusLabel => IsDisabled ? "Disabled" : (IsSleeping ? "Sleeping" : "Enabled");
+    public string StatusLabel => IsDisabled ? "Disabled" : (IsArchived ? "Archived" : (IsSleeping ? "Sleeping" : "Enabled"));
 
     public string InstallerDisplay { get; }
 
@@ -85,13 +91,15 @@ public sealed partial class PackageItemViewModel : ViewModelBase
 
     public bool IsUserApp => !Summary.IsSystemApp;
 
+    public bool IsArchived => Summary.IsArchived;
+
     [ObservableProperty]
     private bool _isDisabled;
 
     [ObservableProperty]
     private bool _isSleeping;
 
-    public bool IsEnabled => !IsDisabled && !IsSleeping;
+    public bool IsEnabled => !IsDisabled && !IsSleeping && !IsArchived;
 
     partial void OnIsDisabledChanged(bool value)
     {
@@ -182,6 +190,7 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
     private readonly IClipboardService? _clipboardService;
     private readonly IAppIconService? _appIconService;
     private readonly IImageThumbnailDecoder? _iconDecoder;
+    private readonly ILocalApkInspector? _localApkInspector;
 
     private readonly List<PackageItemViewModel> _allPackages = [];
     private CancellationTokenSource? _loadCts;
@@ -283,7 +292,19 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
     private int _disabledAppCount;
 
     [ObservableProperty]
+    private int _archivedAppCount;
+
+    [ObservableProperty]
     private int _totalPackageCount;
+
+    [ObservableProperty]
+    private LocalApkInspection? _pendingInstallInspection;
+
+    [ObservableProperty]
+    private IImage? _pendingInstallIcon;
+
+    [ObservableProperty]
+    private string _pendingInspectorPermissionFilter = string.Empty;
 
     public AppManagerViewModel(
         IAppManagerService appManagerService,
@@ -293,7 +314,8 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
         IUiDispatcher dispatcher,
         IClipboardService? clipboardService = null,
         IAppIconService? appIconService = null,
-        IImageThumbnailDecoder? iconDecoder = null)
+        IImageThumbnailDecoder? iconDecoder = null,
+        ILocalApkInspector? localApkInspector = null)
     {
         _appManagerService = appManagerService ?? throw new ArgumentNullException(nameof(appManagerService));
         _deviceRegistry = deviceRegistry ?? throw new ArgumentNullException(nameof(deviceRegistry));
@@ -303,6 +325,7 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
         _clipboardService = clipboardService;
         _appIconService = appIconService;
         _iconDecoder = iconDecoder;
+        _localApkInspector = localApkInspector;
 
         _isAdvancedMode = _workspace.IsAdvancedMode;
 
@@ -318,6 +341,14 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
     public ObservableCollection<string> SelectedApkPaths { get; } = [];
 
     public ObservableCollection<string> SelectedPermissions { get; } = [];
+
+    public ObservableCollection<PackagePermissionItemViewModel> SelectedPermissionItems { get; } = [];
+
+    public ObservableCollection<LocalApkSplitEntry> PendingInstallSplits { get; } = [];
+
+    public ObservableCollection<string> PendingInstallPermissions { get; } = [];
+
+    public ObservableCollection<string> PendingInstallWarnings { get; } = [];
 
     public bool HasPackages => VisiblePackages.Count > 0;
 
@@ -343,6 +374,8 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
 
     public bool IsScopeDisabled => SelectedScope == PackageListScope.Disabled;
 
+    public bool IsScopeArchived => SelectedScope == PackageListScope.Archived;
+
     public bool IsScopeAll => SelectedScope == PackageListScope.All;
 
     public string NameSortGlyph => SortColumn == PackageSortColumn.Name ? (SortAscending ? "▲" : "▼") : string.Empty;
@@ -367,6 +400,11 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
     public bool CanForceStop => IsDeviceAvailable && !IsOperationRunning && SelectedPackage is not null;
 
     public bool CanUninstallSelected => IsDeviceAvailable
+        && !IsOperationRunning
+        && SelectedPackage is { IsProtectedSystemPackage: false } pkg
+        && (!pkg.IsSystemApp || IsAdvancedMode);
+
+    public bool CanClearDataSelected => IsDeviceAvailable
         && !IsOperationRunning
         && SelectedPackage is { IsProtectedSystemPackage: false } pkg
         && (!pkg.IsSystemApp || IsAdvancedMode);
@@ -430,15 +468,70 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
 
     public bool IsSelectedSuspended => SelectedDetails?.IsSuspended == true;
 
+    public bool IsSelectedArchived => SelectedDetails?.IsArchived == true || SelectedPackage?.IsArchived == true;
+
     public bool IsSelectedProtected => SelectedPackage?.IsProtectedSystemPackage == true;
 
     public bool IsSelectedIconLoading => SelectedPackage?.IsLoadingIcon == true;
+
+    public bool IsInstallInspectorOpen => PendingInstallInspection is not null;
+
+    public bool HasPendingInstallIcon => PendingInstallIcon is not null;
+
+    public bool HasPendingInstallWarnings => PendingInstallWarnings.Count > 0;
+
+    public bool HasPendingInstallSplits => PendingInstallSplits.Count > 0;
+
+    public bool HasPendingInstallPermissions => PendingInstallPermissions.Count > 0;
+
+    public string PendingInstallKindLabel => PendingInstallInspection?.Kind switch
+    {
+        LocalApkPackageKind.SingleApk => "Single APK",
+        LocalApkPackageKind.SplitApkSet => "Split APK Set",
+        LocalApkPackageKind.ApksBundle => ".apks Bundle",
+        LocalApkPackageKind.XapkBundle => ".xapk Bundle",
+        LocalApkPackageKind.ApkmBundle => ".apkm Bundle",
+        _ => "Package",
+    };
+
+    public string PendingInstallTitle => PendingInstallInspection?.DisplayTitle ?? "Package Inspector";
+
+    public string PendingInstallPackageDisplay => PendingInstallInspection?.PackageName ?? "Unknown package ID";
+
+    public string PendingInstallVersionDisplay => PendingInstallInspection is { } insp
+        ? (insp.VersionName is not null
+            ? (insp.VersionCode is { } vc ? $"{insp.VersionName} (code {vc})" : insp.VersionName)
+            : (insp.VersionCode?.ToString() ?? "Unavailable"))
+        : "Unavailable";
+
+    public string PendingInstallSdkDisplay => PendingInstallInspection is { } insp && (insp.TargetSdk is not null || insp.MinSdk is not null)
+        ? $"Target {FormatSdkLabel(insp.TargetSdk)} • Min {FormatSdkLabel(insp.MinSdk)}"
+        : "Unavailable";
+
+    public string PendingInstallSizeDisplay => PendingInstallInspection is { TotalSizeBytes: > 0 } insp
+        ? $"{DisplayFormatters.FormatBytes(insp.TotalSizeBytes)} ({insp.Splits.Count} APK{(insp.Splits.Count == 1 ? string.Empty : "s")})"
+        : "Unavailable";
+
+    public string PendingInstallAbiDisplay => PendingInstallInspection is { DetectedAbis.Count: > 0 } insp
+        ? string.Join(", ", insp.DetectedAbis)
+        : "Universal / Architecture-independent";
+
+    public string PendingInstallSigningDisplay => PendingInstallInspection?.Signing is { } sig
+        ? $"{sig.SchemeSummary}{(sig.Sha256Fingerprint is { Length: >= 12 } fp ? $" • SHA-256 {fp[..12]}..." : string.Empty)}"
+        : "No v1/v2/v3 signature detected";
+
+    public string PendingInstallSigningSubjectDisplay => PendingInstallInspection?.Signing?.Subject ?? "Unavailable";
+
+    public string PendingInstallPermissionsSummary => PendingInstallInspection is { } insp
+        ? $"{insp.RequestedPermissions.Count} requested permission{(insp.RequestedPermissions.Count == 1 ? string.Empty : "s")}"
+        : "0 requested permissions";
 
     partial void OnSelectedScopeChanged(PackageListScope value)
     {
         OnPropertyChanged(nameof(IsScopeUser));
         OnPropertyChanged(nameof(IsScopeSystem));
         OnPropertyChanged(nameof(IsScopeDisabled));
+        OnPropertyChanged(nameof(IsScopeArchived));
         OnPropertyChanged(nameof(IsScopeAll));
         ApplyFilter();
         if (!string.IsNullOrWhiteSpace(_activeSerial))
@@ -467,11 +560,68 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
 
     partial void OnPermissionSearchQueryChanged(string value) => RebuildPermissionsList();
 
+    partial void OnPendingInspectorPermissionFilterChanged(string value) => RebuildPendingPermissionsList();
+
+    partial void OnPendingInstallIconChanged(IImage? oldValue, IImage? newValue)
+    {
+        if (oldValue is IDisposable disposable && !ReferenceEquals(oldValue, newValue))
+        {
+            disposable.Dispose();
+        }
+
+        OnPropertyChanged(nameof(HasPendingInstallIcon));
+    }
+
+    partial void OnPendingInstallInspectionChanged(LocalApkInspection? value)
+    {
+        PendingInstallSplits.Clear();
+        PendingInstallWarnings.Clear();
+        PendingInspectorPermissionFilter = string.Empty;
+
+        if (value is null)
+        {
+            PendingInstallIcon = null;
+            PendingInstallPermissions.Clear();
+        }
+        else
+        {
+            foreach (var split in value.Splits)
+            {
+                PendingInstallSplits.Add(split);
+            }
+
+            foreach (var warning in value.Warnings)
+            {
+                PendingInstallWarnings.Add(warning);
+            }
+
+            PendingInstallIcon = value.IconBytes is { Length: > 0 } && _iconDecoder is not null
+                ? _iconDecoder.DecodeThumbnail(value.IconBytes, decodeWidth: 96)
+                : null;
+            RebuildPendingPermissionsList();
+        }
+
+        OnPropertyChanged(nameof(IsInstallInspectorOpen));
+        OnPropertyChanged(nameof(HasPendingInstallWarnings));
+        OnPropertyChanged(nameof(HasPendingInstallSplits));
+        OnPropertyChanged(nameof(PendingInstallKindLabel));
+        OnPropertyChanged(nameof(PendingInstallTitle));
+        OnPropertyChanged(nameof(PendingInstallPackageDisplay));
+        OnPropertyChanged(nameof(PendingInstallVersionDisplay));
+        OnPropertyChanged(nameof(PendingInstallSdkDisplay));
+        OnPropertyChanged(nameof(PendingInstallSizeDisplay));
+        OnPropertyChanged(nameof(PendingInstallAbiDisplay));
+        OnPropertyChanged(nameof(PendingInstallSigningDisplay));
+        OnPropertyChanged(nameof(PendingInstallSigningSubjectDisplay));
+        OnPropertyChanged(nameof(PendingInstallPermissionsSummary));
+    }
+
     partial void OnSelectedPackageChanged(PackageItemViewModel? value)
     {
         SelectedDetails = null;
         SelectedApkPaths.Clear();
         SelectedPermissions.Clear();
+        SelectedPermissionItems.Clear();
         NotifyActionStatesChanged();
 
         if (value is not null && IsDeviceAvailable && !string.IsNullOrWhiteSpace(_activeSerial))
@@ -615,10 +765,13 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
                 UserAppCount = _allPackages.Count(p => p.IsUserApp);
                 SystemAppCount = _allPackages.Count(p => p.IsSystemApp);
                 DisabledAppCount = _allPackages.Count(p => p.IsDisabled);
+                ArchivedAppCount = _allPackages.Count(p => p.IsArchived);
                 TotalPackageCount = _allPackages.Count;
 
                 ApplyFilter(previousPkg);
-                StatusSummary = $"{TotalPackageCount} packages ({UserAppCount} user • {SystemAppCount} system • {DisabledAppCount} disabled)";
+                StatusSummary = ArchivedAppCount > 0
+                    ? $"{TotalPackageCount} packages ({UserAppCount} user • {SystemAppCount} system • {DisabledAppCount} disabled • {ArchivedAppCount} archived)"
+                    : $"{TotalPackageCount} packages ({UserAppCount} user • {SystemAppCount} system • {DisabledAppCount} disabled)";
                 StartIconLoadingForVisiblePackages(serial, generation);
             }).ConfigureAwait(false);
         }
@@ -659,7 +812,7 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
         try
         {
             var picked = await _hostFilePicker.PickApkFilesForInstallAsync(
-                "Select APK or Split APK Bundle (*.apk) to install",
+                "Select APK or App Bundle (*.apk, *.apks, *.xapk, *.apkm) to install",
                 CancellationToken.None).ConfigureAwait(true);
 
             if (picked.Count == 0)
@@ -674,43 +827,100 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
                 return;
             }
 
-            SetFeedback(
-                picked.Count == 1
-                    ? $"Installing '{Path.GetFileName(picked[0])}'..."
-                    : $"Installing split APK bundle ({picked.Count} APKs)...",
-                success: false,
-                warning: false,
-                error: false);
-
-            var options = new ApkInstallOptions
+            if (_localApkInspector is not null)
             {
-                ReplaceExisting = ReplaceExistingOnInstall,
-                AllowDowngrade = AllowDowngradeOnInstall,
-                GrantRuntimePermissions = GrantPermissionsOnInstall,
-                AllowTestPackages = AllowTestApksOnInstall,
-            };
+                var deviceAbi = _deviceRegistry.Devices.FirstOrDefault(d => string.Equals(d.Serial, serial, StringComparison.Ordinal))?.Info?.CpuAbi;
+                SetFeedback($"Inspecting '{Path.GetFileName(picked[0])}'...", success: false, warning: false, error: false);
+                var inspectRes = await _localApkInspector.InspectAsync(picked, deviceAbi).ConfigureAwait(true);
+                if (!inspectRes.IsSuccess)
+                {
+                    SetFeedback(inspectRes.Error.Message, success: false, warning: false, error: true);
+                    return;
+                }
 
-            var (_, outcome) = await _appManagerService.InstallApksAsync(serial, picked, options).ConfigureAwait(true);
-            if (!outcome.IsSuccess)
-            {
-                SetFeedback(outcome.Error.Message, success: false, warning: false, error: true);
+                DismissFeedback();
+                PendingInstallInspection = inspectRes.Value;
                 return;
             }
 
-            SetFeedback(
-                picked.Count == 1
-                    ? $"Installed '{Path.GetFileName(picked[0])}' successfully."
-                    : $"Installed {picked.Count} split APKs successfully.",
-                success: true,
-                warning: false,
-                error: false);
-
-            await RefreshPackagesAsync().ConfigureAwait(true);
+            await ExecuteInstallPathsAsync(serial, picked).ConfigureAwait(true);
         }
         finally
         {
             IsOperationRunning = false;
         }
+    }
+
+    [RelayCommand]
+    public async Task ConfirmPendingInstallAsync()
+    {
+        var serial = _activeSerial;
+        var inspection = PendingInstallInspection;
+        if (inspection is null || string.IsNullOrWhiteSpace(serial) || !IsDeviceAvailable)
+        {
+            PendingInstallInspection = null;
+            return;
+        }
+
+        PendingInstallInspection = null;
+        IsOperationRunning = true;
+        try
+        {
+            await ExecuteInstallPathsAsync(serial, inspection.SourcePaths).ConfigureAwait(true);
+        }
+        finally
+        {
+            IsOperationRunning = false;
+        }
+    }
+
+    [RelayCommand]
+    public void CancelPendingInstall()
+    {
+        if (PendingInstallInspection is not null)
+        {
+            PendingInstallInspection = null;
+            SetFeedback("APK installation cancelled.", success: false, warning: false, error: false);
+        }
+    }
+
+    private async Task ExecuteInstallPathsAsync(string serial, IReadOnlyList<string> picked)
+    {
+        var isBundleArchive = picked.Count == 1 && LocalApkInspector.IsBundleArchivePath(picked[0]);
+        SetFeedback(
+            isBundleArchive
+                ? $"Extracting & installing bundle '{Path.GetFileName(picked[0])}'..."
+                : (picked.Count == 1
+                    ? $"Installing '{Path.GetFileName(picked[0])}'..."
+                    : $"Installing split APK bundle ({picked.Count} APKs)..."),
+            success: false,
+            warning: false,
+            error: false);
+
+        var options = new ApkInstallOptions
+        {
+            ReplaceExisting = ReplaceExistingOnInstall,
+            AllowDowngrade = AllowDowngradeOnInstall,
+            GrantRuntimePermissions = GrantPermissionsOnInstall,
+            AllowTestPackages = AllowTestApksOnInstall,
+        };
+
+        var (_, outcome) = await _appManagerService.InstallApksAsync(serial, picked, options).ConfigureAwait(true);
+        if (!outcome.IsSuccess)
+        {
+            SetFeedback(outcome.Error.Message, success: false, warning: false, error: true);
+            return;
+        }
+
+        SetFeedback(
+            isBundleArchive || picked.Count == 1
+                ? $"Installed '{Path.GetFileName(picked[0])}' successfully."
+                : $"Installed {picked.Count} split APKs successfully.",
+            success: true,
+            warning: false,
+            error: false);
+
+        await RefreshPackagesAsync().ConfigureAwait(true);
     }
 
     [RelayCommand(CanExecute = nameof(CanUninstallSelected))]
@@ -859,6 +1069,80 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
         }
     }
 
+    [RelayCommand(CanExecute = nameof(CanClearDataSelected))]
+    public async Task ClearSelectedDataAsync()
+    {
+        var serial = _activeSerial;
+        var target = SelectedPackage;
+        if (!CanClearDataSelected || string.IsNullOrWhiteSpace(serial) || target is null)
+        {
+            return;
+        }
+
+        IsOperationRunning = true;
+        try
+        {
+            var (_, outcome) = await _appManagerService.ClearPackageDataAsync(
+                serial,
+                target.Summary,
+                allowSystemModification: IsAdvancedMode).ConfigureAwait(true);
+
+            if (!outcome.IsSuccess)
+            {
+                if (outcome.Error.Code == ErrorCode.ConfirmationDeclined)
+                {
+                    SetFeedback($"Clear data cancelled — '{target.PackageName}' data was preserved.", success: false, warning: false, error: false);
+                    return;
+                }
+
+                SetFeedback($"Clear data failed: {outcome.Error.Message}", success: false, warning: false, error: true);
+                return;
+            }
+
+            SetFeedback($"Cleared app data for '{target.PackageName}'.", success: true, warning: false, error: false);
+            await LoadSelectedDetailsAsync(serial, target).ConfigureAwait(true);
+        }
+        finally
+        {
+            IsOperationRunning = false;
+        }
+    }
+
+    [RelayCommand]
+    public async Task TogglePermissionAsync(PackagePermissionItemViewModel? item)
+    {
+        var serial = _activeSerial;
+        var target = SelectedPackage;
+        if (item is null || !IsDeviceAvailable || IsOperationRunning || string.IsNullOrWhiteSpace(serial) || target is null)
+        {
+            return;
+        }
+
+        var nextGrant = !item.IsGranted;
+        IsOperationRunning = true;
+        try
+        {
+            var (_, outcome) = await _appManagerService.SetPackagePermissionAsync(
+                serial,
+                target.Summary,
+                item.Name,
+                grant: nextGrant).ConfigureAwait(true);
+
+            if (!outcome.IsSuccess)
+            {
+                SetFeedback(outcome.Error.Message, success: false, warning: false, error: true);
+                return;
+            }
+
+            SetFeedback($"{(nextGrant ? "Granted" : "Revoked")} '{item.Name}' on '{target.ShortName}'.", success: true, warning: false, error: false);
+            await LoadSelectedDetailsAsync(serial, target).ConfigureAwait(true);
+        }
+        finally
+        {
+            IsOperationRunning = false;
+        }
+    }
+
     [RelayCommand(CanExecute = nameof(CanExportApk))]
     public async Task ExportSelectedApkAsync()
     {
@@ -973,6 +1257,7 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
         CancelAndDispose(ref _detailsCts);
         CancelAndDispose(ref _iconsCts);
         CancelFeedbackAutoDismiss();
+        PendingInstallInspection = null;
         DisposeAllIcons();
     }
 
@@ -1178,6 +1463,7 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
     private void RebuildPermissionsList()
     {
         SelectedPermissions.Clear();
+        SelectedPermissionItems.Clear();
         if (SelectedDetails is null)
         {
             OnPropertyChanged(nameof(HasSelectedPermissions));
@@ -1193,9 +1479,32 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
         {
             var granted = SelectedDetails.GrantedPermissions.Contains(perm, StringComparer.Ordinal);
             SelectedPermissions.Add(granted ? $"✓ {perm}" : $"• {perm}");
+            SelectedPermissionItems.Add(new PackagePermissionItemViewModel(perm, granted));
         }
 
         OnPropertyChanged(nameof(HasSelectedPermissions));
+    }
+
+    private void RebuildPendingPermissionsList()
+    {
+        PendingInstallPermissions.Clear();
+        if (PendingInstallInspection is null)
+        {
+            OnPropertyChanged(nameof(HasPendingInstallPermissions));
+            return;
+        }
+
+        var filter = PendingInspectorPermissionFilter.Trim();
+        var perms = string.IsNullOrEmpty(filter)
+            ? PendingInstallInspection.RequestedPermissions
+            : PendingInstallInspection.RequestedPermissions.Where(p => p.Contains(filter, StringComparison.OrdinalIgnoreCase));
+
+        foreach (var perm in perms.Take(100))
+        {
+            PendingInstallPermissions.Add(perm);
+        }
+
+        OnPropertyChanged(nameof(HasPendingInstallPermissions));
     }
 
     private void ApplyFilter(string? preservePackageName = null)
@@ -1206,6 +1515,7 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
             PackageListScope.User => _allPackages.Where(p => p.IsUserApp),
             PackageListScope.System => _allPackages.Where(p => p.IsSystemApp),
             PackageListScope.Disabled => _allPackages.Where(p => p.IsDisabled),
+            PackageListScope.Archived => _allPackages.Where(p => p.IsArchived),
             _ => _allPackages,
         };
 
@@ -1314,9 +1624,11 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
             VisiblePackages.Clear();
             SelectedPackage = null;
             SelectedDetails = null;
+            PendingInstallInspection = null;
             UserAppCount = 0;
             SystemAppCount = 0;
             DisabledAppCount = 0;
+            ArchivedAppCount = 0;
             TotalPackageCount = 0;
             ErrorMessage = string.Empty;
             _hasAttemptedLoadForDevice = false;
@@ -1433,15 +1745,18 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(CanOpenSelectedApp));
         OnPropertyChanged(nameof(CanForceStop));
         OnPropertyChanged(nameof(CanUninstallSelected));
+        OnPropertyChanged(nameof(CanClearDataSelected));
         OnPropertyChanged(nameof(CanToggleEnableSelected));
         OnPropertyChanged(nameof(ToggleEnableLabel));
         OnPropertyChanged(nameof(UninstallLabel));
         OnPropertyChanged(nameof(IsSelectedProtected));
+        OnPropertyChanged(nameof(IsSelectedArchived));
         OnPropertyChanged(nameof(IsSelectedIconLoading));
         RefreshPackagesCommand.NotifyCanExecuteChanged();
         InstallApkCommand.NotifyCanExecuteChanged();
         OpenSelectedAppCommand.NotifyCanExecuteChanged();
         UninstallSelectedCommand.NotifyCanExecuteChanged();
+        ClearSelectedDataCommand.NotifyCanExecuteChanged();
         ToggleEnableSelectedCommand.NotifyCanExecuteChanged();
         ForceStopSelectedCommand.NotifyCanExecuteChanged();
         ExportSelectedApkCommand.NotifyCanExecuteChanged();

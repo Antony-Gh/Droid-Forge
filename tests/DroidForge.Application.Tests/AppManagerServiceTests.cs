@@ -1,3 +1,6 @@
+using System.Buffers.Binary;
+using System.IO.Compression;
+using System.Text;
 using DroidForge.Application.Operations;
 using DroidForge.Application.Services;
 using DroidForge.Application.UseCases;
@@ -140,6 +143,259 @@ public sealed class AppManagerServiceTests : IDisposable
         Assert.Empty(Directory.GetFiles(_tempDir, "*.droidforge.part"));
     }
 
+    [Fact]
+    public async Task LocalApkInspector_AndBundleInstaller_HandleApksXapkMultiAbiAndRejectZipSlip()
+    {
+        var (service, pkgClient, _, _) = BuildHarness(confirmOutcome: true);
+        var inspector = new LocalApkInspector();
+
+        // 1. Build a minimal valid binary-AXML APK with package, version, SDK targets, permissions & lib/arm64-v8a/libdemo.so
+        var sampleApk = Path.Combine(_tempDir, "sample.apk");
+        CreateMinimalApkArchive(sampleApk, "com.example.bundleapp", "2.5.0", 250, 26, 35, ["android.permission.CAMERA"], isTestOnly: true);
+
+        var inspectSingle = await inspector.InspectAsync([sampleApk], "arm64-v8a");
+        Assert.True(inspectSingle.IsSuccess);
+        Assert.Equal(LocalApkPackageKind.SingleApk, inspectSingle.Value.Kind);
+        Assert.Equal("com.example.bundleapp", inspectSingle.Value.PackageName);
+        Assert.Equal("2.5.0", inspectSingle.Value.VersionName);
+        Assert.Equal(250, inspectSingle.Value.VersionCode);
+        Assert.Equal(26, inspectSingle.Value.MinSdk);
+        Assert.Equal(35, inspectSingle.Value.TargetSdk);
+        Assert.True(inspectSingle.Value.IsTestOnly);
+        Assert.Contains("android.permission.CAMERA", inspectSingle.Value.RequestedPermissions);
+        Assert.Contains("arm64-v8a", inspectSingle.Value.DetectedAbis);
+        Assert.Contains(inspectSingle.Value.Warnings, w => w.Contains("testOnly", StringComparison.OrdinalIgnoreCase));
+
+        // 2. Pack .apks bundle with base + multiple ABI splits -> matching arm64-v8a split selected automatically for arm64-v8a device
+        var apksPath = Path.Combine(_tempDir, "multi.apks");
+        using (var bundleZip = ZipFile.Open(apksPath, ZipArchiveMode.Create))
+        {
+            bundleZip.CreateEntryFromFile(sampleApk, "splits/base.apk");
+            var arm64Entry = bundleZip.CreateEntry("splits/config.arm64_v8a.apk");
+            await using (var s = arm64Entry.Open()) await s.WriteAsync(File.ReadAllBytes(sampleApk));
+            var x86Entry = bundleZip.CreateEntry("splits/config.x86_64.apk");
+            await using (var s = x86Entry.Open()) await s.WriteAsync(File.ReadAllBytes(sampleApk));
+        }
+
+        var inspectBundle = await inspector.InspectAsync([apksPath], "arm64-v8a");
+        Assert.True(inspectBundle.IsSuccess);
+        Assert.Equal(LocalApkPackageKind.ApksBundle, inspectBundle.Value.Kind);
+        Assert.Equal(3, inspectBundle.Value.Splits.Count);
+
+        var (_, bundleInstallRes) = await service.InstallApksAsync("DEV001", [apksPath]);
+        Assert.True(bundleInstallRes.IsSuccess);
+        var installedSet = Assert.Single(pkgClient.SplitInstalls);
+        Assert.Equal(2, installedSet.Count); // base.apk + config.arm64_v8a.apk (x86_64 skipped for arm64-v8a device)
+        Assert.Contains("base.apk", Path.GetFileName(installedSet[0]), StringComparison.OrdinalIgnoreCase);
+
+        // Staging folder should be cleaned up automatically after install
+        Assert.All(installedSet, stagedPath => Assert.False(File.Exists(stagedPath)));
+
+        // 3. Reject ZIP-slip path traversal inside .xapk
+        var maliciousXapk = Path.Combine(_tempDir, "evil.xapk");
+        using (var evilZip = ZipFile.Open(maliciousXapk, ZipArchiveMode.Create))
+        {
+            var evilEntry = evilZip.CreateEntry("../../escape.apk");
+            await using var s = evilEntry.Open();
+            await s.WriteAsync("PK-EVIL"u8.ToArray());
+        }
+
+        var evilInspect = await inspector.InspectAsync([maliciousXapk]);
+        Assert.False(evilInspect.IsSuccess);
+        Assert.Equal(ErrorCode.ValidationFailed, evilInspect.Error.Code);
+
+        var (_, evilInstall) = await service.InstallApksAsync("DEV001", [maliciousXapk]);
+        Assert.False(evilInstall.IsSuccess);
+        Assert.Equal(ErrorCode.ValidationFailed, evilInstall.Error.Code);
+    }
+
+    [Fact]
+    public async Task ClearDataAndPermissions_EnforceSafetyGatesConfirmationAndValidation()
+    {
+        var (service, pkgClient, _, confirm) = BuildHarness(confirmOutcome: true);
+        var criticalSys = new AndroidPackageSummary { PackageName = AndroidPackageName.Create("com.android.settings"), IsSystemApp = true };
+        var userApp = new AndroidPackageSummary { PackageName = AndroidPackageName.Create("com.example.notes"), IsSystemApp = false };
+
+        var (_, critClear) = await service.ClearPackageDataAsync("DEV001", criticalSys, allowSystemModification: true);
+        Assert.False(critClear.IsSuccess);
+        Assert.Equal(ErrorCode.PermissionDenied, critClear.Error.Code);
+
+        confirm.ShouldConfirm = false;
+        var (_, declinedClear) = await service.ClearPackageDataAsync("DEV001", userApp);
+        Assert.False(declinedClear.IsSuccess);
+        Assert.Equal(ErrorCode.ConfirmationDeclined, declinedClear.Error.Code);
+
+        confirm.ShouldConfirm = true;
+        var (_, okClear) = await service.ClearPackageDataAsync("DEV001", userApp);
+        Assert.True(okClear.IsSuccess);
+        Assert.Contains("com.example.notes", pkgClient.ClearedData);
+
+        var (_, invalidPerm) = await service.SetPackagePermissionAsync("DEV001", userApp, "bad perm;id", grant: true);
+        Assert.False(invalidPerm.IsSuccess);
+        Assert.Equal(ErrorCode.ValidationFailed, invalidPerm.Error.Code);
+
+        var (_, grantOk) = await service.SetPackagePermissionAsync("DEV001", userApp, "android.permission.CAMERA", grant: true);
+        Assert.True(grantOk.IsSuccess);
+        var (_, revokeOk) = await service.SetPackagePermissionAsync("DEV001", userApp, "android.permission.CAMERA", grant: false);
+        Assert.True(revokeOk.IsSuccess);
+        Assert.Equal(2, pkgClient.PermissionChanges.Count);
+        Assert.True(pkgClient.PermissionChanges[0].Grant);
+        Assert.False(pkgClient.PermissionChanges[1].Grant);
+    }
+
+    private static void CreateMinimalApkArchive(
+        string destPath,
+        string packageName,
+        string versionName,
+        int versionCode,
+        int minSdk,
+        int targetSdk,
+        string[] permissions,
+        bool isTestOnly)
+    {
+        using var zip = ZipFile.Open(destPath, ZipArchiveMode.Create);
+        var axml = BuildMinimalBinaryManifest(packageName, versionName, versionCode, minSdk, targetSdk, permissions, isTestOnly);
+        var manifest = zip.CreateEntry("AndroidManifest.xml");
+        using (var s = manifest.Open()) s.Write(axml);
+        var native = zip.CreateEntry("lib/arm64-v8a/libdemo.so");
+        using (var s = native.Open()) s.Write([0x7F, (byte)'E', (byte)'L', (byte)'F']);
+    }
+
+    private static byte[] BuildMinimalBinaryManifest(
+        string packageName,
+        string versionName,
+        int versionCode,
+        int minSdk,
+        int targetSdk,
+        string[] permissions,
+        bool isTestOnly)
+    {
+        var strings = new List<string>
+        {
+            "manifest", "package", "versionCode", "versionName",
+            "uses-sdk", "minSdkVersion", "targetSdkVersion",
+            "uses-permission", "name",
+            "application", "testOnly",
+            packageName, versionName,
+        };
+        strings.AddRange(permissions);
+
+        int IndexOf(string s) => strings.IndexOf(s);
+        uint[] resMap =
+        [
+            0u, 0u, 0x0101021bu, 0x0101021cu,
+            0u, 0x0101020cu, 0x01010270u,
+            0u, 0x01010003u,
+            0u, 0x01010272u,
+        ];
+
+        using var body = new MemoryStream();
+        using var bw = new BinaryWriter(body, Encoding.UTF8, leaveOpen: true);
+
+        // String pool (UTF-8)
+        using (var spMs = new MemoryStream())
+        using (var spBw = new BinaryWriter(spMs, Encoding.UTF8, leaveOpen: true))
+        {
+            var stringPayload = new MemoryStream();
+            var offsets = new uint[strings.Count];
+            for (var i = 0; i < strings.Count; i++)
+            {
+                offsets[i] = (uint)stringPayload.Length;
+                var utf8 = Encoding.UTF8.GetBytes(strings[i]);
+                stringPayload.WriteByte((byte)strings[i].Length);
+                stringPayload.WriteByte((byte)utf8.Length);
+                stringPayload.Write(utf8);
+                stringPayload.WriteByte(0);
+            }
+
+            while (stringPayload.Length % 4 != 0) stringPayload.WriteByte(0);
+            var headerBytes = 28 + (strings.Count * 4);
+            spBw.Write((ushort)0x0001);
+            spBw.Write((ushort)28);
+            spBw.Write((uint)(headerBytes + stringPayload.Length));
+            spBw.Write((uint)strings.Count);
+            spBw.Write(0u);
+            spBw.Write(1u << 8); // UTF-8
+            spBw.Write((uint)headerBytes);
+            spBw.Write(0u);
+            foreach (var off in offsets) spBw.Write(off);
+            spMs.Write(stringPayload.ToArray());
+            body.Write(spMs.ToArray());
+        }
+
+        // Resource map
+        bw.Write((ushort)0x0180);
+        bw.Write((ushort)8);
+        bw.Write((uint)(8 + (resMap.Length * 4)));
+        foreach (var id in resMap) bw.Write(id);
+
+        void WriteStart(string tag, params (string Name, byte Type, uint Data)[] attrs)
+        {
+            var attrSize = (ushort)20;
+            var chunkSize = (uint)(36 + (attrs.Length * 20));
+            bw.Write((ushort)0x0102);
+            bw.Write((ushort)16);
+            bw.Write(chunkSize);
+            bw.Write(1); // line
+            bw.Write(-1); // comment
+            bw.Write(-1); // ns
+            bw.Write(IndexOf(tag));
+            bw.Write((ushort)20); // attrStart
+            bw.Write(attrSize);
+            bw.Write((ushort)attrs.Length);
+            bw.Write((ushort)0); // idIndex
+            bw.Write((ushort)0); // classIndex
+            bw.Write((ushort)0); // styleIndex
+            foreach (var (name, type, data) in attrs)
+            {
+                bw.Write(-1); // attr ns
+                bw.Write(IndexOf(name));
+                bw.Write(type == 0x03 ? (int)data : -1);
+                bw.Write((ushort)8);
+                bw.Write((byte)0);
+                bw.Write(type);
+                bw.Write(data);
+            }
+        }
+
+        void WriteEnd(string tag)
+        {
+            bw.Write((ushort)0x0103);
+            bw.Write((ushort)16);
+            bw.Write(24u);
+            bw.Write(1);
+            bw.Write(-1);
+            bw.Write(-1);
+            bw.Write(IndexOf(tag));
+        }
+
+        WriteStart("manifest",
+            ("package", 0x03, (uint)IndexOf(packageName)),
+            ("versionCode", 0x10, (uint)versionCode),
+            ("versionName", 0x03, (uint)IndexOf(versionName)));
+        WriteStart("uses-sdk",
+            ("minSdkVersion", 0x10, (uint)minSdk),
+            ("targetSdkVersion", 0x10, (uint)targetSdk));
+        WriteEnd("uses-sdk");
+        foreach (var p in permissions)
+        {
+            WriteStart("uses-permission", ("name", 0x03, (uint)IndexOf(p)));
+            WriteEnd("uses-permission");
+        }
+
+        WriteStart("application", ("testOnly", 0x12, isTestOnly ? 0xFFFFFFFFu : 0u));
+        WriteEnd("application");
+        WriteEnd("manifest");
+
+        var bodyBytes = body.ToArray();
+        var doc = new byte[8 + bodyBytes.Length];
+        BinaryPrimitives.WriteUInt16LittleEndian(doc.AsSpan(0, 2), 0x0003);
+        BinaryPrimitives.WriteUInt16LittleEndian(doc.AsSpan(2, 2), 8);
+        BinaryPrimitives.WriteUInt32LittleEndian(doc.AsSpan(4, 4), (uint)doc.Length);
+        bodyBytes.CopyTo(doc.AsSpan(8));
+        return doc;
+    }
+
     private static (AppManagerService Service, FakePackageClient PkgClient, FakeExportSyncClient Sync, ToggleConfirm Confirm) BuildHarness(bool confirmOutcome)
     {
         var pkgClient = new FakePackageClient();
@@ -176,7 +432,15 @@ public sealed class AppManagerServiceTests : IDisposable
     {
         public IReadOnlyList<AndroidDevice> Devices { get; } =
         [
-            new AndroidDevice { Serial = "DEV001", Engine = DeviceEngine.Adb, Status = DeviceStatus.Online, Mode = DeviceMode.System, ConnectionType = ConnectionType.Usb },
+            new AndroidDevice
+            {
+                Serial = "DEV001",
+                Engine = DeviceEngine.Adb,
+                Status = DeviceStatus.Online,
+                Mode = DeviceMode.System,
+                ConnectionType = ConnectionType.Usb,
+                Info = new DeviceInfo { CpuAbi = "arm64-v8a" },
+            },
         ];
         public AndroidDevice? SelectedDevice => Devices[0];
         public ConnectionState ConnectionState { get; } = new() { AdbTool = ToolInfo.NotChecked(ToolKind.Adb), FastbootTool = ToolInfo.NotChecked(ToolKind.Fastboot) };
@@ -194,6 +458,8 @@ public sealed class AppManagerServiceTests : IDisposable
         public List<IReadOnlyList<string>> SplitInstalls { get; } = [];
         public List<(string Pkg, bool ForUser0)> Uninstalled { get; } = [];
         public List<string> Launched { get; } = [];
+        public List<string> ClearedData { get; } = [];
+        public List<(string Pkg, string Permission, bool Grant)> PermissionChanges { get; } = [];
 
         public Task<Result<IReadOnlyList<AndroidPackageSummary>>> ListPackagesAsync(DeviceSerial serial, CancellationToken cancellationToken = default) =>
             Task.FromResult(Result<IReadOnlyList<AndroidPackageSummary>>.Success([]));
@@ -228,6 +494,24 @@ public sealed class AppManagerServiceTests : IDisposable
         public Task<Result> LaunchPackageAsync(DeviceSerial serial, AndroidPackageName packageName, CancellationToken cancellationToken = default)
         {
             Launched.Add(packageName.Value);
+            return Task.FromResult(Result.Success());
+        }
+
+        public Task<Result> ClearPackageDataAsync(DeviceSerial serial, AndroidPackageName packageName, CancellationToken cancellationToken = default)
+        {
+            ClearedData.Add(packageName.Value);
+            return Task.FromResult(Result.Success());
+        }
+
+        public Task<Result> GrantPermissionAsync(DeviceSerial serial, AndroidPackageName packageName, string permissionName, CancellationToken cancellationToken = default)
+        {
+            PermissionChanges.Add((packageName.Value, permissionName, true));
+            return Task.FromResult(Result.Success());
+        }
+
+        public Task<Result> RevokePermissionAsync(DeviceSerial serial, AndroidPackageName packageName, string permissionName, CancellationToken cancellationToken = default)
+        {
+            PermissionChanges.Add((packageName.Value, permissionName, false));
             return Task.FromResult(Result.Success());
         }
     }

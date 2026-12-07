@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DroidForge.Application.Services;
+using DroidForge.Application.UseCases;
 using DroidForge.Core.Enums;
 using DroidForge.Core.Interfaces;
 using DroidForge.Core.Models;
@@ -19,9 +20,13 @@ public sealed partial class RepairCenterViewModel : ViewModelBase, IDisposable
     private readonly IHostFilePicker _filePicker;
     private readonly IClipboardService _clipboardService;
     private readonly IUiDispatcher _dispatcher;
+    private readonly IDeviceMaintenanceService? _maintenanceService;
+    private readonly LogcatRingBuffer _liveBuffer = new(10_000);
+    private CancellationTokenSource? _streamCts;
     private string? _activeSerial;
     private bool _disposed;
     private string _rawCapturedLogcat = string.Empty;
+    private volatile bool _streamDirty;
 
     public RepairCenterViewModel(
         IRepairCenterService repairService,
@@ -29,7 +34,8 @@ public sealed partial class RepairCenterViewModel : ViewModelBase, IDisposable
         IWorkspaceContext workspace,
         IHostFilePicker filePicker,
         IClipboardService clipboardService,
-        IUiDispatcher dispatcher)
+        IUiDispatcher dispatcher,
+        IDeviceMaintenanceService? maintenanceService = null)
     {
         _repairService = repairService ?? throw new ArgumentNullException(nameof(repairService));
         _deviceRegistry = deviceRegistry ?? throw new ArgumentNullException(nameof(deviceRegistry));
@@ -37,6 +43,7 @@ public sealed partial class RepairCenterViewModel : ViewModelBase, IDisposable
         _filePicker = filePicker ?? throw new ArgumentNullException(nameof(filePicker));
         _clipboardService = clipboardService ?? throw new ArgumentNullException(nameof(clipboardService));
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
+        _maintenanceService = maintenanceService;
 
         foreach (var wf in _repairService.MaintenanceWorkflows)
         {
@@ -76,6 +83,15 @@ public sealed partial class RepairCenterViewModel : ViewModelBase, IDisposable
     private LogcatBuffer _selectedBuffer = LogcatBuffer.Crash;
 
     [ObservableProperty]
+    private LogcatSeverityLevel _selectedMinLevel = LogcatSeverityLevel.Verbose;
+
+    [ObservableProperty]
+    private bool _isStreamingLogcat;
+
+    [ObservableProperty]
+    private bool _isStreamPaused;
+
+    [ObservableProperty]
     private int _selectedMaxLines = 400;
 
     [ObservableProperty]
@@ -98,10 +114,19 @@ public sealed partial class RepairCenterViewModel : ViewModelBase, IDisposable
 
     public bool HasFeedback => !string.IsNullOrWhiteSpace(FeedbackMessage);
     public bool CanRunDeviceChecks => IsDeviceAvailable && !IsBusy;
-    public bool CanExport => (CurrentReport is not null || LastLogcat is not null) && !IsBusy;
+    public bool CanToggleLiveStream => IsDeviceAvailable || IsStreamingLogcat;
+    public bool CanExport => (CurrentReport is not null || LastLogcat is not null || _liveBuffer.Count > 0) && !IsBusy;
     public bool IsBufferCrash => SelectedBuffer == LogcatBuffer.Crash;
     public bool IsBufferMain => SelectedBuffer == LogcatBuffer.Main;
     public bool IsBufferSystem => SelectedBuffer == LogcatBuffer.System;
+    public bool IsBufferAll => SelectedBuffer == LogcatBuffer.All;
+    public bool IsLevelVerbose => SelectedMinLevel == LogcatSeverityLevel.Verbose;
+    public bool IsLevelDebug => SelectedMinLevel == LogcatSeverityLevel.Debug;
+    public bool IsLevelInfo => SelectedMinLevel == LogcatSeverityLevel.Info;
+    public bool IsLevelWarning => SelectedMinLevel == LogcatSeverityLevel.Warning;
+    public bool IsLevelError => SelectedMinLevel == LogcatSeverityLevel.Error;
+    public string LiveStreamButtonLabel => IsStreamingLogcat ? "Stop Stream" : "Live Stream";
+    public string PauseStreamButtonLabel => IsStreamPaused ? "Resume UI" : "Pause UI";
 
     partial void OnIsBusyChanged(bool value) => NotifyCommandStates();
     partial void OnIsDeviceAvailableChanged(bool value) => NotifyCommandStates();
@@ -130,6 +155,34 @@ public sealed partial class RepairCenterViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(IsBufferCrash));
         OnPropertyChanged(nameof(IsBufferMain));
         OnPropertyChanged(nameof(IsBufferSystem));
+        OnPropertyChanged(nameof(IsBufferAll));
+    }
+
+    partial void OnSelectedMinLevelChanged(LogcatSeverityLevel value)
+    {
+        OnPropertyChanged(nameof(IsLevelVerbose));
+        OnPropertyChanged(nameof(IsLevelDebug));
+        OnPropertyChanged(nameof(IsLevelInfo));
+        OnPropertyChanged(nameof(IsLevelWarning));
+        OnPropertyChanged(nameof(IsLevelError));
+        ApplyLogcatFilter();
+    }
+
+    partial void OnIsStreamingLogcatChanged(bool value)
+    {
+        OnPropertyChanged(nameof(LiveStreamButtonLabel));
+        OnPropertyChanged(nameof(CanToggleLiveStream));
+        ToggleLiveLogcatCommand.NotifyCanExecuteChanged();
+        TogglePauseLogcatCommand.NotifyCanExecuteChanged();
+    }
+
+    partial void OnIsStreamPausedChanged(bool value)
+    {
+        OnPropertyChanged(nameof(PauseStreamButtonLabel));
+        if (!value)
+        {
+            ApplyLogcatFilter();
+        }
     }
 
     partial void OnLogcatFilterQueryChanged(string value) => ApplyLogcatFilter();
@@ -141,6 +194,51 @@ public sealed partial class RepairCenterViewModel : ViewModelBase, IDisposable
         {
             SelectedBuffer = parsed;
         }
+    }
+
+    [RelayCommand]
+    public void SelectMinLevel(string? levelName)
+    {
+        if (Enum.TryParse<LogcatSeverityLevel>(levelName, ignoreCase: true, out var parsed))
+        {
+            SelectedMinLevel = parsed;
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanToggleLiveStream))]
+    public void ToggleLiveLogcat()
+    {
+        if (IsStreamingLogcat)
+        {
+            StopLiveStream();
+            return;
+        }
+
+        if (!IsDeviceAvailable || string.IsNullOrWhiteSpace(_activeSerial))
+        {
+            return;
+        }
+
+        StartLiveStream(_activeSerial);
+    }
+
+    [RelayCommand(CanExecute = nameof(IsStreamingLogcat))]
+    public void TogglePauseLogcat()
+    {
+        IsStreamPaused = !IsStreamPaused;
+    }
+
+    [RelayCommand]
+    public void ClearLogcat()
+    {
+        _liveBuffer.Clear();
+        _rawCapturedLogcat = string.Empty;
+        FilteredLogcatText = string.Empty;
+        LastLogcat = null;
+        LogcatSummaryText = IsStreamingLogcat
+            ? $"Live streaming '{SelectedBuffer}' buffer (cleared)."
+            : "Capture crash, main, or system buffers or start live streaming with automatic privacy redaction.";
+        NotifyCommandStates();
     }
 
     [RelayCommand(CanExecute = nameof(CanRunDeviceChecks))]
@@ -177,6 +275,7 @@ public sealed partial class RepairCenterViewModel : ViewModelBase, IDisposable
     public async Task CaptureLogcatAsync()
     {
         if (string.IsNullOrWhiteSpace(_activeSerial)) return;
+        StopLiveStream();
         IsBusy = true;
         try
         {
@@ -192,6 +291,12 @@ public sealed partial class RepairCenterViewModel : ViewModelBase, IDisposable
                 {
                     LastLogcat = res.Value;
                     _rawCapturedLogcat = res.Value.Content;
+                    _liveBuffer.Clear();
+                    foreach (var line in res.Value.Content.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+                    {
+                        _liveBuffer.AppendLine(line, applyPrivacyRedaction: false, _activeSerial);
+                    }
+
                     ApplyLogcatFilter();
                     LogcatSummaryText = $"Captured {res.Value.LineCount} lines from '{res.Value.Buffer}' buffer • " +
                                         (res.Value.PrivacyRedacted
@@ -256,7 +361,21 @@ public sealed partial class RepairCenterViewModel : ViewModelBase, IDisposable
         var folder = await _filePicker.PickDestinationFolderAsync("Export Diagnostics Report & Logcat").ConfigureAwait(true);
         if (string.IsNullOrWhiteSpace(folder)) return;
 
-        var res = await _repairService.ExportDiagnosticsBundleAsync(CurrentReport, LastLogcat, folder).ConfigureAwait(false);
+        var exportLogcat = LastLogcat;
+        if (exportLogcat is null && _liveBuffer.Count > 0 && !string.IsNullOrWhiteSpace(_activeSerial))
+        {
+            var (text, matched, _, redacted) = _liveBuffer.QueryFiltered(SelectedMinLevel, LogcatFilterQuery, maxRenderedLines: 10_000);
+            exportLogcat = new LogcatCaptureResult(
+                DeviceSerial: _activeSerial,
+                Buffer: SelectedBuffer,
+                LineCount: matched,
+                PrivacyRedacted: PrivacyRedactionEnabled,
+                RedactedMatches: redacted,
+                CapturedAt: DateTimeOffset.UtcNow,
+                Content: text);
+        }
+
+        var res = await _repairService.ExportDiagnosticsBundleAsync(CurrentReport, exportLogcat, folder).ConfigureAwait(false);
         await DispatchAsync(() =>
         {
             FeedbackMessage = res.IsSuccess ? $"Exported diagnostics to {res.Value}" : res.Error.Message;
@@ -264,8 +383,78 @@ public sealed partial class RepairCenterViewModel : ViewModelBase, IDisposable
         }).ConfigureAwait(false);
     }
 
+    [RelayCommand(CanExecute = nameof(CanRunDeviceChecks))]
+    public async Task CaptureScreenshotAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_activeSerial) || _maintenanceService is null) return;
+        var suggested = $"droidforge_screenshot_{DateTime.Now:yyyyMMdd_HHmmss}.png";
+        var path = await _filePicker.PickSaveFileAsync("Save Device Screenshot", suggested, "png", "PNG Image (*.png)").ConfigureAwait(true);
+        if (string.IsNullOrWhiteSpace(path)) return;
+
+        IsBusy = true;
+        try
+        {
+            var (_, outcome) = await _maintenanceService.CaptureScreenshotAsync(_activeSerial, path).ConfigureAwait(false);
+            await DispatchAsync(() =>
+            {
+                FeedbackMessage = outcome.IsSuccess ? $"Screenshot saved to {outcome.Value}" : outcome.Error.Message;
+                _workspace.Notify(FeedbackMessage, outcome.IsSuccess ? NotificationTone.Success : NotificationTone.Error);
+            }).ConfigureAwait(false);
+        }
+        finally
+        {
+            _dispatcher.Post(() => IsBusy = false);
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanRunDeviceChecks))]
+    public async Task CollectBugreportAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_activeSerial) || _maintenanceService is null) return;
+        var suggested = $"droidforge_bugreport_{DateTime.Now:yyyyMMdd_HHmmss}.zip";
+        var path = await _filePicker.PickSaveFileAsync("Save ADB Bugreport", suggested, "zip", "ZIP Archive (*.zip)").ConfigureAwait(true);
+        if (string.IsNullOrWhiteSpace(path)) return;
+
+        IsBusy = true;
+        try
+        {
+            var (_, outcome) = await _maintenanceService.CaptureBugreportAsync(_activeSerial, path).ConfigureAwait(false);
+            await DispatchAsync(() =>
+            {
+                if (outcome.IsSuccess)
+                {
+                    FeedbackMessage = $"Bugreport saved to {outcome.Value}";
+                    _workspace.Notify(FeedbackMessage, NotificationTone.Success);
+                }
+                else if (outcome.Error.Code != ErrorCode.ConfirmationDeclined)
+                {
+                    FeedbackMessage = outcome.Error.Message;
+                    _workspace.Notify(FeedbackMessage, NotificationTone.Error);
+                }
+            }).ConfigureAwait(false);
+        }
+        finally
+        {
+            _dispatcher.Post(() => IsBusy = false);
+        }
+    }
+
     private void ApplyLogcatFilter()
     {
+        if (_liveBuffer.Count > 0)
+        {
+            var (text, matched, total, redacted) = _liveBuffer.QueryFiltered(SelectedMinLevel, LogcatFilterQuery, maxRenderedLines: 2500);
+            FilteredLogcatText = text;
+            if (IsStreamingLogcat)
+            {
+                LogcatSummaryText = $"Live stream ({SelectedBuffer}) • Showing {matched}/{total} buffered line(s)" +
+                                    (IsStreamPaused ? " [UI Paused]" : string.Empty) +
+                                    (PrivacyRedactionEnabled ? $" • {redacted} redacted" : " • Raw");
+            }
+
+            return;
+        }
+
         if (string.IsNullOrWhiteSpace(LogcatFilterQuery))
         {
             FilteredLogcatText = _rawCapturedLogcat;
@@ -277,6 +466,98 @@ public sealed partial class RepairCenterViewModel : ViewModelBase, IDisposable
             .Split('\n')
             .Where(line => line.Contains(q, StringComparison.OrdinalIgnoreCase));
         FilteredLogcatText = string.Join('\n', matching);
+    }
+
+    private void StartLiveStream(string serial)
+    {
+        StopLiveStream();
+        _liveBuffer.Clear();
+        _rawCapturedLogcat = string.Empty;
+        FilteredLogcatText = string.Empty;
+        IsStreamPaused = false;
+
+        var cts = new CancellationTokenSource();
+        _streamCts = cts;
+        IsStreamingLogcat = true;
+        LogcatSummaryText = $"Streaming live '{SelectedBuffer}' buffer for {serial}...";
+        NotifyCommandStates();
+
+        var token = cts.Token;
+        var buffer = SelectedBuffer;
+        var redact = PrivacyRedactionEnabled;
+
+        // 80 ms UI batching loop prevents UI-thread freezes under log floods.
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                while (!token.IsCancellationRequested)
+                {
+                    await Task.Delay(80, token).ConfigureAwait(false);
+                    if (_streamDirty && !IsStreamPaused && !_disposed)
+                    {
+                        _streamDirty = false;
+                        _dispatcher.Post(() =>
+                        {
+                            if (!token.IsCancellationRequested && !_disposed && !IsStreamPaused)
+                            {
+                                ApplyLogcatFilter();
+                            }
+                        });
+                    }
+                }
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        }, CancellationToken.None);
+
+        _ = Task.Run(async () =>
+        {
+            var res = await _repairService.StreamLogcatAsync(
+                serial,
+                buffer,
+                tailLines: 200,
+                onLine: line =>
+                {
+                    if (token.IsCancellationRequested || _disposed) return;
+                    _liveBuffer.AppendLine(line, redact, serial);
+                    _streamDirty = true;
+                },
+                cancellationToken: token).ConfigureAwait(false);
+
+            _dispatcher.Post(() =>
+            {
+                if (!ReferenceEquals(_streamCts, cts) || _disposed) return;
+                IsStreamingLogcat = false;
+                IsStreamPaused = false;
+                if (!token.IsCancellationRequested && !res.IsSuccess)
+                {
+                    FeedbackMessage = res.Error.Message;
+                    _workspace.Notify(res.Error.Message, NotificationTone.Warning);
+                }
+
+                ApplyLogcatFilter();
+                NotifyCommandStates();
+            });
+        }, CancellationToken.None);
+    }
+
+    private void StopLiveStream()
+    {
+        var prev = Interlocked.Exchange(ref _streamCts, null);
+        if (prev is not null)
+        {
+            try { prev.Cancel(); } catch (ObjectDisposedException) { } finally { prev.Dispose(); }
+        }
+
+        if (IsStreamingLogcat)
+        {
+            IsStreamingLogcat = false;
+            IsStreamPaused = false;
+            ApplyLogcatFilter();
+            NotifyCommandStates();
+        }
     }
 
     private async Task LoadHistoryAsync()
@@ -309,20 +590,32 @@ public sealed partial class RepairCenterViewModel : ViewModelBase, IDisposable
     {
         var d = _deviceRegistry.SelectedDevice;
         var ok = d is not null && d.Engine == DeviceEngine.Adb && d.Status == DeviceStatus.Online && d.Mode == DeviceMode.System;
-        _activeSerial = ok ? d!.Serial : null;
+        var nextSerial = ok ? d!.Serial : null;
+        if (!string.Equals(_activeSerial, nextSerial, StringComparison.Ordinal))
+        {
+            StopLiveStream();
+        }
+
+        _activeSerial = nextSerial;
         IsDeviceAvailable = ok;
         DeviceBannerText = ok
             ? $"Active Device: {d!.DisplayName} (Android {d.Info?.AndroidVersion ?? "Unknown"}) • Authorized Diagnostics & Maintenance"
             : "Connect an authorized Android device in ADB System mode to run diagnostics and logcat capture.";
+        NotifyCommandStates();
     }
 
     private void NotifyCommandStates()
     {
         OnPropertyChanged(nameof(CanRunDeviceChecks));
+        OnPropertyChanged(nameof(CanToggleLiveStream));
         OnPropertyChanged(nameof(CanExport));
         RunHealthCheckCommand.NotifyCanExecuteChanged();
         CaptureLogcatCommand.NotifyCanExecuteChanged();
+        ToggleLiveLogcatCommand.NotifyCanExecuteChanged();
+        TogglePauseLogcatCommand.NotifyCanExecuteChanged();
         ExportDiagnosticsCommand.NotifyCanExecuteChanged();
+        CaptureScreenshotCommand.NotifyCanExecuteChanged();
+        CollectBugreportCommand.NotifyCanExecuteChanged();
     }
 
     private Task DispatchAsync(Action action)
@@ -343,6 +636,7 @@ public sealed partial class RepairCenterViewModel : ViewModelBase, IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        StopLiveStream();
         _deviceRegistry.StateChanged -= OnRegistryChanged;
         _workspace.SectionChanged -= OnSectionChanged;
     }

@@ -67,6 +67,13 @@ public static class ApkResourceResolver
     private const uint AttrEndX = 0x01010512;
     private const uint AttrEndY = 0x01010513;
     private const uint AttrOffset = 0x01010514;
+    private const uint AttrName = 0x01010003;
+    private const uint AttrDebuggable = 0x0101000f;
+    private const uint AttrMinSdkVersion = 0x0101020c;
+    private const uint AttrVersionCode = 0x0101021b;
+    private const uint AttrVersionName = 0x0101021c;
+    private const uint AttrTargetSdkVersion = 0x01010270;
+    private const uint AttrTestOnly = 0x01010272;
     private const uint AttrFillType = 0x0101051e;
     private const uint AttrRoundIcon = 0x0101052c;
 
@@ -78,6 +85,7 @@ public static class ApkResourceResolver
     private const byte TypeFraction = 0x06;
     private const byte TypeIntDec = 0x10;
     private const byte TypeIntHex = 0x11;
+    private const byte TypeIntBoolean = 0x12;
     private const byte TypeIntColorArgb8 = 0x1c;
     private const byte TypeIntColorRgb8 = 0x1d;
     private const byte TypeIntColorArgb4 = 0x1e;
@@ -95,6 +103,167 @@ public static class ApkResourceResolver
     ];
 
     public sealed record ApkMetadata(byte[]? IconBytes, string? AppLabel, IReadOnlyList<string> CandidateIconPaths);
+
+    internal sealed record ApkManifestDetails(
+        string? PackageName,
+        string? VersionName,
+        long? VersionCode,
+        int? MinSdk,
+        int? TargetSdk,
+        bool IsDebuggable,
+        bool IsTestOnly,
+        IReadOnlyList<string> RequestedPermissions);
+
+    internal static (ApkMetadata Visual, ApkManifestDetails Manifest) ExtractFullInspection(ZipArchive zip)
+    {
+        var manifestEntry = zip.GetEntry("AndroidManifest.xml");
+        var arscEntry = zip.GetEntry("resources.arsc");
+        var table = arscEntry is not null ? ParseResourceTable(arscEntry) : null;
+
+        var visual = ExtractIconAndLabel(zip);
+        var manifest = manifestEntry is not null
+            ? ParseManifestInspection(manifestEntry, table)
+            : new ApkManifestDetails(null, null, null, null, null, false, false, []);
+        return (visual, manifest);
+    }
+
+    private static ApkManifestDetails ParseManifestInspection(ZipArchiveEntry manifestEntry, ResourceTable? table)
+    {
+        try
+        {
+            var data = ReadEntryBytesBounded(manifestEntry, 16 * 1024 * 1024);
+            if (data is null)
+            {
+                return new ApkManifestDetails(null, null, null, null, null, false, false, []);
+            }
+
+            var doc = ParseAxmlDocument(data);
+            if (doc is null || !string.Equals(doc.Root.TagName, "manifest", StringComparison.OrdinalIgnoreCase))
+            {
+                return new ApkManifestDetails(null, null, null, null, null, false, false, []);
+            }
+
+            var pkgAttr = doc.Root.FindAttribute(0u, "package");
+            var pkgName = pkgAttr is { } pk && !string.IsNullOrWhiteSpace(pk.StringValue) ? pk.StringValue.Trim() : null;
+
+            var versionName = ResolveStringOrRefAttr(doc.Root.FindAttribute(AttrVersionName, "versionName"), table);
+            var versionCode = ReadIntOrLongAttr(doc.Root.FindAttribute(AttrVersionCode, "versionCode"));
+
+            int? minSdk = null;
+            int? targetSdk = null;
+            var isDebuggable = false;
+            var isTestOnly = false;
+            var perms = new HashSet<string>(StringComparer.Ordinal);
+
+            foreach (var child in doc.Root.Children)
+            {
+                if (string.Equals(child.TagName, "uses-sdk", StringComparison.OrdinalIgnoreCase))
+                {
+                    minSdk ??= (int?)ReadIntOrLongAttr(child.FindAttribute(AttrMinSdkVersion, "minSdkVersion"));
+                    targetSdk ??= (int?)ReadIntOrLongAttr(child.FindAttribute(AttrTargetSdkVersion, "targetSdkVersion"));
+                }
+                else if (string.Equals(child.TagName, "uses-permission", StringComparison.OrdinalIgnoreCase)
+                         || string.Equals(child.TagName, "uses-permission-sdk-23", StringComparison.OrdinalIgnoreCase))
+                {
+                    var permName = ResolveStringOrRefAttr(child.FindAttribute(AttrName, "name"), table);
+                    if (!string.IsNullOrWhiteSpace(permName))
+                    {
+                        perms.Add(permName.Trim());
+                    }
+                }
+                else if (string.Equals(child.TagName, "application", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (child.FindAttribute(AttrDebuggable, "debuggable") is { } dbg
+                        && (dbg.DataType == TypeIntBoolean || dbg.DataType == TypeIntDec || dbg.DataType == TypeIntHex))
+                    {
+                        isDebuggable = dbg.Data != 0;
+                    }
+
+                    if (child.FindAttribute(AttrTestOnly, "testOnly") is { } testOnly
+                        && (testOnly.DataType == TypeIntBoolean || testOnly.DataType == TypeIntDec || testOnly.DataType == TypeIntHex))
+                    {
+                        isTestOnly = testOnly.Data != 0;
+                    }
+                }
+            }
+
+            return new ApkManifestDetails(
+                pkgName,
+                versionName,
+                versionCode,
+                minSdk,
+                targetSdk,
+                isDebuggable,
+                isTestOnly,
+                perms.OrderBy(p => p, StringComparer.Ordinal).ToArray());
+        }
+        catch
+        {
+            return new ApkManifestDetails(null, null, null, null, null, false, false, []);
+        }
+    }
+
+    private static string? ResolveStringOrRefAttr(AxmlAttribute? attr, ResourceTable? table)
+    {
+        if (attr is not { } a)
+        {
+            return null;
+        }
+
+        if (a.DataType == TypeReference && a.Data != 0 && table is not null)
+        {
+            return table.ResolveBestString(a.Data);
+        }
+
+        return string.IsNullOrWhiteSpace(a.StringValue) ? null : a.StringValue.Trim();
+    }
+
+    private static long? ReadIntOrLongAttr(AxmlAttribute? attr)
+    {
+        if (attr is not { } a)
+        {
+            return null;
+        }
+
+        if (a.DataType == TypeIntDec || a.DataType == TypeIntHex)
+        {
+            return unchecked((int)a.Data);
+        }
+
+        if (!string.IsNullOrWhiteSpace(a.StringValue) && long.TryParse(a.StringValue.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed))
+        {
+            return parsed;
+        }
+
+        return null;
+    }
+
+    private static byte[]? ReadEntryBytesBounded(ZipArchiveEntry entry, int maxBytes)
+    {
+        using var s = entry.Open();
+        using var ms = new MemoryStream();
+        var buf = new byte[16384];
+        var total = 0;
+        while (true)
+        {
+            var toRead = Math.Min(buf.Length, (maxBytes - total) + 1);
+            var n = s.Read(buf, 0, toRead);
+            if (n <= 0)
+            {
+                break;
+            }
+
+            if (total + n > maxBytes)
+            {
+                return null;
+            }
+
+            ms.Write(buf, 0, n);
+            total += n;
+        }
+
+        return ms.ToArray();
+    }
 
     public static ApkMetadata ExtractIconAndLabel(Stream apkStream)
     {

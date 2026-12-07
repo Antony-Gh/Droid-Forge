@@ -8,7 +8,74 @@ public enum PackageListScope
     User = 0,
     System,
     Disabled,
+    Archived,
     All,
+}
+
+/// <summary>Detected local Android package or bundle archive format prior to installation.</summary>
+public enum LocalApkPackageKind
+{
+    SingleApk = 0,
+    SplitApkSet,
+    ApksBundle,
+    XapkBundle,
+    ApkmBundle,
+}
+
+/// <summary>Individual APK component inside a local split-APK selection or packed bundle.</summary>
+public sealed record LocalApkSplitEntry(
+    string FileName,
+    string? EntryPath,
+    long SizeBytes,
+    string? DetectedAbi,
+    bool IsBase,
+    bool MatchesTargetDevice = true);
+
+/// <summary>Signing certificate metadata extracted locally from APK v1 or v2/v3 signatures.</summary>
+public sealed record LocalApkSigningSummary(
+    string SchemeSummary,
+    string? Subject,
+    string? Issuer,
+    string? Sha256Fingerprint,
+    DateTimeOffset? NotBefore,
+    DateTimeOffset? NotAfter);
+
+/// <summary>Pure-.NET local pre-install inspection summary for single APKs, split sets, and packed bundles.</summary>
+public sealed record LocalApkInspection
+{
+    public required IReadOnlyList<string> SourcePaths { get; init; }
+
+    public required LocalApkPackageKind Kind { get; init; }
+
+    public required string DisplayTitle { get; init; }
+
+    public string? PackageName { get; init; }
+
+    public string? VersionName { get; init; }
+
+    public long? VersionCode { get; init; }
+
+    public int? MinSdk { get; init; }
+
+    public int? TargetSdk { get; init; }
+
+    public bool IsDebuggable { get; init; }
+
+    public bool IsTestOnly { get; init; }
+
+    public long TotalSizeBytes { get; init; }
+
+    public byte[]? IconBytes { get; init; }
+
+    public IReadOnlyList<string> DetectedAbis { get; init; } = [];
+
+    public IReadOnlyList<string> RequestedPermissions { get; init; } = [];
+
+    public IReadOnlyList<LocalApkSplitEntry> Splits { get; init; } = [];
+
+    public LocalApkSigningSummary? Signing { get; init; }
+
+    public IReadOnlyList<string> Warnings { get; init; } = [];
 }
 
 /// <summary>Lightweight summary of an installed Android package returned by <c>pm list packages</c>.</summary>
@@ -23,6 +90,12 @@ public sealed record AndroidPackageSummary
     public bool IsSystemApp { get; init; }
 
     public bool IsDisabled { get; init; }
+
+    /// <summary>
+    /// True when the package is in Android 15+ archived state (<c>pm list packages --archived</c>),
+    /// where the app icon and user data remain on device while the APK binaries are offloaded.
+    /// </summary>
+    public bool IsArchived { get; init; }
 
     /// <summary>
     /// True when the package is in Android <c>COMPONENT_ENABLED_STATE_DISABLED_UNTIL_USED</c> (<c>enabled=4</c>),
@@ -95,6 +168,8 @@ public sealed record AndroidPackageDetails
 
     public bool IsSuspended { get; init; }
 
+    public bool IsArchived { get; init; }
+
     public bool IsDebuggable { get; init; }
 
     public string? FirstInstallTime { get; init; }
@@ -108,6 +183,38 @@ public sealed record AndroidPackageDetails
     public IReadOnlyList<string> RequestedPermissions { get; init; } = [];
 
     public IReadOnlyList<string> GrantedPermissions { get; init; } = [];
+
+    public static bool IsValidPermissionName(string? permissionName)
+    {
+        if (string.IsNullOrWhiteSpace(permissionName) || permissionName.Length > 256)
+        {
+            return false;
+        }
+
+        var parts = permissionName.Split('.');
+        if (parts.Length < 2)
+        {
+            return false;
+        }
+
+        foreach (var part in parts)
+        {
+            if (part.Length == 0)
+            {
+                return false;
+            }
+
+            foreach (var ch in part)
+            {
+                if (!char.IsAsciiLetterOrDigit(ch) && ch != '_')
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
 }
 
 /// <summary>Options controlling APK or split APK installation via <c>adb install</c> / <c>adb install-multiple</c>.</summary>

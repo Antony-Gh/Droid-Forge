@@ -180,6 +180,74 @@
             </StackPanel>
           </Border>
 
+          <!-- Screen Mirroring, Screenshots & Diagnostics -->
+          <Border Classes="card">
+            <StackPanel Spacing="10">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                <StackPanel Spacing="2">
+                  <TextBlock Classes="h2" Text="Screen Mirroring, Screenshot &amp; Bugreport" />
+                  <TextBlock Classes="muted" FontSize="11" Text="{Binding ScrcpyStatusText}" TextWrapping="Wrap" />
+                </StackPanel>
+                <Border Grid.Column="1" Classes="badge-success" Padding="8,3" VerticalAlignment="Center" IsVisible="{Binding IsMirroringActive}">
+                  <TextBlock FontSize="11" FontWeight="SemiBold" Text="{Binding ActiveMirroringLabel}" />
+                </Border>
+              </Grid>
+
+              <WrapPanel Orientation="Horizontal">
+                <Button Classes="primary"
+                        Margin="0,0,8,8"
+                        Command="{Binding CaptureScreenshotCommand}"
+                        IsEnabled="{Binding CanExecuteQuickAction}"
+                        ToolTip.Tip="Capture a lossless PNG screenshot via adb exec-out screencap -p">
+                  <TextBlock Text="Save Screenshot (.png)..." Foreground="#FFFFFF" />
+                </Button>
+                <Button Classes="secondary"
+                        Content="Collect Bugreport (.zip)..."
+                        Margin="0,0,8,8"
+                        Command="{Binding CollectBugreportCommand}"
+                        IsEnabled="{Binding CanExecuteQuickAction}"
+                        ToolTip.Tip="Run adb bugreport into a diagnostic .zip archive" />
+                <Button Classes="secondary"
+                        Content="Mirror Screen (scrcpy)"
+                        Margin="0,0,8,8"
+                        Command="{Binding StartMirroringCommand}"
+                        IsEnabled="{Binding CanStartMirroring}"
+                        ToolTip.Tip="Launch external scrcpy window bound to this device serial" />
+                <Button Classes="secondary"
+                        Content="Mirror &amp; Record (.mp4)..."
+                        Margin="0,0,8,8"
+                        Command="{Binding RecordMirroringCommand}"
+                        IsEnabled="{Binding CanStartMirroring}"
+                        ToolTip.Tip="Mirror display and record screen video locally via external scrcpy" />
+                <Button Classes="danger"
+                        Content="Stop Mirroring"
+                        Margin="0,0,8,8"
+                        Command="{Binding StopMirroringCommand}"
+                        IsVisible="{Binding IsMirroringActive}" />
+                <Button Classes="secondary"
+                        Content="Open Last Capture"
+                        Margin="0,0,0,8"
+                        Command="{Binding OpenLastCapturedArtifactCommand}"
+                        IsVisible="{Binding HasLastCapturedArtifact}" />
+              </WrapPanel>
+
+              <WrapPanel Orientation="Horizontal">
+                <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,14,4" VerticalAlignment="Center">
+                  <TextBlock Classes="muted" FontSize="11.5" Text="Max Size" VerticalAlignment="Center" />
+                  <NumericUpDown Minimum="0" Maximum="4096" Increment="128" FormatString="0" Width="92" Value="{Binding ScrcpyMaxSize}" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,14,4" VerticalAlignment="Center">
+                  <TextBlock Classes="muted" FontSize="11.5" Text="Max FPS" VerticalAlignment="Center" />
+                  <NumericUpDown Minimum="0" Maximum="240" Increment="15" FormatString="0" Width="82" Value="{Binding ScrcpyMaxFps}" />
+                </StackPanel>
+                <CheckBox IsChecked="{Binding ScrcpyStayAwake, Mode=TwoWay}" Content="Stay Awake" FontSize="11.5" Margin="0,0,12,4" />
+                <CheckBox IsChecked="{Binding ScrcpyTurnScreenOff, Mode=TwoWay}" Content="Screen Off" FontSize="11.5" Margin="0,0,12,4" />
+                <CheckBox IsChecked="{Binding ScrcpyReadOnly, Mode=TwoWay}" Content="View Only (--no-control)" FontSize="11.5" Margin="0,0,12,4" />
+                <CheckBox IsChecked="{Binding ScrcpyAlwaysOnTop, Mode=TwoWay}" Content="Always on Top" FontSize="11.5" Margin="0,0,0,4" />
+              </WrapPanel>
+            </StackPanel>
+          </Border>
+
           <!-- Authorized Reboot Maintenance -->
           <Border Classes="card">
             <StackPanel Spacing="10">

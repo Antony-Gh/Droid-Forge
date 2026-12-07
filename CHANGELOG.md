@@ -2,6 +2,18 @@
 
 All notable changes to **DroidForge** are documented in this file.
 
+## [1.1.0-dev] — 2026-12-07 (Branch `dev/v1.1` — Everyday & Technician Usability)
+
+### Added in Phase 8 (`v1.1.0`)
+
+- **Application Manager Bundle Installer & Local APK Inspector**: Added pure-.NET `LocalApkInspector` (`ILocalApkInspector`) inspecting local `.apk`, split `.apk` sets, and packed `.apks` / `.xapk` / `.apkm` archives (app icon, label, package ID, version/SDK targets, native ABIs, permissions, v1 PKCS#7 and v2/v3 `APK Sig Block 42` signing certificates, and ZIP-slip/bomb validation) inside a Pre-Install Inspector modal overlay before installation, plus ABI-aware staging extraction for `.apks`/`.xapk`/`.apkm` bundles.
+- **Application Manager Runtime Controls & Android 15 Archived Filter**: Added `pm clear` confirmation-gated app data clearing, strict validated per-permission runtime `pm grant` / `pm revoke` toggles in Package Inspector, and Android 15+ `pm list packages --archived` enumeration with an **Archived** scope filter pill and badge.
+- **Instant Screenshots & Full Bugreports**: Added `IAdbClient.CaptureScreenshotAsync` (`exec-out screencap -p` with PNG signature verification) and `CaptureBugreportAsync` (`adb bugreport <zip>` streaming progress + privacy disclosure confirmation), surfaced in Device Manager and Diagnostics & Repair Center.
+- **External Unbundled `scrcpy` Integration**: Added optional `ToolKind.Scrcpy` auto-discovery (`PATH`, WinGet/Scoop/Chocolatey/Homebrew) and `ScrcpyPathOverride` setting, `ScrcpyProcessLauncher` (`--serial`, `--max-size`, `--max-fps`, `--stay-awake`, `--turn-screen-off`, `--no-control`, `--always-on-top`, `--record`), per-device session tracking in `ChildProcessRegistry`, and start/record/stop controls in Device Manager (zero bundled binaries or FFmpeg).
+- **Live Streaming Logcat Viewer**: Added `IAdbDiagnosticsClient.StreamLogcatAsync` (`logcat -T 200 -v threadtime`), `LogcatRingBuffer` (10,000-entry circular buffer, 80 ms UI batching, real-time `LogcatPrivacyRedactor`), **All** buffer support, **Pause/Resume/Clear**, and minimum severity (`V+`/`D+`/`I+`/`W+`/`E+`) + keyword filtering in Repair Center.
+- **Wireless QR Code Pairing**: Added zero-dependency ISO/IEC 18004 `QrCodeMatrixEncoder` + ephemeral `WIFI:T:ADB;S:...;P:...;;` payload generator with live `_adb-tls-pairing._tcp` mDNS auto-pairing and automatic secret discard/3-minute expiry in Connection Center.
+- **Global Command Palette (`Ctrl+K`)**: Added `MainWindowViewModel` global command palette (`Ctrl+K` / header pill, `↑`/`↓`/`Enter`/`Esc`) to jump to any of the 12 sections, trigger quick device/diagnostic actions, or switch connected devices.
+
 ## [1.0.0-rc.1] — 2026-12-02 (Release Candidate 1 — Phases 2–7 + Security Audit Hardening)
 
 ### Security & Release Candidate Hardening (`1.0.0-rc.1`)

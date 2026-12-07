@@ -44,6 +44,36 @@ public interface IDeviceMaintenanceService
     Task<(OperationRecord Record, Result<string> Outcome)> DisconnectWirelessDeviceAsync(
         string endpointText,
         CancellationToken cancellationToken = default);
+
+    Task<(OperationRecord Record, Result<string> Outcome)> CaptureScreenshotAsync(
+        string serial,
+        string destinationPngPath,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult((new OperationRecord
+        {
+            Id = Guid.NewGuid(),
+            Name = "Capture Screenshot",
+            Category = OperationCategory.Diagnostics,
+            Risk = RiskLevel.Low,
+            DeviceSerial = serial,
+            State = OperationState.Failed,
+            CreatedAt = DateTimeOffset.UtcNow,
+        }, Result<string>.Failure(ErrorCode.CommandFailed, "CaptureScreenshotAsync is not implemented by this service.")));
+
+    Task<(OperationRecord Record, Result<string> Outcome)> CaptureBugreportAsync(
+        string serial,
+        string destinationZipPath,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult((new OperationRecord
+        {
+            Id = Guid.NewGuid(),
+            Name = "Collect Bugreport",
+            Category = OperationCategory.Diagnostics,
+            Risk = RiskLevel.Low,
+            DeviceSerial = serial,
+            State = OperationState.Failed,
+            CreatedAt = DateTimeOffset.UtcNow,
+        }, Result<string>.Failure(ErrorCode.CommandFailed, "CaptureBugreportAsync is not implemented by this service.")));
 }
 
 public sealed class DeviceMaintenanceService(
@@ -453,5 +483,179 @@ public sealed class DeviceMaintenanceService(
         };
 
         return operationEngine.RunAsync(definition, cancellationToken);
+    }
+
+    public Task<(OperationRecord Record, Result<string> Outcome)> CaptureScreenshotAsync(
+        string serial,
+        string destinationPngPath,
+        CancellationToken cancellationToken = default)
+    {
+        var definition = new OperationDefinition<string>
+        {
+            Name = "Capture Device Screenshot",
+            Category = OperationCategory.Diagnostics,
+            Risk = RiskLevel.Low,
+            DeviceSerial = serial,
+            LockMode = DeviceLockMode.Shared,
+            Timeout = TimeSpan.FromSeconds(45),
+            ValidateAsync = _ =>
+            {
+                var ready = ValidateOnlineAdbSystemDevice(serial);
+                if (!ready.IsSuccess)
+                {
+                    return Task.FromResult(ready);
+                }
+
+                if (string.IsNullOrWhiteSpace(destinationPngPath) || !Path.IsPathFullyQualified(destinationPngPath))
+                {
+                    return Task.FromResult(Result.Failure(ErrorCode.ValidationFailed, "Choose an absolute destination .png file path."));
+                }
+
+                return Task.FromResult(Result.Success());
+            },
+            ExecuteAsync = async ctx =>
+            {
+                var validatedSerial = DeviceSerial.Create(serial);
+                ctx.ReportProgress(35, "Capturing device display via adb exec-out screencap -p...");
+                var capture = await adbClient.CaptureScreenshotAsync(validatedSerial, ctx.CancellationToken).ConfigureAwait(false);
+                if (!capture.IsSuccess)
+                {
+                    return Result<string>.Failure(capture.Error);
+                }
+
+                var finalPath = destinationPngPath.Trim();
+                if (!finalPath.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+                {
+                    finalPath += ".png";
+                }
+
+                var dir = Path.GetDirectoryName(finalPath);
+                if (!string.IsNullOrWhiteSpace(dir))
+                {
+                    Directory.CreateDirectory(dir);
+                }
+
+                var tempPath = $"{finalPath}.{Guid.NewGuid():N}.droidforge.part";
+                try
+                {
+                    ctx.ReportProgress(80, $"Writing screenshot ({capture.Value.Length:N0} bytes)...");
+                    await File.WriteAllBytesAsync(tempPath, capture.Value, ctx.CancellationToken).ConfigureAwait(false);
+                    File.Move(tempPath, finalPath, overwrite: true);
+                }
+                finally
+                {
+                    if (File.Exists(tempPath))
+                    {
+                        try { File.Delete(tempPath); } catch { }
+                    }
+                }
+
+                ctx.LogInfo($"Saved PNG screenshot ({capture.Value.Length:N0} bytes) to '{finalPath}'.");
+                return Result<string>.Success(finalPath);
+            },
+        };
+
+        return operationEngine.RunAsync(definition, cancellationToken);
+    }
+
+    public Task<(OperationRecord Record, Result<string> Outcome)> CaptureBugreportAsync(
+        string serial,
+        string destinationZipPath,
+        CancellationToken cancellationToken = default)
+    {
+        var display = deviceRegistry.Devices.FirstOrDefault(d => string.Equals(d.Serial, serial, StringComparison.Ordinal))?.DisplayName ?? serial;
+
+        var definition = new OperationDefinition<string>
+        {
+            Name = "Collect Full ADB Bugreport",
+            Category = OperationCategory.Diagnostics,
+            Risk = RiskLevel.Low,
+            DeviceSerial = serial,
+            LockMode = DeviceLockMode.Shared,
+            Timeout = TimeSpan.FromMinutes(10),
+            Confirmation = new ConfirmationRequest
+            {
+                Title = "Collect Android Bugreport Archive?",
+                Message = $"Collect an official 'adb bugreport' archive from '{display}'? Bugreports may take several minutes.",
+                Risk = RiskLevel.Low,
+                DataLossPossible = false,
+                ConfirmButtonText = "Collect Bugreport",
+                DeviceSerial = serial,
+                DeviceName = display,
+                Details =
+                [
+                    "Privacy notice: Android bugreports contain full kernel/system logs, dumpsys state, and identifiers that are NOT redacted.",
+                    $"Destination: {destinationZipPath}",
+                ],
+            },
+            ValidateAsync = _ =>
+            {
+                var ready = ValidateOnlineAdbSystemDevice(serial);
+                if (!ready.IsSuccess)
+                {
+                    return Task.FromResult(ready);
+                }
+
+                if (string.IsNullOrWhiteSpace(destinationZipPath) || !Path.IsPathFullyQualified(destinationZipPath))
+                {
+                    return Task.FromResult(Result.Failure(ErrorCode.ValidationFailed, "Choose an absolute destination .zip file path."));
+                }
+
+                return Task.FromResult(Result.Success());
+            },
+            ExecuteAsync = async ctx =>
+            {
+                var validatedSerial = DeviceSerial.Create(serial);
+                var finalPath = destinationZipPath.Trim();
+                if (!finalPath.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                {
+                    finalPath += ".zip";
+                }
+
+                ctx.ReportProgress(10, "Running adb bugreport (this may take 1–3 minutes)...");
+                var progress = new Progress<string>(line =>
+                {
+                    if (!string.IsNullOrWhiteSpace(line))
+                    {
+                        ctx.ReportProgress(50, line.Trim());
+                    }
+                });
+
+                var res = await adbClient.CaptureBugreportAsync(validatedSerial, finalPath, progress, ctx.CancellationToken).ConfigureAwait(false);
+                if (res.IsSuccess)
+                {
+                    var len = new FileInfo(res.Value).Length;
+                    ctx.LogInfo($"Saved ADB bugreport ({len:N0} bytes) to '{res.Value}'.");
+                }
+
+                return res;
+            },
+        };
+
+        return operationEngine.RunAsync(definition, cancellationToken);
+    }
+
+    private Result ValidateOnlineAdbSystemDevice(string serial)
+    {
+        if (!DeviceSerial.TryCreate(serial, out var validatedSerial))
+        {
+            return Result.Failure(ErrorCode.ValidationFailed, "Invalid device serial.");
+        }
+
+        var serialStr = validatedSerial.Value.Value;
+        var found = deviceRegistry.Devices.FirstOrDefault(d => string.Equals(d.Serial, serialStr, StringComparison.Ordinal));
+        if (found is null)
+        {
+            return Result.Failure(ErrorCode.DeviceNotFound, $"Device '{serialStr}' is no longer connected.");
+        }
+
+        if (found.Engine != DeviceEngine.Adb || found.Status != DeviceStatus.Online || found.Mode != DeviceMode.System)
+        {
+            return Result.Failure(
+                ErrorCode.ValidationFailed,
+                $"This diagnostic requires an online ADB device in System mode (current state: {found.Engine} / {found.Status} / {found.Mode}).");
+        }
+
+        return Result.Success();
     }
 }

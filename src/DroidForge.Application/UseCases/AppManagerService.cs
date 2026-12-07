@@ -71,6 +71,39 @@ public interface IAppManagerService
         AndroidPackageSummary package,
         string hostDestinationDirectory,
         CancellationToken cancellationToken = default);
+
+    Task<(OperationRecord Record, Result Outcome)> ClearPackageDataAsync(
+        string serial,
+        AndroidPackageSummary package,
+        bool allowSystemModification = false,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult((new OperationRecord
+        {
+            Id = Guid.NewGuid(),
+            Name = $"Clear Data '{package.PackageName.Value}'",
+            Category = OperationCategory.Applications,
+            Risk = RiskLevel.High,
+            DeviceSerial = serial,
+            State = OperationState.Failed,
+            CreatedAt = DateTimeOffset.UtcNow,
+        }, Result.Failure(ErrorCode.CommandFailed, "ClearPackageDataAsync is not implemented by this service.")));
+
+    Task<(OperationRecord Record, Result Outcome)> SetPackagePermissionAsync(
+        string serial,
+        AndroidPackageSummary package,
+        string permissionName,
+        bool grant,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult((new OperationRecord
+        {
+            Id = Guid.NewGuid(),
+            Name = $"{(grant ? "Grant" : "Revoke")} '{permissionName}'",
+            Category = OperationCategory.Applications,
+            Risk = RiskLevel.Medium,
+            DeviceSerial = serial,
+            State = OperationState.Failed,
+            CreatedAt = DateTimeOffset.UtcNow,
+        }, Result.Failure(ErrorCode.CommandFailed, "SetPackagePermissionAsync is not implemented by this service.")));
 }
 
 public sealed class AppManagerService(
@@ -134,19 +167,22 @@ public sealed class AppManagerService(
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray();
         var effectiveOptions = options ?? new ApkInstallOptions();
-        var isSplit = distinctPaths.Length > 1;
+        var isBundleArchive = distinctPaths.Length == 1 && LocalApkInspector.IsBundleArchivePath(distinctPaths[0]);
+        var isSplit = distinctPaths.Length > 1 || isBundleArchive;
         var displayName = distinctPaths.Length == 1
             ? Path.GetFileName(distinctPaths[0])
             : $"{distinctPaths.Length} split APKs";
 
         var definition = new OperationDefinition<string>
         {
-            Name = isSplit ? $"Install Split Bundle ({distinctPaths.Length} APKs)" : $"Install APK '{displayName}'",
+            Name = isBundleArchive
+                ? $"Install App Bundle '{displayName}'"
+                : (distinctPaths.Length > 1 ? $"Install Split Bundle ({distinctPaths.Length} APKs)" : $"Install APK '{displayName}'"),
             Category = OperationCategory.Applications,
             Risk = RiskLevel.Medium,
             DeviceSerial = serial,
             LockMode = DeviceLockMode.Exclusive,
-            Timeout = TimeSpan.FromMinutes(5),
+            Timeout = TimeSpan.FromMinutes(6),
             ValidateAsync = ct =>
             {
                 var ready = ValidateOnlineSystemDevice(serial, out _, out _);
@@ -157,7 +193,15 @@ public sealed class AppManagerService(
 
                 if (distinctPaths.Length == 0)
                 {
-                    return Task.FromResult(Result.Failure(ErrorCode.ValidationFailed, "Select at least one .apk file to install."));
+                    return Task.FromResult(Result.Failure(ErrorCode.ValidationFailed, "Select at least one .apk, .apks, .xapk, or .apkm file to install."));
+                }
+
+                var bundles = distinctPaths.Where(LocalApkInspector.IsBundleArchivePath).ToArray();
+                if (bundles.Length > 1 || (bundles.Length == 1 && distinctPaths.Length > 1))
+                {
+                    return Task.FromResult(Result.Failure(
+                        ErrorCode.ValidationFailed,
+                        "Select either one packed bundle (.apks/.xapk/.apkm) OR one or more .apk files, not a mix."));
                 }
 
                 foreach (var path in distinctPaths)
@@ -167,9 +211,9 @@ public sealed class AppManagerService(
                         return Task.FromResult(Result.Failure(ErrorCode.ValidationFailed, $"Local APK file does not exist: '{path}'."));
                     }
 
-                    if (!path.EndsWith(".apk", StringComparison.OrdinalIgnoreCase))
+                    if (!LocalApkInspector.IsSupportedPackagePath(path))
                     {
-                        return Task.FromResult(Result.Failure(ErrorCode.ValidationFailed, $"'{Path.GetFileName(path)}' is not an .apk archive."));
+                        return Task.FromResult(Result.Failure(ErrorCode.ValidationFailed, $"'{Path.GetFileName(path)}' is not a supported .apk, .apks, .xapk, or .apkm package."));
                     }
 
                     if (new FileInfo(path).Length <= 0)
@@ -183,6 +227,54 @@ public sealed class AppManagerService(
             ExecuteAsync = async ctx =>
             {
                 var validatedSerial = DeviceSerial.Create(serial);
+                if (isBundleArchive)
+                {
+                    var stagingDir = Path.Combine(Path.GetTempPath(), $"droidforge-apk-{Guid.NewGuid():N}");
+                    try
+                    {
+                        ctx.ReportProgress(15, $"Validating and extracting '{displayName}'...");
+                        var deviceAbi = deviceRegistry.Devices.FirstOrDefault(d => string.Equals(d.Serial, serial, StringComparison.Ordinal))?.Info?.CpuAbi;
+                        var extractRes = await LocalApkInspector.ExtractBundleToStagingAsync(
+                            distinctPaths[0],
+                            stagingDir,
+                            deviceAbi,
+                            ctx.CancellationToken).ConfigureAwait(false);
+                        if (!extractRes.IsSuccess)
+                        {
+                            return Result<string>.Failure(extractRes.Error);
+                        }
+
+                        var stagedApks = extractRes.Value;
+                        ctx.ReportProgress(45, stagedApks.Count > 1
+                            ? $"Installing {stagedApks.Count} extracted APKs via adb install-multiple..."
+                            : $"Installing extracted APK '{Path.GetFileName(stagedApks[0])}' via adb install...");
+
+                        var bundleInstallRes = stagedApks.Count > 1
+                            ? await packageClient.InstallSplitApksAsync(validatedSerial, stagedApks, effectiveOptions, ctx.CancellationToken).ConfigureAwait(false)
+                            : await packageClient.InstallApkAsync(validatedSerial, stagedApks[0], effectiveOptions, ctx.CancellationToken).ConfigureAwait(false);
+
+                        if (bundleInstallRes.IsSuccess)
+                        {
+                            ctx.LogInfo($"Successfully installed '{displayName}' ({stagedApks.Count} APK component(s)).");
+                        }
+
+                        return bundleInstallRes;
+                    }
+                    finally
+                    {
+                        try
+                        {
+                            if (Directory.Exists(stagingDir))
+                            {
+                                Directory.Delete(stagingDir, recursive: true);
+                            }
+                        }
+                        catch
+                        {
+                        }
+                    }
+                }
+
                 ctx.ReportProgress(35, isSplit
                     ? $"Installing {distinctPaths.Length} split APKs via adb install-multiple..."
                     : $"Installing '{displayName}' via adb install...");
@@ -559,6 +651,138 @@ public sealed class AppManagerService(
         };
 
         return operationEngine.RunAsync(definition, cancellationToken);
+    }
+
+    public Task<(OperationRecord Record, Result Outcome)> ClearPackageDataAsync(
+        string serial,
+        AndroidPackageSummary package,
+        bool allowSystemModification = false,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(package);
+        var deviceDisplay = ResolveDeviceDisplay(serial);
+        var pkgName = package.PackageName;
+
+        var definition = new OperationDefinition<bool>
+        {
+            Name = $"Clear App Data '{pkgName.Value}'",
+            Category = OperationCategory.Applications,
+            Risk = RiskLevel.High,
+            DeviceSerial = serial,
+            LockMode = DeviceLockMode.Exclusive,
+            Timeout = TimeSpan.FromSeconds(45),
+            Confirmation = new ConfirmationRequest
+            {
+                Title = package.IsSystemApp ? "Confirm Clearing System App Data" : "Confirm Clear Application Data",
+                Message = $"Permanently delete all local app data, databases, cache, and signed-in accounts for '{pkgName.Value}' on '{deviceDisplay}'?",
+                Risk = RiskLevel.High,
+                DataLossPossible = true,
+                ConfirmButtonText = "Clear App Data",
+                DeviceSerial = serial,
+                DeviceName = deviceDisplay,
+                Details =
+                [
+                    $"Package: {pkgName.Value}",
+                    "Command: adb shell pm clear <package>",
+                    "The APK remains installed, but all local user data for this app will be wiped permanently.",
+                ],
+            },
+            ValidateAsync = ct =>
+            {
+                var ready = ValidateOnlineSystemDevice(serial, out _, out _);
+                if (!ready.IsSuccess)
+                {
+                    return Task.FromResult(ready);
+                }
+
+                if (package.IsProtectedSystemPackage)
+                {
+                    return Task.FromResult(Result.Failure(
+                        ErrorCode.PermissionDenied,
+                        $"'{pkgName.Value}' is a critical Android OS component whose data cannot be wiped."));
+                }
+
+                if (package.IsSystemApp && !allowSystemModification)
+                {
+                    return Task.FromResult(Result.Failure(
+                        ErrorCode.PermissionDenied,
+                        $"'{pkgName.Value}' is a system package. Switch to Advanced Mode to clear system app data."));
+                }
+
+                return Task.FromResult(Result.Success());
+            },
+            ExecuteAsync = async ctx =>
+            {
+                var validatedSerial = DeviceSerial.Create(serial);
+                ctx.ReportProgress(45, $"Clearing data for '{pkgName.Value}'...");
+                var res = await packageClient.ClearPackageDataAsync(validatedSerial, pkgName, ctx.CancellationToken).ConfigureAwait(false);
+                if (!res.IsSuccess)
+                {
+                    return Result<bool>.Failure(res.Error);
+                }
+
+                ctx.LogInfo($"Cleared application data for '{pkgName.Value}'.");
+                return Result<bool>.Success(true);
+            },
+        };
+
+        return RunVoidAsync(definition, cancellationToken);
+    }
+
+    public Task<(OperationRecord Record, Result Outcome)> SetPackagePermissionAsync(
+        string serial,
+        AndroidPackageSummary package,
+        string permissionName,
+        bool grant,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(package);
+        var pkgName = package.PackageName;
+        var verb = grant ? "Grant" : "Revoke";
+
+        var definition = new OperationDefinition<bool>
+        {
+            Name = $"{verb} permission '{permissionName}' on '{pkgName.Value}'",
+            Category = OperationCategory.Applications,
+            Risk = RiskLevel.Medium,
+            DeviceSerial = serial,
+            LockMode = DeviceLockMode.Exclusive,
+            Timeout = TimeSpan.FromSeconds(25),
+            ValidateAsync = ct =>
+            {
+                var ready = ValidateOnlineSystemDevice(serial, out _, out _);
+                if (!ready.IsSuccess)
+                {
+                    return Task.FromResult(ready);
+                }
+
+                if (!AndroidPackageDetails.IsValidPermissionName(permissionName))
+                {
+                    return Task.FromResult(Result.Failure(
+                        ErrorCode.ValidationFailed,
+                        $"'{permissionName}' is not a valid Android permission identifier."));
+                }
+
+                return Task.FromResult(Result.Success());
+            },
+            ExecuteAsync = async ctx =>
+            {
+                var validatedSerial = DeviceSerial.Create(serial);
+                ctx.ReportProgress(50, $"{(grant ? "Granting" : "Revoking")} {permissionName}...");
+                var res = grant
+                    ? await packageClient.GrantPermissionAsync(validatedSerial, pkgName, permissionName, ctx.CancellationToken).ConfigureAwait(false)
+                    : await packageClient.RevokePermissionAsync(validatedSerial, pkgName, permissionName, ctx.CancellationToken).ConfigureAwait(false);
+                if (!res.IsSuccess)
+                {
+                    return Result<bool>.Failure(res.Error);
+                }
+
+                ctx.LogInfo($"{(grant ? "Granted" : "Revoked")} '{permissionName}' on '{pkgName.Value}'.");
+                return Result<bool>.Success(true);
+            },
+        };
+
+        return RunVoidAsync(definition, cancellationToken);
     }
 
     private async Task<(OperationRecord Record, Result Outcome)> RunVoidAsync(

@@ -25,6 +25,18 @@ public interface IHostFilePicker
 
     /// <summary>Prompts the user to select a local host destination directory for downloads. Returns <c>null</c> if cancelled.</summary>
     Task<string?> PickDestinationFolderAsync(string title, CancellationToken cancellationToken = default);
+
+    /// <summary>Prompts the user to choose a destination file path for saving outputs such as PNG screenshots or ZIP bugreports.</summary>
+    async Task<string?> PickSaveFileAsync(
+        string title,
+        string suggestedFileName,
+        string defaultExtension,
+        string fileTypeDescription,
+        CancellationToken cancellationToken = default)
+    {
+        var folder = await PickDestinationFolderAsync(title, cancellationToken).ConfigureAwait(false);
+        return string.IsNullOrWhiteSpace(folder) ? null : Path.Combine(folder, suggestedFileName);
+    }
 }
 
 public sealed class AvaloniaHostFilePicker : IHostFilePicker
@@ -42,7 +54,13 @@ public sealed class AvaloniaHostFilePicker : IHostFilePicker
         PickFilesCoreAsync(
             title,
             allowMultiple: true,
-            fileTypeFilter: [new FilePickerFileType("Android Packages (*.apk)") { Patterns = ["*.apk"] }],
+            fileTypeFilter:
+            [
+                new FilePickerFileType("Android Packages & Bundles (*.apk, *.apks, *.xapk, *.apkm)")
+                {
+                    Patterns = ["*.apk", "*.apks", "*.xapk", "*.apkm"],
+                },
+            ],
             cancellationToken);
 
     private static async Task<IReadOnlyList<string>> PickFilesCoreAsync(
@@ -106,6 +124,36 @@ public sealed class AvaloniaHostFilePicker : IHostFilePicker
         }
 
         return folders[0].TryGetLocalPath();
+    }
+
+    public async Task<string?> PickSaveFileAsync(
+        string title,
+        string suggestedFileName,
+        string defaultExtension,
+        string fileTypeDescription,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var provider = ResolveStorageProvider();
+        if (provider is null || !provider.CanSave)
+        {
+            return null;
+        }
+
+        var ext = defaultExtension.TrimStart('.');
+        var saved = await provider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = title,
+            SuggestedFileName = suggestedFileName,
+            DefaultExtension = ext,
+            FileTypeChoices =
+            [
+                new FilePickerFileType(fileTypeDescription) { Patterns = [$"*.{ext}"] },
+            ],
+        }).ConfigureAwait(true);
+
+        cancellationToken.ThrowIfCancellationRequested();
+        return saved?.TryGetLocalPath();
     }
 
     private static IStorageProvider? ResolveStorageProvider()

@@ -58,4 +58,18 @@ public interface IAdbClient
 
     /// <summary>Runs <c>adb kill-server</c>.</summary>
     Task<Result> KillServerAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Runs <c>adb -s SERIAL exec-out screencap -p</c> to capture a lossless PNG screenshot.</summary>
+    Task<Result<byte[]>> CaptureScreenshotAsync(
+        DeviceSerial serial,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result<byte[]>.Failure(Enums.ErrorCode.CommandFailed, "CaptureScreenshotAsync is not implemented by this ADB client."));
+
+    /// <summary>Runs <c>adb -s SERIAL bugreport HOST_ZIP</c> to collect a diagnostic bugreport archive.</summary>
+    Task<Result<string>> CaptureBugreportAsync(
+        DeviceSerial serial,
+        string hostDestinationZipPath,
+        IProgress<string>? progress = null,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result<string>.Failure(Enums.ErrorCode.CommandFailed, "CaptureBugreportAsync is not implemented by this ADB client."));
 }

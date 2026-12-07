@@ -1,3 +1,4 @@
+using DroidForge.Core.Models;
 using DroidForge.Core.ValueObjects;
 using DroidForge.Infrastructure.Adb;
 using Xunit;
@@ -153,5 +154,31 @@ public sealed class AdbPackageParsersTests
             "priority=0 preferredOrder=0\nai.x.grok/.main.GrokActivity\n",
             "ai.x.grok");
         Assert.Equal(["ai.x.grok/.main.GrokActivity"], resolved);
+    }
+
+    [Fact]
+    public void ParsePackageListAndDetails_TracksAndroid15ArchivedPackagesAndValidatesPermissionIdentifiers()
+    {
+        var archivedSet = AdbPackageParsers.ParseSimplePackageSet("package:com.example.archivedOnly\npackage:com.example.user\n");
+        var packages = AdbPackageParsers.ParsePackageList(
+            "package:/data/app/~~aaa==/com.example.user-bbb==/base.apk=com.example.user installer=com.android.vending\n",
+            new HashSet<string>(),
+            new HashSet<string>(),
+            archivedPackages: archivedSet);
+
+        Assert.Equal(2, packages.Count);
+        Assert.True(packages.Single(p => p.PackageName.Value == "com.example.user").IsArchived);
+        Assert.True(packages.Single(p => p.PackageName.Value == "com.example.archivedOnly").IsArchived);
+
+        var details = AdbPackageParsers.ParsePackageDetails(
+            AndroidPackageName.Create("com.example.user"),
+            "Package [com.example.user]\n  User 0: ceDataInode=123 installed=true archived=true\n",
+            []);
+        Assert.True(details.IsArchived);
+
+        Assert.True(AndroidPackageDetails.IsValidPermissionName("android.permission.CAMERA"));
+        Assert.True(AndroidPackageDetails.IsValidPermissionName("com.android.vending.BILLING"));
+        Assert.False(AndroidPackageDetails.IsValidPermissionName("android.permission.CAMERA;rm -rf /"));
+        Assert.False(AndroidPackageDetails.IsValidPermissionName("notapermission"));
     }
 }

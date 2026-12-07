@@ -9,6 +9,8 @@ public sealed record ConnectionState
 
     public ToolInfo FastbootTool { get; init; } = ToolInfo.NotChecked(ToolKind.Fastboot);
 
+    public ToolInfo ScrcpyTool { get; init; } = ToolInfo.NotChecked(ToolKind.Scrcpy);
+
     public int TotalConnectedDevices { get; init; }
 
     public int AuthorizedDevices { get; init; }

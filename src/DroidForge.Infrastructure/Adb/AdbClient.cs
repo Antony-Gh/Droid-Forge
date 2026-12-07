@@ -248,6 +248,141 @@ public sealed class AdbClient(
         return exec.ToResult();
     }
 
+    public async Task<Result<byte[]>> CaptureScreenshotAsync(
+        DeviceSerial serial,
+        CancellationToken cancellationToken = default)
+    {
+        var adbInfo = toolRegistry.Get(ToolKind.Adb);
+        if (!adbInfo.IsAvailable || string.IsNullOrWhiteSpace(adbInfo.Path))
+        {
+            return Result<byte[]>.Failure(
+                adbInfo.Status is ToolStatus.Invalid or ToolStatus.ConfiguredPathInvalid ? ErrorCode.ToolInvalid : ErrorCode.ToolNotFound,
+                adbInfo.Message ?? "ADB executable is not available.",
+                adbInfo.TechnicalDetails);
+        }
+
+        var binaryResult = await processRunner.RunBinaryAsync(
+            new ProcessRequest
+            {
+                FileName = adbInfo.Path,
+                Arguments = ["-s", serial.Value, "exec-out", "screencap", "-p"],
+                Timeout = TimeSpan.FromSeconds(30),
+                MaxOutputBytes = 64 * 1024 * 1024,
+                MaxOutputChars = 64 * 1024,
+                KillEntireProcessTree = false,
+                Environment = AdbEnvironmentHelper.BuildOptionalEnvironment(),
+                LogDescription = "adb exec-out screencap -p",
+            },
+            cancellationToken).ConfigureAwait(false);
+
+        if (binaryResult.Cancelled)
+        {
+            return Result<byte[]>.Failure(ErrorCode.Cancelled, "Screenshot capture was cancelled.");
+        }
+
+        if (binaryResult.TimedOut)
+        {
+            return Result<byte[]>.Failure(ErrorCode.Timeout, "Screenshot capture timed out.");
+        }
+
+        if (binaryResult.StartFailed)
+        {
+            return Result<byte[]>.Failure(ErrorCode.ToolStartFailed, binaryResult.StartError ?? "Failed to start ADB for screenshot.");
+        }
+
+        var png = binaryResult.StandardOutputBytes;
+        ReadOnlySpan<byte> pngMagic = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+        if (binaryResult.ExitCode != 0 || png.Length < pngMagic.Length || !png.AsSpan(0, pngMagic.Length).SequenceEqual(pngMagic))
+        {
+            var err = string.IsNullOrWhiteSpace(binaryResult.StandardError)
+                ? "Device did not return a valid PNG screenshot (screen may be locked/secure or ADB returned non-PNG output)."
+                : LogSanitizer.Sanitize(binaryResult.StandardError.Trim());
+            return Result<byte[]>.Failure(ErrorCode.CommandFailed, err);
+        }
+
+        return Result<byte[]>.Success(png);
+    }
+
+    public async Task<Result<string>> CaptureBugreportAsync(
+        DeviceSerial serial,
+        string hostDestinationZipPath,
+        IProgress<string>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(hostDestinationZipPath) || !Path.IsPathFullyQualified(hostDestinationZipPath))
+        {
+            return Result<string>.Failure(ErrorCode.ValidationFailed, "Choose an absolute destination .zip path for the bugreport.");
+        }
+
+        var adbInfo = toolRegistry.Get(ToolKind.Adb);
+        if (!adbInfo.IsAvailable || string.IsNullOrWhiteSpace(adbInfo.Path))
+        {
+            return Result<string>.Failure(
+                adbInfo.Status is ToolStatus.Invalid or ToolStatus.ConfiguredPathInvalid ? ErrorCode.ToolInvalid : ErrorCode.ToolNotFound,
+                adbInfo.Message ?? "ADB executable is not available.",
+                adbInfo.TechnicalDetails);
+        }
+
+        var dir = Path.GetDirectoryName(hostDestinationZipPath);
+        if (!string.IsNullOrWhiteSpace(dir))
+        {
+            Directory.CreateDirectory(dir);
+        }
+
+        var exec = await processRunner.RunStreamingAsync(
+            new ProcessRequest
+            {
+                FileName = adbInfo.Path,
+                Arguments = ["-s", serial.Value, "bugreport", hostDestinationZipPath],
+                Timeout = TimeSpan.FromMinutes(10),
+                MaxOutputChars = 1024 * 1024,
+                KillEntireProcessTree = false,
+                Environment = AdbEnvironmentHelper.BuildOptionalEnvironment(),
+                LogDescription = "adb bugreport",
+            },
+            new ProcessStreamHandlers
+            {
+                SplitOnCarriageReturn = true,
+                OnStdoutLine = line => progress?.Report(line),
+                OnStderrLine = line => progress?.Report(line),
+            },
+            cancellationToken).ConfigureAwait(false);
+
+        if (exec.Cancelled)
+        {
+            return Result<string>.Failure(ErrorCode.Cancelled, "Bugreport collection was cancelled.");
+        }
+
+        if (exec.TimedOut)
+        {
+            return Result<string>.Failure(ErrorCode.Timeout, "Bugreport collection timed out after 10 minutes.");
+        }
+
+        if (exec.StartFailed)
+        {
+            return Result<string>.Failure(ErrorCode.ToolStartFailed, exec.StartError ?? "Failed to start ADB for bugreport.");
+        }
+
+        if (exec.ExitCode != 0)
+        {
+            return Result<string>.Failure(ClassifyCommandFailure(exec, "adb bugreport"));
+        }
+
+        var expectedZip = hostDestinationZipPath.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)
+            ? hostDestinationZipPath
+            : hostDestinationZipPath + ".zip";
+        var actualPath = File.Exists(hostDestinationZipPath)
+            ? hostDestinationZipPath
+            : (File.Exists(expectedZip) ? expectedZip : null);
+
+        if (actualPath is null || new FileInfo(actualPath).Length <= 0)
+        {
+            return Result<string>.Failure(ErrorCode.VerificationFailed, "ADB exited cleanly, but no non-empty bugreport archive was created.");
+        }
+
+        return Result<string>.Success(actualPath);
+    }
+
     private Task<Result<ProcessResult>> ExecuteDeviceAdbAsync(
         DeviceSerial serial,
         IReadOnlyList<string> deviceArgs,

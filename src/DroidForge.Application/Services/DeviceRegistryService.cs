@@ -136,6 +136,7 @@ public sealed class DeviceRegistryService : IDeviceRegistry, IDisposable
                 {
                     AdbTool = _toolRegistry.Get(ToolKind.Adb),
                     FastbootTool = _toolRegistry.Get(ToolKind.Fastboot),
+                    ScrcpyTool = _toolRegistry.Get(ToolKind.Scrcpy),
                     TotalConnectedDevices = _devices.Count(d => d.IsConnected),
                     AuthorizedDevices = _devices.Count(d => d.Status == DeviceStatus.Online),
                     UnauthorizedDevices = _devices.Count(d => d.Status is DeviceStatus.Unauthorized or DeviceStatus.Authorizing),

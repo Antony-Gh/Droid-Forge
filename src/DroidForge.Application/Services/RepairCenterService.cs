@@ -35,6 +35,14 @@ public interface IRepairCenterService
         LogcatCaptureResult? logcat,
         string destinationFolder,
         CancellationToken cancellationToken = default);
+
+    Task<Result> StreamLogcatAsync(
+        string serial,
+        LogcatBuffer buffer,
+        int tailLines,
+        Action<string> onLine,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result.Failure(ErrorCode.CommandFailed, "StreamLogcatAsync is not implemented by this service."));
 }
 
 public sealed class RepairCenterService(
@@ -339,6 +347,27 @@ public sealed class RepairCenterService(
 
         var (_, outcome) = await operationEngine.RunAsync(def, cancellationToken).ConfigureAwait(false);
         return outcome;
+    }
+
+    public Task<Result> StreamLogcatAsync(
+        string serial,
+        LogcatBuffer buffer,
+        int tailLines,
+        Action<string> onLine,
+        CancellationToken cancellationToken = default)
+    {
+        var validated = ValidateOnlineAdbDevice(serial);
+        if (!validated.IsSuccess)
+        {
+            return Task.FromResult(Result.Failure(validated.Error));
+        }
+
+        return diagnosticsClient.StreamLogcatAsync(
+            validated.Value.Serial,
+            buffer,
+            tailLines,
+            onLine,
+            cancellationToken);
     }
 
     public async Task<Result<string>> ExportDiagnosticsBundleAsync(

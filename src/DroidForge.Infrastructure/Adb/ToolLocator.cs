@@ -22,7 +22,13 @@ public sealed class ToolLocator(
         CancellationToken cancellationToken = default)
     {
         var checkedAt = _timeProvider.GetUtcNow();
-        var baseName = kind == ToolKind.Adb ? "adb" : "fastboot";
+        var baseName = kind switch
+        {
+            ToolKind.Adb => "adb",
+            ToolKind.Fastboot => "fastboot",
+            ToolKind.Scrcpy => "scrcpy",
+            _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unsupported tool kind."),
+        };
         var executableFileName = platformService.GetExecutableFileName(baseName);
 
         // 1. User-configured path takes exclusive precedence when set.
@@ -86,12 +92,20 @@ public sealed class ToolLocator(
         }
 
         logger.LogWarning("{ToolKind} executable was not found in {Count} searched locations.", kind, searchedPaths.Length);
+        var notFoundMessage = kind switch
+        {
+            ToolKind.Adb => "ADB was not found. Install Android SDK Platform-Tools or configure its path in Settings.",
+            ToolKind.Fastboot => "Fastboot was not found. Install Android SDK Platform-Tools or configure its path in Settings.",
+            ToolKind.Scrcpy => "scrcpy was not found (optional external tool). Install scrcpy via your OS package manager or set its executable path in Settings.",
+            _ => "Executable was not found.",
+        };
+
         return new ToolInfo
         {
             Kind = kind,
             Status = ToolStatus.NotFound,
             Source = ToolSource.Unknown,
-            Message = $"{(kind == ToolKind.Adb ? "ADB" : "Fastboot")} was not found. Install Android SDK Platform-Tools or configure its path in Settings.",
+            Message = notFoundMessage,
             SearchedLocations = searchedPaths,
             CheckedAt = checkedAt,
         };
@@ -221,7 +235,7 @@ public sealed class ToolLocator(
                 CheckedAt = checkedAt,
             };
         }
-        else
+        else if (kind == ToolKind.Fastboot)
         {
             var fastbootVer = AdbParsers.ParseFastbootVersion(combinedOutput);
             if (fastbootVer is null)
@@ -247,6 +261,36 @@ public sealed class ToolLocator(
                 Source = source,
                 Version = fastbootVer,
                 Message = $"Fastboot {fastbootVer} detected.",
+                SearchedLocations = searchedLocations,
+                CheckedAt = checkedAt,
+            };
+        }
+        else
+        {
+            var scrcpyVer = AdbParsers.ParseScrcpyVersion(combinedOutput);
+            if (scrcpyVer is null)
+            {
+                return new ToolInfo
+                {
+                    Kind = kind,
+                    Status = ToolStatus.Invalid,
+                    Path = executablePath,
+                    Source = source,
+                    Message = "Executable did not return a recognizable scrcpy version banner.",
+                    TechnicalDetails = LogSanitizer.Sanitize(combinedOutput),
+                    SearchedLocations = searchedLocations,
+                    CheckedAt = checkedAt,
+                };
+            }
+
+            return new ToolInfo
+            {
+                Kind = kind,
+                Status = ToolStatus.Available,
+                Path = executablePath,
+                Source = source,
+                Version = scrcpyVer,
+                Message = $"scrcpy {scrcpyVer} ready.",
                 SearchedLocations = searchedLocations,
                 CheckedAt = checkedAt,
             };

@@ -23,6 +23,8 @@ public static class DependencyInjection
         services.AddSingleton<IRemoteFilePreviewService, RemoteFilePreviewService>();
         services.AddSingleton<ITransferQueueService, TransferQueueService>();
         services.AddSingleton<IAppIconService, AppIconService>();
+        services.AddSingleton<ILocalApkInspector, LocalApkInspector>();
+        services.AddSingleton<IScrcpyService, ScrcpyService>();
         services.AddSingleton<IAppManagerService, AppManagerService>();
         services.AddSingleton<IBackupService, BackupService>();
         services.AddSingleton<IRepairCenterService, RepairCenterService>();

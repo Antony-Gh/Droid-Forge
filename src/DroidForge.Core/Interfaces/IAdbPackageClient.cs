@@ -55,4 +55,24 @@ public interface IAdbPackageClient
         AndroidPackageName packageName,
         CancellationToken cancellationToken = default) =>
         Task.FromResult(Result.Failure(Enums.ErrorCode.CommandFailed, "LaunchPackageAsync is not implemented by this package client."));
+
+    Task<Result> ClearPackageDataAsync(
+        DeviceSerial serial,
+        AndroidPackageName packageName,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result.Failure(Enums.ErrorCode.CommandFailed, "ClearPackageDataAsync is not implemented by this package client."));
+
+    Task<Result> GrantPermissionAsync(
+        DeviceSerial serial,
+        AndroidPackageName packageName,
+        string permissionName,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result.Failure(Enums.ErrorCode.CommandFailed, "GrantPermissionAsync is not implemented by this package client."));
+
+    Task<Result> RevokePermissionAsync(
+        DeviceSerial serial,
+        AndroidPackageName packageName,
+        string permissionName,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result.Failure(Enums.ErrorCode.CommandFailed, "RevokePermissionAsync is not implemented by this package client."));
 }

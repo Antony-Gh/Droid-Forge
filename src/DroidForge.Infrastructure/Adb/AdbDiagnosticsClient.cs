@@ -25,14 +25,7 @@ public sealed class AdbDiagnosticsClient(
         CancellationToken cancellationToken = default)
     {
         var clampedLines = Math.Clamp(maxLines, 25, 5000);
-        var bufferName = buffer switch
-        {
-            LogcatBuffer.Crash => "crash",
-            LogcatBuffer.Main => "main",
-            LogcatBuffer.System => "system",
-            LogcatBuffer.Events => "events",
-            _ => "crash",
-        };
+        var bufferName = MapBufferArgument(buffer);
 
         var exec = await RunAdbAsync(
             ["-s", serial.Value, "logcat", "-b", bufferName, "-d", "-t", clampedLines.ToString(), "-v", "threadtime"],
@@ -79,6 +72,72 @@ public sealed class AdbDiagnosticsClient(
             ? $"Requested Android Package Manager to trim up to {token} of temporary app caches."
             : exec.Value.StandardOutput.Trim());
     }
+
+    public async Task<Result> StreamLogcatAsync(
+        DeviceSerial serial,
+        LogcatBuffer buffer,
+        int tailLines,
+        Action<string> onLine,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(onLine);
+
+        var adb = toolRegistry.Get(ToolKind.Adb);
+        if (!adb.IsAvailable || string.IsNullOrWhiteSpace(adb.Path))
+        {
+            return Result.Failure(
+                adb.Status is ToolStatus.Invalid or ToolStatus.ConfiguredPathInvalid ? ErrorCode.ToolInvalid : ErrorCode.ToolNotFound,
+                adb.Message ?? "ADB executable is not available.");
+        }
+
+        var bufferName = MapBufferArgument(buffer);
+        var tail = Math.Clamp(tailLines, 0, 2000);
+
+        var exec = await processRunner.RunStreamingAsync(
+            new ProcessRequest
+            {
+                FileName = adb.Path,
+                Arguments = ["-s", serial.Value, "logcat", "-b", bufferName, "-T", tail.ToString(), "-v", "threadtime"],
+                Timeout = Timeout.InfiniteTimeSpan,
+                MaxOutputChars = 64 * 1024,
+                KillEntireProcessTree = false,
+                Environment = AdbEnvironmentHelper.BuildOptionalEnvironment(),
+                LogDescription = $"adb logcat stream (-b {bufferName})",
+            },
+            new ProcessStreamHandlers
+            {
+                OnStdoutLine = onLine,
+            },
+            cancellationToken).ConfigureAwait(false);
+
+        if (exec.Cancelled || cancellationToken.IsCancellationRequested)
+        {
+            return Result.Success();
+        }
+
+        if (exec.StartFailed)
+        {
+            return Result.Failure(ErrorCode.ToolStartFailed, exec.StartError ?? "Failed to start ADB logcat stream.");
+        }
+
+        if (exec.ExitCode != 0)
+        {
+            var err = string.IsNullOrWhiteSpace(exec.StandardError) ? exec.StandardOutput : exec.StandardError;
+            return Result.Failure(ErrorCode.CommandFailed, $"Live logcat stream ended: {err.Trim()}", LogSanitizer.Sanitize(err));
+        }
+
+        return Result.Success();
+    }
+
+    private static string MapBufferArgument(LogcatBuffer buffer) => buffer switch
+    {
+        LogcatBuffer.Crash => "crash",
+        LogcatBuffer.Main => "main",
+        LogcatBuffer.System => "system",
+        LogcatBuffer.Events => "events",
+        LogcatBuffer.All => "main,system,crash",
+        _ => "crash",
+    };
 
     private async Task<Result<ProcessResult>> RunAdbAsync(
         IReadOnlyList<string> args,

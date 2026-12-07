@@ -66,6 +66,25 @@ public static partial class AdbParsers
         return null;
     }
 
+    public static string? ParseScrcpyVersion(string? output)
+    {
+        if (string.IsNullOrWhiteSpace(output))
+        {
+            return null;
+        }
+
+        foreach (var rawLine in output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var match = ScrcpyVersionPattern().Match(rawLine);
+            if (match.Success)
+            {
+                return match.Groups[1].Value;
+            }
+        }
+
+        return null;
+    }
+
     public static Result<IReadOnlyList<DeviceListEntry>> ParseDeviceList(string? output)
     {
         if (string.IsNullOrWhiteSpace(output))
@@ -578,6 +597,9 @@ public static partial class AdbParsers
 
     [GeneratedRegex(@"^fastboot version\s+([0-9A-Za-z.\-_]+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex FastbootVersionPattern();
+
+    [GeneratedRegex(@"^scrcpy\s+([0-9A-Za-z.\-_]+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex ScrcpyVersionPattern();
 
     [GeneratedRegex(@"\[([^\[\]\r\n]+)\]:\s*\[((?:[^\[\]]|\r|\n)*?)\]", RegexOptions.CultureInvariant)]
     private static partial Regex GetPropPattern();

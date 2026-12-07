@@ -20,15 +20,16 @@ public static partial class AdbPackageParsers
         string? listWithPathAndInstallerOutput,
         IReadOnlySet<string> systemPackages,
         IReadOnlySet<string> disabledPackages,
-        IReadOnlySet<string>? launchablePackages = null)
+        IReadOnlySet<string>? launchablePackages = null,
+        IReadOnlySet<string>? archivedPackages = null)
     {
-        if (string.IsNullOrWhiteSpace(listWithPathAndInstallerOutput))
+        if (string.IsNullOrWhiteSpace(listWithPathAndInstallerOutput) && (archivedPackages is null || archivedPackages.Count == 0))
         {
             return [];
         }
 
         var results = new Dictionary<string, AndroidPackageSummary>(StringComparer.Ordinal);
-        foreach (var rawLine in listWithPathAndInstallerOutput.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
+        foreach (var rawLine in (listWithPathAndInstallerOutput ?? string.Empty).Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
         {
             var line = rawLine.Trim();
             if (!line.StartsWith("package:", StringComparison.Ordinal))
@@ -78,6 +79,8 @@ public static partial class AdbPackageParsers
             var isSleeping = inDisabledList && launchablePackages is not null && launchablePackages.Contains(pkgName.Value.Value);
             var isDisabled = inDisabledList && !isSleeping;
 
+            var isArchived = archivedPackages is not null && archivedPackages.Contains(pkgName.Value.Value);
+
             results[pkgName.Value.Value] = new AndroidPackageSummary
             {
                 PackageName = pkgName.Value,
@@ -86,7 +89,30 @@ public static partial class AdbPackageParsers
                 IsSystemApp = isSystem,
                 IsDisabled = isDisabled,
                 IsSleeping = isSleeping,
+                IsArchived = isArchived,
             };
+        }
+
+        if (archivedPackages is { Count: > 0 })
+        {
+            foreach (var archivedPkg in archivedPackages)
+            {
+                if (results.ContainsKey(archivedPkg))
+                {
+                    continue;
+                }
+
+                if (AndroidPackageName.TryCreate(archivedPkg, out var pkgName, out _))
+                {
+                    results[pkgName.Value.Value] = new AndroidPackageSummary
+                    {
+                        PackageName = pkgName.Value,
+                        IsSystemApp = systemPackages.Contains(pkgName.Value.Value),
+                        IsDisabled = disabledPackages.Contains(pkgName.Value.Value),
+                        IsArchived = true,
+                    };
+                }
+            }
         }
 
         return results.Values
@@ -359,6 +385,7 @@ public static partial class AdbPackageParsers
         var isSleeping = false;
         var isStopped = false;
         var isSuspended = false;
+        var isArchived = false;
         var isDebuggable = false;
         var sawPrimaryUser = false;
 
@@ -535,6 +562,11 @@ public static partial class AdbPackageParsers
                             isSuspended = true;
                         }
 
+                        if (trimmed.Contains("archived=true", StringComparison.OrdinalIgnoreCase))
+                        {
+                            isArchived = true;
+                        }
+
                         if (trimmed.Contains("enabled=4", StringComparison.Ordinal))
                         {
                             isSleeping = true;
@@ -598,6 +630,7 @@ public static partial class AdbPackageParsers
             IsSleeping = isSleeping,
             IsStopped = isStopped,
             IsSuspended = isSuspended,
+            IsArchived = isArchived,
             IsDebuggable = isDebuggable,
             FirstInstallTime = firstInstall,
             LastUpdateTime = lastUpdate,

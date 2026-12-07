@@ -8,7 +8,27 @@ public enum LogcatBuffer
     Main,
     System,
     Events,
+    All,
 }
+
+public enum LogcatSeverityLevel
+{
+    Verbose = 0,
+    Debug,
+    Info,
+    Warning,
+    Error,
+    Fatal,
+}
+
+public sealed record LogcatEntry(
+    string RawLine,
+    string Timestamp,
+    int? ProcessId,
+    int? ThreadId,
+    LogcatSeverityLevel Level,
+    string Tag,
+    string Message);
 
 public enum MaintenanceWorkflowKind
 {

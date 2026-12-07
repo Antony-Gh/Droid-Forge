@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DroidForge.Application.Services;
@@ -40,6 +41,26 @@ public sealed partial class ConnectionCenterViewModel : ViewModelBase, IDisposab
     private readonly IPlatformService _platformService;
     private readonly IWorkspaceContext _workspace;
     private readonly IUiDispatcher _dispatcher;
+    private CancellationTokenSource? _qrPairingCts;
+    private bool _disposed;
+
+    [ObservableProperty]
+    private bool _isQrPairingActive;
+
+    [ObservableProperty]
+    private Geometry? _qrCodeGeometry;
+
+    [ObservableProperty]
+    private int _qrCanvasSize = 37;
+
+    [ObservableProperty]
+    private string _qrPairingServiceLabel = string.Empty;
+
+    [ObservableProperty]
+    private string _qrPairingStatusText = "Generate an ephemeral QR code, then scan it from Developer options > Wireless debugging > Pair device with QR code.";
+
+    [ObservableProperty]
+    private string _scrcpySummary = "Not checked (optional)";
 
     [ObservableProperty]
     private string _hostOsSummary = string.Empty;
@@ -258,11 +279,111 @@ public sealed partial class ConnectionCenterViewModel : ViewModelBase, IDisposab
     [RelayCommand]
     private void OpenSettings() => _workspace.NavigateTo(Modules.NavigationSectionId.Settings);
 
+    [RelayCommand]
+    public void StartQrPairing()
+    {
+        if (!IsAdbAvailable)
+        {
+            _workspace.Notify("ADB executable must be available before starting Wireless QR pairing.", NotificationTone.Warning);
+            return;
+        }
+
+        StopQrPairingCore();
+        var payload = WirelessQrPairingPayload.CreateEphemeral();
+        var matrix = QrCodeMatrixEncoder.Encode(payload.QrText);
+        var pathData = QrCodeMatrixEncoder.ToPathGeometryData(matrix, quietZone: 2);
+
+        QrCanvasSize = matrix.GetLength(0) + 4;
+        QrCodeGeometry = Geometry.Parse(pathData);
+        QrPairingServiceLabel = payload.ServiceName;
+        QrPairingStatusText = "Waiting for phone scan via mDNS (_adb-tls-pairing._tcp)... Expires in 3 minutes.";
+        IsQrPairingActive = true;
+
+        var cts = new CancellationTokenSource();
+        _qrPairingCts = cts;
+        var token = cts.Token;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                while (!token.IsCancellationRequested && DateTimeOffset.UtcNow < payload.ExpiresAt)
+                {
+                    var (_, discRes) = await _maintenanceService.DiscoverWirelessServicesAsync(token).ConfigureAwait(false);
+                    if (token.IsCancellationRequested) break;
+
+                    if (discRes.IsSuccess)
+                    {
+                        var match = discRes.Value.FirstOrDefault(s =>
+                            s.Kind == WirelessServiceKind.TlsPairing
+                            && s.InstanceName.Contains(payload.ServiceName, StringComparison.OrdinalIgnoreCase));
+
+                        if (match is not null)
+                        {
+                            _dispatcher.Post(() => QrPairingStatusText = $"Pairing with {match.Endpoint}...");
+                            var (_, pairRes) = await _maintenanceService.PairWirelessDeviceAsync(match.Endpoint, payload.Password, token).ConfigureAwait(false);
+                            _dispatcher.Post(() =>
+                            {
+                                StopQrPairingCore();
+                                if (pairRes.IsSuccess)
+                                {
+                                    _workspace.Notify(pairRes.Value, NotificationTone.Success);
+                                }
+                                else
+                                {
+                                    _workspace.Notify(pairRes.Error.Message, NotificationTone.Error);
+                                }
+                            });
+                            return;
+                        }
+                    }
+
+                    await Task.Delay(1500, token).ConfigureAwait(false);
+                }
+
+                if (!token.IsCancellationRequested)
+                {
+                    _dispatcher.Post(() =>
+                    {
+                        StopQrPairingCore();
+                        QrPairingStatusText = "QR pairing session expired. Generate a new QR code to try again.";
+                    });
+                }
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        }, CancellationToken.None);
+    }
+
+    [RelayCommand]
+    public void StopQrPairing()
+    {
+        StopQrPairingCore();
+        QrPairingStatusText = "QR pairing stopped. Ephemeral pairing secret discarded.";
+    }
+
     public void Dispose()
     {
+        if (_disposed) return;
+        _disposed = true;
+        StopQrPairingCore();
         _deviceRegistry.StateChanged -= OnExternalChanged;
         _workspace.ModeChanged -= OnExternalChanged;
         _workspace.PrivacyChanged -= OnExternalChanged;
+    }
+
+    private void StopQrPairingCore()
+    {
+        var prev = Interlocked.Exchange(ref _qrPairingCts, null);
+        if (prev is not null)
+        {
+            try { prev.Cancel(); } catch (ObjectDisposedException) { } finally { prev.Dispose(); }
+        }
+
+        IsQrPairingActive = false;
+        QrCodeGeometry = null;
+        QrPairingServiceLabel = string.Empty;
     }
 
     private async Task DisconnectEndpointCoreAsync(string endpoint)
@@ -321,6 +442,9 @@ public sealed partial class ConnectionCenterViewModel : ViewModelBase, IDisposab
         FastbootSource = state.FastbootTool.Source.ToString();
 
         UsbMonitorSummary = state.UsbMonitorDescription;
+        ScrcpySummary = state.ScrcpyTool.IsAvailable
+            ? $"scrcpy {state.ScrcpyTool.Version ?? "ready"} ({state.ScrcpyTool.Source})"
+            : "Not installed (optional)";
         MdnsSummary = state.IsMdnsSupported switch
         {
             true => $"Ready ({state.MdnsVersion ?? "adb discovery"})",

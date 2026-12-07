@@ -13,6 +13,9 @@ public sealed record AppSettings
     /// <summary>Explicit Fastboot executable path. When set, no other location is used.</summary>
     public string? FastbootPathOverride { get; init; }
 
+    /// <summary>Explicit external scrcpy executable path (unbundled optional companion tool).</summary>
+    public string? ScrcpyPathOverride { get; init; }
+
     public bool AutoRefreshEnabled { get; init; } = true;
 
     public int AutoRefreshIntervalSeconds { get; init; } = 5;

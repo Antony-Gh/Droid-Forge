@@ -186,6 +186,62 @@ public sealed class AppManagerViewModelTests
         Assert.Equal("Enabled", grok.StatusLabel);
     }
 
+    [Fact]
+    public async Task AppManagerViewModel_SupportsPreInstallInspectorArchivedScopeClearDataAndPermissionToggles()
+    {
+        var service = new FakeAppManagerService
+        {
+            PackagesOverride =
+            [
+                new AndroidPackageSummary { PackageName = AndroidPackageName.Create("com.example.reader"), BaseApkPath = "/data/app/com.example.reader/base.apk", IsSystemApp = false },
+                new AndroidPackageSummary { PackageName = AndroidPackageName.Create("com.example.archived"), IsSystemApp = false, IsArchived = true },
+            ],
+        };
+        var registry = new OnlineRegistry();
+        var workspace = new WorkspaceContext { IsAdvancedMode = false };
+        var picker = new ApkTestPicker { NextApks = [@"E:\apks\bundle.apks"] };
+        var fakeInspector = new FakeLocalApkInspector();
+        using var vm = new AppManagerViewModel(service, registry, workspace, picker, new ImmediateDispatcher(), null, null, null, fakeInspector);
+
+        await vm.RefreshPackagesCommand.ExecuteAsync(null);
+        Assert.Equal(1, vm.ArchivedAppCount);
+        vm.SelectScopeCommand.Execute("Archived");
+        var archivedPkg = Assert.Single(vm.VisiblePackages);
+        Assert.Equal("Archived", archivedPkg.StatusLabel);
+
+        vm.SelectScopeCommand.Execute("User");
+        vm.SelectedPackage = vm.VisiblePackages.Single(p => p.PackageName == "com.example.reader");
+        for (var i = 0; i < 20 && vm.SelectedDetails is null; i++)
+        {
+            await Task.Delay(10);
+        }
+
+        // Toggle permission & Clear data
+        var permItem = Assert.Single(vm.SelectedPermissionItems);
+        Assert.True(permItem.IsGranted);
+        await vm.TogglePermissionCommand.ExecuteAsync(permItem);
+        Assert.Contains(("com.example.reader", "android.permission.INTERNET", false), service.PermissionChanges);
+
+        await vm.ClearSelectedDataCommand.ExecuteAsync(null);
+        Assert.Contains("com.example.reader", service.ClearedData);
+
+        // Pre-install APK Inspector opens before installing and supports Cancel + Confirm
+        await vm.InstallApkCommand.ExecuteAsync(null);
+        Assert.True(vm.IsInstallInspectorOpen);
+        Assert.Equal(".apks Bundle", vm.PendingInstallKindLabel);
+        Assert.Empty(service.InstalledBundles);
+
+        vm.CancelPendingInstallCommand.Execute(null);
+        Assert.False(vm.IsInstallInspectorOpen);
+        Assert.Empty(service.InstalledBundles);
+
+        await vm.InstallApkCommand.ExecuteAsync(null);
+        Assert.True(vm.IsInstallInspectorOpen);
+        await vm.ConfirmPendingInstallCommand.ExecuteAsync(null);
+        Assert.False(vm.IsInstallInspectorOpen);
+        Assert.Single(service.InstalledBundles);
+    }
+
     private sealed class ImmediateDispatcher : IUiDispatcher
     {
         public bool CheckAccess() => true;
@@ -289,6 +345,8 @@ public sealed class AppManagerViewModelTests
         public List<string> ForceStopped { get; } = [];
         public List<string> Launched { get; } = [];
         public List<string> Uninstalled { get; } = [];
+        public List<string> ClearedData { get; } = [];
+        public List<(string Pkg, string Permission, bool Grant)> PermissionChanges { get; } = [];
         public IReadOnlyList<AndroidPackageSummary>? PackagesOverride { get; set; }
 
         public Task<Result<IReadOnlyList<AndroidPackageSummary>>> ListPackagesAsync(string serial, CancellationToken cancellationToken = default)
@@ -353,6 +411,18 @@ public sealed class AppManagerViewModelTests
             return Task.FromResult((MakeOp(), Result<string>.Success(Path.Combine(hostDestinationDirectory, $"{package.PackageName.Value}.apk"))));
         }
 
+        public Task<(OperationRecord Record, Result Outcome)> ClearPackageDataAsync(string serial, AndroidPackageSummary package, bool allowSystemModification = false, CancellationToken cancellationToken = default)
+        {
+            ClearedData.Add(package.PackageName.Value);
+            return Task.FromResult((MakeOp(), Result.Success()));
+        }
+
+        public Task<(OperationRecord Record, Result Outcome)> SetPackagePermissionAsync(string serial, AndroidPackageSummary package, string permissionName, bool grant, CancellationToken cancellationToken = default)
+        {
+            PermissionChanges.Add((package.PackageName.Value, permissionName, grant));
+            return Task.FromResult((MakeOp(), Result.Success()));
+        }
+
         private static OperationRecord MakeOp() => new()
         {
             Id = Guid.NewGuid(),
@@ -362,5 +432,25 @@ public sealed class AppManagerViewModelTests
             State = OperationState.Completed,
             CreatedAt = DateTimeOffset.UtcNow,
         };
+    }
+
+    private sealed class FakeLocalApkInspector : ILocalApkInspector
+    {
+        public Task<Result<LocalApkInspection>> InspectAsync(IReadOnlyList<string> sourcePaths, string? targetDeviceAbi = null, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<LocalApkInspection>.Success(new LocalApkInspection
+            {
+                SourcePaths = sourcePaths,
+                Kind = LocalApkPackageKind.ApksBundle,
+                DisplayTitle = "Bundle Demo",
+                PackageName = "com.example.bundle",
+                VersionName = "1.0.0",
+                VersionCode = 10,
+                MinSdk = 26,
+                TargetSdk = 35,
+                TotalSizeBytes = 1024 * 1024,
+                DetectedAbis = ["arm64-v8a"],
+                RequestedPermissions = ["android.permission.CAMERA"],
+                Splits = [new LocalApkSplitEntry("base.apk", "base.apk", 1024 * 1024, "arm64-v8a", true)],
+            }));
     }
 }

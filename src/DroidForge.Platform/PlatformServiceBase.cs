@@ -64,20 +64,25 @@ public abstract class PlatformServiceBase : IPlatformService
     public IReadOnlyList<ToolSearchLocation> GetToolSearchLocations(ToolKind kind)
     {
         var locations = new List<ToolSearchLocation>();
-        var toolFolder = kind == ToolKind.Adb ? "adb" : "fastboot";
+        var isPlatformTools = kind is ToolKind.Adb or ToolKind.Fastboot;
 
-        // 1. Tools bundled next to the application.
-        var baseDir = Environment.ApplicationBaseDirectory;
-        locations.Add(new(Path.Combine(baseDir, "tools", toolFolder), ToolSource.Bundled));
-        locations.Add(new(Path.Combine(baseDir, "tools", "platform-tools"), ToolSource.Bundled));
-
-        // 2. Android SDK environment variables.
-        foreach (var variable in new[] { "ANDROID_HOME", "ANDROID_SDK_ROOT" })
+        if (isPlatformTools)
         {
-            var sdk = Environment.GetEnvironmentVariable(variable);
-            if (IsUsableAbsolutePath(sdk))
+            var toolFolder = kind == ToolKind.Adb ? "adb" : "fastboot";
+
+            // 1. Tools bundled next to the application.
+            var baseDir = Environment.ApplicationBaseDirectory;
+            locations.Add(new(Path.Combine(baseDir, "tools", toolFolder), ToolSource.Bundled));
+            locations.Add(new(Path.Combine(baseDir, "tools", "platform-tools"), ToolSource.Bundled));
+
+            // 2. Android SDK environment variables.
+            foreach (var variable in new[] { "ANDROID_HOME", "ANDROID_SDK_ROOT" })
             {
-                locations.Add(new(Path.Combine(sdk!, "platform-tools"), ToolSource.AndroidSdkEnvironment));
+                var sdk = Environment.GetEnvironmentVariable(variable);
+                if (IsUsableAbsolutePath(sdk))
+                {
+                    locations.Add(new(Path.Combine(sdk!, "platform-tools"), ToolSource.AndroidSdkEnvironment));
+                }
             }
         }
 
@@ -95,8 +100,12 @@ public abstract class PlatformServiceBase : IPlatformService
             }
         }
 
-        // 4. Default Android Studio SDK location and other well-known locations.
-        locations.AddRange(GetDefaultSdkPlatformToolsDirectories().Select(d => new ToolSearchLocation(d, ToolSource.DefaultSdkLocation)));
+        // 4. Default Android Studio SDK location (for ADB/Fastboot) and well-known OS package-manager directories.
+        if (isPlatformTools)
+        {
+            locations.AddRange(GetDefaultSdkPlatformToolsDirectories().Select(d => new ToolSearchLocation(d, ToolSource.DefaultSdkLocation)));
+        }
+
         locations.AddRange(GetWellKnownToolDirectories().Select(d => new ToolSearchLocation(d, ToolSource.WellKnownLocation)));
 
         return Deduplicate(locations);

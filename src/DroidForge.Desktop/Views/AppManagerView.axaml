@@ -1,8 +1,10 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:models="using:DroidForge.Core.Models"
              xmlns:vm="using:DroidForge.Desktop.ViewModels"
              x:Class="DroidForge.Desktop.Views.AppManagerView"
              x:DataType="vm:AppManagerViewModel">
+  <Panel>
   <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="8" Margin="0,0,2,4">
 
     <!-- Top Application Manager Toolbar -->
@@ -20,6 +22,9 @@
             </Button>
             <Button Classes="secondary" Classes.primary="{Binding IsScopeDisabled}" Padding="11,5" Command="{Binding SelectScopeCommand}" CommandParameter="Disabled">
               <TextBlock FontSize="12" Text="{Binding DisabledAppCount, StringFormat='Disabled ({0})'}" />
+            </Button>
+            <Button Classes="secondary" Classes.primary="{Binding IsScopeArchived}" Padding="11,5" Command="{Binding SelectScopeCommand}" CommandParameter="Archived" ToolTip.Tip="Android 15+ archived apps (data kept on device, APK offloaded)">
+              <TextBlock FontSize="12" Text="{Binding ArchivedAppCount, StringFormat='Archived ({0})'}" />
             </Button>
             <Button Classes="secondary" Classes.primary="{Binding IsScopeAll}" Padding="11,5" Command="{Binding SelectScopeCommand}" CommandParameter="All">
               <TextBlock FontSize="12" Text="{Binding TotalPackageCount, StringFormat='All ({0})'}" />
@@ -59,10 +64,10 @@
                     Padding="11,6"
                     Command="{Binding InstallApkCommand}"
                     IsEnabled="{Binding CanInstallApk}"
-                    ToolTip.Tip="Install a single APK or select multiple split APKs together (adb install-multiple)">
+                    ToolTip.Tip="Inspect and install .apk, split .apk sets, or .apks / .xapk / .apkm bundles">
               <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                 <PathIcon Data="{StaticResource IconUpload}" Width="14" Height="14" Foreground="#FFFFFF" />
-                <TextBlock Text="Install APK / Split..." Foreground="#FFFFFF" VerticalAlignment="Center" />
+                <TextBlock Text="Install APK / Bundle..." Foreground="#FFFFFF" VerticalAlignment="Center" />
               </StackPanel>
             </Button>
             <Button Classes="secondary"
@@ -262,6 +267,9 @@
                     <Border Grid.Column="3" Classes="badge-success" VerticalAlignment="Center" HorizontalAlignment="Left" Padding="8,3" IsVisible="{Binding IsEnabled}">
                       <TextBlock FontSize="10.5" FontWeight="SemiBold" Text="Enabled" VerticalAlignment="Center" />
                     </Border>
+                    <Border Grid.Column="3" Classes="badge" VerticalAlignment="Center" HorizontalAlignment="Left" Padding="8,3" IsVisible="{Binding IsArchived}" ToolTip.Tip="Android 15+ Archived — APK offloaded while user data remains">
+                      <TextBlock FontSize="10.5" FontWeight="SemiBold" Text="Archived" VerticalAlignment="Center" />
+                    </Border>
                     <Border Grid.Column="3" Classes="badge-purple" VerticalAlignment="Center" HorizontalAlignment="Left" Padding="8,3" IsVisible="{Binding IsSleeping}" ToolTip.Tip="Deep Sleeping / Disabled-Until-Used — launches and wakes automatically when opened">
                       <TextBlock FontSize="10.5" FontWeight="SemiBold" Text="Sleeping" VerticalAlignment="Center" />
                     </Border>
@@ -336,6 +344,9 @@
                       <Border Classes="badge-error" Padding="6,2" Margin="0,0,5,3" IsVisible="{Binding IsSelectedSuspended}">
                         <TextBlock FontSize="10" FontWeight="SemiBold" Text="Suspended" />
                       </Border>
+                      <Border Classes="badge" Padding="6,2" Margin="0,0,5,3" IsVisible="{Binding IsSelectedArchived}">
+                        <TextBlock FontSize="10" FontWeight="SemiBold" Text="Archived" />
+                      </Border>
                       <Border Classes="badge-warning" Padding="6,2" Margin="0,0,5,3" IsVisible="{Binding IsSelectedProtected}">
                         <TextBlock FontSize="10" FontWeight="SemiBold" Text="Protected OS" />
                       </Border>
@@ -377,6 +388,14 @@
                 </Button>
                 <Button Classes="secondary" Padding="10,5" Margin="0,0,6,6" Command="{Binding ToggleEnableSelectedCommand}" IsEnabled="{Binding CanToggleEnableSelected}">
                   <TextBlock FontSize="12" Text="{Binding ToggleEnableLabel}" />
+                </Button>
+                <Button Classes="secondary"
+                        Padding="10,5"
+                        Margin="0,0,6,6"
+                        Command="{Binding ClearSelectedDataCommand}"
+                        IsEnabled="{Binding CanClearDataSelected}"
+                        ToolTip.Tip="Wipe all local app storage and cache (adb shell pm clear)">
+                  <TextBlock FontSize="12" Text="Clear Data" />
                 </Button>
                 <Button Classes="danger" Padding="10,5" Margin="0,0,0,6" Command="{Binding UninstallSelectedCommand}" IsEnabled="{Binding CanUninstallSelected}">
                   <StackPanel Orientation="Horizontal" Spacing="5">
@@ -472,10 +491,33 @@
                            Watermark="Filter permissions (e.g. CAMERA, STORAGE)..."
                            FontSize="11"
                            Padding="7,4" />
-                  <ItemsControl ItemsSource="{Binding SelectedPermissions}" IsVisible="{Binding HasSelectedPermissions}">
+                  <ItemsControl ItemsSource="{Binding SelectedPermissionItems}" IsVisible="{Binding HasSelectedPermissions}">
                     <ItemsControl.ItemTemplate>
-                      <DataTemplate x:DataType="x:String">
-                        <TextBlock Classes="mono secondary" FontSize="10.5" Text="{Binding}" TextWrapping="Wrap" Margin="0,0,0,2" />
+                      <DataTemplate x:DataType="vm:PackagePermissionItemViewModel">
+                        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6" Margin="0,0,0,4">
+                          <TextBlock Grid.Column="0"
+                                     Classes="mono secondary"
+                                     FontSize="10.5"
+                                     Text="{Binding Name}"
+                                     TextTrimming="CharacterEllipsis"
+                                     ToolTip.Tip="{Binding Name}"
+                                     VerticalAlignment="Center" />
+                          <Border Grid.Column="1" Classes="badge-success" Padding="5,1" VerticalAlignment="Center" IsVisible="{Binding IsGranted}">
+                            <TextBlock FontSize="9.5" Text="Granted" />
+                          </Border>
+                          <Border Grid.Column="1" Classes="badge" Padding="5,1" VerticalAlignment="Center" IsVisible="{Binding !IsGranted}">
+                            <TextBlock FontSize="9.5" Classes="muted" Text="Denied" />
+                          </Border>
+                          <Button Grid.Column="2"
+                                  Classes="secondary"
+                                  Padding="7,2"
+                                  FontSize="10"
+                                  Content="{Binding ActionLabel}"
+                                  Command="{Binding $parent[UserControl].((vm:AppManagerViewModel)DataContext).TogglePermissionCommand}"
+                                  CommandParameter="{Binding}"
+                                  IsEnabled="{Binding !$parent[UserControl].((vm:AppManagerViewModel)DataContext).IsOperationRunning}"
+                                  ToolTip.Tip="Toggle runtime permission via adb shell pm grant/revoke" />
+                        </Grid>
                       </DataTemplate>
                     </ItemsControl.ItemTemplate>
                   </ItemsControl>
@@ -495,4 +537,136 @@
       </Grid>
     </Border>
   </Grid>
+
+    <!-- Pre-Install Local APK & Bundle Inspector Modal -->
+    <Border Background="{DynamicResource ModalBackdropBrush}"
+            IsVisible="{Binding IsInstallInspectorOpen}">
+      <Border Classes="card fm-slide-in"
+              Width="640"
+              MaxHeight="660"
+              Padding="20"
+              HorizontalAlignment="Center"
+              VerticalAlignment="Center">
+        <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12">
+          <!-- Inspector Header -->
+          <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
+            <Border Grid.Column="0"
+                    Width="52"
+                    Height="52"
+                    CornerRadius="12"
+                    ClipToBounds="True"
+                    Background="{DynamicResource ElevatedBgBrush}"
+                    BorderBrush="{DynamicResource BorderSubtleBrush}"
+                    BorderThickness="1">
+              <Panel>
+                <PathIcon Data="{StaticResource IconUpload}" Width="22" Height="22" Foreground="{DynamicResource PrimaryBlueBrush}" IsVisible="{Binding !HasPendingInstallIcon}" />
+                <Image Source="{Binding PendingInstallIcon}" Stretch="UniformToFill" IsVisible="{Binding HasPendingInstallIcon}" />
+              </Panel>
+            </Border>
+            <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+              <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <TextBlock Classes="h1" FontSize="18" Text="{Binding PendingInstallTitle}" VerticalAlignment="Center" />
+                <Border Classes="badge-purple" Padding="7,2" VerticalAlignment="Center">
+                  <TextBlock FontSize="10.5" FontWeight="SemiBold" Text="{Binding PendingInstallKindLabel}" />
+                </Border>
+              </StackPanel>
+              <TextBlock Classes="mono secondary" FontSize="11.5" Text="{Binding PendingInstallPackageDisplay}" TextTrimming="CharacterEllipsis" />
+            </StackPanel>
+            <Button Grid.Column="2" Classes="secondary" Padding="6,5" VerticalAlignment="Top" Command="{Binding CancelPendingInstallCommand}">
+              <PathIcon Data="{StaticResource IconClose}" Width="12" Height="12" />
+            </Button>
+          </Grid>
+
+          <!-- Inspector Body -->
+          <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Spacing="10">
+              <Border Classes="banner-warning" Padding="10,8" IsVisible="{Binding HasPendingInstallWarnings}">
+                <ItemsControl ItemsSource="{Binding PendingInstallWarnings}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="x:String">
+                      <TextBlock FontSize="11.5" TextWrapping="Wrap" Text="{Binding StringFormat='• {0}'}" Margin="0,0,0,2" />
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </Border>
+
+              <Border Classes="elevated-card" Padding="12,10">
+                <StackPanel Spacing="8">
+                  <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+                    <StackPanel Grid.Column="0" Spacing="1">
+                      <TextBlock Classes="muted" FontSize="10" Text="VERSION" />
+                      <TextBlock Classes="mono" FontSize="12" Text="{Binding PendingInstallVersionDisplay}" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Spacing="1">
+                      <TextBlock Classes="muted" FontSize="10" Text="PAYLOAD SIZE" />
+                      <TextBlock Classes="mono" FontSize="12" Text="{Binding PendingInstallSizeDisplay}" />
+                    </StackPanel>
+                  </Grid>
+                  <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+                    <StackPanel Grid.Column="0" Spacing="1">
+                      <TextBlock Classes="muted" FontSize="10" Text="ANDROID SDK TARGETS" />
+                      <TextBlock Classes="mono" FontSize="11.5" Text="{Binding PendingInstallSdkDisplay}" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Spacing="1">
+                      <TextBlock Classes="muted" FontSize="10" Text="NATIVE ABIS" />
+                      <TextBlock Classes="mono" FontSize="11.5" Text="{Binding PendingInstallAbiDisplay}" TextWrapping="Wrap" />
+                    </StackPanel>
+                  </Grid>
+                  <StackPanel Spacing="1">
+                    <TextBlock Classes="muted" FontSize="10" Text="SIGNING CERTIFICATE" />
+                    <TextBlock Classes="mono" FontSize="11.5" Text="{Binding PendingInstallSigningDisplay}" TextWrapping="Wrap" />
+                    <TextBlock Classes="mono muted" FontSize="10.5" Text="{Binding PendingInstallSigningSubjectDisplay}" TextWrapping="Wrap" />
+                  </StackPanel>
+                </StackPanel>
+              </Border>
+
+              <Border Classes="elevated-card" Padding="10,8" IsVisible="{Binding HasPendingInstallSplits}">
+                <StackPanel Spacing="4">
+                  <TextBlock Classes="muted" FontSize="10" Text="INCLUDED APK COMPONENTS" />
+                  <ItemsControl ItemsSource="{Binding PendingInstallSplits}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="models:LocalApkSplitEntry">
+                        <TextBlock Classes="mono secondary" FontSize="10.5" Text="{Binding FileName}" TextTrimming="CharacterEllipsis" />
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
+              </Border>
+
+              <Border Classes="elevated-card" Padding="10,8">
+                <StackPanel Spacing="6">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Grid.Column="0" Classes="muted" FontSize="10" Text="REQUESTED PERMISSIONS" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1" Classes="mono muted" FontSize="10.5" Text="{Binding PendingInstallPermissionsSummary}" />
+                  </Grid>
+                  <TextBox Text="{Binding PendingInspectorPermissionFilter, Mode=TwoWay}"
+                           Watermark="Filter requested permissions..."
+                           FontSize="11"
+                           Padding="7,4" />
+                  <ItemsControl ItemsSource="{Binding PendingInstallPermissions}" IsVisible="{Binding HasPendingInstallPermissions}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="x:String">
+                        <TextBlock Classes="mono secondary" FontSize="10.5" Text="{Binding StringFormat='• {0}'}" TextWrapping="Wrap" Margin="0,0,0,2" />
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
+              </Border>
+            </StackPanel>
+          </ScrollViewer>
+
+          <!-- Inspector Footer Actions -->
+          <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+            <Button Classes="secondary" Content="Cancel" Command="{Binding CancelPendingInstallCommand}" />
+            <Button Classes="primary" Command="{Binding ConfirmPendingInstallCommand}">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <PathIcon Data="{StaticResource IconUpload}" Width="13" Height="13" Foreground="#FFFFFF" />
+                <TextBlock Text="Install Now" Foreground="#FFFFFF" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+          </StackPanel>
+        </Grid>
+      </Border>
+    </Border>
+  </Panel>
 </UserControl>

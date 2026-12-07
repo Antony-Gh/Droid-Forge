@@ -204,6 +204,19 @@
             </StackPanel>
 
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+              <!-- Quick Command Palette Trigger (Ctrl+K) -->
+              <Button Classes="secondary"
+                      Padding="10,5"
+                      Command="{Binding ToggleCommandPaletteCommand}"
+                      AutomationProperties.Name="Open Command Palette"
+                      ToolTip.Tip="Quickly jump to modules, actions, or devices (Ctrl+K)"
+                      VerticalAlignment="Center">
+                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                  <PathIcon Data="{StaticResource IconSearch}" Width="12" Height="12" Foreground="{DynamicResource TextMutedBrush}" />
+                  <TextBlock FontSize="11.5" Classes="muted" Text="Ctrl+K" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+
               <!-- Active Device Context Indicator -->
               <Border Classes="elevated-card" Padding="10,5" VerticalAlignment="Center">
                 <StackPanel Orientation="Horizontal" Spacing="7">
@@ -329,6 +342,66 @@
             <Button Classes="primary" Content="{Binding ConfirmButtonText}" Command="{Binding ConfirmCommand}" />
           </StackPanel>
         </StackPanel>
+      </Border>
+    </Border>
+
+    <!-- Global Command Palette Overlay (Ctrl+K) -->
+    <Border Background="{DynamicResource ModalBackdropBrush}"
+            IsVisible="{Binding IsCommandPaletteOpen}">
+      <Border Classes="card fm-slide-in"
+              Width="620"
+              MaxHeight="520"
+              Padding="16"
+              Margin="0,72,0,0"
+              HorizontalAlignment="Center"
+              VerticalAlignment="Top">
+        <Grid RowDefinitions="Auto,Auto,*" RowSpacing="10">
+          <Border Grid.Row="0"
+                  Background="{DynamicResource ElevatedBgBrush}"
+                  BorderBrush="{DynamicResource BorderSubtleBrush}"
+                  BorderThickness="1"
+                  CornerRadius="8"
+                  Padding="10,4">
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+              <PathIcon Grid.Column="0" Data="{StaticResource IconSearch}" Width="14" Height="14" Foreground="{DynamicResource PrimaryBlueBrush}" VerticalAlignment="Center" />
+              <TextBox Grid.Column="1"
+                       x:Name="CommandPaletteSearchBox"
+                       Text="{Binding CommandPaletteQuery, Mode=TwoWay}"
+                       Watermark="Jump to module, run action, or switch device..."
+                       Background="Transparent"
+                       BorderThickness="0"
+                       FontSize="13.5"
+                       Padding="2,6" />
+              <Button Grid.Column="2" Classes="secondary" Padding="8,3" FontSize="11" Content="Esc" Command="{Binding CloseCommandPaletteCommand}" />
+            </Grid>
+          </Border>
+
+          <TextBlock Grid.Row="1" Classes="muted" FontSize="11"
+                     Text="↑↓ select • Enter execute • Esc close" />
+
+          <ListBox Grid.Row="2"
+                   ItemsSource="{Binding FilteredPaletteItems}"
+                   SelectedItem="{Binding SelectedPaletteItem, Mode=TwoWay}"
+                   DoubleTapped="OnCommandPaletteListDoubleTapped"
+                   Background="Transparent"
+                   BorderThickness="0"
+                   MaxHeight="360">
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:CommandPaletteItem">
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10" Margin="4,4">
+                  <Border Grid.Column="0" Classes="badge" Padding="7,2" VerticalAlignment="Center">
+                    <TextBlock FontSize="10" Classes="muted" Text="{Binding Category}" />
+                  </Border>
+                  <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
+                    <TextBlock FontSize="13" FontWeight="SemiBold" Text="{Binding Title}" />
+                    <TextBlock FontSize="11" Classes="muted" Text="{Binding Subtitle}" TextTrimming="CharacterEllipsis" />
+                  </StackPanel>
+                  <TextBlock Grid.Column="2" Classes="mono muted" FontSize="10.5" Text="{Binding ShortcutHint}" VerticalAlignment="Center" />
+                </Grid>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </Grid>
       </Border>
     </Border>
   </Panel>
