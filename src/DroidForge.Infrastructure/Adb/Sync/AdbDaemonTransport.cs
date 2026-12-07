@@ -37,6 +37,32 @@ public sealed class AdbDaemonTransport(IAdbSocketFactory socketFactory)
     }
 
     /// <summary>
+    /// Opens a long-lived <c>host:track-devices-l</c> stream to the local ADB daemon and invokes
+    /// <paramref name="onPayloadAsync"/> whenever the daemon pushes a device state update.
+    /// </summary>
+    public async Task TrackDevicesAsync(
+        Func<string, Task> onPayloadAsync,
+        Func<Task>? onStreamReadyAsync = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(onPayloadAsync);
+
+        await using var conn = await socketFactory.ConnectAsync(cancellationToken).ConfigureAwait(false);
+        await SendCommandAndExpectOkayAsync(conn.Stream, "host:track-devices-l", cancellationToken).ConfigureAwait(false);
+
+        if (onStreamReadyAsync is not null)
+        {
+            await onStreamReadyAsync().ConfigureAwait(false);
+        }
+
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            var payload = await ReadLengthPrefixedStringAsync(conn.Stream, MaxHostPayloadBytes, cancellationToken).ConfigureAwait(false);
+            await onPayloadAsync(payload).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
     /// Negotiates ADB Sync capabilities dynamically by querying BOTH the host ADB server (<c>host:host-features</c>)
     /// and the target device (<c>host-serial:&lt;serial&gt;:features</c>), returning their intersection.
     /// Using <c>host:host-features</c> (rather than device-ambiguous <c>host:features</c>) works reliably even

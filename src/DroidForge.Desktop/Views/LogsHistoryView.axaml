@@ -89,6 +89,33 @@
         </Border>
       </Grid>
 
+      <!-- Persistent Device Session History -->
+      <Border Classes="card">
+        <StackPanel Spacing="10">
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Classes="h2" Text="Device Session History" />
+            <Button Grid.Column="1" Classes="secondary" Content="Refresh" Command="{Binding RefreshSessionsCommand}" />
+          </Grid>
+          <TextBlock Classes="muted" IsVisible="{Binding !HasSessions}" Text="No device sessions recorded yet." />
+          <Border Classes="elevated-card" MaxHeight="200" IsVisible="{Binding HasSessions}">
+            <ScrollViewer>
+              <ItemsControl ItemsSource="{Binding DeviceSessions}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:DeviceSessionItemViewModel">
+                    <Grid ColumnDefinitions="1.1*,0.8*,1.1*,Auto" ColumnSpacing="12" Margin="0,0,0,6">
+                      <TextBlock Classes="mono" Text="{Binding SerialDisplay}" />
+                      <TextBlock Grid.Column="1" Classes="muted" Text="{Binding TransportDisplay}" />
+                      <TextBlock Grid.Column="2" Classes="muted" Text="{Binding TimeWindowDisplay}" />
+                      <TextBlock Grid.Column="3" Classes="mono" Text="{Binding StatusDisplay}" />
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+          </Border>
+        </StackPanel>
+      </Border>
+
       <!-- Live Structured Log Stream -->
       <Border Classes="card">
         <StackPanel Spacing="10">

@@ -248,6 +248,33 @@
             </StackPanel>
           </Border>
 
+          <!-- Developer Quick Toggles & Window/Layout Inspector -->
+          <Border Classes="card">
+            <StackPanel Spacing="10">
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Classes="h2" Text="Developer Quick Toggles &amp; Window Inspector" />
+                <Button Grid.Column="1" Classes="secondary" Content="Inspect Active Window"
+                        Command="{Binding RefreshDeveloperQuickStateCommand}"
+                        IsEnabled="{Binding CanExecuteQuickAction}" />
+              </Grid>
+              <TextBlock Classes="secondary" Text="{Binding DeveloperQuickStateSummary}" TextWrapping="Wrap" />
+              <StackPanel Spacing="4">
+                <SelectableTextBlock Classes="mono muted" Text="{Binding DeveloperDisplayGeometry, StringFormat='Display: {0}'}" TextWrapping="Wrap" />
+                <SelectableTextBlock Classes="mono muted" Text="{Binding DeveloperTopActivity, StringFormat='Top Activity: {0}'}" TextWrapping="Wrap" />
+              </StackPanel>
+              <WrapPanel Orientation="Horizontal">
+                <Button Classes="secondary" Content="Stay Awake ON" Command="{Binding SetStayAwakeCommand}" CommandParameter="{x:True}" IsEnabled="{Binding CanExecuteQuickAction}" Margin="0,0,8,8" />
+                <Button Classes="secondary" Content="Stay Awake OFF" Command="{Binding SetStayAwakeCommand}" CommandParameter="{x:False}" IsEnabled="{Binding CanExecuteQuickAction}" Margin="0,0,8,8" />
+                <Button Classes="secondary" Content="Animations 0x" Command="{Binding SetAnimationScaleCommand}" CommandParameter="Off" IsEnabled="{Binding CanExecuteQuickAction}" Margin="0,0,8,8" />
+                <Button Classes="secondary" Content="Animations 0.5x" Command="{Binding SetAnimationScaleCommand}" CommandParameter="Half" IsEnabled="{Binding CanExecuteQuickAction}" Margin="0,0,8,8" />
+                <Button Classes="secondary" Content="Animations 1x" Command="{Binding SetAnimationScaleCommand}" CommandParameter="Normal" IsEnabled="{Binding CanExecuteQuickAction}" Margin="0,0,8,8" />
+                <Button Classes="secondary" Content="Layout Bounds ON" Command="{Binding SetLayoutBoundsCommand}" CommandParameter="{x:True}" IsEnabled="{Binding CanExecuteQuickAction}" Margin="0,0,8,8" />
+                <Button Classes="secondary" Content="Layout Bounds OFF" Command="{Binding SetLayoutBoundsCommand}" CommandParameter="{x:False}" IsEnabled="{Binding CanExecuteQuickAction}" Margin="0,0,8,8" />
+                <Button Classes="secondary" Content="Reset wm size / density" Command="{Binding ResetDisplayOverridesCommand}" IsEnabled="{Binding CanExecuteQuickAction}" Margin="0,0,0,8" />
+              </WrapPanel>
+            </StackPanel>
+          </Border>
+
           <!-- Authorized Reboot Maintenance -->
           <Border Classes="card">
             <StackPanel Spacing="10">
@@ -263,6 +290,48 @@
                 <Button Classes="secondary" Content="Reboot to Sideload" Command="{Binding RebootSideloadCommand}"
                         IsEnabled="{Binding CanRebootRecoveryOrSideload}" Margin="0,0,8,8" />
               </WrapPanel>
+            </StackPanel>
+          </Border>
+
+          <!-- Reusable Profiles, Multi-Device Fleet Runner & Universal Undo Journal -->
+          <Border Classes="card">
+            <StackPanel Spacing="10">
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Classes="h2" Text="Profiles, Fleet Batch Runner &amp; Undo Journal" />
+                <Button Grid.Column="1" Classes="secondary" Content="Refresh Journal" Command="{Binding RefreshUndoJournalCommand}" />
+              </Grid>
+              <TextBlock Classes="muted" Text="{Binding LoadedProfileSummary}" TextWrapping="Wrap" />
+              <WrapPanel Orientation="Horizontal">
+                <Button Classes="secondary" Content="Export Conservative Template..." Command="{Binding ExportConservativeProfileCommand}" Margin="0,0,8,8" />
+                <Button Classes="secondary" Content="Import Profile (.json)..." Command="{Binding ImportProfileCommand}" Margin="0,0,8,8" />
+                <Button Classes="primary" Content="Run on Connected Fleet" Command="{Binding RunProfileOnFleetCommand}"
+                        IsEnabled="{Binding HasLoadedProfile}" Margin="0,0,8,8" />
+                <Button Classes="secondary" Content="Export Fleet Report (.json)..." Command="{Binding ExportLastFleetReportCommand}"
+                        IsVisible="{Binding HasLastFleetReport}" Margin="0,0,0,8" />
+              </WrapPanel>
+              <TextBlock Classes="secondary" Text="{Binding FleetRunSummary}" TextWrapping="Wrap"
+                         IsVisible="{Binding FleetRunSummary, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+
+              <Border Classes="elevated-card" MaxHeight="190" IsVisible="{Binding HasUndoRecords}">
+                <ScrollViewer>
+                  <ItemsControl ItemsSource="{Binding UndoRecords}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:UndoRecordItemViewModel">
+                        <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="10" Margin="0,0,0,6">
+                          <TextBlock Classes="mono muted" Text="{Binding SerialDisplay}" VerticalAlignment="Center" />
+                          <TextBlock Grid.Column="1" Classes="secondary" Text="{Binding Summary}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                          <TextBlock Grid.Column="2" Classes="muted" Text="{Binding TimestampDisplay}" VerticalAlignment="Center" />
+                          <Button Grid.Column="3" Classes="secondary" Content="Undo"
+                                  Command="{Binding RollbackCommand}"
+                                  CommandParameter="{Binding}"
+                                  IsEnabled="{Binding CanRollback}"
+                                  Padding="8,3" />
+                        </Grid>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </ScrollViewer>
+              </Border>
             </StackPanel>
           </Border>
 

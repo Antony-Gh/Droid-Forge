@@ -29,6 +29,10 @@
             <Button Classes="secondary" Classes.primary="{Binding IsScopeAll}" Padding="11,5" Command="{Binding SelectScopeCommand}" CommandParameter="All">
               <TextBlock FontSize="12" Text="{Binding TotalPackageCount, StringFormat='All ({0})'}" />
             </Button>
+            <Button Classes="secondary" Classes.primary="{Binding FilterCatalogOnly}" Padding="11,5" Command="{Binding ToggleCatalogFilterCommand}"
+                    ToolTip.Tip="Filter to packages recognized in DroidForge's conservative OEM Debloater Catalog">
+              <TextBlock FontSize="12" Text="{Binding CatalogAppCount, StringFormat='Catalog ({0})'}" />
+            </Button>
           </StackPanel>
 
           <!-- Instant Search -->
@@ -241,7 +245,16 @@
                       </Border>
 
                       <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
-                        <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="{Binding ShortName}" TextTrimming="CharacterEllipsis" />
+                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                          <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="{Binding ShortName}" TextTrimming="CharacterEllipsis" />
+                          <Border Classes="badge"
+                                  Padding="6,1"
+                                  VerticalAlignment="Center"
+                                  IsVisible="{Binding HasCatalogEntry}"
+                                  ToolTip.Tip="{Binding CatalogTooltip}">
+                            <TextBlock FontSize="10" FontWeight="SemiBold" Text="{Binding CatalogBadgeText}" />
+                          </Border>
+                        </StackPanel>
                         <TextBlock Classes="mono muted" FontSize="11" Text="{Binding PackageName}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding PackageName}" />
                       </StackPanel>
 

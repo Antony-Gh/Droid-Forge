@@ -110,7 +110,8 @@ public sealed class AppManagerService(
     IAdbPackageClient packageClient,
     IAdbSyncClient syncClient,
     IDeviceRegistry deviceRegistry,
-    IOperationEngine operationEngine) : IAppManagerService
+    IOperationEngine operationEngine,
+    IUndoJournalRepository? undoRepository = null) : IAppManagerService
 {
     public Task<Result<IReadOnlyList<AndroidPackageSummary>>> ListPackagesAsync(
         string serial,
@@ -462,6 +463,14 @@ public sealed class AppManagerService(
                 }
 
                 ctx.LogInfo($"{(enabled ? "Enabled" : "Disabled")} '{pkgName.Value}'.");
+                await TryRecordUndoAsync(
+                    serial,
+                    enabled ? UndoActionKind.EnablePackage : UndoActionKind.DisablePackage,
+                    pkgName.Value,
+                    enabled ? "Disabled" : "Enabled",
+                    enabled ? "Enabled" : "Disabled",
+                    "App Manager toggle",
+                    ctx.CancellationToken).ConfigureAwait(false);
                 return Result<bool>.Success(true);
             },
         };
@@ -778,11 +787,61 @@ public sealed class AppManagerService(
                 }
 
                 ctx.LogInfo($"{(grant ? "Granted" : "Revoked")} '{permissionName}' on '{pkgName.Value}'.");
+                await TryRecordUndoAsync(
+                    serial,
+                    grant ? UndoActionKind.GrantPermission : UndoActionKind.RevokePermission,
+                    $"{pkgName.Value}|{permissionName.Trim()}",
+                    grant ? "Denied" : "Granted",
+                    grant ? "Granted" : "Denied",
+                    "App Manager permission toggle",
+                    ctx.CancellationToken).ConfigureAwait(false);
                 return Result<bool>.Success(true);
             },
         };
 
         return RunVoidAsync(definition, cancellationToken);
+    }
+
+    private async Task TryRecordUndoAsync(
+        string serial,
+        UndoActionKind actionKind,
+        string target,
+        string previousState,
+        string appliedState,
+        string notes,
+        CancellationToken cancellationToken)
+    {
+        if (undoRepository is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var device = deviceRegistry.Devices.FirstOrDefault(d => string.Equals(d.Serial, serial, StringComparison.Ordinal));
+            var identity = device is not null
+                ? DeviceIdentityHasher.Compute(device)
+                : DeviceIdentityHasher.Compute(null, serial);
+            await undoRepository.RecordAsync(
+                new UndoRecord
+                {
+                    Id = Guid.NewGuid(),
+                    BatchId = null,
+                    DeviceIdentity = identity,
+                    DeviceSerial = serial,
+                    ActionKind = actionKind,
+                    Target = target,
+                    PreviousState = previousState,
+                    AppliedState = appliedState,
+                    Notes = notes,
+                    RecordedAt = DateTimeOffset.UtcNow,
+                },
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            // Never fail a succeeded ADB action if local undo journaling encounters contention.
+        }
     }
 
     private async Task<(OperationRecord Record, Result Outcome)> RunVoidAsync(

@@ -43,11 +43,12 @@ public sealed partial class PackageItemViewModel : ViewModelBase
         "#14B8A6",
     ];
 
-    public PackageItemViewModel(AndroidPackageSummary summary)
+    public PackageItemViewModel(AndroidPackageSummary summary, OemPackageCatalogEntry? catalogEntry = null)
     {
         Summary = summary ?? throw new ArgumentNullException(nameof(summary));
         PackageName = summary.PackageName.Value;
-        _shortName = DeriveShortName(summary.PackageName.Value);
+        CatalogEntry = catalogEntry;
+        _shortName = catalogEntry?.FriendlyName ?? DeriveShortName(summary.PackageName.Value);
         _monogramLetter = _shortName.Length > 0 ? char.ToUpperInvariant(_shortName[0]).ToString() : "A";
         MonogramColorHex = MonogramPalette[Math.Abs(StringComparer.Ordinal.GetHashCode(PackageName)) % MonogramPalette.Length];
 
@@ -61,6 +62,18 @@ public sealed partial class PackageItemViewModel : ViewModelBase
     }
 
     public AndroidPackageSummary Summary { get; }
+
+    public OemPackageCatalogEntry? CatalogEntry { get; }
+
+    public bool HasCatalogEntry => CatalogEntry is not null;
+
+    public string CatalogBadgeText => CatalogEntry is null
+        ? string.Empty
+        : $"{CatalogEntry.Vendor} • {CatalogEntry.SafetyTier}";
+
+    public string CatalogTooltip => CatalogEntry is null
+        ? string.Empty
+        : $"{CatalogEntry.Vendor} ({CatalogEntry.SafetyTier}): {CatalogEntry.Description}";
 
     public string PackageName { get; }
 
@@ -191,6 +204,7 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
     private readonly IAppIconService? _appIconService;
     private readonly IImageThumbnailDecoder? _iconDecoder;
     private readonly ILocalApkInspector? _localApkInspector;
+    private readonly IOemCatalogService _oemCatalogService;
 
     private readonly List<PackageItemViewModel> _allPackages = [];
     private CancellationTokenSource? _loadCts;
@@ -298,6 +312,14 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
     private int _totalPackageCount;
 
     [ObservableProperty]
+    private int _catalogAppCount;
+
+    [ObservableProperty]
+    private bool _filterCatalogOnly;
+
+    partial void OnFilterCatalogOnlyChanged(bool value) => ApplyFilter();
+
+    [ObservableProperty]
     private LocalApkInspection? _pendingInstallInspection;
 
     [ObservableProperty]
@@ -315,7 +337,8 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
         IClipboardService? clipboardService = null,
         IAppIconService? appIconService = null,
         IImageThumbnailDecoder? iconDecoder = null,
-        ILocalApkInspector? localApkInspector = null)
+        ILocalApkInspector? localApkInspector = null,
+        IOemCatalogService? oemCatalogService = null)
     {
         _appManagerService = appManagerService ?? throw new ArgumentNullException(nameof(appManagerService));
         _deviceRegistry = deviceRegistry ?? throw new ArgumentNullException(nameof(deviceRegistry));
@@ -326,6 +349,7 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
         _appIconService = appIconService;
         _iconDecoder = iconDecoder;
         _localApkInspector = localApkInspector;
+        _oemCatalogService = oemCatalogService ?? new OemCatalogService();
 
         _isAdvancedMode = _workspace.IsAdvancedMode;
 
@@ -701,6 +725,9 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
     public void ClearSearch() => SearchQuery = string.Empty;
 
     [RelayCommand]
+    public void ToggleCatalogFilter() => FilterCatalogOnly = !FilterCatalogOnly;
+
+    [RelayCommand]
     public void DismissFeedback()
     {
         CancelFeedbackAutoDismiss();
@@ -759,13 +786,14 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
                 _allPackages.Clear();
                 foreach (var pkg in res.Value)
                 {
-                    _allPackages.Add(new PackageItemViewModel(pkg));
+                    _allPackages.Add(new PackageItemViewModel(pkg, _oemCatalogService.TryGetEntry(pkg.PackageName.Value)));
                 }
 
                 UserAppCount = _allPackages.Count(p => p.IsUserApp);
                 SystemAppCount = _allPackages.Count(p => p.IsSystemApp);
                 DisabledAppCount = _allPackages.Count(p => p.IsDisabled);
                 ArchivedAppCount = _allPackages.Count(p => p.IsArchived);
+                CatalogAppCount = _allPackages.Count(p => p.HasCatalogEntry);
                 TotalPackageCount = _allPackages.Count;
 
                 ApplyFilter(previousPkg);
@@ -1519,12 +1547,19 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
             _ => _allPackages,
         };
 
+        if (FilterCatalogOnly)
+        {
+            filtered = filtered.Where(p => p.HasCatalogEntry);
+        }
+
         if (!string.IsNullOrEmpty(query))
         {
             filtered = filtered.Where(p =>
                 p.PackageName.Contains(query, StringComparison.OrdinalIgnoreCase)
                 || p.ShortName.Contains(query, StringComparison.OrdinalIgnoreCase)
-                || p.InstallerDisplay.Contains(query, StringComparison.OrdinalIgnoreCase));
+                || p.InstallerDisplay.Contains(query, StringComparison.OrdinalIgnoreCase)
+                || (p.CatalogEntry is { } cat && (cat.Vendor.Contains(query, StringComparison.OrdinalIgnoreCase)
+                                                  || cat.Description.Contains(query, StringComparison.OrdinalIgnoreCase))));
         }
 
         IEnumerable<PackageItemViewModel> sorted = SortColumn switch

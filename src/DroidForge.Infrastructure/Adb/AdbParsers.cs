@@ -135,6 +135,101 @@ public static partial class AdbParsers
         return Result<IReadOnlyList<DeviceListEntry>>.Success(entries);
     }
 
+    /// <summary>
+    /// Parses a raw payload pushed by the ADB daemon over <c>host:track-devices-l</c>.
+    /// Unlike <c>adb devices -l</c>, daemon tracking omits the header line and sends an empty string when zero devices remain.
+    /// </summary>
+    public static Result<IReadOnlyList<DeviceListEntry>> ParseTrackDevicesPayload(string? payload)
+    {
+        if (string.IsNullOrWhiteSpace(payload))
+        {
+            return Result<IReadOnlyList<DeviceListEntry>>.Success([]);
+        }
+
+        var entries = new List<DeviceListEntry>();
+        foreach (var rawLine in payload.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            var line = rawLine.Trim();
+            if (line.Length == 0 || line.StartsWith('*') || line.StartsWith("List of devices attached", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var parsed = ParseDeviceLine(line);
+            if (parsed is not null)
+            {
+                entries.Add(parsed);
+            }
+        }
+
+        return Result<IReadOnlyList<DeviceListEntry>>.Success(entries);
+    }
+
+    public static string? ParseTopResumedActivity(string? dumpsysOutput)
+    {
+        if (string.IsNullOrWhiteSpace(dumpsysOutput))
+        {
+            return null;
+        }
+
+        foreach (var rawLine in dumpsysOutput.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (rawLine.Contains("topResumedActivity", StringComparison.OrdinalIgnoreCase)
+                || rawLine.Contains("mResumedActivity", StringComparison.OrdinalIgnoreCase)
+                || rawLine.Contains("mFocusedApp", StringComparison.OrdinalIgnoreCase)
+                || rawLine.Contains("mCurrentFocus", StringComparison.OrdinalIgnoreCase))
+            {
+                return rawLine;
+            }
+        }
+
+        return null;
+    }
+
+    public static string? ParseDisplayGeometry(string? wmSizeOutput, string? wmDensityOutput)
+    {
+        var sizePart = ExtractWmSummary(wmSizeOutput);
+        var densityPart = ExtractWmSummary(wmDensityOutput);
+        return (sizePart, densityPart) switch
+        {
+            (not null, not null) => $"{sizePart} @ {densityPart} dpi",
+            (not null, null) => sizePart,
+            (null, not null) => $"{densityPart} dpi",
+            _ => null,
+        };
+    }
+
+    private static string? ExtractWmSummary(string? output)
+    {
+        if (string.IsNullOrWhiteSpace(output))
+        {
+            return null;
+        }
+
+        string? physical = null;
+        string? over = null;
+        foreach (var line in output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var colonIdx = line.IndexOf(':');
+            if (colonIdx < 0 || colonIdx + 1 >= line.Length)
+            {
+                continue;
+            }
+
+            var val = line[(colonIdx + 1)..].Trim();
+            if (line.StartsWith("Override", StringComparison.OrdinalIgnoreCase))
+            {
+                over = $"{val} (override)";
+            }
+            else if (line.StartsWith("Physical", StringComparison.OrdinalIgnoreCase))
+            {
+                physical = val;
+            }
+        }
+
+        return over ?? physical;
+    }
+
     public static IReadOnlyList<DeviceProperty> ParseProperties(string? output)
     {
         if (string.IsNullOrWhiteSpace(output))

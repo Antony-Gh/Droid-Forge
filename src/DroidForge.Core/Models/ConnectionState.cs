@@ -29,6 +29,10 @@ public sealed record ConnectionState
 
     public string UsbMonitorDescription { get; init; } = "Periodic Polling";
 
+    public bool IsDaemonTrackingActive { get; init; }
+
+    public string DaemonTrackingDescription { get; init; } = "Periodic Polling";
+
     public bool? IsMdnsSupported { get; init; }
 
     public string? MdnsVersion { get; init; }

@@ -383,6 +383,153 @@ public sealed class AdbClient(
         return Result<string>.Success(actualPath);
     }
 
+    public async Task<Result<DeveloperQuickState>> GetDeveloperQuickStateAsync(
+        DeviceSerial serial,
+        CancellationToken cancellationToken = default)
+    {
+        var stayAwakeTask = ExecuteDeviceAdbAsync(serial, ["shell", "settings", "get", "global", "stay_on_while_plugged_in"], "adb shell settings get stay_on_while_plugged_in", cancellationToken);
+        var animTask = ExecuteDeviceAdbAsync(serial, ["shell", "settings", "get", "global", "window_animation_scale"], "adb shell settings get window_animation_scale", cancellationToken);
+        var layoutTask = ExecuteDeviceAdbAsync(serial, ["shell", "getprop", "debug.layout"], "adb shell getprop debug.layout", cancellationToken);
+        var activityTask = ExecuteDeviceAdbAsync(serial, ["shell", "dumpsys", "activity", "activities"], "adb shell dumpsys activity activities", cancellationToken);
+        var wmSizeTask = ExecuteDeviceAdbAsync(serial, ["shell", "wm", "size"], "adb shell wm size", cancellationToken);
+        var wmDensityTask = ExecuteDeviceAdbAsync(serial, ["shell", "wm", "density"], "adb shell wm density", cancellationToken);
+
+        await Task.WhenAll(stayAwakeTask, animTask, layoutTask, activityTask, wmSizeTask, wmDensityTask).ConfigureAwait(false);
+
+        var stayRes = await stayAwakeTask.ConfigureAwait(false);
+        var animRes = await animTask.ConfigureAwait(false);
+        var layoutRes = await layoutTask.ConfigureAwait(false);
+        var actRes = await activityTask.ConfigureAwait(false);
+        var sizeRes = await wmSizeTask.ConfigureAwait(false);
+        var densityRes = await wmDensityTask.ConfigureAwait(false);
+
+        if (!stayRes.IsSuccess && !animRes.IsSuccess && !actRes.IsSuccess)
+        {
+            return Result<DeveloperQuickState>.Failure(stayRes.Error);
+        }
+
+        bool? stayAwake = stayRes.IsSuccess
+            ? stayRes.Value.StandardOutput.Trim() switch
+            {
+                "0" => false,
+                "1" or "2" or "3" or "4" or "7" => true,
+                _ => null,
+            }
+            : null;
+
+        var animRaw = animRes.IsSuccess ? animRes.Value.StandardOutput.Trim() : null;
+        var animDisplay = string.IsNullOrWhiteSpace(animRaw) || string.Equals(animRaw, "null", StringComparison.OrdinalIgnoreCase)
+            ? "1.0x (default)"
+            : $"{animRaw}x";
+
+        bool? showLayout = layoutRes.IsSuccess
+            ? layoutRes.Value.StandardOutput.Trim() switch
+            {
+                "true" or "1" => true,
+                "false" or "0" or "" => false,
+                _ => null,
+            }
+            : null;
+
+        var topActivity = actRes.IsSuccess ? AdbParsers.ParseTopResumedActivity(actRes.Value.StandardOutput) : null;
+        var displayGeo = AdbParsers.ParseDisplayGeometry(
+            sizeRes.IsSuccess ? sizeRes.Value.StandardOutput : null,
+            densityRes.IsSuccess ? densityRes.Value.StandardOutput : null);
+
+        return Result<DeveloperQuickState>.Success(new DeveloperQuickState(
+            stayAwake,
+            animDisplay,
+            showLayout,
+            topActivity,
+            displayGeo));
+    }
+
+    public async Task<Result> SetStayAwakeWhilePluggedAsync(
+        DeviceSerial serial,
+        bool stayAwake,
+        CancellationToken cancellationToken = default)
+    {
+        var value = stayAwake ? "3" : "0";
+        var exec = await ExecuteDeviceAdbAsync(
+            serial,
+            ["shell", "settings", "put", "global", "stay_on_while_plugged_in", value],
+            $"adb shell settings put global stay_on_while_plugged_in {value}",
+            cancellationToken).ConfigureAwait(false);
+        return exec.IsSuccess ? Result.Success() : Result.Failure(exec.Error);
+    }
+
+    public async Task<Result> SetAnimationScalesAsync(
+        DeviceSerial serial,
+        DeveloperAnimationScale scale,
+        CancellationToken cancellationToken = default)
+    {
+        var scaleText = scale switch
+        {
+            DeveloperAnimationScale.Off => "0.0",
+            DeveloperAnimationScale.Half => "0.5",
+            DeveloperAnimationScale.Normal => "1.0",
+            _ => "1.0",
+        };
+
+        string[] keys = ["window_animation_scale", "transition_animation_scale", "animator_duration_scale"];
+        foreach (var key in keys)
+        {
+            var exec = await ExecuteDeviceAdbAsync(
+                serial,
+                ["shell", "settings", "put", "global", key, scaleText],
+                $"adb shell settings put global {key} {scaleText}",
+                cancellationToken).ConfigureAwait(false);
+            if (!exec.IsSuccess)
+            {
+                return Result.Failure(exec.Error);
+            }
+        }
+
+        return Result.Success();
+    }
+
+    public async Task<Result> SetLayoutBoundsAsync(
+        DeviceSerial serial,
+        bool enabled,
+        CancellationToken cancellationToken = default)
+    {
+        var value = enabled ? "true" : "false";
+        var exec = await ExecuteDeviceAdbAsync(
+            serial,
+            ["shell", "setprop", "debug.layout", value],
+            $"adb shell setprop debug.layout {value}",
+            cancellationToken).ConfigureAwait(false);
+        if (!exec.IsSuccess)
+        {
+            return Result.Failure(exec.Error);
+        }
+
+        // Notify SurfaceFlinger / ActivityManager sysprops watcher so layout bounds redraw immediately.
+        _ = await ExecuteDeviceAdbAsync(
+            serial,
+            ["shell", "service", "call", "activity", "1599295570"],
+            "adb shell service call activity SYSPROPS_TRANSACTION",
+            cancellationToken).ConfigureAwait(false);
+
+        return Result.Success();
+    }
+
+    public async Task<Result> ResetDisplaySizeAndDensityAsync(
+        DeviceSerial serial,
+        CancellationToken cancellationToken = default)
+    {
+        var sizeRes = await ExecuteDeviceAdbAsync(serial, ["shell", "wm", "size", "reset"], "adb shell wm size reset", cancellationToken)
+            .ConfigureAwait(false);
+        if (!sizeRes.IsSuccess)
+        {
+            return Result.Failure(sizeRes.Error);
+        }
+
+        var densityRes = await ExecuteDeviceAdbAsync(serial, ["shell", "wm", "density", "reset"], "adb shell wm density reset", cancellationToken)
+            .ConfigureAwait(false);
+        return densityRes.IsSuccess ? Result.Success() : Result.Failure(densityRes.Error);
+    }
+
     private Task<Result<ProcessResult>> ExecuteDeviceAdbAsync(
         DeviceSerial serial,
         IReadOnlyList<string> deviceArgs,

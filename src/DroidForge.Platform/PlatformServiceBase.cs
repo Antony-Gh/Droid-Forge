@@ -75,6 +75,9 @@ public abstract class PlatformServiceBase : IPlatformService
             locations.Add(new(Path.Combine(baseDir, "tools", toolFolder), ToolSource.Bundled));
             locations.Add(new(Path.Combine(baseDir, "tools", "platform-tools"), ToolSource.Bundled));
 
+            // 1b. Guided per-user downloaded platform-tools directory.
+            locations.Add(new(Path.Combine(ApplicationDataDirectory, "tools", "platform-tools"), ToolSource.DefaultSdkLocation));
+
             // 2. Android SDK environment variables.
             foreach (var variable in new[] { "ANDROID_HOME", "ANDROID_SDK_ROOT" })
             {

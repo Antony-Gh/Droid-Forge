@@ -3,8 +3,10 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DroidForge.Application.Services;
 using DroidForge.Application.UseCases;
+using DroidForge.Core.Entities;
 using DroidForge.Core.Enums;
 using DroidForge.Core.Models;
+using DroidForge.Core.ValueObjects;
 using DroidForge.Desktop.Converters;
 using DroidForge.Desktop.Navigation;
 using DroidForge.Desktop.Services;
@@ -21,8 +23,12 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
     private readonly IHostFilePicker? _filePicker;
     private readonly IHostFileOpener? _fileOpener;
     private readonly IScrcpyService? _scrcpyService;
+    private readonly IFleetExecutionService? _fleetExecutionService;
+    private readonly IOemCatalogService? _oemCatalogService;
 
     private IReadOnlyList<DeviceProperty> _allProperties = [];
+    private DeviceProfile? _loadedProfile;
+    private FleetRunReport? _lastFleetReport;
 
     [ObservableProperty]
     private bool _hasDevices;
@@ -163,7 +169,9 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         IClipboardService? clipboard = null,
         IHostFilePicker? filePicker = null,
         IHostFileOpener? fileOpener = null,
-        IScrcpyService? scrcpyService = null)
+        IScrcpyService? scrcpyService = null,
+        IFleetExecutionService? fleetExecutionService = null,
+        IOemCatalogService? oemCatalogService = null)
     {
         _deviceRegistry = deviceRegistry ?? throw new ArgumentNullException(nameof(deviceRegistry));
         _maintenanceService = maintenanceService ?? throw new ArgumentNullException(nameof(maintenanceService));
@@ -173,6 +181,8 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         _filePicker = filePicker;
         _fileOpener = fileOpener;
         _scrcpyService = scrcpyService;
+        _fleetExecutionService = fleetExecutionService;
+        _oemCatalogService = oemCatalogService;
 
         _deviceRegistry.StateChanged += OnExternalChanged;
         _workspace.ModeChanged += OnExternalChanged;
@@ -183,6 +193,7 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         }
 
         Synchronize();
+        _ = RefreshUndoJournalAsync();
     }
 
     public ObservableCollection<DeviceCardViewModel> Devices { get; } = [];
@@ -190,6 +201,32 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
     public ObservableCollection<DeviceProperty> FilteredProperties { get; } = [];
 
     public ObservableCollection<string> TelemetryWarnings { get; } = [];
+
+    public ObservableCollection<UndoRecordItemViewModel> UndoRecords { get; } = [];
+
+    [ObservableProperty]
+    private bool _hasUndoRecords;
+
+    [ObservableProperty]
+    private string _loadedProfileSummary = "No profile loaded. Export a conservative OEM template or import a .json profile.";
+
+    [ObservableProperty]
+    private string _fleetRunSummary = string.Empty;
+
+    [ObservableProperty]
+    private bool _hasLoadedProfile;
+
+    [ObservableProperty]
+    private bool _hasLastFleetReport;
+
+    [ObservableProperty]
+    private string _developerTopActivity = "Click 'Inspect Active Window' to query foreground activity";
+
+    [ObservableProperty]
+    private string _developerDisplayGeometry = "Not inspected yet";
+
+    [ObservableProperty]
+    private string _developerQuickStateSummary = "Stay awake: Unknown • Animations: Unknown • Layout bounds: Unknown";
 
     public bool HasWarnings => TelemetryWarnings.Count > 0;
 
@@ -210,6 +247,335 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
     public bool CanStartMirroring => CanExecuteQuickAction && !IsMirroringActive && _scrcpyService is not null;
 
     public bool CanStopMirroring => HasSelectedDevice && IsMirroringActive && _scrcpyService is not null;
+
+    [RelayCommand]
+    public async Task ExportConservativeProfileAsync()
+    {
+        if (_filePicker is null)
+        {
+            return;
+        }
+
+        var manufacturer = _deviceRegistry.SelectedDevice?.Info?.Manufacturer;
+        var profile = DeviceProfileSerializer.CreateConservativeCatalogProfile(manufacturer, _oemCatalogService);
+        var path = await _filePicker.PickSaveFileAsync(
+            "Save Reusable Device Profile",
+            $"droidforge-profile-{SanitizeFileToken(manufacturer)}.json",
+            "json",
+            "DroidForge Device Profile (*.json)").ConfigureAwait(true);
+
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return;
+        }
+
+        await File.WriteAllTextAsync(path, DeviceProfileSerializer.Serialize(profile)).ConfigureAwait(true);
+        _loadedProfile = profile;
+        HasLoadedProfile = true;
+        LoadedProfileSummary = $"Loaded '{profile.Name}' ({profile.DisablePackages.Count} disable rule(s)) -> saved to {path}";
+        _workspace.Notify($"Saved conservative device profile to '{path}'.", NotificationTone.Success);
+    }
+
+    [RelayCommand]
+    public async Task ImportProfileAsync()
+    {
+        if (_filePicker is null)
+        {
+            return;
+        }
+
+        var file = await _filePicker.PickFileForUploadAsync("Import Device Profile (.json)").ConfigureAwait(true);
+
+        if (string.IsNullOrWhiteSpace(file))
+        {
+            return;
+        }
+
+        var json = await File.ReadAllTextAsync(file).ConfigureAwait(true);
+        var parsed = DeviceProfileSerializer.ParseAndValidate(json, _oemCatalogService);
+        if (!parsed.IsSuccess)
+        {
+            _workspace.Notify(parsed.Error.Message, NotificationTone.Error);
+            return;
+        }
+
+        _loadedProfile = parsed.Value;
+        HasLoadedProfile = true;
+        LoadedProfileSummary = $"Loaded '{_loadedProfile.Name}': {_loadedProfile.DisablePackages.Count} disable, {_loadedProfile.EnablePackages.Count} enable, {_loadedProfile.GrantPermissions.Count + _loadedProfile.RevokePermissions.Count} permission rule(s).";
+        _workspace.Notify($"Validated profile '{_loadedProfile.Name}'.", NotificationTone.Success);
+    }
+
+    [RelayCommand]
+    public async Task RunProfileOnFleetAsync()
+    {
+        if (_fleetExecutionService is null || _loadedProfile is null)
+        {
+            return;
+        }
+
+        var onlineTargets = _deviceRegistry.Devices
+            .Where(d => d.Engine == DeviceEngine.Adb && d.Status == DeviceStatus.Online && d.Mode == DeviceMode.System)
+            .ToArray();
+
+        if (onlineTargets.Length == 0)
+        {
+            _workspace.Notify("Connect at least one online ADB (System mode) device to run a fleet profile.", NotificationTone.Warning);
+            return;
+        }
+
+        IsBusyQuickAction = true;
+        try
+        {
+            var res = await _fleetExecutionService.ExecuteProfileAsync(
+                _loadedProfile,
+                onlineTargets,
+                _workspace.MaskSerialNumbers).ConfigureAwait(true);
+
+            if (!res.IsSuccess)
+            {
+                _workspace.Notify(res.Error.Message, NotificationTone.Error);
+                return;
+            }
+
+            _lastFleetReport = res.Value;
+            HasLastFleetReport = true;
+            FleetRunSummary = $"Batch {res.Value.BatchId.ToString("N")[..8]} • {res.Value.SucceededDevices}/{res.Value.Devices.Count} device(s) clean: " +
+                              string.Join("; ", res.Value.Devices.Select(d => $"{d.DisplayName}: {d.Summary}"));
+            await RefreshUndoJournalAsync().ConfigureAwait(true);
+            _workspace.Notify($"Fleet profile '{_loadedProfile.Name}' completed on {res.Value.Devices.Count} device(s).", NotificationTone.Success);
+        }
+        finally
+        {
+            IsBusyQuickAction = false;
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanExecuteQuickAction))]
+    public async Task RefreshDeveloperQuickStateAsync()
+    {
+        var selected = _deviceRegistry.SelectedDevice;
+        if (!CanExecuteQuickAction || selected is null)
+        {
+            return;
+        }
+
+        IsBusyQuickAction = true;
+        try
+        {
+            var res = await _maintenanceService.GetDeveloperQuickStateAsync(selected.Serial).ConfigureAwait(true);
+            if (!res.IsSuccess)
+            {
+                _workspace.Notify(res.Error.Message, NotificationTone.Warning);
+                return;
+            }
+
+            var st = res.Value;
+            DeveloperTopActivity = st.TopActivitySummary ?? "No resumed activity reported";
+            DeveloperDisplayGeometry = st.DisplayGeometrySummary ?? "Unknown display size / density";
+            var stayText = st.StayAwakeOnUsb is true ? "On" : (st.StayAwakeOnUsb is false ? "Off" : "Unknown");
+            var boundsText = st.ShowLayoutBounds is true ? "On" : (st.ShowLayoutBounds is false ? "Off" : "Unknown");
+            DeveloperQuickStateSummary = $"Stay awake: {stayText} • Animations: {st.AnimationScaleDisplay ?? "Unknown"} • Layout bounds: {boundsText}";
+        }
+        finally
+        {
+            IsBusyQuickAction = false;
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanExecuteQuickAction))]
+    public async Task SetStayAwakeAsync(bool enable)
+    {
+        var selected = _deviceRegistry.SelectedDevice;
+        if (!CanExecuteQuickAction || selected is null)
+        {
+            return;
+        }
+
+        IsBusyQuickAction = true;
+        try
+        {
+            var (_, outcome) = await _maintenanceService.SetStayAwakeAsync(selected.Serial, enable).ConfigureAwait(true);
+            if (outcome.IsSuccess)
+            {
+                _workspace.Notify($"Stay awake {(enable ? "enabled" : "disabled")} on {selected.DisplayName}.", NotificationTone.Success);
+                await RefreshDeveloperQuickStateAsync().ConfigureAwait(true);
+            }
+            else
+            {
+                _workspace.Notify(outcome.Error.Message, NotificationTone.Error);
+            }
+        }
+        finally
+        {
+            IsBusyQuickAction = false;
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanExecuteQuickAction))]
+    public async Task SetAnimationScaleAsync(string? scaleName)
+    {
+        var selected = _deviceRegistry.SelectedDevice;
+        if (!CanExecuteQuickAction || selected is null || !Enum.TryParse<DeveloperAnimationScale>(scaleName, ignoreCase: true, out var scale))
+        {
+            return;
+        }
+
+        IsBusyQuickAction = true;
+        try
+        {
+            var (_, outcome) = await _maintenanceService.SetAnimationScaleAsync(selected.Serial, scale).ConfigureAwait(true);
+            if (outcome.IsSuccess)
+            {
+                _workspace.Notify($"Updated animation scales to {scale}.", NotificationTone.Success);
+                await RefreshDeveloperQuickStateAsync().ConfigureAwait(true);
+            }
+            else
+            {
+                _workspace.Notify(outcome.Error.Message, NotificationTone.Error);
+            }
+        }
+        finally
+        {
+            IsBusyQuickAction = false;
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanExecuteQuickAction))]
+    public async Task SetLayoutBoundsAsync(bool enable)
+    {
+        var selected = _deviceRegistry.SelectedDevice;
+        if (!CanExecuteQuickAction || selected is null)
+        {
+            return;
+        }
+
+        IsBusyQuickAction = true;
+        try
+        {
+            var (_, outcome) = await _maintenanceService.SetLayoutBoundsAsync(selected.Serial, enable).ConfigureAwait(true);
+            if (outcome.IsSuccess)
+            {
+                _workspace.Notify($"Layout bounds {(enable ? "enabled" : "disabled")}.", NotificationTone.Success);
+                await RefreshDeveloperQuickStateAsync().ConfigureAwait(true);
+            }
+            else
+            {
+                _workspace.Notify(outcome.Error.Message, NotificationTone.Error);
+            }
+        }
+        finally
+        {
+            IsBusyQuickAction = false;
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanExecuteQuickAction))]
+    public async Task ResetDisplayOverridesAsync()
+    {
+        var selected = _deviceRegistry.SelectedDevice;
+        if (!CanExecuteQuickAction || selected is null)
+        {
+            return;
+        }
+
+        IsBusyQuickAction = true;
+        try
+        {
+            var (_, outcome) = await _maintenanceService.ResetDisplayOverridesAsync(selected.Serial).ConfigureAwait(true);
+            if (outcome.IsSuccess)
+            {
+                _workspace.Notify($"Reset display resolution and density overrides on {selected.DisplayName}.", NotificationTone.Success);
+                await RefreshDeveloperQuickStateAsync().ConfigureAwait(true);
+            }
+            else
+            {
+                _workspace.Notify(outcome.Error.Message, NotificationTone.Error);
+            }
+        }
+        finally
+        {
+            IsBusyQuickAction = false;
+        }
+    }
+
+    [RelayCommand]
+    public async Task ExportLastFleetReportAsync()
+    {
+        if (_fleetExecutionService is null || _lastFleetReport is null || _filePicker is null)
+        {
+            return;
+        }
+
+        var path = await _filePicker.PickSaveFileAsync(
+            "Export Fleet Run Report",
+            $"droidforge-fleet-report-{DateTime.Now:yyyyMMdd_HHmmss}.json",
+            "json",
+            "JSON Report (*.json)").ConfigureAwait(true);
+
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return;
+        }
+
+        await File.WriteAllTextAsync(path, _fleetExecutionService.ExportReportJson(_lastFleetReport)).ConfigureAwait(true);
+        _workspace.Notify($"Exported fleet report to '{path}'.", NotificationTone.Success);
+    }
+
+    [RelayCommand]
+    public async Task RefreshUndoJournalAsync()
+    {
+        if (_fleetExecutionService is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var entries = await _fleetExecutionService.GetRecentUndoRecordsAsync(limit: 40).ConfigureAwait(true);
+            var mask = _workspace.MaskSerialNumbers;
+            _dispatcher.Post(() =>
+            {
+                UndoRecords.Clear();
+                foreach (var entry in entries)
+                {
+                    UndoRecords.Add(new UndoRecordItemViewModel(entry, mask, RollbackUndoItemCommand));
+                }
+
+                HasUndoRecords = UndoRecords.Count > 0;
+            });
+        }
+        catch
+        {
+        }
+    }
+
+    [RelayCommand]
+    public async Task RollbackUndoItemAsync(UndoRecordItemViewModel? item)
+    {
+        if (_fleetExecutionService is null || item is null || item.IsRolledBack)
+        {
+            return;
+        }
+
+        IsBusyQuickAction = true;
+        try
+        {
+            var res = await _fleetExecutionService.RollbackUndoRecordAsync(item.Id).ConfigureAwait(true);
+            if (res.IsSuccess)
+            {
+                await RefreshUndoJournalAsync().ConfigureAwait(true);
+                _workspace.Notify($"Rolled back '{item.Target}' to '{item.PreviousState}'.", NotificationTone.Success);
+            }
+            else
+            {
+                _workspace.Notify(res.Error.Message, NotificationTone.Error);
+            }
+        }
+        finally
+        {
+            IsBusyQuickAction = false;
+        }
+    }
 
     [RelayCommand(CanExecute = nameof(HasSelectedDevice))]
     private async Task CopyDeviceInfoAsync()
@@ -726,6 +1092,11 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         StartMirroringCommand.NotifyCanExecuteChanged();
         RecordMirroringCommand.NotifyCanExecuteChanged();
         StopMirroringCommand.NotifyCanExecuteChanged();
+        RefreshDeveloperQuickStateCommand.NotifyCanExecuteChanged();
+        SetStayAwakeCommand.NotifyCanExecuteChanged();
+        SetAnimationScaleCommand.NotifyCanExecuteChanged();
+        SetLayoutBoundsCommand.NotifyCanExecuteChanged();
+        ResetDisplayOverridesCommand.NotifyCanExecuteChanged();
     }
 
     private static string SanitizeFileToken(string? input)
@@ -738,4 +1109,43 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         var chars = input.Trim().Select(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' ? c : '_').ToArray();
         return chars.Length > 0 ? new string(chars) : "device";
     }
+}
+
+public sealed class UndoRecordItemViewModel
+{
+    public UndoRecordItemViewModel(UndoRecord record, bool maskSerial, IRelayCommand<UndoRecordItemViewModel?> rollbackCommand)
+    {
+        Id = record.Id;
+        Target = record.Target;
+        PreviousState = record.PreviousState;
+        AppliedState = record.AppliedState;
+        IsRolledBack = record.IsRolledBack;
+        CanRollback = !record.IsRolledBack;
+        SerialDisplay = maskSerial ? SerialMasker.Mask(record.DeviceSerial) : record.DeviceSerial;
+        Summary = $"{record.ActionKind}: {record.Target} ({record.PreviousState} -> {record.AppliedState})";
+        TimestampDisplay = record.RolledBackAt is { } rb
+            ? $"Rolled back {rb.ToLocalTime():HH:mm:ss}"
+            : record.RecordedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture);
+        RollbackCommand = rollbackCommand;
+    }
+
+    public Guid Id { get; }
+
+    public string Target { get; }
+
+    public string PreviousState { get; }
+
+    public string AppliedState { get; }
+
+    public bool IsRolledBack { get; }
+
+    public bool CanRollback { get; }
+
+    public string SerialDisplay { get; }
+
+    public string Summary { get; }
+
+    public string TimestampDisplay { get; }
+
+    public IRelayCommand<UndoRecordItemViewModel?> RollbackCommand { get; }
 }

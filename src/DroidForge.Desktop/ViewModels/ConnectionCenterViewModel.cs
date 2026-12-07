@@ -4,7 +4,9 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DroidForge.Application.Services;
 using DroidForge.Application.UseCases;
+using DroidForge.Core.Entities;
 using DroidForge.Core.Enums;
+using DroidForge.Core.Interfaces;
 using DroidForge.Core.Models;
 using DroidForge.Desktop.Navigation;
 using DroidForge.Desktop.Services;
@@ -38,9 +40,12 @@ public sealed partial class ConnectionCenterViewModel : ViewModelBase, IDisposab
     private readonly IDeviceRegistry _deviceRegistry;
     private readonly IDeviceMaintenanceService _maintenanceService;
     private readonly IDiagnosticsService _diagnosticsService;
+    private readonly IDeviceQuirkAdvisor _quirkAdvisor;
     private readonly IPlatformService _platformService;
     private readonly IWorkspaceContext _workspace;
     private readonly IUiDispatcher _dispatcher;
+    private readonly IPlatformToolsDownloader? _platformToolsDownloader;
+    private readonly IConfirmationService? _confirmationService;
     private CancellationTokenSource? _qrPairingCts;
     private bool _disposed;
 
@@ -122,20 +127,32 @@ public sealed partial class ConnectionCenterViewModel : ViewModelBase, IDisposab
     [ObservableProperty]
     private bool _isAdvancedMode;
 
+    [ObservableProperty]
+    private bool _hasQuirkHints;
+
+    [ObservableProperty]
+    private bool _isDownloadingPlatformTools;
+
     public ConnectionCenterViewModel(
         IDeviceRegistry deviceRegistry,
         IDeviceMaintenanceService maintenanceService,
         IDiagnosticsService diagnosticsService,
         IPlatformService platformService,
         IWorkspaceContext workspace,
-        IUiDispatcher dispatcher)
+        IUiDispatcher dispatcher,
+        IDeviceQuirkAdvisor? quirkAdvisor = null,
+        IPlatformToolsDownloader? platformToolsDownloader = null,
+        IConfirmationService? confirmationService = null)
     {
         _deviceRegistry = deviceRegistry ?? throw new ArgumentNullException(nameof(deviceRegistry));
         _maintenanceService = maintenanceService ?? throw new ArgumentNullException(nameof(maintenanceService));
         _diagnosticsService = diagnosticsService ?? throw new ArgumentNullException(nameof(diagnosticsService));
+        _quirkAdvisor = quirkAdvisor ?? new DeviceQuirkAdvisor();
         _platformService = platformService ?? throw new ArgumentNullException(nameof(platformService));
         _workspace = workspace ?? throw new ArgumentNullException(nameof(workspace));
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
+        _platformToolsDownloader = platformToolsDownloader;
+        _confirmationService = confirmationService;
 
         HostOsSummary = $"{_platformService.OperatingSystem} — {_platformService.OperatingSystemDescription}";
         TroubleshootingHints = _platformService.GetConnectionTroubleshootingHints();
@@ -154,6 +171,8 @@ public sealed partial class ConnectionCenterViewModel : ViewModelBase, IDisposab
 
     public ObservableCollection<DeviceDiagnostic> Diagnostics { get; } = [];
 
+    public ObservableCollection<DeviceQuirkHint> QuirkHints { get; } = [];
+
     public ObservableCollection<MdnsServiceItemViewModel> DiscoveredServices { get; } = [];
 
     public ObservableCollection<DeviceCardViewModel> ActiveWirelessDevices { get; } = [];
@@ -171,6 +190,70 @@ public sealed partial class ConnectionCenterViewModel : ViewModelBase, IDisposab
         else
         {
             _workspace.Notify(outcome.Error.Message, NotificationTone.Error);
+        }
+    }
+
+    [RelayCommand]
+    private async Task DownloadPlatformToolsAsync()
+    {
+        if (_platformToolsDownloader is null || _confirmationService is null || IsDownloadingPlatformTools)
+        {
+            return;
+        }
+
+        var manifestRes = await _platformToolsDownloader.FetchLatestManifestAsync().ConfigureAwait(true);
+        if (!manifestRes.IsSuccess)
+        {
+            _workspace.Notify(manifestRes.Error.Message, NotificationTone.Error);
+            return;
+        }
+
+        var manifest = manifestRes.Value;
+        var accepted = await _confirmationService.ConfirmAsync(new ConfirmationRequest
+        {
+            Title = "Accept Android SDK License & Download Platform-Tools",
+            Message = $"Download and verify official Google Android SDK Platform-Tools r{manifest.Version} into DroidForge's per-user tools directory?",
+            Risk = RiskLevel.Low,
+            DataLossPossible = false,
+            ConfirmButtonText = "I Agree & Install",
+            Details =
+            [
+                $"Source: {manifest.DownloadUrl}",
+                $"Expected Size: {manifest.ExpectedSizeBytes:N0} bytes ({manifest.ChecksumAlgorithm.ToUpperInvariant()}: {manifest.ExpectedChecksumHex})",
+                $"Destination: {_platformToolsDownloader.InstallDirectory}",
+                "By clicking 'I Agree & Install', you accept the Google Android Software Development Kit License Agreement (https://developer.android.com/studio/terms).",
+                "No existing tools are modified if cryptographic checksum verification fails.",
+            ],
+        }).ConfigureAwait(true);
+
+        if (!accepted)
+        {
+            return;
+        }
+
+        IsDownloadingPlatformTools = true;
+        try
+        {
+            var progress = new Progress<string>(msg => _workspace.Notify(msg, NotificationTone.Info));
+            var res = await _platformToolsDownloader.DownloadAndInstallAsync(
+                androidSdkLicenseAccepted: true,
+                expectedManifest: manifest,
+                progress: progress).ConfigureAwait(true);
+
+            if (!res.IsSuccess)
+            {
+                _workspace.Notify(res.Error.Message, NotificationTone.Error);
+                return;
+            }
+
+            await _maintenanceService.RedetectToolsAsync().ConfigureAwait(true);
+            _workspace.Notify(
+                $"Installed & verified Platform-Tools r{res.Value.Version} (SHA-256: {res.Value.ArchiveSha256Hex[..12]}...).",
+                NotificationTone.Success);
+        }
+        finally
+        {
+            IsDownloadingPlatformTools = false;
         }
     }
 
@@ -480,6 +563,15 @@ public sealed partial class ConnectionCenterViewModel : ViewModelBase, IDisposab
         {
             Diagnostics.Add(diag);
         }
+
+        QuirkHints.Clear();
+        var quirkTarget = _deviceRegistry.SelectedDevice ?? _deviceRegistry.Devices.FirstOrDefault();
+        foreach (var hint in _quirkAdvisor.Analyze(quirkTarget))
+        {
+            QuirkHints.Add(hint);
+        }
+
+        HasQuirkHints = QuirkHints.Count > 0;
 
         SearchedLocations.Clear();
         foreach (var loc in state.AdbTool.SearchedLocations)

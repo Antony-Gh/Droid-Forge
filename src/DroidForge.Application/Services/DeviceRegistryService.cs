@@ -43,6 +43,9 @@ public interface IDeviceRegistry
     /// <summary>Invalidates cached session metadata for a specific serial, or for all devices when <paramref name="serial"/> is null.</summary>
     void InvalidateCache(string? serial = null) { }
 
+    Task<IReadOnlyList<DeviceSession>> GetRecentSessionsAsync(int limit = 50, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Sessions);
+
     Task<Result<IReadOnlyList<MdnsWirelessService>>> RefreshWirelessServicesAsync(CancellationToken cancellationToken = default);
 }
 
@@ -57,6 +60,7 @@ public sealed class DeviceRegistryService : IDeviceRegistry, IDisposable
     private readonly IAdbClient _adbClient;
     private readonly IFastbootClient? _fastbootClient;
     private readonly IUsbMonitor? _usbMonitor;
+    private readonly IAdbDeviceTracker? _adbDeviceTracker;
     private readonly IToolRegistry _toolRegistry;
     private readonly IDeviceRepository _deviceRepository;
     private readonly ILogger<DeviceRegistryService> _logger;
@@ -86,7 +90,8 @@ public sealed class DeviceRegistryService : IDeviceRegistry, IDisposable
         TimeProvider? timeProvider = null,
         IFastbootClient? fastbootClient = null,
         IUsbMonitor? usbMonitor = null,
-        TimeSpan? volatileTelemetryTtl = null)
+        TimeSpan? volatileTelemetryTtl = null,
+        IAdbDeviceTracker? adbDeviceTracker = null)
     {
         _adbClient = adbClient ?? throw new ArgumentNullException(nameof(adbClient));
         _toolRegistry = toolRegistry ?? throw new ArgumentNullException(nameof(toolRegistry));
@@ -95,11 +100,16 @@ public sealed class DeviceRegistryService : IDeviceRegistry, IDisposable
         _timeProvider = timeProvider ?? TimeProvider.System;
         _fastbootClient = fastbootClient;
         _usbMonitor = usbMonitor;
+        _adbDeviceTracker = adbDeviceTracker;
         _volatileTelemetryTtl = volatileTelemetryTtl is { } ttl && ttl >= TimeSpan.Zero
             ? ttl
             : DefaultVolatileTelemetryTtl;
 
         _toolRegistry.ToolsChanged += OnToolsChanged;
+        if (_adbDeviceTracker is not null)
+        {
+            _adbDeviceTracker.TrackingStateChanged += OnTrackingStateChanged;
+        }
     }
 
     public IReadOnlyList<AndroidDevice> Devices
@@ -146,6 +156,8 @@ public sealed class DeviceRegistryService : IDeviceRegistry, IDisposable
                     RecoveryOrSideloadDevices = _devices.Count(d => d.Mode is DeviceMode.Recovery or DeviceMode.Sideload or DeviceMode.Rescue),
                     IsUsbMonitorActive = _usbMonitor?.IsNativeMonitoringActive ?? false,
                     UsbMonitorDescription = _usbMonitor?.MechanismDescription ?? "Periodic Polling",
+                    IsDaemonTrackingActive = _adbDeviceTracker?.IsTrackingActive ?? false,
+                    DaemonTrackingDescription = _adbDeviceTracker?.MechanismDescription ?? "Periodic Polling",
                     IsMdnsSupported = _mdnsSupported,
                     MdnsVersion = _mdnsVersion,
                     IsScanning = _isScanning,
@@ -255,7 +267,8 @@ public sealed class DeviceRegistryService : IDeviceRegistry, IDisposable
                     adbInfo.Message ?? "ADB executable is not available.",
                     adbInfo.TechnicalDetails);
 
-                ApplyEmptyScan(now, stopwatch.Elapsed, toolError);
+                var endedOnToolMissing = ApplyEmptyScan(now, stopwatch.Elapsed, toolError);
+                await PersistSessionEventsQuietlyAsync([], [], endedOnToolMissing, cancellationToken).ConfigureAwait(false);
                 return Result<IReadOnlyList<AndroidDevice>>.Failure(toolError);
             }
 
@@ -312,14 +325,19 @@ public sealed class DeviceRegistryService : IDeviceRegistry, IDisposable
 
             if (primaryError is not null && hydrated.Count == 0)
             {
-                ApplyEmptyScan(now, stopwatch.Elapsed, primaryError);
+                var endedOnError = ApplyEmptyScan(now, stopwatch.Elapsed, primaryError);
+                await PersistSessionEventsQuietlyAsync([], [], endedOnError, cancellationToken).ConfigureAwait(false);
                 return Result<IReadOnlyList<AndroidDevice>>.Failure(primaryError);
             }
+
+            List<DeviceSession> startedSessions = [];
+            List<DeviceSession> updatedSessions = [];
+            List<DeviceSession> endedSessions = [];
 
             lock (_stateLock)
             {
                 PruneDisconnectedCachesLocked(activeAdbSerials, activeFastbootSerials);
-                UpdateSessionsLocked(hydrated, now);
+                UpdateSessionsLocked(hydrated, now, startedSessions, updatedSessions, endedSessions);
                 _devices = hydrated;
 
                 if (_selectedSerial is null || !_devices.Any(d => string.Equals(d.Serial, _selectedSerial, StringComparison.Ordinal)))
@@ -337,6 +355,9 @@ public sealed class DeviceRegistryService : IDeviceRegistry, IDisposable
                     Error = primaryError,
                 };
             }
+
+            await PersistSessionEventsQuietlyAsync(startedSessions, updatedSessions, endedSessions, cancellationToken)
+                .ConfigureAwait(false);
 
             StateChanged?.Invoke(this, EventArgs.Empty);
             return Result<IReadOnlyList<AndroidDevice>>.Success(hydrated);
@@ -378,11 +399,42 @@ public sealed class DeviceRegistryService : IDeviceRegistry, IDisposable
         return res;
     }
 
+    public async Task<IReadOnlyList<DeviceSession>> GetRecentSessionsAsync(
+        int limit = 50,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var persisted = await _deviceRepository.GetRecentSessionsAsync(limit, cancellationToken).ConfigureAwait(false);
+            if (persisted.Count > 0)
+            {
+                return persisted;
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Could not query persisted device sessions; falling back to in-memory sessions.");
+        }
+
+        lock (_stateLock)
+        {
+            return [.. _activeSessions.Values, .. _completedSessions];
+        }
+    }
+
     public void Dispose()
     {
         _toolRegistry.ToolsChanged -= OnToolsChanged;
+        if (_adbDeviceTracker is not null)
+        {
+            _adbDeviceTracker.TrackingStateChanged -= OnTrackingStateChanged;
+        }
+
         _refreshGate.Dispose();
     }
+
+    private void OnTrackingStateChanged(object? sender, bool e) =>
+        StateChanged?.Invoke(this, EventArgs.Empty);
 
     private void OnToolsChanged(object? sender, EventArgs e)
     {
@@ -427,13 +479,14 @@ public sealed class DeviceRegistryService : IDeviceRegistry, IDisposable
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    private void ApplyEmptyScan(DateTimeOffset now, TimeSpan duration, ErrorInfo error)
+    private List<DeviceSession> ApplyEmptyScan(DateTimeOffset now, TimeSpan duration, ErrorInfo error)
     {
+        var ended = new List<DeviceSession>();
         lock (_stateLock)
         {
             _adbSessionCache.Clear();
             _fastbootSessionCache.Clear();
-            UpdateSessionsLocked([], now);
+            UpdateSessionsLocked([], now, started: null, updated: null, ended: ended);
             _devices = [];
             _selectedSerial = null;
             _isScanning = false;
@@ -447,6 +500,7 @@ public sealed class DeviceRegistryService : IDeviceRegistry, IDisposable
         }
 
         StateChanged?.Invoke(this, EventArgs.Empty);
+        return ended;
     }
 
     private void PruneDisconnectedCachesLocked(
@@ -829,7 +883,12 @@ public sealed class DeviceRegistryService : IDeviceRegistry, IDisposable
         }
     }
 
-    private void UpdateSessionsLocked(IReadOnlyList<AndroidDevice> currentDevices, DateTimeOffset now)
+    private void UpdateSessionsLocked(
+        IReadOnlyList<AndroidDevice> currentDevices,
+        DateTimeOffset now,
+        List<DeviceSession>? started,
+        List<DeviceSession>? updated,
+        List<DeviceSession>? ended)
     {
         var currentSerials = new HashSet<string>(currentDevices.Select(d => d.Serial), StringComparer.Ordinal);
 
@@ -838,12 +897,14 @@ public sealed class DeviceRegistryService : IDeviceRegistry, IDisposable
             if (!currentSerials.Contains(kvp.Key))
             {
                 _activeSessions.Remove(kvp.Key);
-                _completedSessions.Insert(0, kvp.Value with { DisconnectedAt = now, LastStatus = DeviceStatus.Disconnected });
+                var finished = kvp.Value with { DisconnectedAt = now, LastStatus = DeviceStatus.Disconnected };
+                _completedSessions.Insert(0, finished);
                 if (_completedSessions.Count > 50)
                 {
                     _completedSessions.RemoveAt(_completedSessions.Count - 1);
                 }
 
+                ended?.Add(finished);
                 _logger.LogInformation("Device disconnected: {MaskedSerial}.", SerialMasker.Mask(kvp.Key));
             }
         }
@@ -852,6 +913,10 @@ public sealed class DeviceRegistryService : IDeviceRegistry, IDisposable
         {
             if (_activeSessions.TryGetValue(device.Serial, out var active))
             {
+                var changed = active.LastStatus != device.Status
+                    || active.LastMode != device.Mode
+                    || active.ConnectionType != device.ConnectionType;
+
                 if (active.LastStatus != device.Status || active.LastMode != device.Mode)
                 {
                     _logger.LogInformation(
@@ -864,16 +929,21 @@ public sealed class DeviceRegistryService : IDeviceRegistry, IDisposable
                         device.Engine);
                 }
 
-                _activeSessions[device.Serial] = active with
+                var updatedSession = active with
                 {
                     LastStatus = device.Status,
                     LastMode = device.Mode,
                     ConnectionType = device.ConnectionType,
                 };
+                _activeSessions[device.Serial] = updatedSession;
+                if (changed)
+                {
+                    updated?.Add(updatedSession);
+                }
             }
             else
             {
-                _activeSessions[device.Serial] = new DeviceSession
+                var createdSession = new DeviceSession
                 {
                     Id = Guid.NewGuid(),
                     Serial = device.Serial,
@@ -882,6 +952,8 @@ public sealed class DeviceRegistryService : IDeviceRegistry, IDisposable
                     LastMode = device.Mode,
                     ConnectionType = device.ConnectionType,
                 };
+                _activeSessions[device.Serial] = createdSession;
+                started?.Add(createdSession);
 
                 _logger.LogInformation(
                     "Device connected via {Engine}: {MaskedSerial} ({Status}, Mode={Mode}, Transport={Transport}).",
@@ -891,6 +963,44 @@ public sealed class DeviceRegistryService : IDeviceRegistry, IDisposable
                     device.Mode,
                     device.ConnectionType);
             }
+        }
+    }
+
+    private async Task PersistSessionEventsQuietlyAsync(
+        IReadOnlyList<DeviceSession> started,
+        IReadOnlyList<DeviceSession> updated,
+        IReadOnlyList<DeviceSession> ended,
+        CancellationToken cancellationToken)
+    {
+        if (started.Count == 0 && updated.Count == 0 && ended.Count == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            foreach (var session in started)
+            {
+                await _deviceRepository.RecordSessionStartAsync(session, cancellationToken).ConfigureAwait(false);
+            }
+
+            foreach (var session in updated)
+            {
+                await _deviceRepository.UpdateSessionStateAsync(session, cancellationToken).ConfigureAwait(false);
+            }
+
+            foreach (var session in ended)
+            {
+                await _deviceRepository.RecordSessionEndAsync(
+                    session.Id,
+                    session.DisconnectedAt ?? _timeProvider.GetUtcNow(),
+                    session.LastStatus,
+                    cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Could not persist device session history entries to SQLite.");
         }
     }
 

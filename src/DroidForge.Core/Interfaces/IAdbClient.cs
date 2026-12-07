@@ -72,4 +72,32 @@ public interface IAdbClient
         IProgress<string>? progress = null,
         CancellationToken cancellationToken = default) =>
         Task.FromResult(Result<string>.Failure(Enums.ErrorCode.CommandFailed, "CaptureBugreportAsync is not implemented by this ADB client."));
+
+    Task<Result<DeveloperQuickState>> GetDeveloperQuickStateAsync(
+        DeviceSerial serial,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result<DeveloperQuickState>.Failure(Enums.ErrorCode.CommandFailed, "GetDeveloperQuickStateAsync is not implemented by this ADB client."));
+
+    Task<Result> SetStayAwakeWhilePluggedAsync(
+        DeviceSerial serial,
+        bool stayAwake,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result.Failure(Enums.ErrorCode.CommandFailed, "SetStayAwakeWhilePluggedAsync is not implemented by this ADB client."));
+
+    Task<Result> SetAnimationScalesAsync(
+        DeviceSerial serial,
+        DeveloperAnimationScale scale,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result.Failure(Enums.ErrorCode.CommandFailed, "SetAnimationScalesAsync is not implemented by this ADB client."));
+
+    Task<Result> SetLayoutBoundsAsync(
+        DeviceSerial serial,
+        bool enabled,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result.Failure(Enums.ErrorCode.CommandFailed, "SetLayoutBoundsAsync is not implemented by this ADB client."));
+
+    Task<Result> ResetDisplaySizeAndDensityAsync(
+        DeviceSerial serial,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result.Failure(Enums.ErrorCode.CommandFailed, "ResetDisplaySizeAndDensityAsync is not implemented by this ADB client."));
 }

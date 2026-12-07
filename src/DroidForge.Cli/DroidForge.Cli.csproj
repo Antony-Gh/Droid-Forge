@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>DroidForge.Cli</RootNamespace>
+    <AssemblyName>droidforge-cli</AssemblyName>
+    <Description>Headless CLI automation entrypoint for DroidForge (device inventory, health JSON, screenshot/bugreport capture, APK install, and fleet profiles).</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\DroidForge.Core\DroidForge.Core.csproj" />
+    <ProjectReference Include="..\DroidForge.Application\DroidForge.Application.csproj" />
+    <ProjectReference Include="..\DroidForge.Infrastructure\DroidForge.Infrastructure.csproj" />
+    <ProjectReference Include="..\DroidForge.Platform\DroidForge.Platform.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+  </ItemGroup>
+</Project>

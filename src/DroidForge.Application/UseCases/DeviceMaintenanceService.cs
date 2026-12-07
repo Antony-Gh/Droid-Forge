@@ -74,6 +74,70 @@ public interface IDeviceMaintenanceService
             State = OperationState.Failed,
             CreatedAt = DateTimeOffset.UtcNow,
         }, Result<string>.Failure(ErrorCode.CommandFailed, "CaptureBugreportAsync is not implemented by this service.")));
+
+    Task<Result<DeveloperQuickState>> GetDeveloperQuickStateAsync(
+        string serial,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result<DeveloperQuickState>.Failure(ErrorCode.CommandFailed, "GetDeveloperQuickStateAsync is not implemented by this service."));
+
+    Task<(OperationRecord Record, Result Outcome)> SetStayAwakeAsync(
+        string serial,
+        bool stayAwake,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult((new OperationRecord
+        {
+            Id = Guid.NewGuid(),
+            Name = "Set Stay Awake",
+            Category = OperationCategory.Maintenance,
+            Risk = RiskLevel.Low,
+            DeviceSerial = serial,
+            State = OperationState.Failed,
+            CreatedAt = DateTimeOffset.UtcNow,
+        }, Result.Failure(ErrorCode.CommandFailed, "SetStayAwakeAsync is not implemented by this service.")));
+
+    Task<(OperationRecord Record, Result Outcome)> SetAnimationScaleAsync(
+        string serial,
+        DeveloperAnimationScale scale,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult((new OperationRecord
+        {
+            Id = Guid.NewGuid(),
+            Name = "Set Animation Scale",
+            Category = OperationCategory.Maintenance,
+            Risk = RiskLevel.Low,
+            DeviceSerial = serial,
+            State = OperationState.Failed,
+            CreatedAt = DateTimeOffset.UtcNow,
+        }, Result.Failure(ErrorCode.CommandFailed, "SetAnimationScaleAsync is not implemented by this service.")));
+
+    Task<(OperationRecord Record, Result Outcome)> SetLayoutBoundsAsync(
+        string serial,
+        bool enabled,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult((new OperationRecord
+        {
+            Id = Guid.NewGuid(),
+            Name = "Toggle Layout Bounds",
+            Category = OperationCategory.Maintenance,
+            Risk = RiskLevel.Low,
+            DeviceSerial = serial,
+            State = OperationState.Failed,
+            CreatedAt = DateTimeOffset.UtcNow,
+        }, Result.Failure(ErrorCode.CommandFailed, "SetLayoutBoundsAsync is not implemented by this service.")));
+
+    Task<(OperationRecord Record, Result Outcome)> ResetDisplayOverridesAsync(
+        string serial,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult((new OperationRecord
+        {
+            Id = Guid.NewGuid(),
+            Name = "Reset Display Size & Density",
+            Category = OperationCategory.Maintenance,
+            Risk = RiskLevel.Low,
+            DeviceSerial = serial,
+            State = OperationState.Failed,
+            CreatedAt = DateTimeOffset.UtcNow,
+        }, Result.Failure(ErrorCode.CommandFailed, "ResetDisplayOverridesAsync is not implemented by this service.")));
 }
 
 public sealed class DeviceMaintenanceService(
@@ -633,6 +697,92 @@ public sealed class DeviceMaintenanceService(
         };
 
         return operationEngine.RunAsync(definition, cancellationToken);
+    }
+
+    public Task<Result<DeveloperQuickState>> GetDeveloperQuickStateAsync(
+        string serial,
+        CancellationToken cancellationToken = default)
+    {
+        var ready = ValidateOnlineAdbSystemDevice(serial);
+        if (!ready.IsSuccess)
+        {
+            return Task.FromResult(Result<DeveloperQuickState>.Failure(ready.Error));
+        }
+
+        return adbClient.GetDeveloperQuickStateAsync(DeviceSerial.Create(serial), cancellationToken);
+    }
+
+    public Task<(OperationRecord Record, Result Outcome)> SetStayAwakeAsync(
+        string serial,
+        bool stayAwake,
+        CancellationToken cancellationToken = default) =>
+        RunDeveloperToggleAsync(
+            serial,
+            $"Set Stay Awake ({(stayAwake ? "On" : "Off")})",
+            s => adbClient.SetStayAwakeWhilePluggedAsync(s, stayAwake, cancellationToken),
+            cancellationToken);
+
+    public Task<(OperationRecord Record, Result Outcome)> SetAnimationScaleAsync(
+        string serial,
+        DeveloperAnimationScale scale,
+        CancellationToken cancellationToken = default) =>
+        RunDeveloperToggleAsync(
+            serial,
+            $"Set Animation Scale ({scale})",
+            s => adbClient.SetAnimationScalesAsync(s, scale, cancellationToken),
+            cancellationToken);
+
+    public Task<(OperationRecord Record, Result Outcome)> SetLayoutBoundsAsync(
+        string serial,
+        bool enabled,
+        CancellationToken cancellationToken = default) =>
+        RunDeveloperToggleAsync(
+            serial,
+            $"Set Layout Bounds ({(enabled ? "Show" : "Hide")})",
+            s => adbClient.SetLayoutBoundsAsync(s, enabled, cancellationToken),
+            cancellationToken);
+
+    public Task<(OperationRecord Record, Result Outcome)> ResetDisplayOverridesAsync(
+        string serial,
+        CancellationToken cancellationToken = default) =>
+        RunDeveloperToggleAsync(
+            serial,
+            "Reset Display Size & Density",
+            s => adbClient.ResetDisplaySizeAndDensityAsync(s, cancellationToken),
+            cancellationToken);
+
+    private async Task<(OperationRecord Record, Result Outcome)> RunDeveloperToggleAsync(
+        string serial,
+        string name,
+        Func<DeviceSerial, Task<Result>> action,
+        CancellationToken cancellationToken)
+    {
+        var definition = new OperationDefinition<bool>
+        {
+            Name = name,
+            Category = OperationCategory.Maintenance,
+            Risk = RiskLevel.Low,
+            DeviceSerial = serial,
+            LockMode = DeviceLockMode.Shared,
+            Timeout = TimeSpan.FromSeconds(25),
+            ValidateAsync = _ => Task.FromResult(ValidateOnlineAdbSystemDevice(serial)),
+            ExecuteAsync = async ctx =>
+            {
+                var validated = DeviceSerial.Create(serial);
+                ctx.ReportProgress(50, $"{name}...");
+                var res = await action(validated).ConfigureAwait(false);
+                if (!res.IsSuccess)
+                {
+                    return Result<bool>.Failure(res.Error);
+                }
+
+                ctx.LogInfo($"{name} completed cleanly.");
+                return Result<bool>.Success(true);
+            },
+        };
+
+        var (record, outcome) = await operationEngine.RunAsync(definition, cancellationToken).ConfigureAwait(false);
+        return (record, outcome.IsSuccess ? Result.Success() : Result.Failure(outcome.Error));
     }
 
     private Result ValidateOnlineAdbSystemDevice(string serial)

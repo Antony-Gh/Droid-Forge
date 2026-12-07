@@ -8,7 +8,7 @@ public sealed record SqlMigration(int Version, string Name, string Sql);
 /// <summary>Applies versioned, transactional SQLite schema migrations.</summary>
 public sealed class DatabaseMigrator(ISqliteConnectionFactory connectionFactory, ILogger<DatabaseMigrator> logger)
 {
-    public const int LatestVersion = 2;
+    public const int LatestVersion = 3;
 
     private static readonly IReadOnlyList<SqlMigration> Migrations =
     [
@@ -154,6 +154,26 @@ public sealed class DatabaseMigrator(ISqliteConnectionFactory connectionFactory,
             ALTER TABLE transfer_jobs ADD COLUMN partial_file_state TEXT NULL;
             ALTER TABLE transfer_jobs ADD COLUMN updated_at         TEXT NULL;
             CREATE INDEX IF NOT EXISTS idx_transfer_jobs_device_state ON transfer_jobs(device_serial, state);
+            """),
+        new(
+            3,
+            "003_UndoJournal",
+            """
+            CREATE TABLE IF NOT EXISTS undo_records (
+                id              TEXT PRIMARY KEY NOT NULL,
+                batch_id        TEXT NULL,
+                device_identity TEXT NOT NULL,
+                device_serial   TEXT NOT NULL,
+                action_kind     TEXT NOT NULL,
+                target          TEXT NOT NULL,
+                previous_state  TEXT NOT NULL,
+                applied_state   TEXT NOT NULL,
+                notes           TEXT NULL,
+                recorded_at     TEXT NOT NULL,
+                rolled_back_at  TEXT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_undo_records_identity ON undo_records(device_identity, recorded_at);
+            CREATE INDEX IF NOT EXISTS idx_undo_records_batch ON undo_records(batch_id);
             """),
     ];
 

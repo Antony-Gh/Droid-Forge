@@ -18,10 +18,12 @@ public interface IAutoRefreshCoordinator : IDisposable, IAsyncDisposable
 public sealed class AutoRefreshCoordinator : IAutoRefreshCoordinator
 {
     private static readonly TimeSpan UsbEventDebounce = TimeSpan.FromMilliseconds(400);
+    private static readonly TimeSpan DaemonTrackDebounce = TimeSpan.FromMilliseconds(120);
 
     private readonly IDeviceRegistry _deviceRegistry;
     private readonly ISettingsService _settingsService;
     private readonly IUsbMonitor? _usbMonitor;
+    private readonly IAdbDeviceTracker? _adbDeviceTracker;
     private readonly ILogger<AutoRefreshCoordinator> _logger;
     private readonly Lock _sync = new();
 
@@ -34,17 +36,24 @@ public sealed class AutoRefreshCoordinator : IAutoRefreshCoordinator
         IDeviceRegistry deviceRegistry,
         ISettingsService settingsService,
         ILogger<AutoRefreshCoordinator> logger,
-        IUsbMonitor? usbMonitor = null)
+        IUsbMonitor? usbMonitor = null,
+        IAdbDeviceTracker? adbDeviceTracker = null)
     {
         _deviceRegistry = deviceRegistry ?? throw new ArgumentNullException(nameof(deviceRegistry));
         _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _usbMonitor = usbMonitor;
+        _adbDeviceTracker = adbDeviceTracker;
 
         _settingsService.SettingsChanged += OnSettingsChanged;
         if (_usbMonitor is not null)
         {
             _usbMonitor.UsbChanged += OnUsbChanged;
+        }
+
+        if (_adbDeviceTracker is not null)
+        {
+            _adbDeviceTracker.DevicesChanged += OnAdbDevicesChanged;
         }
     }
 
@@ -58,6 +67,7 @@ public sealed class AutoRefreshCoordinator : IAutoRefreshCoordinator
             }
 
             _usbMonitor?.Start();
+            _adbDeviceTracker?.Start();
             _loopCts = new CancellationTokenSource();
             _loopTask = Task.Run(() => RunLoopAsync(_loopCts.Token));
         }
@@ -96,6 +106,11 @@ public sealed class AutoRefreshCoordinator : IAutoRefreshCoordinator
             await _usbMonitor.StopAsync().ConfigureAwait(false);
         }
 
+        if (_adbDeviceTracker is not null)
+        {
+            await _adbDeviceTracker.StopAsync().ConfigureAwait(false);
+        }
+
         if (taskToAwait is not null)
         {
             try
@@ -117,6 +132,11 @@ public sealed class AutoRefreshCoordinator : IAutoRefreshCoordinator
             _usbMonitor.UsbChanged -= OnUsbChanged;
         }
 
+        if (_adbDeviceTracker is not null)
+        {
+            _adbDeviceTracker.DevicesChanged -= OnAdbDevicesChanged;
+        }
+
         StopAsync().GetAwaiter().GetResult();
     }
 
@@ -126,6 +146,11 @@ public sealed class AutoRefreshCoordinator : IAutoRefreshCoordinator
         if (_usbMonitor is not null)
         {
             _usbMonitor.UsbChanged -= OnUsbChanged;
+        }
+
+        if (_adbDeviceTracker is not null)
+        {
+            _adbDeviceTracker.DevicesChanged -= OnAdbDevicesChanged;
         }
 
         await StopAsync().ConfigureAwait(false);
@@ -139,7 +164,13 @@ public sealed class AutoRefreshCoordinator : IAutoRefreshCoordinator
         }
     }
 
-    private void OnUsbChanged(object? sender, UsbChangeEvent e)
+    private void OnAdbDevicesChanged(object? sender, IReadOnlyList<DroidForge.Core.Models.DeviceListEntry> e) =>
+        ScheduleDebouncedRefresh(DaemonTrackDebounce, $"ADB daemon event ({e.Count} device(s))");
+
+    private void OnUsbChanged(object? sender, UsbChangeEvent e) =>
+        ScheduleDebouncedRefresh(UsbEventDebounce, $"USB hot-plug event ({e.Kind})");
+
+    private void ScheduleDebouncedRefresh(TimeSpan debounceDelay, string reason)
     {
         CancellationToken loopToken;
         CancellationTokenSource debounce;
@@ -162,17 +193,17 @@ public sealed class AutoRefreshCoordinator : IAutoRefreshCoordinator
         {
             try
             {
-                await Task.Delay(UsbEventDebounce, loopToken).ConfigureAwait(false);
-                _logger.LogInformation("USB hot-plug event ({Kind}) triggered immediate device scan.", e.Kind);
+                await Task.Delay(debounceDelay, loopToken).ConfigureAwait(false);
+                _logger.LogInformation("{Reason} triggered immediate device scan.", reason);
                 await _deviceRegistry.RefreshAsync(loopToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
-                // Coalesced into a newer USB event or shutting down.
+                // Coalesced into a newer event or shutting down.
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "USB-triggered device refresh encountered an error.");
+                _logger.LogWarning(ex, "Event-triggered device refresh encountered an error ({Reason}).", reason);
             }
         });
     }

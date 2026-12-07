@@ -42,6 +42,11 @@ public static class UsbMonitorFactory
             return new LinuxUsbMonitor(loggerFactory.CreateLogger<LinuxUsbMonitor>());
         }
 
-        return new PollingFallbackUsbMonitor("Periodic Polling (macOS IOKit planned)");
+        if (OperatingSystem.IsMacOS())
+        {
+            return new MacOsIokitUsbMonitor(loggerFactory.CreateLogger<MacOsIokitUsbMonitor>());
+        }
+
+        return new PollingFallbackUsbMonitor();
     }
 }

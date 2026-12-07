@@ -1,3 +1,4 @@
+using DroidForge.Application.Services;
 using DroidForge.Core.Interfaces;
 using DroidForge.Infrastructure.Adb;
 using DroidForge.Infrastructure.Adb.Sync;
@@ -32,6 +33,7 @@ public static class DependencyInjection
         services.AddSingleton<IScrcpyLauncher, ScrcpyProcessLauncher>();
         services.AddSingleton<IToolLocator, ToolLocator>();
         services.AddSingleton<IToolRegistry, ToolRegistry>();
+        services.AddSingleton<IPlatformToolsDownloader, PlatformToolsDownloader>();
         services.AddSingleton<IAdbClient, AdbClient>();
         services.AddSingleton<IAdbDiagnosticsClient, AdbDiagnosticsClient>();
         services.AddSingleton<IAdbRecoveryClient, AdbRecoveryClient>();
@@ -39,6 +41,7 @@ public static class DependencyInjection
         services.AddSingleton<IAdbPackageClient, AdbPackageClient>();
         services.AddSingleton<IAdbSocketFactory, LoopbackAdbSocketFactory>();
         services.AddSingleton<AdbDaemonTransport>();
+        services.AddSingleton<IAdbDeviceTracker, AdbDeviceTracker>();
         services.AddSingleton<IAdbSyncClient, AdbSyncClient>();
         services.AddSingleton<IFastbootClient, FastbootClient>();
         services.AddSingleton<IFastbootFlashClient, FastbootFlashClient>();
@@ -54,6 +57,7 @@ public static class DependencyInjection
         services.AddSingleton<IBackupRepository, SqliteBackupRepository>();
         services.AddSingleton<IDiagnosticReportRepository, SqliteDiagnosticReportRepository>();
         services.AddSingleton<IFirmwareRepository, SqliteFirmwareRepository>();
+        services.AddSingleton<IUndoJournalRepository, SqliteUndoJournalRepository>();
 
         services.AddSingleton<ISettingsStore>(sp =>
             new JsonSettingsStore(sp.GetRequiredService<IRuntimeStoragePaths>(), sp.GetRequiredService<ILogger<JsonSettingsStore>>()));

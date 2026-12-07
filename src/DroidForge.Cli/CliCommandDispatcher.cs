@@ -1,0 +1,393 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using DroidForge.Application.Services;
+using DroidForge.Application.UseCases;
+using DroidForge.Core.Enums;
+using DroidForge.Core.Interfaces;
+using DroidForge.Core.Models;
+
+namespace DroidForge.Cli;
+
+/// <summary>
+/// Deterministic command dispatcher for <c>droidforge-cli</c>.
+/// Exit codes: 0 = success, 2 = invalid usage/arguments, 3 = missing tool or target device, 4 = operation failure.
+/// </summary>
+public sealed class CliCommandDispatcher(
+    IToolRegistry toolRegistry,
+    IDeviceRegistry deviceRegistry,
+    IDiagnosticsService diagnosticsService,
+    IDeviceMaintenanceService maintenanceService,
+    IAppManagerService appManagerService,
+    IFleetExecutionService fleetExecutionService,
+    CliConfirmationService confirmationService,
+    TextWriter stdout,
+    TextWriter stderr)
+{
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        WriteIndented = true,
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    };
+
+    public async Task<int> ExecuteAsync(string[] args, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+
+        if (args.Length == 0 || IsHelpFlag(args[0]))
+        {
+            PrintHelp();
+            return 0;
+        }
+
+        var verb = args[0].Trim().ToLowerInvariant();
+        var rest = args.Skip(1).ToArray();
+        var yes = HasFlag(rest, "--yes", "-y");
+        confirmationService.AutoApproveMutations = yes;
+
+        return verb switch
+        {
+            "devices" => await RunDevicesAsync(rest, cancellationToken).ConfigureAwait(false),
+            "info" => await RunInfoAsync(rest, cancellationToken).ConfigureAwait(false),
+            "health" => await RunHealthAsync(rest, cancellationToken).ConfigureAwait(false),
+            "screenshot" => await RunScreenshotAsync(rest, cancellationToken).ConfigureAwait(false),
+            "bugreport" => await RunBugreportAsync(rest, cancellationToken).ConfigureAwait(false),
+            "install" => await RunInstallAsync(rest, cancellationToken).ConfigureAwait(false),
+            "fleet-run" => await RunFleetAsync(rest, yes, cancellationToken).ConfigureAwait(false),
+            _ => UnknownVerb(verb),
+        };
+    }
+
+    private async Task<int> RunDevicesAsync(string[] args, CancellationToken cancellationToken)
+    {
+        var jsonMode = HasFlag(args, "--json");
+        await toolRegistry.DetectAsync(cancellationToken).ConfigureAwait(false);
+        var refreshRes = await deviceRegistry.RefreshAsync(cancellationToken).ConfigureAwait(false);
+        if (!refreshRes.IsSuccess && deviceRegistry.Devices.Count == 0)
+        {
+            await stderr.WriteLineAsync($"Error: {refreshRes.Error.Message}").ConfigureAwait(false);
+            return 3;
+        }
+
+        var devices = deviceRegistry.Devices;
+        if (jsonMode)
+        {
+            var payload = devices.Select(d => new
+            {
+                d.Serial,
+                d.DisplayName,
+                Engine = d.Engine.ToString(),
+                Status = d.Status.ToString(),
+                Mode = d.Mode.ToString(),
+                ConnectionType = d.ConnectionType.ToString(),
+                AndroidVersion = d.Info?.AndroidVersion,
+                SdkLevel = d.Info?.SdkLevel,
+                Manufacturer = d.Info?.Manufacturer,
+                Model = d.Info?.Model,
+            });
+            await stdout.WriteLineAsync(JsonSerializer.Serialize(payload, JsonOptions)).ConfigureAwait(false);
+            return 0;
+        }
+
+        if (devices.Count == 0)
+        {
+            await stdout.WriteLineAsync("No Android devices detected.").ConfigureAwait(false);
+            return 0;
+        }
+
+        foreach (var d in devices)
+        {
+            await stdout.WriteLineAsync($"{d.Serial}\t{d.Engine}\t{d.Status}\t{d.Mode}\t{d.DisplayName}").ConfigureAwait(false);
+        }
+
+        return 0;
+    }
+
+    private async Task<int> RunInfoAsync(string[] args, CancellationToken cancellationToken)
+    {
+        var serial = GetOptionValue(args, "--serial", "-s");
+        var jsonMode = HasFlag(args, "--json");
+        if (string.IsNullOrWhiteSpace(serial))
+        {
+            await stderr.WriteLineAsync("Usage: droidforge-cli info --serial <SERIAL> [--json]").ConfigureAwait(false);
+            return 2;
+        }
+
+        await toolRegistry.DetectAsync(cancellationToken).ConfigureAwait(false);
+        _ = await deviceRegistry.RefreshAsync(cancellationToken).ConfigureAwait(false);
+        var device = deviceRegistry.Devices.FirstOrDefault(d => string.Equals(d.Serial, serial, StringComparison.Ordinal));
+        if (device is null)
+        {
+            await stderr.WriteLineAsync($"Device '{serial}' was not found or is offline.").ConfigureAwait(false);
+            return 3;
+        }
+
+        if (jsonMode)
+        {
+            await stdout.WriteLineAsync(JsonSerializer.Serialize(new
+            {
+                device.Serial,
+                device.DisplayName,
+                Engine = device.Engine.ToString(),
+                Status = device.Status.ToString(),
+                Mode = device.Mode.ToString(),
+                IdentityDigest = DeviceIdentityHasher.Compute(device),
+                device.Info?.Manufacturer,
+                device.Info?.Model,
+                device.Info?.AndroidVersion,
+                device.Info?.SdkLevel,
+                device.Info?.SecurityPatch,
+                LockState = device.Info?.LockState.ToString(),
+                device.Info?.ActiveSlot,
+                BatteryPercent = device.Info?.Battery?.Percent,
+            }, JsonOptions)).ConfigureAwait(false);
+            return 0;
+        }
+
+        await stdout.WriteLineAsync($"Device:   {device.DisplayName} ({device.Serial})").ConfigureAwait(false);
+        await stdout.WriteLineAsync($"Engine:   {device.Engine} / {device.Status} / {device.Mode}").ConfigureAwait(false);
+        if (device.Info is { } info)
+        {
+            await stdout.WriteLineAsync($"Android:  {info.AndroidVersion ?? "N/A"} (SDK {info.SdkLevel?.ToString() ?? "N/A"}, Patch {info.SecurityPatch ?? "N/A"})").ConfigureAwait(false);
+            await stdout.WriteLineAsync($"Security: Bootloader={info.LockState}, Slot={info.ActiveSlot ?? "N/A"}").ConfigureAwait(false);
+        }
+
+        return 0;
+    }
+
+    private async Task<int> RunHealthAsync(string[] args, CancellationToken cancellationToken)
+    {
+        var jsonMode = HasFlag(args, "--json");
+        await toolRegistry.DetectAsync(cancellationToken).ConfigureAwait(false);
+        _ = await deviceRegistry.RefreshAsync(cancellationToken).ConfigureAwait(false);
+
+        var conn = deviceRegistry.ConnectionState;
+        var diagnostics = diagnosticsService.Evaluate(conn, deviceRegistry.Devices, maskSerials: false);
+
+        if (jsonMode)
+        {
+            var payload = new
+            {
+                Adb = new { conn.AdbTool.IsAvailable, Status = conn.AdbTool.Status.ToString(), conn.AdbTool.Version, conn.AdbTool.Path },
+                Fastboot = new { conn.FastbootTool.IsAvailable, Status = conn.FastbootTool.Status.ToString(), conn.FastbootTool.Version, conn.FastbootTool.Path },
+                Scrcpy = new { conn.ScrcpyTool.IsAvailable, Status = conn.ScrcpyTool.Status.ToString(), conn.ScrcpyTool.Version, conn.ScrcpyTool.Path },
+                conn.IsUsbMonitorActive,
+                conn.UsbMonitorDescription,
+                conn.IsDaemonTrackingActive,
+                conn.TotalConnectedDevices,
+                conn.AuthorizedDevices,
+                Diagnostics = diagnostics.Select(d => new { Severity = d.Severity.ToString(), d.Title, d.Summary, d.Remediation }),
+            };
+            await stdout.WriteLineAsync(JsonSerializer.Serialize(payload, JsonOptions)).ConfigureAwait(false);
+        }
+        else
+        {
+            await stdout.WriteLineAsync($"ADB:      {(conn.AdbTool.IsAvailable ? conn.AdbTool.Version ?? "Available" : conn.AdbTool.Status.ToString())}").ConfigureAwait(false);
+            await stdout.WriteLineAsync($"Fastboot: {(conn.FastbootTool.IsAvailable ? conn.FastbootTool.Version ?? "Available" : conn.FastbootTool.Status.ToString())}").ConfigureAwait(false);
+            await stdout.WriteLineAsync($"USB Mon:  {conn.UsbMonitorDescription}").ConfigureAwait(false);
+            await stdout.WriteLineAsync($"Daemon:   {conn.DaemonTrackingDescription}").ConfigureAwait(false);
+            await stdout.WriteLineAsync($"Devices:  {conn.AuthorizedDevices}/{conn.TotalConnectedDevices} authorized").ConfigureAwait(false);
+        }
+
+        return conn.AdbTool.IsAvailable ? 0 : 3;
+    }
+
+    private async Task<int> RunScreenshotAsync(string[] args, CancellationToken cancellationToken)
+    {
+        var serial = GetOptionValue(args, "--serial", "-s");
+        var outPath = GetOptionValue(args, "--out", "-o");
+        if (string.IsNullOrWhiteSpace(serial) || string.IsNullOrWhiteSpace(outPath))
+        {
+            await stderr.WriteLineAsync("Usage: droidforge-cli screenshot --serial <SERIAL> --out <PATH.png>").ConfigureAwait(false);
+            return 2;
+        }
+
+        await toolRegistry.DetectAsync(cancellationToken).ConfigureAwait(false);
+        _ = await deviceRegistry.RefreshAsync(cancellationToken).ConfigureAwait(false);
+        var (_, outcome) = await maintenanceService.CaptureScreenshotAsync(serial, Path.GetFullPath(outPath), cancellationToken).ConfigureAwait(false);
+        if (!outcome.IsSuccess)
+        {
+            await stderr.WriteLineAsync($"Error: {outcome.Error.Message}").ConfigureAwait(false);
+            return outcome.Error.Code is ErrorCode.DeviceNotFound or ErrorCode.DeviceOffline or ErrorCode.ToolNotFound ? 3 : 4;
+        }
+
+        await stdout.WriteLineAsync(outcome.Value).ConfigureAwait(false);
+        return 0;
+    }
+
+    private async Task<int> RunBugreportAsync(string[] args, CancellationToken cancellationToken)
+    {
+        var serial = GetOptionValue(args, "--serial", "-s");
+        var outPath = GetOptionValue(args, "--out", "-o");
+        if (string.IsNullOrWhiteSpace(serial) || string.IsNullOrWhiteSpace(outPath))
+        {
+            await stderr.WriteLineAsync("Usage: droidforge-cli bugreport --serial <SERIAL> --out <PATH.zip> [--yes]").ConfigureAwait(false);
+            return 2;
+        }
+
+        await toolRegistry.DetectAsync(cancellationToken).ConfigureAwait(false);
+        _ = await deviceRegistry.RefreshAsync(cancellationToken).ConfigureAwait(false);
+        var (_, outcome) = await maintenanceService.CaptureBugreportAsync(serial, Path.GetFullPath(outPath), cancellationToken).ConfigureAwait(false);
+        if (!outcome.IsSuccess)
+        {
+            await stderr.WriteLineAsync($"Error: {outcome.Error.Message}").ConfigureAwait(false);
+            return outcome.Error.Code is ErrorCode.DeviceNotFound or ErrorCode.DeviceOffline or ErrorCode.ToolNotFound ? 3 : 4;
+        }
+
+        await stdout.WriteLineAsync(outcome.Value).ConfigureAwait(false);
+        return 0;
+    }
+
+    private async Task<int> RunInstallAsync(string[] args, CancellationToken cancellationToken)
+    {
+        var serial = GetOptionValue(args, "--serial", "-s");
+        var apkPaths = GetAllOptionValues(args, "--apk", "-a");
+        if (string.IsNullOrWhiteSpace(serial) || apkPaths.Count == 0)
+        {
+            await stderr.WriteLineAsync("Usage: droidforge-cli install --serial <SERIAL> --apk <PATH.apk> [--apk ...] [--replace] [--grant] [--yes]").ConfigureAwait(false);
+            return 2;
+        }
+
+        await toolRegistry.DetectAsync(cancellationToken).ConfigureAwait(false);
+        _ = await deviceRegistry.RefreshAsync(cancellationToken).ConfigureAwait(false);
+
+        var options = new ApkInstallOptions
+        {
+            ReplaceExisting = HasFlag(args, "--replace", "-r"),
+            GrantRuntimePermissions = HasFlag(args, "--grant", "-g"),
+        };
+
+        var fullPaths = apkPaths.Select(Path.GetFullPath).ToArray();
+        var (_, outcome) = await appManagerService.InstallApksAsync(serial, fullPaths, options, cancellationToken).ConfigureAwait(false);
+        if (!outcome.IsSuccess)
+        {
+            await stderr.WriteLineAsync($"Error: {outcome.Error.Message}").ConfigureAwait(false);
+            return outcome.Error.Code is ErrorCode.DeviceNotFound or ErrorCode.DeviceOffline or ErrorCode.ToolNotFound ? 3 : 4;
+        }
+
+        await stdout.WriteLineAsync(outcome.Value).ConfigureAwait(false);
+        return 0;
+    }
+
+    private async Task<int> RunFleetAsync(string[] args, bool yes, CancellationToken cancellationToken)
+    {
+        var profilePath = GetOptionValue(args, "--profile", "-p");
+        var outPath = GetOptionValue(args, "--out", "-o");
+        var maskSerials = HasFlag(args, "--mask-serials");
+        if (string.IsNullOrWhiteSpace(profilePath))
+        {
+            await stderr.WriteLineAsync("Usage: droidforge-cli fleet-run --profile <PROFILE.json> [--out <REPORT.json>] [--mask-serials] --yes").ConfigureAwait(false);
+            return 2;
+        }
+
+        if (!yes)
+        {
+            await stderr.WriteLineAsync("Refused: 'fleet-run' modifies connected devices. Re-run with '--yes' after reviewing the profile.").ConfigureAwait(false);
+            return 2;
+        }
+
+        var fullProfilePath = Path.GetFullPath(profilePath);
+        if (!File.Exists(fullProfilePath))
+        {
+            await stderr.WriteLineAsync($"Profile file not found: {fullProfilePath}").ConfigureAwait(false);
+            return 2;
+        }
+
+        var json = await File.ReadAllTextAsync(fullProfilePath, cancellationToken).ConfigureAwait(false);
+        var parsed = DeviceProfileSerializer.ParseAndValidate(json);
+        if (!parsed.IsSuccess)
+        {
+            await stderr.WriteLineAsync($"Invalid profile: {parsed.Error.Message}").ConfigureAwait(false);
+            return 2;
+        }
+
+        await toolRegistry.DetectAsync(cancellationToken).ConfigureAwait(false);
+        _ = await deviceRegistry.RefreshAsync(cancellationToken).ConfigureAwait(false);
+        var targets = deviceRegistry.Devices
+            .Where(d => d.Engine == DeviceEngine.Adb && d.Status == DeviceStatus.Online && d.Mode == DeviceMode.System)
+            .ToArray();
+        if (targets.Length == 0)
+        {
+            await stderr.WriteLineAsync("No online ADB (System mode) devices are connected.").ConfigureAwait(false);
+            return 3;
+        }
+
+        var res = await fleetExecutionService.ExecuteProfileAsync(parsed.Value, targets, maskSerials, cancellationToken).ConfigureAwait(false);
+        if (!res.IsSuccess)
+        {
+            await stderr.WriteLineAsync($"Error: {res.Error.Message}").ConfigureAwait(false);
+            return 4;
+        }
+
+        var reportJson = fleetExecutionService.ExportReportJson(res.Value);
+        if (!string.IsNullOrWhiteSpace(outPath))
+        {
+            var fullOut = Path.GetFullPath(outPath);
+            var dir = Path.GetDirectoryName(fullOut);
+            if (!string.IsNullOrWhiteSpace(dir))
+            {
+                Directory.CreateDirectory(dir);
+            }
+
+            await File.WriteAllTextAsync(fullOut, reportJson, cancellationToken).ConfigureAwait(false);
+        }
+
+        await stdout.WriteLineAsync(reportJson).ConfigureAwait(false);
+        return res.Value.FailedOrBlockedDevices == 0 ? 0 : 4;
+    }
+
+    private int UnknownVerb(string verb)
+    {
+        stderr.WriteLine($"Unknown command '{verb}'. Run 'droidforge-cli --help' for usage.");
+        return 2;
+    }
+
+    private void PrintHelp()
+    {
+        stdout.WriteLine("droidforge-cli — Headless automation CLI for DroidForge");
+        stdout.WriteLine();
+        stdout.WriteLine("Commands:");
+        stdout.WriteLine("  devices [--json]                                  List connected ADB & Fastboot devices");
+        stdout.WriteLine("  info --serial <SERIAL> [--json]                   Inspect device hardware, Android & security state");
+        stdout.WriteLine("  health [--json]                                   Check ADB/Fastboot/scrcpy readiness & diagnostics");
+        stdout.WriteLine("  screenshot --serial <SERIAL> --out <PATH.png>     Capture lossless PNG screenshot");
+        stdout.WriteLine("  bugreport --serial <SERIAL> --out <PATH.zip>      Capture full ADB diagnostic bugreport");
+        stdout.WriteLine("  install --serial <SERIAL> --apk <PATH> [--yes]    Install APK or split APKs cleanly");
+        stdout.WriteLine("  fleet-run --profile <JSON> [--out <JSON>] --yes   Apply validated DeviceProfile across connected fleet");
+    }
+
+    private static bool IsHelpFlag(string arg) =>
+        arg.Equals("--help", StringComparison.OrdinalIgnoreCase)
+        || arg.Equals("-h", StringComparison.OrdinalIgnoreCase)
+        || arg.Equals("help", StringComparison.OrdinalIgnoreCase);
+
+    private static bool HasFlag(string[] args, params string[] names) =>
+        args.Any(a => names.Any(n => a.Equals(n, StringComparison.OrdinalIgnoreCase)));
+
+    private static string? GetOptionValue(string[] args, params string[] names)
+    {
+        for (var i = 0; i < args.Length - 1; i++)
+        {
+            if (names.Any(n => args[i].Equals(n, StringComparison.OrdinalIgnoreCase)))
+            {
+                return args[i + 1];
+            }
+        }
+
+        return null;
+    }
+
+    private static IReadOnlyList<string> GetAllOptionValues(string[] args, params string[] names)
+    {
+        var values = new List<string>();
+        for (var i = 0; i < args.Length - 1; i++)
+        {
+            if (names.Any(n => args[i].Equals(n, StringComparison.OrdinalIgnoreCase)))
+            {
+                values.Add(args[i + 1]);
+            }
+        }
+
+        return values;
+    }
+}

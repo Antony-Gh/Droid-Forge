@@ -8,6 +8,7 @@ using DroidForge.Core.Entities;
 using DroidForge.Core.Enums;
 using DroidForge.Core.Interfaces;
 using DroidForge.Core.Models;
+using DroidForge.Core.ValueObjects;
 using DroidForge.Desktop.Navigation;
 using DroidForge.Desktop.Services;
 using DroidForge.Platform.Abstractions;
@@ -23,12 +24,16 @@ public sealed partial class LogsHistoryViewModel : ViewModelBase, IDisposable
     private readonly IPlatformService _platformService;
     private readonly IWorkspaceContext _workspace;
     private readonly IUiDispatcher _dispatcher;
+    private readonly IDeviceRegistry? _deviceRegistry;
 
     [ObservableProperty]
     private OperationItemViewModel? _selectedOperation;
 
     [ObservableProperty]
     private bool _hasOperations;
+
+    [ObservableProperty]
+    private bool _hasSessions;
 
     [ObservableProperty]
     private bool _hasSelectedOperation;
@@ -46,7 +51,8 @@ public sealed partial class LogsHistoryViewModel : ViewModelBase, IDisposable
         IConfirmationService confirmationService,
         IPlatformService platformService,
         IWorkspaceContext workspace,
-        IUiDispatcher dispatcher)
+        IUiDispatcher dispatcher,
+        IDeviceRegistry? deviceRegistry = null)
     {
         _operationEngine = operationEngine ?? throw new ArgumentNullException(nameof(operationEngine));
         _liveLogBuffer = liveLogBuffer ?? throw new ArgumentNullException(nameof(liveLogBuffer));
@@ -55,6 +61,7 @@ public sealed partial class LogsHistoryViewModel : ViewModelBase, IDisposable
         _platformService = platformService ?? throw new ArgumentNullException(nameof(platformService));
         _workspace = workspace ?? throw new ArgumentNullException(nameof(workspace));
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
+        _deviceRegistry = deviceRegistry;
 
         _logDirectoryPath = _logExportService.LogDirectory;
 
@@ -64,12 +71,19 @@ public sealed partial class LogsHistoryViewModel : ViewModelBase, IDisposable
         _liveLogBuffer.Cleared += OnExternalChanged;
         _workspace.ModeChanged += OnExternalChanged;
         _workspace.PrivacyChanged += OnExternalChanged;
+        if (_deviceRegistry is not null)
+        {
+            _deviceRegistry.StateChanged += OnDeviceStateChanged;
+        }
 
         SynchronizeOperations();
         SynchronizeLiveLogs();
+        _ = RefreshSessionsAsync();
     }
 
     public ObservableCollection<OperationItemViewModel> Operations { get; } = [];
+
+    public ObservableCollection<DeviceSessionItemViewModel> DeviceSessions { get; } = [];
 
     public ObservableCollection<string> LiveLogs { get; } = [];
 
@@ -124,6 +138,25 @@ public sealed partial class LogsHistoryViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     private void ClearLiveLogView() => _liveLogBuffer.Clear();
 
+    [RelayCommand]
+    private async Task RefreshSessionsAsync()
+    {
+        if (_deviceRegistry is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var sessions = await _deviceRegistry.GetRecentSessionsAsync(50).ConfigureAwait(true);
+            _dispatcher.Post(() => ApplySessions(sessions));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _workspace.Notify($"Failed to refresh session history: {ex.Message}", NotificationTone.Warning);
+        }
+    }
+
     public void Dispose()
     {
         _operationEngine.OperationUpdated -= OnOperationUpdated;
@@ -132,17 +165,36 @@ public sealed partial class LogsHistoryViewModel : ViewModelBase, IDisposable
         _liveLogBuffer.Cleared -= OnExternalChanged;
         _workspace.ModeChanged -= OnExternalChanged;
         _workspace.PrivacyChanged -= OnExternalChanged;
+        if (_deviceRegistry is not null)
+        {
+            _deviceRegistry.StateChanged -= OnDeviceStateChanged;
+        }
     }
 
     private void OnOperationUpdated(object? sender, OperationRecord e) => _dispatcher.Post(SynchronizeOperations);
 
     private void OnLogAdded(object? sender, LiveLogEntry e) => _dispatcher.Post(SynchronizeLiveLogs);
 
+    private void OnDeviceStateChanged(object? sender, EventArgs e) => _ = RefreshSessionsAsync();
+
     private void OnExternalChanged(object? sender, EventArgs e) => _dispatcher.Post(() =>
     {
         SynchronizeOperations();
         SynchronizeLiveLogs();
+        _ = RefreshSessionsAsync();
     });
+
+    private void ApplySessions(IReadOnlyList<DeviceSession> sessions)
+    {
+        var mask = _workspace.MaskSerialNumbers;
+        DeviceSessions.Clear();
+        foreach (var session in sessions)
+        {
+            DeviceSessions.Add(new DeviceSessionItemViewModel(session, mask));
+        }
+
+        HasSessions = DeviceSessions.Count > 0;
+    }
 
     private void SynchronizeOperations()
     {
@@ -170,4 +222,28 @@ public sealed partial class LogsHistoryViewModel : ViewModelBase, IDisposable
             LiveLogs.Add($"[{entry.Timestamp.ToLocalTime():HH:mm:ss.fff}] [{entry.Severity}] ({entry.Source}) {entry.Message}");
         }
     }
+}
+
+public sealed class DeviceSessionItemViewModel
+{
+    public DeviceSessionItemViewModel(DeviceSession session, bool maskSerial)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        SerialDisplay = maskSerial ? SerialMasker.Mask(session.Serial) : session.Serial;
+        TransportDisplay = $"{session.ConnectionType} ({session.LastMode})";
+        var startText = session.ConnectedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
+        var endText = session.DisconnectedAt is { } ended
+            ? ended.ToLocalTime().ToString("HH:mm:ss", CultureInfo.InvariantCulture)
+            : "Active";
+        TimeWindowDisplay = $"{startText} -> {endText}";
+        StatusDisplay = session.IsActive ? "ACTIVE" : session.LastStatus.ToString().ToUpperInvariant();
+    }
+
+    public string SerialDisplay { get; }
+
+    public string TransportDisplay { get; }
+
+    public string TimeWindowDisplay { get; }
+
+    public string StatusDisplay { get; }
 }

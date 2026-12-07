@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:DroidForge.Desktop.ViewModels"
              xmlns:models="using:DroidForge.Core.Models"
+             xmlns:app="using:DroidForge.Application.Services"
              x:Class="DroidForge.Desktop.Views.ConnectionCenterView"
              x:DataType="vm:ConnectionCenterViewModel">
   <ScrollViewer HorizontalScrollBarVisibility="Disabled">
@@ -31,7 +32,10 @@
                       IsEnabled="{Binding IsAdbAvailable}" Margin="0,0,8,8" />
               <Button Classes="secondary" Content="Restart Server" Command="{Binding RestartAdbServerCommand}"
                       IsEnabled="{Binding IsAdbAvailable}" Margin="0,0,8,8" />
-              <Button Classes="secondary" Content="Configure Path" Command="{Binding OpenSettingsCommand}" Margin="0,0,0,8" />
+              <Button Classes="secondary" Content="Configure Path" Command="{Binding OpenSettingsCommand}" Margin="0,0,8,8" />
+              <Button Classes="secondary" Content="Install Official Platform-Tools..." Command="{Binding DownloadPlatformToolsCommand}"
+                      IsEnabled="{Binding !IsDownloadingPlatformTools}" Margin="0,0,0,8"
+                      ToolTip.Tip="Fetch Google's official Android SDK Platform-Tools over HTTPS, verify checksum, and extract atomically after license acceptance" />
             </WrapPanel>
           </StackPanel>
         </Border>
@@ -209,6 +213,30 @@
               </ItemsControl.ItemTemplate>
             </ItemsControl>
           </StackPanel>
+        </StackPanel>
+      </Border>
+
+      <!-- OEM & Transport Quirk Hints -->
+      <Border Classes="card" IsVisible="{Binding HasQuirkHints}">
+        <StackPanel Spacing="10">
+          <TextBlock Classes="h2" Text="OEM &amp; Transport Quirk Hints" />
+          <ItemsControl ItemsSource="{Binding QuirkHints}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="app:DeviceQuirkHint">
+                <Border Classes="elevated-card" Margin="0,0,0,8">
+                  <StackPanel Spacing="4">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                      <TextBlock Classes="h3" Text="{Binding Title}" />
+                      <Border Grid.Column="1" Classes="badge-warning" Padding="8,2">
+                        <TextBlock FontSize="11" FontWeight="SemiBold" Text="{Binding Vendor}" />
+                      </Border>
+                    </Grid>
+                    <TextBlock Classes="secondary" Text="{Binding Guidance}" TextWrapping="Wrap" />
+                  </StackPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
         </StackPanel>
       </Border>
 
