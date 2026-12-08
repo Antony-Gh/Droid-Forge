@@ -144,6 +144,70 @@ public sealed class AppManagerServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ExportApkAsync_PacksSplitApkBundleAsApksArchive_AndCleansUpOnFailure()
+    {
+        var (service, pkgClient, _, _) = BuildHarness(confirmOutcome: true);
+        var splitBase = Path.Combine(_tempDir, "split_src_base.apk");
+        CreateMinimalApkArchive(splitBase, "com.example.splitapp", "3.1.0", 310, 26, 35, ["android.permission.CAMERA"], isTestOnly: false);
+        var baseBytes = await File.ReadAllBytesAsync(splitBase);
+        var armBytes = "PK\x03\x04ARM64-SPLIT"u8.ToArray();
+        var langBytes = "PK\x03\x04EN-SPLIT"u8.ToArray();
+
+        pkgClient.DetailsOverrides["com.example.splitapp"] = new AndroidPackageDetails
+        {
+            PackageName = AndroidPackageName.Create("com.example.splitapp"),
+            BaseApkPath = "/data/app/com.example.splitapp/base.apk",
+            ApkPaths =
+            [
+                "/data/app/com.example.splitapp/base.apk",
+                "/data/app/com.example.splitapp/split_config.arm64_v8a.apk",
+                "/data/app/com.example.splitapp/split_config.en.apk",
+            ],
+        };
+
+        var sync = new ConfigurableExportSyncClient();
+        sync.Payloads["/data/app/com.example.splitapp/base.apk"] = baseBytes;
+        sync.Payloads["/data/app/com.example.splitapp/split_config.arm64_v8a.apk"] = armBytes;
+        sync.Payloads["/data/app/com.example.splitapp/split_config.en.apk"] = langBytes;
+
+        var customService = BuildServiceWithSync(pkgClient, sync);
+        var outDir = Path.Combine(_tempDir, "bundle_out");
+        Directory.CreateDirectory(outDir);
+
+        var pkg = new AndroidPackageSummary
+        {
+            PackageName = AndroidPackageName.Create("com.example.splitapp"),
+            BaseApkPath = "/data/app/com.example.splitapp/base.apk",
+        };
+
+        var (record, first) = await customService.ExportApkAsync("DEV001", pkg, outDir);
+        Assert.Equal(OperationState.Completed, record.State);
+        Assert.True(first.IsSuccess);
+        Assert.EndsWith("com.example.splitapp.apks", first.Value, StringComparison.OrdinalIgnoreCase);
+        Assert.True(File.Exists(first.Value));
+
+        using (var zip = ZipFile.OpenRead(first.Value))
+        {
+            Assert.Equal(3, zip.Entries.Count);
+            Assert.Contains(zip.Entries, e => e.FullName == "base.apk" && e.Length == baseBytes.Length);
+            Assert.Contains(zip.Entries, e => e.FullName == "split_config.arm64_v8a.apk" && e.Length == armBytes.Length);
+            Assert.Contains(zip.Entries, e => e.FullName == "split_config.en.apk" && e.Length == langBytes.Length);
+        }
+
+        // Second export creates "com.example.splitapp (1).apks" without clobbering existing archive.
+        var (_, second) = await customService.ExportApkAsync("DEV001", pkg, outDir);
+        Assert.True(second.IsSuccess);
+        Assert.EndsWith("com.example.splitapp (1).apks", second.Value, StringComparison.OrdinalIgnoreCase);
+
+        // Failing middle split cleans up staging file cleanly and preserves existing exports.
+        sync.FailPaths.Add("/data/app/com.example.splitapp/split_config.en.apk");
+        var (_, failed) = await customService.ExportApkAsync("DEV001", pkg, outDir);
+        Assert.False(failed.IsSuccess);
+        Assert.Empty(Directory.GetFiles(outDir, "*.droidforge.part"));
+        Assert.Equal(2, Directory.GetFiles(outDir, "*.apks").Length);
+    }
+
+    [Fact]
     public async Task LocalApkInspector_AndBundleInstaller_HandleApksXapkMultiAbiAndRejectZipSlip()
     {
         var (service, pkgClient, _, _) = BuildHarness(confirmOutcome: true);
@@ -461,11 +525,16 @@ public sealed class AppManagerServiceTests : IDisposable
         public List<string> ClearedData { get; } = [];
         public List<(string Pkg, string Permission, bool Grant)> PermissionChanges { get; } = [];
 
+        public Dictionary<string, AndroidPackageDetails> DetailsOverrides { get; } = new(StringComparer.Ordinal);
+
         public Task<Result<IReadOnlyList<AndroidPackageSummary>>> ListPackagesAsync(DeviceSerial serial, CancellationToken cancellationToken = default) =>
             Task.FromResult(Result<IReadOnlyList<AndroidPackageSummary>>.Success([]));
 
         public Task<Result<AndroidPackageDetails>> GetPackageDetailsAsync(DeviceSerial serial, AndroidPackageName packageName, CancellationToken cancellationToken = default) =>
-            Task.FromResult(Result<AndroidPackageDetails>.Success(new AndroidPackageDetails { PackageName = packageName }));
+            Task.FromResult(Result<AndroidPackageDetails>.Success(
+                DetailsOverrides.TryGetValue(packageName.Value, out var details)
+                    ? details
+                    : new AndroidPackageDetails { PackageName = packageName }));
 
         public Task<Result<string>> InstallApkAsync(DeviceSerial serial, string localApkPath, ApkInstallOptions options, CancellationToken cancellationToken = default)
         {
@@ -533,5 +602,40 @@ public sealed class AppManagerServiceTests : IDisposable
             await localDestination.WriteAsync(payload, cancellationToken).ConfigureAwait(false);
             return Result<long>.Success(payload.Length);
         }
+    }
+
+    private sealed class ConfigurableExportSyncClient : IAdbSyncClient
+    {
+        public Dictionary<string, byte[]> Payloads { get; } = new(StringComparer.Ordinal);
+        public HashSet<string> FailPaths { get; } = new(StringComparer.Ordinal);
+
+        public Task<Result<AdbSyncCapabilities>> GetCapabilitiesAsync(DeviceSerial serial, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<AdbSyncCapabilities>.Success(new AdbSyncCapabilities(true, true, false, new HashSet<string>())));
+        public Task<Result<AdbSyncEntry>> StatAsync(DeviceSerial serial, RemotePath path, bool followSymlinks = false, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<AdbSyncEntry>.Failure(ErrorCode.ValidationFailed, "Unused"));
+        public Task<Result<IReadOnlyList<AdbSyncEntry>>> ListDirectoryAsync(DeviceSerial serial, RemotePath path, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<IReadOnlyList<AdbSyncEntry>>.Success([]));
+        public Task<Result<long>> SendFileAsync(DeviceSerial serial, Stream localSource, long? totalBytes, RemotePath remoteDestination, uint unixMode = 0x81A4, DateTimeOffset? modifiedAt = null, IProgress<TransferProgress>? progress = null, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<long>.Failure(ErrorCode.ValidationFailed, "Unused"));
+
+        public async Task<Result<long>> ReceiveFileAsync(DeviceSerial serial, RemotePath remoteSource, Stream localDestination, long? expectedTotalBytes = null, IProgress<TransferProgress>? progress = null, CancellationToken cancellationToken = default)
+        {
+            if (FailPaths.Contains(remoteSource.Value))
+            {
+                return Result<long>.Failure(ErrorCode.CommandFailed, $"Simulated pull error for {remoteSource.Value}");
+            }
+
+            var payload = Payloads.TryGetValue(remoteSource.Value, out var bytes)
+                ? bytes
+                : "PK\x03\x04FAKE-APK-ARCHIVE-BYTES"u8.ToArray();
+            await localDestination.WriteAsync(payload, cancellationToken).ConfigureAwait(false);
+            return Result<long>.Success(payload.Length);
+        }
+    }
+
+    private static AppManagerService BuildServiceWithSync(FakePackageClient pkgClient, IAdbSyncClient syncClient)
+    {
+        var engine = new OperationEngine(new InMemoryOpRepo(), new ToggleConfirm { ShouldConfirm = true }, new DeviceLockManager(), NullLogger<OperationEngine>.Instance);
+        return new AppManagerService(pkgClient, syncClient, new StaticAdbRegistry(), engine);
     }
 }

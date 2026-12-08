@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Security.Cryptography;
 using DroidForge.Application.Operations;
 using DroidForge.Application.Services;
@@ -596,66 +597,32 @@ public sealed class AppManagerService(
             ExecuteAsync = async ctx =>
             {
                 var validatedSerial = DeviceSerial.Create(serial);
-                var apkPathStr = package.BaseApkPath;
-                if (string.IsNullOrWhiteSpace(apkPathStr))
-                {
-                    var detailsRes = await packageClient.GetPackageDetailsAsync(validatedSerial, pkgName, ctx.CancellationToken).ConfigureAwait(false);
-                    if (detailsRes.IsSuccess)
-                    {
-                        apkPathStr = detailsRes.Value.BaseApkPath;
-                    }
-                }
+                var remoteApks = await ResolveExportApkPathsAsync(validatedSerial, package, ctx.CancellationToken)
+                    .ConfigureAwait(false);
 
-                if (string.IsNullOrWhiteSpace(apkPathStr) || !RemotePath.TryCreate(apkPathStr, out var remoteApk))
+                if (remoteApks.Count == 0)
                 {
                     return Result<string>.Failure(
                         ErrorCode.PermissionDenied,
                         $"Could not locate a readable APK path for '{pkgName.Value}' (Android package visibility may restrict access).");
                 }
 
-                var finalPath = AllocateUniqueHostApkPath(hostDestinationDirectory, $"{pkgName.Value}.apk");
-                var tempPath = $"{finalPath}.{Guid.NewGuid():N}.droidforge.part";
-
-                try
+                if (remoteApks.Count == 1)
                 {
-                    ctx.ReportProgress(25, $"Pulling '{remoteApk.Value.FileName}' over ADB Sync...");
-                    long bytesWritten;
-                    await using (var fs = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, useAsync: true))
-                    {
-                        var recv = await syncClient.ReceiveFileAsync(
-                            validatedSerial,
-                            remoteApk.Value,
-                            fs,
-                            expectedTotalBytes: null,
-                            progress: null,
-                            cancellationToken: ctx.CancellationToken).ConfigureAwait(false);
-
-                        if (!recv.IsSuccess)
-                        {
-                            return Result<string>.Failure(recv.Error);
-                        }
-
-                        bytesWritten = recv.Value;
-                        await fs.FlushAsync(ctx.CancellationToken).ConfigureAwait(false);
-                    }
-
-                    if (bytesWritten <= 0)
-                    {
-                        return Result<string>.Failure(ErrorCode.VerificationFailed, "Exported APK was empty (0 bytes).");
-                    }
-
-                    File.Move(tempPath, finalPath, overwrite: false);
-                    var sha = await ComputeSha256HexAsync(finalPath, ctx.CancellationToken).ConfigureAwait(false);
-                    ctx.LogInfo($"Exported '{pkgName.Value}' ({bytesWritten:N0} bytes, SHA-256: {sha[..12]}...) to '{finalPath}'.");
-                    return Result<string>.Success(finalPath);
+                    return await ExportSingleApkAsync(
+                        validatedSerial,
+                        pkgName,
+                        remoteApks[0],
+                        hostDestinationDirectory,
+                        ctx).ConfigureAwait(false);
                 }
-                finally
-                {
-                    if (File.Exists(tempPath))
-                    {
-                        try { File.Delete(tempPath); } catch { }
-                    }
-                }
+
+                return await ExportSplitApksBundleAsync(
+                    validatedSerial,
+                    pkgName,
+                    remoteApks,
+                    hostDestinationDirectory,
+                    ctx).ConfigureAwait(false);
             },
         };
 
@@ -878,6 +845,195 @@ public sealed class AppManagerService(
 
         device = found;
         return Result.Success();
+    }
+
+    private async Task<List<RemotePath>> ResolveExportApkPathsAsync(
+        DeviceSerial serial,
+        AndroidPackageSummary package,
+        CancellationToken cancellationToken)
+    {
+        var resolved = new List<RemotePath>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+
+        void TryAdd(string? rawPath)
+        {
+            if (!string.IsNullOrWhiteSpace(rawPath) && RemotePath.TryCreate(rawPath, out var remote) && seen.Add(remote.Value.Value))
+            {
+                resolved.Add(remote.Value);
+            }
+        }
+
+        var detailsRes = await packageClient.GetPackageDetailsAsync(serial, package.PackageName, cancellationToken).ConfigureAwait(false);
+        if (detailsRes.IsSuccess)
+        {
+            TryAdd(detailsRes.Value.BaseApkPath);
+            foreach (var splitPath in detailsRes.Value.ApkPaths)
+            {
+                TryAdd(splitPath);
+            }
+        }
+
+        TryAdd(package.BaseApkPath);
+        return resolved;
+    }
+
+    private async Task<Result<string>> ExportSingleApkAsync(
+        DeviceSerial serial,
+        AndroidPackageName packageName,
+        RemotePath remoteApk,
+        string hostDestinationDirectory,
+        IOperationContext ctx)
+    {
+        var finalPath = AllocateUniqueHostApkPath(hostDestinationDirectory, $"{packageName.Value}.apk");
+        var tempPath = $"{finalPath}.{Guid.NewGuid():N}.droidforge.part";
+
+        try
+        {
+            ctx.ReportProgress(25, $"Pulling '{remoteApk.FileName}' over ADB Sync...");
+            long bytesWritten;
+            await using (var fs = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, useAsync: true))
+            {
+                var recv = await syncClient.ReceiveFileAsync(
+                    serial,
+                    remoteApk,
+                    fs,
+                    expectedTotalBytes: null,
+                    progress: null,
+                    cancellationToken: ctx.CancellationToken).ConfigureAwait(false);
+
+                if (!recv.IsSuccess)
+                {
+                    return Result<string>.Failure(recv.Error);
+                }
+
+                bytesWritten = recv.Value;
+                await fs.FlushAsync(ctx.CancellationToken).ConfigureAwait(false);
+            }
+
+            if (bytesWritten <= 0)
+            {
+                return Result<string>.Failure(ErrorCode.VerificationFailed, "Exported APK was empty (0 bytes).");
+            }
+
+            File.Move(tempPath, finalPath, overwrite: false);
+            var sha = await ComputeSha256HexAsync(finalPath, ctx.CancellationToken).ConfigureAwait(false);
+            ctx.LogInfo($"Exported '{packageName.Value}' ({bytesWritten:N0} bytes, SHA-256: {sha[..12]}...) to '{finalPath}'.");
+            return Result<string>.Success(finalPath);
+        }
+        finally
+        {
+            DeleteStagingFileQuietly(tempPath);
+        }
+    }
+
+    private async Task<Result<string>> ExportSplitApksBundleAsync(
+        DeviceSerial serial,
+        AndroidPackageName packageName,
+        IReadOnlyList<RemotePath> remoteApks,
+        string hostDestinationDirectory,
+        IOperationContext ctx)
+    {
+        var finalPath = AllocateUniqueHostApkPath(hostDestinationDirectory, $"{packageName.Value}.apks");
+        var tempPath = $"{finalPath}.{Guid.NewGuid():N}.droidforge.part";
+        var usedEntryNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        try
+        {
+            long totalPayloadBytes = 0;
+            await using (var fs = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, useAsync: true))
+            {
+                using (var archive = new ZipArchive(fs, ZipArchiveMode.Create, leaveOpen: true))
+                {
+                    for (var i = 0; i < remoteApks.Count; i++)
+                    {
+                        var remote = remoteApks[i];
+                        var rawFileName = string.IsNullOrWhiteSpace(remote.FileName) ? $"split_{i}.apk" : remote.FileName;
+                        var entryName = EnsureUniqueBundleEntryName(rawFileName, i, usedEntryNames);
+
+                        var progress = 10 + ((i * 80.0) / remoteApks.Count);
+                        ctx.ReportProgress(progress, $"Packing {entryName} ({i + 1}/{remoteApks.Count})...");
+
+                        var entry = archive.CreateEntry(entryName, CompressionLevel.NoCompression);
+                        await using var entryStream = entry.Open();
+                        var recv = await syncClient.ReceiveFileAsync(
+                            serial,
+                            remote,
+                            entryStream,
+                            expectedTotalBytes: null,
+                            progress: null,
+                            cancellationToken: ctx.CancellationToken).ConfigureAwait(false);
+
+                        if (!recv.IsSuccess)
+                        {
+                            return Result<string>.Failure(recv.Error);
+                        }
+
+                        if (recv.Value <= 0)
+                        {
+                            return Result<string>.Failure(
+                                ErrorCode.VerificationFailed,
+                                $"Exported split APK '{entryName}' was empty (0 bytes).");
+                        }
+
+                        totalPayloadBytes += recv.Value;
+                    }
+                }
+
+                await fs.FlushAsync(ctx.CancellationToken).ConfigureAwait(false);
+            }
+
+            File.Move(tempPath, finalPath, overwrite: false);
+            var sha = await ComputeSha256HexAsync(finalPath, ctx.CancellationToken).ConfigureAwait(false);
+            ctx.LogInfo($"Exported '{packageName.Value}' split APK bundle ({remoteApks.Count} APKs, {totalPayloadBytes:N0} payload bytes, SHA-256: {sha[..12]}...) to '{finalPath}'.");
+            return Result<string>.Success(finalPath);
+        }
+        finally
+        {
+            DeleteStagingFileQuietly(tempPath);
+        }
+    }
+
+    private static string EnsureUniqueBundleEntryName(string fileName, int index, HashSet<string> usedNames)
+    {
+        var safeName = Path.GetFileName(fileName);
+        if (string.IsNullOrWhiteSpace(safeName) || safeName is "." or "..")
+        {
+            safeName = $"split_{index}.apk";
+        }
+
+        if (!safeName.EndsWith(".apk", StringComparison.OrdinalIgnoreCase))
+        {
+            safeName += ".apk";
+        }
+
+        if (usedNames.Add(safeName))
+        {
+            return safeName;
+        }
+
+        var stem = Path.GetFileNameWithoutExtension(safeName);
+        var candidate = $"{stem}_{index}.apk";
+        while (!usedNames.Add(candidate))
+        {
+            candidate = $"{stem}_{Guid.NewGuid():N}.apk";
+        }
+
+        return candidate;
+    }
+
+    private static void DeleteStagingFileQuietly(string path)
+    {
+        if (File.Exists(path))
+        {
+            try
+            {
+                File.Delete(path);
+            }
+            catch
+            {
+                // Best-effort cleanup for staging files.
+            }
+        }
     }
 
     private string ResolveDeviceDisplay(string serial) =>

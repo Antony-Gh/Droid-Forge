@@ -1447,7 +1447,8 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
                 return;
             }
 
-            SetFeedback($"Exporting '{target.PackageName}.apk'...", success: false, warning: false, error: false);
+            var expectedExtension = SelectedApkPaths.Count > 1 ? ".apks" : ".apk";
+            SetFeedback($"Exporting '{target.PackageName}{expectedExtension}'...", success: false, warning: false, error: false);
             var (_, outcome) = await _appManagerService.ExportApkAsync(serial, target.Summary, folder).ConfigureAwait(true);
             if (!outcome.IsSuccess)
             {
@@ -1455,7 +1456,10 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
                 return;
             }
 
-            SetFeedback($"Exported APK to '{outcome.Value}'.", success: true, warning: false, error: false);
+            var artifactLabel = outcome.Value.EndsWith(".apks", StringComparison.OrdinalIgnoreCase)
+                ? "split APK bundle (.apks)"
+                : "APK";
+            SetFeedback($"Exported {artifactLabel} to '{outcome.Value}'.", success: true, warning: false, error: false);
         }
         finally
         {
