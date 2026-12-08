@@ -11,6 +11,7 @@ using DroidForge.Desktop.Navigation;
 using DroidForge.Desktop.Services;
 using DroidForge.Desktop.ViewModels;
 using DroidForge.Platform.Abstractions;
+using Microsoft.Extensions.Logging;
 using Xunit;
 
 namespace DroidForge.Desktop.Tests;
@@ -254,6 +255,25 @@ public sealed class Phase9DesktopViewModelTests : IDisposable
         Assert.Contains("Failed to read device profile", workspace.NotificationMessage, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Fact]
+    public async Task DeviceManagerViewModel_RefreshUndoJournalFailure_LogsWarningAndNotifies()
+    {
+        var workspace = new WorkspaceContext();
+        var logger = new RecordingLogger<DeviceManagerViewModel>();
+        using var vm = new DeviceManagerViewModel(
+            new StubRegistry([]),
+            new StubMaintenanceService(),
+            workspace,
+            new ImmediateDispatcher(),
+            fleetExecutionService: new StubFleetExecutionService { ThrowOnUndoQuery = true },
+            logger: logger);
+
+        await vm.RefreshUndoJournalCommand.ExecuteAsync(null);
+        Assert.Contains(logger.Entries, e => e.Level == LogLevel.Warning && e.Message.Contains("undo journal", StringComparison.OrdinalIgnoreCase));
+        Assert.Equal(NotificationTone.Warning, workspace.NotificationTone);
+        Assert.Contains("undo journal", workspace.NotificationMessage, StringComparison.OrdinalIgnoreCase);
+    }
+
     private sealed class ImmediateDispatcher : IUiDispatcher
     {
         public bool CheckAccess() => true;
@@ -272,6 +292,15 @@ public sealed class Phase9DesktopViewModelTests : IDisposable
         public Task<string?> PickDestinationFolderAsync(string title, CancellationToken cancellationToken = default) => Task.FromResult<string?>(null);
         public Task<string?> PickSaveFileAsync(string title, string suggestedFileName, string defaultExtension, string filterDescription, CancellationToken cancellationToken = default) =>
             Task.FromResult(savePath);
+    }
+
+    private sealed class RecordingLogger<T> : ILogger<T>
+    {
+        public List<(LogLevel Level, string Message)> Entries { get; } = [];
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            Entries.Add((logLevel, formatter(state, exception)));
     }
 
     private sealed class StubOpener : IHostFileOpener
@@ -370,6 +399,7 @@ public sealed class Phase9DesktopViewModelTests : IDisposable
     private sealed class StubFleetExecutionService : IFleetExecutionService
     {
         private readonly List<UndoRecord> _records = [];
+        public bool ThrowOnUndoQuery { get; set; }
 
         public Task<Result<FleetRunReport>> ExecuteProfileAsync(DeviceProfile profile, IReadOnlyList<AndroidDevice> targetDevices, bool maskSerialsInReport = false, CancellationToken cancellationToken = default)
         {
@@ -409,8 +439,15 @@ public sealed class Phase9DesktopViewModelTests : IDisposable
             return Task.FromResult(Result.Success());
         }
 
-        public Task<IReadOnlyList<UndoRecord>> GetRecentUndoRecordsAsync(string? deviceIdentity = null, int limit = 100, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<UndoRecord>>(_records.ToArray());
+        public Task<IReadOnlyList<UndoRecord>> GetRecentUndoRecordsAsync(string? deviceIdentity = null, int limit = 100, CancellationToken cancellationToken = default)
+        {
+            if (ThrowOnUndoQuery)
+            {
+                throw new InvalidOperationException("Simulated SQLite read failure");
+            }
+
+            return Task.FromResult<IReadOnlyList<UndoRecord>>(_records.ToArray());
+        }
 
         public string ExportReportJson(FleetRunReport report) => "{}";
     }

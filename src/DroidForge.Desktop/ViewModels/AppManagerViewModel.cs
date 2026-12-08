@@ -12,6 +12,8 @@ using DroidForge.Desktop.Converters;
 using DroidForge.Desktop.Navigation;
 using DroidForge.Desktop.Services;
 using DroidForge.Modules;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace DroidForge.Desktop.ViewModels;
 
@@ -221,6 +223,7 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
     private readonly IOemCatalogService _oemCatalogService;
     private readonly IFleetExecutionService? _fleetExecutionService;
     private readonly IConfirmationService? _confirmationService;
+    private readonly ILogger<AppManagerViewModel> _logger;
 
     private readonly List<PackageItemViewModel> _allPackages = [];
     private CancellationTokenSource? _loadCts;
@@ -367,7 +370,8 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
         ILocalApkInspector? localApkInspector = null,
         IOemCatalogService? oemCatalogService = null,
         IFleetExecutionService? fleetExecutionService = null,
-        IConfirmationService? confirmationService = null)
+        IConfirmationService? confirmationService = null,
+        ILogger<AppManagerViewModel>? logger = null)
     {
         _appManagerService = appManagerService ?? throw new ArgumentNullException(nameof(appManagerService));
         _deviceRegistry = deviceRegistry ?? throw new ArgumentNullException(nameof(deviceRegistry));
@@ -381,6 +385,7 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
         _oemCatalogService = oemCatalogService ?? new OemCatalogService();
         _fleetExecutionService = fleetExecutionService;
         _confirmationService = confirmationService;
+        _logger = logger ?? NullLogger<AppManagerViewModel>.Instance;
 
         _isAdvancedMode = _workspace.IsAdvancedMode;
 
@@ -851,6 +856,7 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
         {
+            _logger.LogWarning(ex, "Failed to save batch profile to {Path}.", savePath);
             SetFeedback($"Failed to save batch profile: {ex.Message}", success: false, warning: false, error: true);
         }
     }
@@ -1572,6 +1578,11 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
                 {
                     SelectedDetails = res.Value;
                 }
+                else if (res.Error.Code != ErrorCode.Cancelled)
+                {
+                    _logger.LogWarning("Failed to inspect details for package {Package}: {Message}", item.PackageName, res.Error.Message);
+                    SetFeedback($"Could not load details for '{item.ShortName}': {res.Error.Message}", success: false, warning: true, error: false);
+                }
             }).ConfigureAwait(false);
 
             await iconTask.ConfigureAwait(false);
@@ -1587,13 +1598,15 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
         catch (OperationCanceledException)
         {
         }
-        catch
+        catch (Exception ex)
         {
+            _logger.LogWarning(ex, "Unexpected error loading package details for {Package}.", item.PackageName);
             await DispatchAsync(() =>
             {
                 if (gen == Interlocked.Read(ref _detailsGeneration))
                 {
                     IsLoadingDetails = false;
+                    SetFeedback($"Could not load details for '{item.ShortName}': {ex.Message}", success: false, warning: false, error: true);
                 }
             }).ConfigureAwait(false);
         }

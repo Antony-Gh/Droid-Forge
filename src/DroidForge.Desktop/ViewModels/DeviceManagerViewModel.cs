@@ -10,6 +10,8 @@ using DroidForge.Core.ValueObjects;
 using DroidForge.Desktop.Converters;
 using DroidForge.Desktop.Navigation;
 using DroidForge.Desktop.Services;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace DroidForge.Desktop.ViewModels;
 
@@ -25,6 +27,7 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
     private readonly IScrcpyService? _scrcpyService;
     private readonly IFleetExecutionService? _fleetExecutionService;
     private readonly IOemCatalogService? _oemCatalogService;
+    private readonly ILogger<DeviceManagerViewModel> _logger;
 
     private IReadOnlyList<DeviceProperty> _allProperties = [];
     private DeviceProfile? _loadedProfile;
@@ -171,7 +174,8 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         IHostFileOpener? fileOpener = null,
         IScrcpyService? scrcpyService = null,
         IFleetExecutionService? fleetExecutionService = null,
-        IOemCatalogService? oemCatalogService = null)
+        IOemCatalogService? oemCatalogService = null,
+        ILogger<DeviceManagerViewModel>? logger = null)
     {
         _deviceRegistry = deviceRegistry ?? throw new ArgumentNullException(nameof(deviceRegistry));
         _maintenanceService = maintenanceService ?? throw new ArgumentNullException(nameof(maintenanceService));
@@ -183,6 +187,7 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         _scrcpyService = scrcpyService;
         _fleetExecutionService = fleetExecutionService;
         _oemCatalogService = oemCatalogService;
+        _logger = logger ?? NullLogger<DeviceManagerViewModel>.Instance;
 
         _deviceRegistry.StateChanged += OnExternalChanged;
         _workspace.ModeChanged += OnExternalChanged;
@@ -279,6 +284,7 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
         {
+            _logger.LogWarning(ex, "Failed to save conservative device profile to {Path}.", path);
             _workspace.Notify($"Failed to save device profile: {ex.Message}", NotificationTone.Error);
         }
     }
@@ -305,6 +311,7 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
         {
+            _logger.LogWarning(ex, "Failed to read device profile from {Path}.", file);
             _workspace.Notify($"Failed to read device profile: {ex.Message}", NotificationTone.Error);
             return;
         }
@@ -541,6 +548,7 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
         {
+            _logger.LogWarning(ex, "Failed to export fleet JSON report to {Path}.", path);
             _workspace.Notify($"Failed to export fleet report: {ex.Message}", NotificationTone.Error);
         }
     }
@@ -571,6 +579,7 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
         {
+            _logger.LogWarning(ex, "Failed to export fleet CSV report to {Path}.", path);
             _workspace.Notify($"Failed to export fleet CSV report: {ex.Message}", NotificationTone.Error);
         }
     }
@@ -598,8 +607,14 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
                 HasUndoRecords = UndoRecords.Count > 0;
             });
         }
-        catch
+        catch (OperationCanceledException)
         {
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to refresh undo journal records.");
+            _dispatcher.Post(() =>
+                _workspace.Notify($"Could not refresh undo journal: {ex.Message}", NotificationTone.Warning));
         }
     }
 

@@ -11,6 +11,7 @@ using DroidForge.Core.ValueObjects;
 using DroidForge.Desktop.Navigation;
 using DroidForge.Desktop.Services;
 using DroidForge.Desktop.ViewModels;
+using Microsoft.Extensions.Logging;
 using Xunit;
 
 namespace DroidForge.Desktop.Tests;
@@ -310,6 +311,33 @@ public sealed class AppManagerViewModelTests
         }
     }
 
+    [Fact]
+    public async Task AppManagerViewModel_DetailsFailure_LogsWarningAndSurfacesFeedback()
+    {
+        var service = new FakeAppManagerService { FailDetailsWithException = new InvalidOperationException("dumpsys failed") };
+        var logger = new RecordingLogger<AppManagerViewModel>();
+        using var vm = new AppManagerViewModel(
+            service,
+            new OnlineRegistry(),
+            new WorkspaceContext(),
+            new ApkTestPicker(),
+            new ImmediateDispatcher(),
+            logger: logger);
+
+        await vm.RefreshPackagesCommand.ExecuteAsync(null);
+        vm.SelectedPackage = Assert.Single(vm.VisiblePackages);
+
+        for (var i = 0; i < 40 && string.IsNullOrWhiteSpace(vm.FeedbackMessage); i++)
+        {
+            await Task.Delay(10);
+        }
+
+        Assert.False(vm.IsLoadingDetails);
+        Assert.True(vm.IsFeedbackError);
+        Assert.Contains("Could not load details", vm.FeedbackMessage);
+        Assert.Contains(logger.Entries, e => e.Level == LogLevel.Warning && e.Message.Contains("package details", StringComparison.OrdinalIgnoreCase));
+    }
+
     private sealed class BatchConfirmationStub : IConfirmationService
     {
         public bool Approve { get; set; }
@@ -428,6 +456,7 @@ public sealed class AppManagerViewModelTests
         public List<(string Pkg, bool Enabled)> EnabledToggles { get; } = [];
         public List<(string Pkg, string Permission, bool Grant)> PermissionChanges { get; } = [];
         public IReadOnlyList<AndroidPackageSummary>? PackagesOverride { get; set; }
+        public Exception? FailDetailsWithException { get; set; }
 
         public Task<Result<IReadOnlyList<AndroidPackageSummary>>> ListPackagesAsync(string serial, CancellationToken cancellationToken = default)
         {
@@ -440,8 +469,14 @@ public sealed class AppManagerViewModelTests
             return Task.FromResult(Result<IReadOnlyList<AndroidPackageSummary>>.Success(pkgs));
         }
 
-        public Task<Result<AndroidPackageDetails>> GetPackageDetailsAsync(string serial, AndroidPackageName packageName, CancellationToken cancellationToken = default) =>
-            Task.FromResult(Result<AndroidPackageDetails>.Success(new AndroidPackageDetails
+        public Task<Result<AndroidPackageDetails>> GetPackageDetailsAsync(string serial, AndroidPackageName packageName, CancellationToken cancellationToken = default)
+        {
+            if (FailDetailsWithException is not null)
+            {
+                return Task.FromException<Result<AndroidPackageDetails>>(FailDetailsWithException);
+            }
+
+            return Task.FromResult(Result<AndroidPackageDetails>.Success(new AndroidPackageDetails
             {
                 PackageName = packageName,
                 VersionName = "3.1.4",
@@ -457,6 +492,7 @@ public sealed class AppManagerViewModelTests
                 RequestedPermissions = ["android.permission.INTERNET"],
                 GrantedPermissions = ["android.permission.INTERNET"],
             }));
+        }
 
         public Task<(OperationRecord Record, Result<string> Outcome)> InstallApksAsync(string serial, IReadOnlyList<string> localApkPaths, ApkInstallOptions? options = null, CancellationToken cancellationToken = default)
         {
@@ -535,5 +571,14 @@ public sealed class AppManagerViewModelTests
                 RequestedPermissions = ["android.permission.CAMERA"],
                 Splits = [new LocalApkSplitEntry("base.apk", "base.apk", 1024 * 1024, "arm64-v8a", true)],
             }));
+    }
+
+    private sealed class RecordingLogger<T> : ILogger<T>
+    {
+        public List<(LogLevel Level, string Message)> Entries { get; } = [];
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            Entries.Add((logLevel, formatter(state, exception)));
     }
 }
