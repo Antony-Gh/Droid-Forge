@@ -34,6 +34,7 @@ public sealed class ReleaseReadinessTests
             "scripts/package-windows.ps1",
             "scripts/package-macos.sh",
             "scripts/package-linux.sh",
+            ".github/workflows/ci.yml",
             ".github/workflows/release.yml",
         ];
 

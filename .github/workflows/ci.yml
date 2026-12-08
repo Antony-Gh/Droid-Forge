@@ -1,0 +1,43 @@
+name: Cross-Platform Build, Test & Packaging Dry Run
+
+on:
+  push:
+    branches:
+      - master
+      - dev/v1.1
+  pull_request:
+    branches:
+      - master
+      - dev/v1.1
+  workflow_dispatch:
+
+jobs:
+  test-matrix:
+    name: Build & Test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-14]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Restore Solution
+        run: dotnet restore DroidForge.sln
+      - name: Build & Test Solution (Release)
+        run: dotnet test DroidForge.sln -c Release --no-restore
+      - name: Smoke Test Headless CLI DI, SQLite v3 Migrations & Native USB Monitors
+        shell: pwsh
+        run: |
+          $tmpData = Join-Path ([IO.Path]::GetTempPath()) ("droidforge-ci-" + [Guid]::NewGuid().ToString("N"))
+          $env:DROIDFORGE_DATA_DIR = $tmpData
+          try {
+            dotnet run --project src/DroidForge.Cli/DroidForge.Cli.csproj -c Release --no-build -- --help
+            if ($LASTEXITCODE -ne 0) { throw "CLI --help exited with $LASTEXITCODE" }
+            dotnet run --project src/DroidForge.Cli/DroidForge.Cli.csproj -c Release --no-build -- health --json
+            if ($LASTEXITCODE -notin 0, 3) { throw "CLI health --json failed unexpectedly with exit code $LASTEXITCODE" }
+          } finally {
+            if (Test-Path $tmpData) { Remove-Item -Recurse -Force $tmpData -ErrorAction SilentlyContinue }
+          }
