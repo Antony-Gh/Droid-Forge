@@ -114,14 +114,76 @@ public sealed class CliCommandDispatcherTests : IDisposable
         Assert.Contains("Error writing fleet report", stderr3.ToString());
     }
 
+    [Fact]
+    public async Task ExecuteAsync_JsonModeErrorsEmitStructuredJsonToStdoutAndLeaveStderrEmpty()
+    {
+        // 1. devices --json when refresh fails
+        var (devDisp, devOut, devErr) = CreateDispatcher(adbAvailable: false, devices: [], refreshFailure: true);
+        Assert.Equal(3, await devDisp.ExecuteAsync(["devices", "--json"]));
+        Assert.Equal(string.Empty, devErr.ToString());
+        using (var doc = JsonDocument.Parse(devOut.ToString()))
+        {
+            var err = doc.RootElement.GetProperty("error");
+            Assert.Equal("ToolNotFound", err.GetProperty("code").GetString());
+            Assert.Equal("devices", err.GetProperty("command").GetString());
+            Assert.Equal(3, err.GetProperty("exitCode").GetInt32());
+        }
+
+        // 2. info --json missing --serial & missing device
+        var (infoDisp1, infoOut1, infoErr1) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(2, await infoDisp1.ExecuteAsync(["info", "--json"]));
+        Assert.Equal(string.Empty, infoErr1.ToString());
+        using (var doc = JsonDocument.Parse(infoOut1.ToString()))
+        {
+            var err = doc.RootElement.GetProperty("error");
+            Assert.Equal("InvalidUsage", err.GetProperty("code").GetString());
+            Assert.Equal("info", err.GetProperty("command").GetString());
+            Assert.Equal(2, err.GetProperty("exitCode").GetInt32());
+        }
+
+        var (infoDisp2, infoOut2, infoErr2) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(3, await infoDisp2.ExecuteAsync(["info", "--serial", "MISSING1", "--json"]));
+        Assert.Equal(string.Empty, infoErr2.ToString());
+        using (var doc = JsonDocument.Parse(infoOut2.ToString()))
+        {
+            var err = doc.RootElement.GetProperty("error");
+            Assert.Equal("DeviceNotFound", err.GetProperty("code").GetString());
+            Assert.Equal("info", err.GetProperty("command").GetString());
+            Assert.Equal(3, err.GetProperty("exitCode").GetInt32());
+            Assert.Equal("MISSING1", err.GetProperty("serial").GetString());
+        }
+
+        // 3. health --json preserves diagnostic JSON output even when ADB unavailable (exit 3, empty stderr)
+        var (healthDisp, healthOut, healthErr) = CreateDispatcher(adbAvailable: false, devices: []);
+        Assert.Equal(3, await healthDisp.ExecuteAsync(["health", "--json"]));
+        Assert.Equal(string.Empty, healthErr.ToString());
+        using (var doc = JsonDocument.Parse(healthOut.ToString()))
+        {
+            Assert.False(doc.RootElement.GetProperty("adb").GetProperty("isAvailable").GetBoolean());
+        }
+
+        // 4. fleet-run --json error paths emit structured JSON with empty stderr
+        var (fleetDisp, fleetOut, fleetErr) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(2, await fleetDisp.ExecuteAsync(["fleet-run", "--profile", "p.json", "--json"]));
+        Assert.Equal(string.Empty, fleetErr.ToString());
+        using (var doc = JsonDocument.Parse(fleetOut.ToString()))
+        {
+            var err = doc.RootElement.GetProperty("error");
+            Assert.Equal("ConfirmationRequired", err.GetProperty("code").GetString());
+            Assert.Equal("fleet-run", err.GetProperty("command").GetString());
+            Assert.Equal(2, err.GetProperty("exitCode").GetInt32());
+        }
+    }
+
     private static (CliCommandDispatcher Dispatcher, StringWriter Stdout, StringWriter Stderr) CreateDispatcher(
         bool adbAvailable,
-        IReadOnlyList<AndroidDevice> devices)
+        IReadOnlyList<AndroidDevice> devices,
+        bool refreshFailure = false)
     {
         var stdout = new StringWriter();
         var stderr = new StringWriter();
         var confirmation = new CliConfirmationService(false);
-        var registry = new StubRegistry(adbAvailable, devices);
+        var registry = new StubRegistry(adbAvailable, devices, refreshFailure);
         var dispatcher = new CliCommandDispatcher(
             new StubToolRegistry(adbAvailable),
             registry,
@@ -149,7 +211,7 @@ public sealed class CliCommandDispatcherTests : IDisposable
             Task.FromResult<IReadOnlyList<ToolInfo>>([Get(ToolKind.Adb)]);
     }
 
-    private sealed class StubRegistry(bool adbAvailable, IReadOnlyList<AndroidDevice> devices) : IDeviceRegistry
+    private sealed class StubRegistry(bool adbAvailable, IReadOnlyList<AndroidDevice> devices, bool refreshFailure = false) : IDeviceRegistry
     {
         public IReadOnlyList<AndroidDevice> Devices => devices;
         public AndroidDevice? SelectedDevice => devices.FirstOrDefault();
@@ -164,7 +226,9 @@ public sealed class CliCommandDispatcherTests : IDisposable
         public event EventHandler? StateChanged { add { } remove { } }
         public void SelectDevice(string? serial) { }
         public Task<Result<IReadOnlyList<AndroidDevice>>> RefreshAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult(Result<IReadOnlyList<AndroidDevice>>.Success(devices));
+            Task.FromResult(refreshFailure
+                ? Result<IReadOnlyList<AndroidDevice>>.Failure(ErrorCode.ToolNotFound, "ADB executable not found.")
+                : Result<IReadOnlyList<AndroidDevice>>.Success(devices));
         public Task<Result<IReadOnlyList<MdnsWirelessService>>> RefreshWirelessServicesAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult(Result<IReadOnlyList<MdnsWirelessService>>.Success([]));
     }

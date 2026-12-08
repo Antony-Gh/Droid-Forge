@@ -5,6 +5,7 @@ using DroidForge.Application.UseCases;
 using DroidForge.Core.Enums;
 using DroidForge.Core.Interfaces;
 using DroidForge.Core.Models;
+using DroidForge.Infrastructure.Security;
 
 namespace DroidForge.Cli;
 
@@ -65,8 +66,13 @@ public sealed class CliCommandDispatcher(
         var refreshRes = await deviceRegistry.RefreshAsync(cancellationToken).ConfigureAwait(false);
         if (!refreshRes.IsSuccess && deviceRegistry.Devices.Count == 0)
         {
-            await stderr.WriteLineAsync($"Error: {refreshRes.Error.Message}").ConfigureAwait(false);
-            return 3;
+            return await EmitCommandErrorAsync(
+                jsonMode,
+                command: "devices",
+                code: refreshRes.Error.Code.ToString(),
+                message: refreshRes.Error.Message,
+                exitCode: 3,
+                plainTextMessage: $"Error: {refreshRes.Error.Message}").ConfigureAwait(false);
         }
 
         var devices = deviceRegistry.Devices;
@@ -109,8 +115,13 @@ public sealed class CliCommandDispatcher(
         var jsonMode = HasFlag(args, "--json");
         if (string.IsNullOrWhiteSpace(serial))
         {
-            await stderr.WriteLineAsync("Usage: droidforge-cli info --serial <SERIAL> [--json]").ConfigureAwait(false);
-            return 2;
+            return await EmitCommandErrorAsync(
+                jsonMode,
+                command: "info",
+                code: "InvalidUsage",
+                message: "Missing required '--serial' argument.",
+                exitCode: 2,
+                plainTextMessage: "Usage: droidforge-cli info --serial <SERIAL> [--json]").ConfigureAwait(false);
         }
 
         await toolRegistry.DetectAsync(cancellationToken).ConfigureAwait(false);
@@ -118,8 +129,14 @@ public sealed class CliCommandDispatcher(
         var device = deviceRegistry.Devices.FirstOrDefault(d => string.Equals(d.Serial, serial, StringComparison.Ordinal));
         if (device is null)
         {
-            await stderr.WriteLineAsync($"Device '{serial}' was not found or is offline.").ConfigureAwait(false);
-            return 3;
+            return await EmitCommandErrorAsync(
+                jsonMode,
+                command: "info",
+                code: nameof(ErrorCode.DeviceNotFound),
+                message: $"Device '{serial}' was not found or is offline.",
+                exitCode: 3,
+                plainTextMessage: $"Device '{serial}' was not found or is offline.",
+                serial: serial).ConfigureAwait(false);
         }
 
         if (jsonMode)
@@ -274,31 +291,67 @@ public sealed class CliCommandDispatcher(
         var profilePath = GetOptionValue(args, "--profile", "-p");
         var outPath = GetOptionValue(args, "--out", "-o");
         var maskSerials = HasFlag(args, "--mask-serials");
+        var jsonMode = HasFlag(args, "--json");
         if (string.IsNullOrWhiteSpace(profilePath))
         {
-            await stderr.WriteLineAsync("Usage: droidforge-cli fleet-run --profile <PROFILE.json> [--out <REPORT.json>] [--mask-serials] --yes").ConfigureAwait(false);
-            return 2;
+            return await EmitCommandErrorAsync(
+                jsonMode,
+                command: "fleet-run",
+                code: "InvalidUsage",
+                message: "Missing required '--profile' argument.",
+                exitCode: 2,
+                plainTextMessage: "Usage: droidforge-cli fleet-run --profile <PROFILE.json> [--out <REPORT.json>] [--mask-serials] [--json] --yes").ConfigureAwait(false);
         }
 
         if (!yes)
         {
-            await stderr.WriteLineAsync("Refused: 'fleet-run' modifies connected devices. Re-run with '--yes' after reviewing the profile.").ConfigureAwait(false);
-            return 2;
+            return await EmitCommandErrorAsync(
+                jsonMode,
+                command: "fleet-run",
+                code: "ConfirmationRequired",
+                message: "Refused: 'fleet-run' modifies connected devices. Re-run with '--yes' after reviewing the profile.",
+                exitCode: 2,
+                plainTextMessage: "Refused: 'fleet-run' modifies connected devices. Re-run with '--yes' after reviewing the profile.").ConfigureAwait(false);
         }
 
         var fullProfilePath = Path.GetFullPath(profilePath);
         if (!File.Exists(fullProfilePath))
         {
-            await stderr.WriteLineAsync($"Profile file not found: {fullProfilePath}").ConfigureAwait(false);
-            return 2;
+            return await EmitCommandErrorAsync(
+                jsonMode,
+                command: "fleet-run",
+                code: "ProfileNotFound",
+                message: $"Profile file not found: {fullProfilePath}",
+                exitCode: 2,
+                plainTextMessage: $"Profile file not found: {fullProfilePath}").ConfigureAwait(false);
         }
 
-        var json = await File.ReadAllTextAsync(fullProfilePath, cancellationToken).ConfigureAwait(false);
+        string json;
+        try
+        {
+            json = await File.ReadAllTextAsync(fullProfilePath, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
+        {
+            return await EmitCommandErrorAsync(
+                jsonMode,
+                command: "fleet-run",
+                code: nameof(ErrorCode.StorageError),
+                message: $"Failed to read profile file: {ex.Message}",
+                exitCode: 2,
+                plainTextMessage: $"Failed to read profile file: {ex.Message}").ConfigureAwait(false);
+        }
+
         var parsed = DeviceProfileSerializer.ParseAndValidate(json);
         if (!parsed.IsSuccess)
         {
-            await stderr.WriteLineAsync($"Invalid profile: {parsed.Error.Message}").ConfigureAwait(false);
-            return 2;
+            return await EmitCommandErrorAsync(
+                jsonMode,
+                command: "fleet-run",
+                code: parsed.Error.Code.ToString(),
+                message: $"Invalid profile: {parsed.Error.Message}",
+                exitCode: 2,
+                plainTextMessage: $"Invalid profile: {parsed.Error.Message}").ConfigureAwait(false);
         }
 
         await toolRegistry.DetectAsync(cancellationToken).ConfigureAwait(false);
@@ -308,15 +361,25 @@ public sealed class CliCommandDispatcher(
             .ToArray();
         if (targets.Length == 0)
         {
-            await stderr.WriteLineAsync("No online ADB (System mode) devices are connected.").ConfigureAwait(false);
-            return 3;
+            return await EmitCommandErrorAsync(
+                jsonMode,
+                command: "fleet-run",
+                code: nameof(ErrorCode.DeviceNotFound),
+                message: "No online ADB (System mode) devices are connected.",
+                exitCode: 3,
+                plainTextMessage: "No online ADB (System mode) devices are connected.").ConfigureAwait(false);
         }
 
         var res = await fleetExecutionService.ExecuteProfileAsync(parsed.Value, targets, maskSerials, cancellationToken).ConfigureAwait(false);
         if (!res.IsSuccess)
         {
-            await stderr.WriteLineAsync($"Error: {res.Error.Message}").ConfigureAwait(false);
-            return 4;
+            return await EmitCommandErrorAsync(
+                jsonMode,
+                command: "fleet-run",
+                code: res.Error.Code.ToString(),
+                message: res.Error.Message,
+                exitCode: 4,
+                plainTextMessage: $"Error: {res.Error.Message}").ConfigureAwait(false);
         }
 
         var reportJson = fleetExecutionService.ExportReportJson(res.Value);
@@ -329,13 +392,49 @@ public sealed class CliCommandDispatcher(
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
             {
-                await stderr.WriteLineAsync($"Error writing fleet report: {ex.Message}").ConfigureAwait(false);
-                return 4;
+                return await EmitCommandErrorAsync(
+                    jsonMode,
+                    command: "fleet-run",
+                    code: nameof(ErrorCode.StorageError),
+                    message: $"Error writing fleet report: {ex.Message}",
+                    exitCode: 4,
+                    plainTextMessage: $"Error writing fleet report: {ex.Message}").ConfigureAwait(false);
             }
         }
 
         await stdout.WriteLineAsync(reportJson).ConfigureAwait(false);
         return res.Value.FailedOrBlockedDevices == 0 ? 0 : 4;
+    }
+
+    private async Task<int> EmitCommandErrorAsync(
+        bool jsonMode,
+        string command,
+        string code,
+        string message,
+        int exitCode,
+        string plainTextMessage,
+        string? serial = null)
+    {
+        if (jsonMode)
+        {
+            var (redactedMessage, _) = LogcatPrivacyRedactor.Redact(LogSanitizer.Sanitize(message));
+            var payload = new
+            {
+                Error = new
+                {
+                    Code = code,
+                    Message = redactedMessage,
+                    Command = command,
+                    ExitCode = exitCode,
+                    Serial = serial,
+                },
+            };
+            await stdout.WriteLineAsync(JsonSerializer.Serialize(payload, JsonOptions)).ConfigureAwait(false);
+            return exitCode;
+        }
+
+        await stderr.WriteLineAsync(plainTextMessage).ConfigureAwait(false);
+        return exitCode;
     }
 
     private int UnknownVerb(string verb)
@@ -355,7 +454,7 @@ public sealed class CliCommandDispatcher(
         stdout.WriteLine("  screenshot --serial <SERIAL> --out <PATH.png>     Capture lossless PNG screenshot");
         stdout.WriteLine("  bugreport --serial <SERIAL> --out <PATH.zip>      Capture full ADB diagnostic bugreport");
         stdout.WriteLine("  install --serial <SERIAL> --apk <PATH> [--yes]    Install APK or split APKs cleanly");
-        stdout.WriteLine("  fleet-run --profile <JSON> [--out <JSON>] --yes   Apply validated DeviceProfile across connected fleet");
+        stdout.WriteLine("  fleet-run --profile <JSON> [--out <JSON>] [--json] --yes   Apply validated DeviceProfile across connected fleet");
     }
 
     private static bool IsHelpFlag(string arg) =>
