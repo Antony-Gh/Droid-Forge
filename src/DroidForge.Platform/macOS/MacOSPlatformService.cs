@@ -41,6 +41,6 @@ public sealed class MacOSPlatformService(IPlatformEnvironment environment) : Pla
     public override IReadOnlyList<string> GetKnownLimitations() =>
     [
         "Applications launched from Finder do not inherit the shell PATH; configure the ADB/Fastboot path in Settings if it is not detected.",
-        "macOS uses configurable periodic polling in v0.1.0; native IOKit hot-plug notifications remain planned.",
+        "USB hot-plug detection uses macOS IOKit (IOUSBHostDevice notifications) when available, falling back cleanly to configurable periodic polling if IOKit initialization is unavailable.",
     ];
 }

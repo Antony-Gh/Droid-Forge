@@ -108,6 +108,10 @@ public sealed class PlatformServiceTests
         var macLegacy = new MacOSPlatformService(macEnvLegacy);
         Assert.Equal("/Volumes/Work/OldDroidLabData", macLegacy.ApplicationDataDirectory);
         Assert.True(macLegacy.UsingLegacyEnvironmentOverride);
+        var macLimitations = string.Join(" ", macLegacy.GetKnownLimitations());
+        Assert.Contains("IOKit", macLimitations, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("v0.1.0", macLimitations, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("remain planned", macLimitations, StringComparison.OrdinalIgnoreCase);
     }
 
     private sealed class FakePlatformEnvironment : IPlatformEnvironment
