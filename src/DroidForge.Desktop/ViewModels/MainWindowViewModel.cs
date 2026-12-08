@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Reflection;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DroidForge.Application.Operations;
@@ -37,6 +38,22 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     /// <summary>Auto-dismiss timeout for shell toast messages (defaults to 4 seconds).</summary>
     public TimeSpan NotificationAutoDismissDelay { get; set; } = TimeSpan.FromSeconds(4);
+
+    public string AppVersion { get; } = ResolveAppVersion();
+
+    public string WindowTitle => $"DroidForge {AppVersion} — Control. Diagnose. Engineer.";
+
+    private static string ResolveAppVersion()
+    {
+        var raw = typeof(MainWindowViewModel).Assembly
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        if (!string.IsNullOrWhiteSpace(raw))
+        {
+            return raw.Split('+', 2)[0].Trim();
+        }
+
+        return typeof(MainWindowViewModel).Assembly.GetName().Version?.ToString() ?? "1.1.0";
+    }
 
     [ObservableProperty]
     private ViewModelBase _currentPage;
