@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.Input;
 using DroidForge.Application.Services;
 using DroidForge.Application.UseCases;
 using DroidForge.Core.Enums;
+using DroidForge.Core.Interfaces;
 using DroidForge.Core.Models;
 using DroidForge.Core.ValueObjects;
 using DroidForge.Desktop.Converters;
@@ -43,9 +44,15 @@ public sealed partial class PackageItemViewModel : ViewModelBase
         "#14B8A6",
     ];
 
-    public PackageItemViewModel(AndroidPackageSummary summary, OemPackageCatalogEntry? catalogEntry = null)
+    private readonly Action? _onBatchSelectionChanged;
+
+    public PackageItemViewModel(
+        AndroidPackageSummary summary,
+        OemPackageCatalogEntry? catalogEntry = null,
+        Action? onBatchSelectionChanged = null)
     {
         Summary = summary ?? throw new ArgumentNullException(nameof(summary));
+        _onBatchSelectionChanged = onBatchSelectionChanged;
         PackageName = summary.PackageName.Value;
         CatalogEntry = catalogEntry;
         _shortName = catalogEntry?.FriendlyName ?? DeriveShortName(summary.PackageName.Value);
@@ -134,6 +141,13 @@ public sealed partial class PackageItemViewModel : ViewModelBase
 
     public bool IsProtectedSystemPackage => Summary.IsProtectedSystemPackage;
 
+    public bool CanSelectForBatch => !IsProtectedSystemPackage;
+
+    [ObservableProperty]
+    private bool _isSelectedForBatch;
+
+    partial void OnIsSelectedForBatchChanged(bool value) => _onBatchSelectionChanged?.Invoke();
+
     [ObservableProperty]
     private IImage? _icon;
 
@@ -205,6 +219,8 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
     private readonly IImageThumbnailDecoder? _iconDecoder;
     private readonly ILocalApkInspector? _localApkInspector;
     private readonly IOemCatalogService _oemCatalogService;
+    private readonly IFleetExecutionService? _fleetExecutionService;
+    private readonly IConfirmationService? _confirmationService;
 
     private readonly List<PackageItemViewModel> _allPackages = [];
     private CancellationTokenSource? _loadCts;
@@ -315,9 +331,20 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
     private int _catalogAppCount;
 
     [ObservableProperty]
+    private int _batchSelectedCount;
+
+    [ObservableProperty]
     private bool _filterCatalogOnly;
 
     partial void OnFilterCatalogOnlyChanged(bool value) => ApplyFilter();
+
+    partial void OnBatchSelectedCountChanged(int value)
+    {
+        OnPropertyChanged(nameof(HasBatchSelection));
+        OnPropertyChanged(nameof(CanBatchDebloat));
+        SaveBatchAsProfileCommand.NotifyCanExecuteChanged();
+        DisableBatchSelectedCommand.NotifyCanExecuteChanged();
+    }
 
     [ObservableProperty]
     private LocalApkInspection? _pendingInstallInspection;
@@ -338,7 +365,9 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
         IAppIconService? appIconService = null,
         IImageThumbnailDecoder? iconDecoder = null,
         ILocalApkInspector? localApkInspector = null,
-        IOemCatalogService? oemCatalogService = null)
+        IOemCatalogService? oemCatalogService = null,
+        IFleetExecutionService? fleetExecutionService = null,
+        IConfirmationService? confirmationService = null)
     {
         _appManagerService = appManagerService ?? throw new ArgumentNullException(nameof(appManagerService));
         _deviceRegistry = deviceRegistry ?? throw new ArgumentNullException(nameof(deviceRegistry));
@@ -350,6 +379,8 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
         _iconDecoder = iconDecoder;
         _localApkInspector = localApkInspector;
         _oemCatalogService = oemCatalogService ?? new OemCatalogService();
+        _fleetExecutionService = fleetExecutionService;
+        _confirmationService = confirmationService;
 
         _isAdvancedMode = _workspace.IsAdvancedMode;
 
@@ -375,6 +406,10 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
     public ObservableCollection<string> PendingInstallWarnings { get; } = [];
 
     public bool HasPackages => VisiblePackages.Count > 0;
+
+    public bool HasBatchSelection => BatchSelectedCount > 0;
+
+    public bool CanBatchDebloat => IsDeviceAvailable && !IsOperationRunning && HasBatchSelection;
 
     public bool IsFilteredEmpty => IsDeviceAvailable && !IsLoadingPackages && _allPackages.Count > 0 && VisiblePackages.Count == 0;
 
@@ -728,6 +763,206 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
     public void ToggleCatalogFilter() => FilterCatalogOnly = !FilterCatalogOnly;
 
     [RelayCommand]
+    public void SelectSafeCatalogPackages()
+    {
+        var selected = 0;
+        foreach (var item in _allPackages)
+        {
+            if (item.CanSelectForBatch
+                && !item.IsDisabled
+                && item.CatalogEntry is { SafetyTier: DebloatSafetyTier.Safe }
+                && !_oemCatalogService.IsProtectedCriticalPackage(item.PackageName))
+            {
+                item.IsSelectedForBatch = true;
+                selected++;
+            }
+        }
+
+        UpdateBatchSelectedCount();
+        if (selected == 0)
+        {
+            SetFeedback("No enabled Safe-tier OEM catalog packages were found on this device.", success: false, warning: false, error: false);
+            return;
+        }
+
+        FilterCatalogOnly = true;
+        SelectedScope = PackageListScope.All;
+        SetFeedback($"Selected {selected} enabled Safe-tier OEM catalog package(s).", success: false, warning: false, error: false);
+    }
+
+    [RelayCommand]
+    public void ClearBatchSelection()
+    {
+        foreach (var item in _allPackages)
+        {
+            item.IsSelectedForBatch = false;
+        }
+
+        UpdateBatchSelectedCount();
+    }
+
+    [RelayCommand(CanExecute = nameof(CanBatchDebloat))]
+    public async Task SaveBatchAsProfileAsync()
+    {
+        var selectedPkgs = _allPackages
+            .Where(p => p.IsSelectedForBatch && p.CanSelectForBatch && !_oemCatalogService.IsProtectedCriticalPackage(p.PackageName))
+            .Select(p => p.PackageName)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        if (selectedPkgs.Length == 0)
+        {
+            SetFeedback("No eligible packages selected.", success: false, warning: true, error: false);
+            return;
+        }
+
+        var manufacturer = _deviceRegistry.SelectedDevice?.Info?.Manufacturer;
+        var profile = new DeviceProfile
+        {
+            SchemaVersion = 1,
+            Name = $"Custom Batch Profile ({selectedPkgs.Length} apps)",
+            Description = "Generated from DroidForge App Manager batch selection.",
+            TargetManufacturers = string.IsNullOrWhiteSpace(manufacturer) ? [] : [manufacturer.Trim()],
+            DisablePackages = selectedPkgs,
+        };
+
+        var validation = DeviceProfileSerializer.Validate(profile, _oemCatalogService);
+        if (!validation.IsSuccess)
+        {
+            SetFeedback(validation.Error.Message, success: false, warning: false, error: true);
+            return;
+        }
+
+        var savePath = await _hostFilePicker.PickSaveFileAsync(
+            "Save Selected Apps as Device Profile",
+            $"droidforge-batch-profile-{DateTime.Now:yyyyMMdd_HHmmss}.json",
+            "json",
+            "DroidForge Device Profile (*.json)").ConfigureAwait(true);
+
+        if (string.IsNullOrWhiteSpace(savePath))
+        {
+            return;
+        }
+
+        await File.WriteAllTextAsync(savePath, DeviceProfileSerializer.Serialize(profile)).ConfigureAwait(true);
+        SetFeedback($"Saved {selectedPkgs.Length} rule(s) to '{savePath}'.", success: true, warning: false, error: false);
+    }
+
+    [RelayCommand(CanExecute = nameof(CanBatchDebloat))]
+    public async Task DisableBatchSelectedAsync()
+    {
+        var serial = _activeSerial;
+        var activeDevice = _deviceRegistry.Devices.FirstOrDefault(d => string.Equals(d.Serial, serial, StringComparison.Ordinal));
+        if (!CanBatchDebloat || string.IsNullOrWhiteSpace(serial) || activeDevice is null)
+        {
+            return;
+        }
+
+        var selectedItems = _allPackages
+            .Where(p => p.IsSelectedForBatch && p.CanSelectForBatch && !_oemCatalogService.IsProtectedCriticalPackage(p.PackageName))
+            .ToArray();
+
+        if (selectedItems.Length == 0)
+        {
+            SetFeedback("Select at least one non-protected package first.", success: false, warning: true, error: false);
+            return;
+        }
+
+        if (_confirmationService is null)
+        {
+            SetFeedback("Confirmation service unavailable; refusing unconfirmed batch mutation.", success: false, warning: false, error: true);
+            return;
+        }
+
+        var confirmed = await _confirmationService.ConfirmAsync(new ConfirmationRequest
+        {
+            Title = "Confirm Batch Package Disable",
+            Message = $"Disable {selectedItems.Length} selected package(s) on '{activeDevice.DisplayName}'?",
+            Risk = selectedItems.Any(i => i.IsSystemApp) ? RiskLevel.High : RiskLevel.Medium,
+            DataLossPossible = false,
+            ConfirmButtonText = $"Disable {selectedItems.Length} App(s)",
+            DeviceSerial = serial,
+            DeviceName = activeDevice.DisplayName,
+            Details = selectedItems.Take(12).Select(i => i.PackageName).ToArray(),
+        }).ConfigureAwait(true);
+
+        if (!confirmed)
+        {
+            return;
+        }
+
+        IsOperationRunning = true;
+        try
+        {
+            var allowSystem = IsAdvancedMode;
+            if (_fleetExecutionService is not null && (allowSystem || !selectedItems.Any(i => i.IsSystemApp)))
+            {
+                var profile = new DeviceProfile
+                {
+                    SchemaVersion = 1,
+                    Name = $"App Manager Batch ({selectedItems.Length} apps)",
+                    Description = "Batch disabled via App Manager.",
+                    DisablePackages = selectedItems.Select(i => i.PackageName).ToArray(),
+                };
+
+                var runRes = await _fleetExecutionService.ExecuteProfileAsync(
+                    profile,
+                    [activeDevice],
+                    _workspace.MaskSerialNumbers).ConfigureAwait(true);
+
+                if (!runRes.IsSuccess)
+                {
+                    SetFeedback(runRes.Error.Message, success: false, warning: false, error: true);
+                    return;
+                }
+
+                var devRes = runRes.Value.Devices.FirstOrDefault();
+                ClearBatchSelection();
+                await RefreshPackagesAsync().ConfigureAwait(true);
+                SetFeedback(devRes is null
+                    ? "Batch debloat finished."
+                    : $"Batch complete: {devRes.Summary} (recorded in Undo Journal).",
+                    success: devRes is null || devRes.FailedActions == 0,
+                    warning: devRes?.FailedActions > 0,
+                    error: false);
+                return;
+            }
+
+            var applied = 0;
+            var failed = 0;
+            foreach (var item in selectedItems)
+            {
+                if (item.IsSystemApp && !allowSystem)
+                {
+                    failed++;
+                    continue;
+                }
+
+                var (_, res) = await _appManagerService.SetPackageEnabledAsync(
+                    serial,
+                    item.Summary,
+                    enabled: false,
+                    allowSystemModification: allowSystem).ConfigureAwait(true);
+                if (res.IsSuccess) applied++; else failed++;
+            }
+
+            ClearBatchSelection();
+            await RefreshPackagesAsync().ConfigureAwait(true);
+            SetFeedback($"Batch disable finished: {applied} disabled, {failed} skipped/failed.",
+                success: failed == 0,
+                warning: failed > 0,
+                error: false);
+        }
+        finally
+        {
+            IsOperationRunning = false;
+        }
+    }
+
+    private void UpdateBatchSelectedCount() =>
+        BatchSelectedCount = _allPackages.Count(p => p.IsSelectedForBatch);
+
+    [RelayCommand]
     public void DismissFeedback()
     {
         CancelFeedbackAutoDismiss();
@@ -786,8 +1021,13 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
                 _allPackages.Clear();
                 foreach (var pkg in res.Value)
                 {
-                    _allPackages.Add(new PackageItemViewModel(pkg, _oemCatalogService.TryGetEntry(pkg.PackageName.Value)));
+                    _allPackages.Add(new PackageItemViewModel(
+                        pkg,
+                        _oemCatalogService.TryGetEntry(pkg.PackageName.Value),
+                        UpdateBatchSelectedCount));
                 }
+
+                UpdateBatchSelectedCount();
 
                 UserAppCount = _allPackages.Count(p => p.IsUserApp);
                 SystemAppCount = _allPackages.Count(p => p.IsSystemApp);
@@ -1664,6 +1904,8 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
             SystemAppCount = 0;
             DisabledAppCount = 0;
             ArchivedAppCount = 0;
+            CatalogAppCount = 0;
+            BatchSelectedCount = 0;
             TotalPackageCount = 0;
             ErrorMessage = string.Empty;
             _hasAttemptedLoadForDevice = false;
@@ -1795,6 +2037,9 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
         ToggleEnableSelectedCommand.NotifyCanExecuteChanged();
         ForceStopSelectedCommand.NotifyCanExecuteChanged();
         ExportSelectedApkCommand.NotifyCanExecuteChanged();
+        OnPropertyChanged(nameof(CanBatchDebloat));
+        SaveBatchAsProfileCommand.NotifyCanExecuteChanged();
+        DisableBatchSelectedCommand.NotifyCanExecuteChanged();
         NotifyDetailsPropertiesChanged();
     }
 

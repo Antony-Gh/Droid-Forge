@@ -33,6 +33,11 @@
                     ToolTip.Tip="Filter to packages recognized in DroidForge's conservative OEM Debloater Catalog">
               <TextBlock FontSize="12" Text="{Binding CatalogAppCount, StringFormat='Catalog ({0})'}" />
             </Button>
+            <Button Classes="secondary" Padding="10,5" Command="{Binding SelectSafeCatalogPackagesCommand}"
+                    IsVisible="{Binding IsDeviceAvailable}"
+                    ToolTip.Tip="Check all enabled Safe-tier OEM catalog packages for batch debloat or profile export">
+              <TextBlock FontSize="12" Text="Select Safe" />
+            </Button>
           </StackPanel>
 
           <!-- Instant Search -->
@@ -140,6 +145,22 @@
           <Button Grid.Column="1" Classes="secondary" Content="Retry" Command="{Binding RefreshPackagesCommand}" IsEnabled="{Binding CanRefresh}" />
         </Grid>
       </Border>
+      <Border Classes="elevated-card fm-slide-in" Padding="12,7" IsVisible="{Binding HasBatchSelection}">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+          <TextBlock VerticalAlignment="Center" FontWeight="SemiBold"
+                     Text="{Binding BatchSelectedCount, StringFormat='{}{0} package(s) selected for batch debloat / profile export'}" />
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+            <Button Classes="danger" Padding="10,4" Content="Disable Selected..."
+                    Command="{Binding DisableBatchSelectedCommand}"
+                    IsEnabled="{Binding CanBatchDebloat}" />
+            <Button Classes="secondary" Padding="10,4" Content="Save as Profile..."
+                    Command="{Binding SaveBatchAsProfileCommand}"
+                    IsEnabled="{Binding CanBatchDebloat}" />
+            <Button Classes="secondary" Padding="10,4" Content="Clear"
+                    Command="{Binding ClearBatchSelectionCommand}" />
+          </StackPanel>
+        </Grid>
+      </Border>
     </StackPanel>
 
     <!-- Main Split Workspace: Package List (Left) + Detailed Package Inspector (Right) -->
@@ -216,9 +237,17 @@
               <ListBox.ItemTemplate>
                 <DataTemplate x:DataType="vm:PackageItemViewModel">
                   <Grid ColumnDefinitions="*,180,86,90" ColumnSpacing="10" Margin="4,3">
-                    <Grid Grid.Column="0" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="11" VerticalAlignment="Center">
+                    <Grid Grid.Column="0" ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="10" VerticalAlignment="Center">
+                      <CheckBox Grid.Column="0"
+                                IsChecked="{Binding IsSelectedForBatch, Mode=TwoWay}"
+                                IsEnabled="{Binding CanSelectForBatch}"
+                                Margin="0"
+                                Padding="0"
+                                MinWidth="20"
+                                VerticalAlignment="Center"
+                                ToolTip.Tip="Select package for batch debloat or DeviceProfile export" />
                       <!-- Real Extracted Launcher Icon OR Vibrant Monogram Squircle -->
-                      <Border Grid.Column="0"
+                      <Border Grid.Column="1"
                               Width="36"
                               Height="36"
                               CornerRadius="9"
@@ -244,7 +273,7 @@
                         </Panel>
                       </Border>
 
-                      <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
+                      <StackPanel Grid.Column="2" Spacing="1" VerticalAlignment="Center">
                         <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                           <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="{Binding ShortName}" TextTrimming="CharacterEllipsis" />
                           <Border Classes="badge"
@@ -258,7 +287,7 @@
                         <TextBlock Classes="mono muted" FontSize="11" Text="{Binding PackageName}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding PackageName}" />
                       </StackPanel>
 
-                      <PathIcon Grid.Column="2"
+                      <PathIcon Grid.Column="3"
                                 Data="{StaticResource IconShield}"
                                 Width="13"
                                 Height="13"

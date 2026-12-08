@@ -4,6 +4,7 @@ using DroidForge.Application.Services;
 using DroidForge.Application.UseCases;
 using DroidForge.Core.Entities;
 using DroidForge.Core.Enums;
+using DroidForge.Core.Interfaces;
 using DroidForge.Core.Models;
 using DroidForge.Core.Results;
 using DroidForge.Core.ValueObjects;
@@ -242,6 +243,84 @@ public sealed class AppManagerViewModelTests
         Assert.Single(service.InstalledBundles);
     }
 
+    [Fact]
+    public async Task AppManagerViewModel_BatchCatalogSelectionSavesProfileAndExecutesConfirmedDebloat()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), "droidforge-batch-tests-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var service = new FakeAppManagerService
+            {
+                PackagesOverride =
+                [
+                    new AndroidPackageSummary { PackageName = AndroidPackageName.Create("com.android.systemui"), IsSystemApp = true, IsDisabled = false },
+                    new AndroidPackageSummary { PackageName = AndroidPackageName.Create("com.miui.msa.global"), IsSystemApp = true, IsDisabled = false },
+                    new AndroidPackageSummary { PackageName = AndroidPackageName.Create("com.google.android.feedback"), IsSystemApp = true, IsDisabled = false },
+                    new AndroidPackageSummary { PackageName = AndroidPackageName.Create("com.example.userapp"), IsSystemApp = false, IsDisabled = false },
+                ],
+            };
+
+            var registry = new OnlineRegistry();
+            var workspace = new WorkspaceContext { IsAdvancedMode = true };
+            var picker = new ApkTestPicker { NextExportFolder = tempDir };
+            var confirmation = new BatchConfirmationStub { Approve = true };
+
+            using var vm = new AppManagerViewModel(
+                service,
+                registry,
+                workspace,
+                picker,
+                new ImmediateDispatcher(),
+                fleetExecutionService: null,
+                confirmationService: confirmation);
+
+            await vm.RefreshPackagesCommand.ExecuteAsync(null);
+            Assert.Equal(2, vm.CatalogAppCount);
+
+            // Auto-select Safe-tier OEM catalog entries (never selects com.android.systemui)
+            vm.SelectSafeCatalogPackagesCommand.Execute(null);
+            Assert.True(vm.FilterCatalogOnly);
+            Assert.Equal(2, vm.BatchSelectedCount);
+            Assert.True(vm.HasBatchSelection);
+            Assert.True(vm.CanBatchDebloat);
+
+            // Save batch as validated JSON profile
+            await vm.SaveBatchAsProfileCommand.ExecuteAsync(null);
+            var exportedProfileFile = Assert.Single(Directory.GetFiles(tempDir, "*.json"));
+            var parsedProfile = DeviceProfileSerializer.ParseAndValidate(await File.ReadAllTextAsync(exportedProfileFile));
+            Assert.True(parsedProfile.IsSuccess);
+            Assert.Contains("com.miui.msa.global", parsedProfile.Value.DisablePackages);
+            Assert.Contains("com.google.android.feedback", parsedProfile.Value.DisablePackages);
+            Assert.DoesNotContain("com.android.systemui", parsedProfile.Value.DisablePackages);
+
+            // Confirm and execute batch disable
+            await vm.DisableBatchSelectedCommand.ExecuteAsync(null);
+            Assert.Equal(1, confirmation.CallCount);
+            Assert.Contains(("com.miui.msa.global", false), service.EnabledToggles);
+            Assert.Contains(("com.google.android.feedback", false), service.EnabledToggles);
+            Assert.Equal(0, vm.BatchSelectedCount);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    private sealed class BatchConfirmationStub : IConfirmationService
+    {
+        public bool Approve { get; set; }
+        public int CallCount { get; private set; }
+        public Task<bool> ConfirmAsync(ConfirmationRequest request, CancellationToken cancellationToken = default)
+        {
+            CallCount++;
+            return Task.FromResult(Approve);
+        }
+    }
+
     private sealed class ImmediateDispatcher : IUiDispatcher
     {
         public bool CheckAccess() => true;
@@ -346,6 +425,7 @@ public sealed class AppManagerViewModelTests
         public List<string> Launched { get; } = [];
         public List<string> Uninstalled { get; } = [];
         public List<string> ClearedData { get; } = [];
+        public List<(string Pkg, bool Enabled)> EnabledToggles { get; } = [];
         public List<(string Pkg, string Permission, bool Grant)> PermissionChanges { get; } = [];
         public IReadOnlyList<AndroidPackageSummary>? PackagesOverride { get; set; }
 
@@ -390,8 +470,11 @@ public sealed class AppManagerViewModelTests
             return Task.FromResult((MakeOp(), Result.Success()));
         }
 
-        public Task<(OperationRecord Record, Result Outcome)> SetPackageEnabledAsync(string serial, AndroidPackageSummary package, bool enabled, bool allowSystemModification = false, CancellationToken cancellationToken = default) =>
-            Task.FromResult((MakeOp(), Result.Success()));
+        public Task<(OperationRecord Record, Result Outcome)> SetPackageEnabledAsync(string serial, AndroidPackageSummary package, bool enabled, bool allowSystemModification = false, CancellationToken cancellationToken = default)
+        {
+            EnabledToggles.Add((package.PackageName.Value, enabled));
+            return Task.FromResult((MakeOp(), Result.Success()));
+        }
 
         public Task<(OperationRecord Record, Result Outcome)> ForceStopPackageAsync(string serial, AndroidPackageName packageName, CancellationToken cancellationToken = default)
         {
