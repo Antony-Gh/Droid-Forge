@@ -8,7 +8,7 @@
 param(
     [ValidateSet("win-x64", "win-arm64")]
     [string]$Runtime = "win-x64",
-    [string]$Version = "1.0.0-rc.1",
+    [string]$Version = "1.1.0-alpha.1",
     [switch]$SelfContained = $true,
     [switch]$NoRestore = $false
 )
@@ -89,19 +89,26 @@ if (Test-Path $ZipPath) { Remove-Item -Force $ZipPath }
 [System.IO.Compression.ZipFile]::CreateFromDirectory($PublishDir, $ZipPath, [System.IO.Compression.CompressionLevel]::Optimal, $false)
 
 # Optional WiX Toolset v5 MSI installer
-# Map pre-release semver versions (e.g. 1.0.0-rc.1 -> 0.99.901) strictly below GA (1.0.0) so Windows Installer
-# MajorUpgrade cleanly upgrades RC1 -> RC2 -> GA and blocks accidental downgrade from GA back to an RC.
+# Map pre-release semver versions (e.g. 1.0.0-rc.1 -> 0.99.901, 1.1.0-alpha.1 -> 1.0.701, 1.1.0-beta.1 -> 1.0.801)
+# strictly below GA so Windows Installer MajorUpgrade upgrades cleanly without downgrades.
 function Resolve-MsiProductVersion([string]$SemVer) {
-    if ($SemVer -match '^(\d+)\.(\d+)\.(\d+)-rc\.(\d+)$') {
-        $maj = [int]$Matches[1]; $min = [int]$Matches[2]; $pat = [int]$Matches[3]; $rc = [int]$Matches[4]
-        if ($pat -gt 0) {
-            return "$maj.$min.$($pat - 1).$(900 + $rc)"
-        } elseif ($min -gt 0) {
-            return "$maj.$($min - 1).$(900 + $rc)"
-        } elseif ($maj -gt 0) {
-            return "$($maj - 1).99.$(900 + $rc)"
+    if ($SemVer -match '^(\d+)\.(\d+)\.(\d+)-(alpha|beta|rc)\.(\d+)$') {
+        $maj = [int]$Matches[1]; $min = [int]$Matches[2]; $pat = [int]$Matches[3]
+        $preKind = $Matches[4].ToLowerInvariant()
+        $preNum = [int]$Matches[5]
+        $offset = switch ($preKind) {
+            "alpha" { 700 }
+            "beta"  { 800 }
+            "rc"    { 900 }
         }
-        return "0.0.$rc"
+        if ($pat -gt 0) {
+            return "$maj.$min.$($pat - 1).$($offset + $preNum)"
+        } elseif ($min -gt 0) {
+            return "$maj.$($min - 1).$($offset + $preNum)"
+        } elseif ($maj -gt 0) {
+            return "$($maj - 1).99.$($offset + $preNum)"
+        }
+        return "0.0.$preNum"
     }
     if ($SemVer -match '^(\d+\.\d+\.\d+)') {
         return $Matches[1]

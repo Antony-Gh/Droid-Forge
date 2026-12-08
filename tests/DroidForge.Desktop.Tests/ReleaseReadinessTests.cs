@@ -118,6 +118,7 @@ public sealed class ReleaseReadinessTests
         var winScript = File.ReadAllText(Path.Combine(repoRoot!, "scripts", "package-windows.ps1"));
         Assert.Contains("DroidForge.Cli.csproj", winScript, StringComparison.Ordinal);
         Assert.Contains("droidforge-cli.exe", winScript, StringComparison.Ordinal);
+        Assert.Contains("-(alpha|beta|rc)", winScript, StringComparison.Ordinal);
 
         var macScriptPath = Path.Combine(repoRoot!, "scripts", "package-macos.sh");
         var macScript = File.ReadAllText(macScriptPath);
