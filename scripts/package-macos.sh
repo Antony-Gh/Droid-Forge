@@ -17,12 +17,22 @@ dotnet publish "$REPO_ROOT/src/DroidForge.Desktop/DroidForge.Desktop.csproj" \
   -p:Version="$VERSION" \
   -o "$PUBLISH_DIR"
 
+echo "Publishing droidforge-cli $VERSION for $RUNTIME..."
+dotnet publish "$REPO_ROOT/src/DroidForge.Cli/DroidForge.Cli.csproj" \
+  -c Release -r "$RUNTIME" --self-contained true \
+  -p:Version="$VERSION" \
+  -p:ErrorOnDuplicatePublishOutputFiles=false \
+  -o "$PUBLISH_DIR"
+
 cp -R "$PUBLISH_DIR/"* "$APP_BUNDLE/Contents/MacOS/"
 cp "$REPO_ROOT/LICENSE" "$APP_BUNDLE/Contents/Resources/LICENSE"
 cp "$REPO_ROOT/THIRD-PARTY-NOTICES.md" "$APP_BUNDLE/Contents/Resources/THIRD-PARTY-NOTICES.md"
 sed "s/__VERSION__/$VERSION/g" "$REPO_ROOT/tools/packaging/macos/Info.plist.template" > "$APP_BUNDLE/Contents/Info.plist"
 cp "$REPO_ROOT/tools/packaging/icons/droidforge-512.png" "$APP_BUNDLE/Contents/Resources/droidforge.png"
 chmod +x "$APP_BUNDLE/Contents/MacOS/DroidForge"
+if [[ -f "$APP_BUNDLE/Contents/MacOS/droidforge-cli" ]]; then
+  chmod +x "$APP_BUNDLE/Contents/MacOS/droidforge-cli"
+fi
 
 if [[ -n "${APPLE_DEVELOPER_ID:-}" ]]; then
   echo "Signing DroidForge.app with Developer ID..."

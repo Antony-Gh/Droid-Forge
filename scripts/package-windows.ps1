@@ -42,7 +42,28 @@ if ($NoRestore) {
 }
 & $DotNet @PublishArgs
 
-if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed with exit code $LASTEXITCODE" }
+if ($LASTEXITCODE -ne 0) { throw "dotnet publish (Desktop) failed with exit code $LASTEXITCODE" }
+
+Write-Host "Publishing droidforge-cli $Version for $Runtime..."
+$CliPublishArgs = @(
+    "publish", (Join-Path $RepoRoot "src\DroidForge.Cli\DroidForge.Cli.csproj"),
+    "-c", "Release",
+    "-p:PublishSingleFile=false",
+    "-p:Version=$Version",
+    "-p:ErrorOnDuplicatePublishOutputFiles=false",
+    "--disable-build-servers",
+    "-m:1",
+    "-o", $PublishDir
+)
+if ($SelfContained) {
+    $CliPublishArgs += @("-r", $Runtime, "--self-contained", "true")
+}
+if ($NoRestore) {
+    $CliPublishArgs += "--no-restore"
+}
+& $DotNet @CliPublishArgs
+
+if ($LASTEXITCODE -ne 0) { throw "dotnet publish (CLI) failed with exit code $LASTEXITCODE" }
 
 # Include license and third-party attribution notices in all Windows artifacts (portable ZIP & MSI)
 foreach ($noticeFile in @("LICENSE", "THIRD-PARTY-NOTICES.md")) {
@@ -52,12 +73,14 @@ foreach ($noticeFile in @("LICENSE", "THIRD-PARTY-NOTICES.md")) {
     }
 }
 
-# Optional Authenticode signing of DroidForge.exe
-$ExePath = Join-Path $PublishDir "DroidForge.exe"
-if ($env:SIGN_CERT_THUMBPRINT -and (Get-Command signtool -ErrorAction SilentlyContinue)) {
-    Write-Host "Signing $ExePath via Authenticode..."
-    & signtool sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /sha1 $env:SIGN_CERT_THUMBPRINT $ExePath
-    if ($LASTEXITCODE -ne 0) { throw "signtool failed." }
+# Optional Authenticode signing of DroidForge.exe and droidforge-cli.exe
+foreach ($binName in @("DroidForge.exe", "droidforge-cli.exe")) {
+    $BinPath = Join-Path $PublishDir $binName
+    if ((Test-Path $BinPath) -and $env:SIGN_CERT_THUMBPRINT -and (Get-Command signtool -ErrorAction SilentlyContinue)) {
+        Write-Host "Signing $BinPath via Authenticode..."
+        & signtool sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /sha1 $env:SIGN_CERT_THUMBPRINT $BinPath
+        if ($LASTEXITCODE -ne 0) { throw "signtool failed for $BinPath." }
+    }
 }
 
 # Portable ZIP package (uses .NET ZipFile directly to avoid non-interactive Write-Progress issues)

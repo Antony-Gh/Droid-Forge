@@ -19,7 +19,7 @@ normalize_app_payload_permissions() {
   find "$app_dir" -type d -exec chmod 0755 {} +
   find "$app_dir" -type f -exec chmod 0644 {} +
 
-  for bin in "$app_dir/DroidForge" "$app_dir/createdump"; do
+  for bin in "$app_dir/DroidForge" "$app_dir/droidforge-cli" "$app_dir/createdump"; do
     if [[ -f "$bin" ]]; then
       chmod 0755 "$bin"
     fi
@@ -59,6 +59,12 @@ else
     -c Release -r "$RUNTIME" --self-contained true \
     -p:Version="$VERSION" \
     -o "$PUBLISH_DIR"
+  echo "Publishing droidforge-cli $VERSION for $RUNTIME..."
+  dotnet publish "$REPO_ROOT/src/DroidForge.Cli/DroidForge.Cli.csproj" \
+    -c Release -r "$RUNTIME" --self-contained true \
+    -p:Version="$VERSION" \
+    -p:ErrorOnDuplicatePublishOutputFiles=false \
+    -o "$PUBLISH_DIR"
 fi
 
 # Always stage on a native POSIX filesystem (TMPDIR / /tmp) so chmod 0755/0644
@@ -89,6 +95,9 @@ if command -v dpkg-deb >/dev/null 2>&1; then
 
   cp -R "$TAR_STAGE/"* "$DEB_ROOT/opt/droidforge/"
   ln -sf /opt/droidforge/DroidForge "$DEB_ROOT/usr/bin/droidforge"
+  if [[ -f "$DEB_ROOT/opt/droidforge/droidforge-cli" ]]; then
+    ln -sf /opt/droidforge/droidforge-cli "$DEB_ROOT/usr/bin/droidforge-cli"
+  fi
   cp "$REPO_ROOT/tools/packaging/linux/droidforge.desktop" "$DEB_ROOT/usr/share/applications/droidforge.desktop"
   cp "$REPO_ROOT/tools/packaging/icons/droidforge-256.png" "$DEB_ROOT/usr/share/icons/hicolor/256x256/apps/droidforge.png"
   cp "$REPO_ROOT/LICENSE" "$DEB_ROOT/usr/share/doc/droidforge/copyright"

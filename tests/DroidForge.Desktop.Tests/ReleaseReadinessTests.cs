@@ -102,8 +102,27 @@ public sealed class ReleaseReadinessTests
         Assert.Contains("desktop-file-validate", script, StringComparison.Ordinal);
         Assert.Contains("dpkg-deb --build --root-owner-group", script, StringComparison.Ordinal);
         Assert.Contains("THIRD-PARTY-NOTICES.md", script, StringComparison.Ordinal);
+        Assert.Contains("DroidForge.Cli.csproj", script, StringComparison.Ordinal);
+        Assert.Contains("ln -sf /opt/droidforge/droidforge-cli \"$DEB_ROOT/usr/bin/droidforge-cli\"", script, StringComparison.Ordinal);
         Assert.DoesNotContain("chmod -R +x", script, StringComparison.Ordinal);
         Assert.False(File.ReadAllBytes(scriptPath).Contains((byte)'\r'), "package-linux.sh must use LF line endings.");
+    }
+
+    [Fact]
+    public void WindowsAndMacOsPackagingScripts_IncludeHeadlessCliPayload()
+    {
+        var repoRoot = FindRepoRoot();
+        Assert.NotNull(repoRoot);
+
+        var winScript = File.ReadAllText(Path.Combine(repoRoot!, "scripts", "package-windows.ps1"));
+        Assert.Contains("DroidForge.Cli.csproj", winScript, StringComparison.Ordinal);
+        Assert.Contains("droidforge-cli.exe", winScript, StringComparison.Ordinal);
+
+        var macScriptPath = Path.Combine(repoRoot!, "scripts", "package-macos.sh");
+        var macScript = File.ReadAllText(macScriptPath);
+        Assert.Contains("DroidForge.Cli.csproj", macScript, StringComparison.Ordinal);
+        Assert.Contains("droidforge-cli", macScript, StringComparison.Ordinal);
+        Assert.False(File.ReadAllBytes(macScriptPath).Contains((byte)'\r'), "package-macos.sh must use LF line endings.");
     }
 
     private static string? FindRepoRoot()
