@@ -213,10 +213,17 @@ public sealed class CliCommandDispatcher(
     {
         var serial = GetOptionValue(args, "--serial", "-s");
         var outPath = GetOptionValue(args, "--out", "-o");
+        var jsonMode = HasFlag(args, "--json");
         if (string.IsNullOrWhiteSpace(serial) || string.IsNullOrWhiteSpace(outPath))
         {
-            await stderr.WriteLineAsync("Usage: droidforge-cli screenshot --serial <SERIAL> --out <PATH.png>").ConfigureAwait(false);
-            return 2;
+            return await EmitCommandErrorAsync(
+                jsonMode,
+                command: "screenshot",
+                code: "InvalidUsage",
+                message: "Missing required '--serial' or '--out' argument.",
+                exitCode: 2,
+                plainTextMessage: "Usage: droidforge-cli screenshot --serial <SERIAL> --out <PATH.png> [--json]",
+                serial: serial).ConfigureAwait(false);
         }
 
         await toolRegistry.DetectAsync(cancellationToken).ConfigureAwait(false);
@@ -224,8 +231,28 @@ public sealed class CliCommandDispatcher(
         var (_, outcome) = await maintenanceService.CaptureScreenshotAsync(serial, Path.GetFullPath(outPath), cancellationToken).ConfigureAwait(false);
         if (!outcome.IsSuccess)
         {
-            await stderr.WriteLineAsync($"Error: {outcome.Error.Message}").ConfigureAwait(false);
-            return outcome.Error.Code is ErrorCode.DeviceNotFound or ErrorCode.DeviceOffline or ErrorCode.ToolNotFound ? 3 : 4;
+            var exitCode = outcome.Error.Code is ErrorCode.DeviceNotFound or ErrorCode.DeviceOffline or ErrorCode.ToolNotFound ? 3 : 4;
+            return await EmitCommandErrorAsync(
+                jsonMode,
+                command: "screenshot",
+                code: outcome.Error.Code.ToString(),
+                message: outcome.Error.Message,
+                exitCode: exitCode,
+                plainTextMessage: $"Error: {outcome.Error.Message}",
+                serial: serial).ConfigureAwait(false);
+        }
+
+        if (jsonMode)
+        {
+            var payload = new
+            {
+                Command = "screenshot",
+                Serial = serial,
+                OutputPath = outcome.Value,
+                SizeBytes = File.Exists(outcome.Value) ? new FileInfo(outcome.Value).Length : (long?)null,
+            };
+            await stdout.WriteLineAsync(JsonSerializer.Serialize(payload, JsonOptions)).ConfigureAwait(false);
+            return 0;
         }
 
         await stdout.WriteLineAsync(outcome.Value).ConfigureAwait(false);
@@ -236,10 +263,17 @@ public sealed class CliCommandDispatcher(
     {
         var serial = GetOptionValue(args, "--serial", "-s");
         var outPath = GetOptionValue(args, "--out", "-o");
+        var jsonMode = HasFlag(args, "--json");
         if (string.IsNullOrWhiteSpace(serial) || string.IsNullOrWhiteSpace(outPath))
         {
-            await stderr.WriteLineAsync("Usage: droidforge-cli bugreport --serial <SERIAL> --out <PATH.zip> [--yes]").ConfigureAwait(false);
-            return 2;
+            return await EmitCommandErrorAsync(
+                jsonMode,
+                command: "bugreport",
+                code: "InvalidUsage",
+                message: "Missing required '--serial' or '--out' argument.",
+                exitCode: 2,
+                plainTextMessage: "Usage: droidforge-cli bugreport --serial <SERIAL> --out <PATH.zip> [--yes] [--json]",
+                serial: serial).ConfigureAwait(false);
         }
 
         await toolRegistry.DetectAsync(cancellationToken).ConfigureAwait(false);
@@ -247,8 +281,28 @@ public sealed class CliCommandDispatcher(
         var (_, outcome) = await maintenanceService.CaptureBugreportAsync(serial, Path.GetFullPath(outPath), cancellationToken).ConfigureAwait(false);
         if (!outcome.IsSuccess)
         {
-            await stderr.WriteLineAsync($"Error: {outcome.Error.Message}").ConfigureAwait(false);
-            return outcome.Error.Code is ErrorCode.DeviceNotFound or ErrorCode.DeviceOffline or ErrorCode.ToolNotFound ? 3 : 4;
+            var exitCode = outcome.Error.Code is ErrorCode.DeviceNotFound or ErrorCode.DeviceOffline or ErrorCode.ToolNotFound ? 3 : 4;
+            return await EmitCommandErrorAsync(
+                jsonMode,
+                command: "bugreport",
+                code: outcome.Error.Code.ToString(),
+                message: outcome.Error.Message,
+                exitCode: exitCode,
+                plainTextMessage: $"Error: {outcome.Error.Message}",
+                serial: serial).ConfigureAwait(false);
+        }
+
+        if (jsonMode)
+        {
+            var payload = new
+            {
+                Command = "bugreport",
+                Serial = serial,
+                OutputPath = outcome.Value,
+                SizeBytes = File.Exists(outcome.Value) ? new FileInfo(outcome.Value).Length : (long?)null,
+            };
+            await stdout.WriteLineAsync(JsonSerializer.Serialize(payload, JsonOptions)).ConfigureAwait(false);
+            return 0;
         }
 
         await stdout.WriteLineAsync(outcome.Value).ConfigureAwait(false);
@@ -259,10 +313,17 @@ public sealed class CliCommandDispatcher(
     {
         var serial = GetOptionValue(args, "--serial", "-s");
         var apkPaths = GetAllOptionValues(args, "--apk", "-a");
+        var jsonMode = HasFlag(args, "--json");
         if (string.IsNullOrWhiteSpace(serial) || apkPaths.Count == 0)
         {
-            await stderr.WriteLineAsync("Usage: droidforge-cli install --serial <SERIAL> --apk <PATH.apk> [--apk ...] [--replace] [--grant] [--yes]").ConfigureAwait(false);
-            return 2;
+            return await EmitCommandErrorAsync(
+                jsonMode,
+                command: "install",
+                code: "InvalidUsage",
+                message: "Missing required '--serial' or '--apk' argument.",
+                exitCode: 2,
+                plainTextMessage: "Usage: droidforge-cli install --serial <SERIAL> --apk <PATH.apk> [--apk ...] [--replace] [--grant] [--yes] [--json]",
+                serial: serial).ConfigureAwait(false);
         }
 
         await toolRegistry.DetectAsync(cancellationToken).ConfigureAwait(false);
@@ -278,8 +339,30 @@ public sealed class CliCommandDispatcher(
         var (_, outcome) = await appManagerService.InstallApksAsync(serial, fullPaths, options, cancellationToken).ConfigureAwait(false);
         if (!outcome.IsSuccess)
         {
-            await stderr.WriteLineAsync($"Error: {outcome.Error.Message}").ConfigureAwait(false);
-            return outcome.Error.Code is ErrorCode.DeviceNotFound or ErrorCode.DeviceOffline or ErrorCode.ToolNotFound ? 3 : 4;
+            var exitCode = outcome.Error.Code is ErrorCode.DeviceNotFound or ErrorCode.DeviceOffline or ErrorCode.ToolNotFound ? 3 : 4;
+            return await EmitCommandErrorAsync(
+                jsonMode,
+                command: "install",
+                code: outcome.Error.Code.ToString(),
+                message: outcome.Error.Message,
+                exitCode: exitCode,
+                plainTextMessage: $"Error: {outcome.Error.Message}",
+                serial: serial).ConfigureAwait(false);
+        }
+
+        if (jsonMode)
+        {
+            var payload = new
+            {
+                Command = "install",
+                Serial = serial,
+                ApkPaths = fullPaths,
+                options.ReplaceExisting,
+                options.GrantRuntimePermissions,
+                Summary = outcome.Value,
+            };
+            await stdout.WriteLineAsync(JsonSerializer.Serialize(payload, JsonOptions)).ConfigureAwait(false);
+            return 0;
         }
 
         await stdout.WriteLineAsync(outcome.Value).ConfigureAwait(false);
@@ -451,9 +534,9 @@ public sealed class CliCommandDispatcher(
         stdout.WriteLine("  devices [--json]                                  List connected ADB & Fastboot devices");
         stdout.WriteLine("  info --serial <SERIAL> [--json]                   Inspect device hardware, Android & security state");
         stdout.WriteLine("  health [--json]                                   Check ADB/Fastboot/scrcpy readiness & diagnostics");
-        stdout.WriteLine("  screenshot --serial <SERIAL> --out <PATH.png>     Capture lossless PNG screenshot");
-        stdout.WriteLine("  bugreport --serial <SERIAL> --out <PATH.zip>      Capture full ADB diagnostic bugreport");
-        stdout.WriteLine("  install --serial <SERIAL> --apk <PATH> [--yes]    Install APK or split APKs cleanly");
+        stdout.WriteLine("  screenshot --serial <SERIAL> --out <PATH.png> [--json]     Capture lossless PNG screenshot");
+        stdout.WriteLine("  bugreport --serial <SERIAL> --out <PATH.zip> [--json]      Capture full ADB diagnostic bugreport");
+        stdout.WriteLine("  install --serial <SERIAL> --apk <PATH> [--yes] [--json]    Install APK or split APKs cleanly");
         stdout.WriteLine("  fleet-run --profile <JSON> [--out <JSON>] [--json] --yes   Apply validated DeviceProfile across connected fleet");
     }
 

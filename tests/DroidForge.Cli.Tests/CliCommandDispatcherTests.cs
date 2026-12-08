@@ -175,10 +175,84 @@ public sealed class CliCommandDispatcherTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task ExecuteAsync_ScreenshotBugreportAndInstallJsonSupportSuccessAndErrorEnvelopes()
+    {
+        var shotPath = Path.Combine(_tempDir, "screen.png");
+        var bugPath = Path.Combine(_tempDir, "bugreport.zip");
+        var apkPath = Path.Combine(_tempDir, "app.apk");
+        await File.WriteAllBytesAsync(apkPath, "PK-APK"u8.ToArray());
+
+        // 1. screenshot --json success & error
+        var (shotDisp, shotOut, shotErr) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(0, await shotDisp.ExecuteAsync(["screenshot", "--serial", "SER1", "--out", shotPath, "--json"]));
+        Assert.Equal(string.Empty, shotErr.ToString());
+        using (var doc = JsonDocument.Parse(shotOut.ToString()))
+        {
+            Assert.Equal("screenshot", doc.RootElement.GetProperty("command").GetString());
+            Assert.Equal("SER1", doc.RootElement.GetProperty("serial").GetString());
+            Assert.Equal(Path.GetFullPath(shotPath), doc.RootElement.GetProperty("outputPath").GetString());
+            Assert.Equal(3L, doc.RootElement.GetProperty("sizeBytes").GetInt64());
+        }
+
+        var (shotUsageDisp, shotUsageOut, shotUsageErr) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(2, await shotUsageDisp.ExecuteAsync(["screenshot", "--json"]));
+        Assert.Equal(string.Empty, shotUsageErr.ToString());
+        using (var doc = JsonDocument.Parse(shotUsageOut.ToString()))
+        {
+            var err = doc.RootElement.GetProperty("error");
+            Assert.Equal("InvalidUsage", err.GetProperty("code").GetString());
+            Assert.Equal("screenshot", err.GetProperty("command").GetString());
+            Assert.Equal(2, err.GetProperty("exitCode").GetInt32());
+        }
+
+        // 2. bugreport --json success & failure
+        var (bugDisp, bugOut, bugErr) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(0, await bugDisp.ExecuteAsync(["bugreport", "--serial", "SER1", "--out", bugPath, "--yes", "--json"]));
+        Assert.Equal(string.Empty, bugErr.ToString());
+        using (var doc = JsonDocument.Parse(bugOut.ToString()))
+        {
+            Assert.Equal("bugreport", doc.RootElement.GetProperty("command").GetString());
+            Assert.Equal("SER1", doc.RootElement.GetProperty("serial").GetString());
+            Assert.Equal(Path.GetFullPath(bugPath), doc.RootElement.GetProperty("outputPath").GetString());
+            Assert.Equal(3L, doc.RootElement.GetProperty("sizeBytes").GetInt64());
+        }
+
+        var (bugFailDisp, bugFailOut, bugFailErr) = CreateDispatcher(adbAvailable: true, devices: [], bugreportFailure: true);
+        Assert.Equal(3, await bugFailDisp.ExecuteAsync(["bugreport", "--serial", "SER1", "--out", bugPath, "--yes", "--json"]));
+        Assert.Equal(string.Empty, bugFailErr.ToString());
+        using (var doc = JsonDocument.Parse(bugFailOut.ToString()))
+        {
+            var err = doc.RootElement.GetProperty("error");
+            Assert.Equal("DeviceNotFound", err.GetProperty("code").GetString());
+            Assert.Equal("bugreport", err.GetProperty("command").GetString());
+            Assert.Equal(3, err.GetProperty("exitCode").GetInt32());
+        }
+
+        // 3. install --json success & plain-text compatibility preserved
+        var (instDisp, instOut, instErr) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(0, await instDisp.ExecuteAsync(["install", "--serial", "SER1", "--apk", apkPath, "--replace", "--grant", "--yes", "--json"]));
+        Assert.Equal(string.Empty, instErr.ToString());
+        using (var doc = JsonDocument.Parse(instOut.ToString()))
+        {
+            Assert.Equal("install", doc.RootElement.GetProperty("command").GetString());
+            Assert.Equal("SER1", doc.RootElement.GetProperty("serial").GetString());
+            Assert.True(doc.RootElement.GetProperty("replaceExisting").GetBoolean());
+            Assert.True(doc.RootElement.GetProperty("grantRuntimePermissions").GetBoolean());
+            Assert.Equal("Success", doc.RootElement.GetProperty("summary").GetString());
+        }
+
+        var (plainDisp, plainOut, plainErr) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(0, await plainDisp.ExecuteAsync(["screenshot", "--serial", "SER1", "--out", shotPath]));
+        Assert.Equal(string.Empty, plainErr.ToString());
+        Assert.Equal(Path.GetFullPath(shotPath), plainOut.ToString().Trim());
+    }
+
     private static (CliCommandDispatcher Dispatcher, StringWriter Stdout, StringWriter Stderr) CreateDispatcher(
         bool adbAvailable,
         IReadOnlyList<AndroidDevice> devices,
-        bool refreshFailure = false)
+        bool refreshFailure = false,
+        bool bugreportFailure = false)
     {
         var stdout = new StringWriter();
         var stderr = new StringWriter();
@@ -188,7 +262,7 @@ public sealed class CliCommandDispatcherTests : IDisposable
             new StubToolRegistry(adbAvailable),
             registry,
             new StubDiagnostics(),
-            new StubMaintenance(),
+            new StubMaintenance(bugreportFailure),
             new StubAppManager(),
             new StubFleet(),
             confirmation,
@@ -238,7 +312,7 @@ public sealed class CliCommandDispatcherTests : IDisposable
         public IReadOnlyList<DeviceDiagnostic> Evaluate(ConnectionState state, IReadOnlyList<AndroidDevice> devices, bool maskSerialNumbers = true) => [];
     }
 
-    private sealed class StubMaintenance : IDeviceMaintenanceService
+    private sealed class StubMaintenance(bool failBugreport = false) : IDeviceMaintenanceService
     {
         public Task<(OperationRecord Record, Result<IReadOnlyList<AndroidDevice>> Outcome)> ScanDevicesAsync(CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
@@ -258,6 +332,23 @@ public sealed class CliCommandDispatcherTests : IDisposable
             throw new NotSupportedException();
         public Task<(OperationRecord Record, Result<string> Outcome)> DisconnectWirelessDeviceAsync(string endpointText, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
+
+        public async Task<(OperationRecord Record, Result<string> Outcome)> CaptureScreenshotAsync(string serial, string destinationPngPath, CancellationToken cancellationToken = default)
+        {
+            await File.WriteAllBytesAsync(destinationPngPath, [1, 2, 3], cancellationToken).ConfigureAwait(false);
+            return (MakeCliOp(), Result<string>.Success(destinationPngPath));
+        }
+
+        public async Task<(OperationRecord Record, Result<string> Outcome)> CaptureBugreportAsync(string serial, string destinationZipPath, CancellationToken cancellationToken = default)
+        {
+            if (failBugreport)
+            {
+                return (MakeCliOp(), Result<string>.Failure(ErrorCode.DeviceNotFound, $"Device '{serial}' was not found."));
+            }
+
+            await File.WriteAllBytesAsync(destinationZipPath, [1, 2, 3], cancellationToken).ConfigureAwait(false);
+            return (MakeCliOp(), Result<string>.Success(destinationZipPath));
+        }
     }
 
     private sealed class StubAppManager : IAppManagerService
@@ -267,7 +358,7 @@ public sealed class CliCommandDispatcherTests : IDisposable
         public Task<Result<AndroidPackageDetails>> GetPackageDetailsAsync(string serial, AndroidPackageName packageName, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
         public Task<(OperationRecord Record, Result<string> Outcome)> InstallApksAsync(string serial, IReadOnlyList<string> localApkPaths, ApkInstallOptions? options = null, CancellationToken cancellationToken = default) =>
-            throw new NotSupportedException();
+            Task.FromResult((MakeCliOp(), Result<string>.Success("Success")));
         public Task<(OperationRecord Record, Result Outcome)> UninstallPackageAsync(string serial, AndroidPackageSummary package, bool keepData = false, bool allowSystemUserUninstall = false, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
         public Task<(OperationRecord Record, Result Outcome)> SetPackageEnabledAsync(string serial, AndroidPackageSummary package, bool enabled, bool allowSystemModification = false, CancellationToken cancellationToken = default) =>
@@ -296,4 +387,14 @@ public sealed class CliCommandDispatcherTests : IDisposable
 
         public string ExportReportJson(FleetRunReport report) => JsonSerializer.Serialize(report);
     }
+
+    private static OperationRecord MakeCliOp() => new()
+    {
+        Id = Guid.NewGuid(),
+        Name = "CLI Stub",
+        Category = OperationCategory.Maintenance,
+        Risk = RiskLevel.Low,
+        State = OperationState.Completed,
+        CreatedAt = DateTimeOffset.UtcNow,
+    };
 }
