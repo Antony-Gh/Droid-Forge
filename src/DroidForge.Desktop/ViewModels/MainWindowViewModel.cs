@@ -43,7 +43,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     public string WindowTitle => $"DroidForge {AppVersion} — Control. Diagnose. Engineer.";
 
-    private static string ResolveAppVersion()
+    internal static string ResolveAppVersion()
     {
         var raw = typeof(MainWindowViewModel).Assembly
             .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
@@ -171,7 +171,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         _confirmationService = confirmationService ?? throw new ArgumentNullException(nameof(confirmationService));
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
 
-        _statusBarHostText = $"{platformService.OperatingSystem} • DroidForge 1.0.0-rc.1";
+        _statusBarHostText = $"{platformService.OperatingSystem} • DroidForge {AppVersion}";
 
         _pages = new Dictionary<NavigationSectionId, ViewModelBase>
         {

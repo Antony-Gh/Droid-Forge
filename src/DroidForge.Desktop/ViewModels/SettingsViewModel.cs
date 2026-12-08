@@ -82,7 +82,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
 
     public bool UsingLegacyStorageFallback { get; }
 
-    public string ProductVersion => "DroidForge 0.1.0";
+    public string ProductVersion => $"DroidForge {MainWindowViewModel.ResolveAppVersion()}";
 
     public string ProductTagline => "Control. Diagnose. Engineer.";
 

@@ -86,6 +86,7 @@ public sealed class HeadlessDesktopUiTests : IDisposable
         Assert.Equal(Avalonia.Controls.WindowState.Maximized, window.WindowState);
         Assert.Equal(mainVm.WindowTitle, window.Title);
         Assert.StartsWith("1.1.0", mainVm.AppVersion, StringComparison.Ordinal);
+        Assert.Contains(mainVm.AppVersion, mainVm.StatusBarHostText, StringComparison.Ordinal);
         Assert.False(mainVm.IsSidebarCollapsed);
         Assert.Equal(256, mainVm.SidebarWidth);
         mainVm.ToggleSidebarCommand.Execute(null);
@@ -143,6 +144,11 @@ public sealed class HeadlessDesktopUiTests : IDisposable
             else if (section == NavigationSectionId.UnlockCenter)
             {
                 Assert.IsType<UnlockCenterViewModel>(mainVm.CurrentPage);
+            }
+            else if (section == NavigationSectionId.Settings)
+            {
+                var settingsVm = Assert.IsType<SettingsViewModel>(mainVm.CurrentPage);
+                Assert.Equal($"DroidForge {mainVm.AppVersion}", settingsVm.ProductVersion);
             }
         }
 
