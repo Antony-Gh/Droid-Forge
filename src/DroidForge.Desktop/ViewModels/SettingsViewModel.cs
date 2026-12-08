@@ -4,16 +4,20 @@ using DroidForge.Application.Services;
 using DroidForge.Application.UseCases;
 using DroidForge.Core.Models;
 using DroidForge.Desktop.Navigation;
+using DroidForge.Desktop.Services;
 using DroidForge.Infrastructure.Storage;
 using DroidForge.Platform.Abstractions;
 
 namespace DroidForge.Desktop.ViewModels;
 
-public sealed partial class SettingsViewModel : ViewModelBase
+public sealed partial class SettingsViewModel : ViewModelBase, IDisposable
 {
     private readonly ISettingsService _settingsService;
     private readonly IDeviceMaintenanceService _maintenanceService;
+    private readonly IPlatformService _platformService;
     private readonly IWorkspaceContext _workspace;
+    private readonly IRuntimeStoragePaths? _runtimeStoragePaths;
+    private readonly IUiDispatcher? _dispatcher;
 
     [ObservableProperty]
     private string _adbPathOverride = string.Empty;
@@ -51,36 +55,72 @@ public sealed partial class SettingsViewModel : ViewModelBase
     [ObservableProperty]
     private bool _hasValidationError;
 
+    [ObservableProperty]
+    private string _dataDirectoryPath = string.Empty;
+
+    [ObservableProperty]
+    private string _databaseFilePath = string.Empty;
+
+    [ObservableProperty]
+    private string _settingsFilePath = string.Empty;
+
+    [ObservableProperty]
+    private string _logsDirectoryPath = string.Empty;
+
+    [ObservableProperty]
+    private bool _usingLegacyStorageFallback;
+
     public SettingsViewModel(
         ISettingsService settingsService,
         IDeviceMaintenanceService maintenanceService,
         IPlatformService platformService,
         IWorkspaceContext workspace,
-        IRuntimeStoragePaths? runtimeStoragePaths = null)
+        IRuntimeStoragePaths? runtimeStoragePaths = null,
+        IUiDispatcher? dispatcher = null)
     {
         _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
         _maintenanceService = maintenanceService ?? throw new ArgumentNullException(nameof(maintenanceService));
-        ArgumentNullException.ThrowIfNull(platformService);
+        _platformService = platformService ?? throw new ArgumentNullException(nameof(platformService));
         _workspace = workspace ?? throw new ArgumentNullException(nameof(workspace));
+        _runtimeStoragePaths = runtimeStoragePaths;
+        _dispatcher = dispatcher;
 
-        DataDirectoryPath = runtimeStoragePaths?.EffectiveDataDirectory ?? platformService.ApplicationDataDirectory;
-        DatabaseFilePath = runtimeStoragePaths?.EffectiveDatabasePath ?? platformService.DatabasePath;
-        SettingsFilePath = runtimeStoragePaths?.EffectiveSettingsPath ?? platformService.SettingsPath;
-        LogsDirectoryPath = runtimeStoragePaths?.EffectiveLogDirectory ?? platformService.LogDirectory;
-        UsingLegacyStorageFallback = runtimeStoragePaths?.UsingLegacyFallback ?? false;
+        RefreshStoragePaths();
+        if (_runtimeStoragePaths is not null)
+        {
+            _runtimeStoragePaths.PathsChanged += OnRuntimePathsChanged;
+        }
 
         LoadFromCurrent(_settingsService.Current);
     }
 
-    public string DataDirectoryPath { get; }
+    public void Dispose()
+    {
+        if (_runtimeStoragePaths is not null)
+        {
+            _runtimeStoragePaths.PathsChanged -= OnRuntimePathsChanged;
+        }
+    }
 
-    public string DatabaseFilePath { get; }
+    private void OnRuntimePathsChanged(object? sender, EventArgs e)
+    {
+        if (_dispatcher is not null && !_dispatcher.CheckAccess())
+        {
+            _dispatcher.Post(RefreshStoragePaths);
+            return;
+        }
 
-    public string SettingsFilePath { get; }
+        RefreshStoragePaths();
+    }
 
-    public string LogsDirectoryPath { get; }
-
-    public bool UsingLegacyStorageFallback { get; }
+    private void RefreshStoragePaths()
+    {
+        DataDirectoryPath = _runtimeStoragePaths?.EffectiveDataDirectory ?? _platformService.ApplicationDataDirectory;
+        DatabaseFilePath = _runtimeStoragePaths?.EffectiveDatabasePath ?? _platformService.DatabasePath;
+        SettingsFilePath = _runtimeStoragePaths?.EffectiveSettingsPath ?? _platformService.SettingsPath;
+        LogsDirectoryPath = _runtimeStoragePaths?.EffectiveLogDirectory ?? _platformService.LogDirectory;
+        UsingLegacyStorageFallback = _runtimeStoragePaths?.UsingLegacyFallback ?? false;
+    }
 
     public string ProductVersion => $"DroidForge {MainWindowViewModel.ResolveAppVersion()}";
 

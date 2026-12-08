@@ -10,7 +10,8 @@ public static class LoggingConfiguration
     public static LoggerConfiguration CreateLoggerConfiguration(
         IPlatformService platformService,
         ILiveLogBuffer liveLogBuffer,
-        int retentionDays = 14)
+        int retentionDays = 14,
+        DeferredFileLogSink? deferredFileSink = null)
     {
         ArgumentNullException.ThrowIfNull(platformService);
         ArgumentNullException.ThrowIfNull(liveLogBuffer);
@@ -20,6 +21,11 @@ public static class LoggingConfiguration
             .MinimumLevel.Override("Microsoft", LogEventLevel.Warning)
             .Enrich.FromLogContext()
             .WriteTo.Sink(new LiveLogSink(liveLogBuffer));
+
+        if (deferredFileSink is not null)
+        {
+            return config.WriteTo.Sink(deferredFileSink);
+        }
 
         try
         {

@@ -1,13 +1,27 @@
 using System.IO.Compression;
 using DroidForge.Core.Interfaces;
+using DroidForge.Infrastructure.Storage;
 using DroidForge.Platform.Abstractions;
 
 namespace DroidForge.Infrastructure.Logging;
 
 /// <summary>Packages log files into a zip bundle safely even while Serilog holds the active log file open.</summary>
-public sealed class ZipLogExportService(IPlatformService platformService) : ILogExportService
+public sealed class ZipLogExportService : ILogExportService
 {
-    public string LogDirectory => platformService.LogDirectory;
+    private readonly IRuntimeStoragePaths _runtimeStoragePaths;
+
+    public ZipLogExportService(IRuntimeStoragePaths runtimeStoragePaths)
+    {
+        _runtimeStoragePaths = runtimeStoragePaths ?? throw new ArgumentNullException(nameof(runtimeStoragePaths));
+    }
+
+    public ZipLogExportService(IPlatformService platformService)
+    {
+        ArgumentNullException.ThrowIfNull(platformService);
+        _runtimeStoragePaths = new RuntimeStoragePaths(platformService);
+    }
+
+    public string LogDirectory => _runtimeStoragePaths.EffectiveLogDirectory;
 
     public async Task<int> ExportAsync(string destinationFile, CancellationToken cancellationToken = default)
     {

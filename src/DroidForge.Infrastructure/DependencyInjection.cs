@@ -61,7 +61,8 @@ public static class DependencyInjection
 
         services.AddSingleton<ISettingsStore>(sp =>
             new JsonSettingsStore(sp.GetRequiredService<IRuntimeStoragePaths>(), sp.GetRequiredService<ILogger<JsonSettingsStore>>()));
-        services.AddSingleton<ILogExportService, ZipLogExportService>();
+        services.AddSingleton<ILogExportService>(sp =>
+            new ZipLogExportService(sp.GetRequiredService<IRuntimeStoragePaths>()));
 
         return services;
     }

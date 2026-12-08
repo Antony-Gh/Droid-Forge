@@ -18,6 +18,12 @@ public interface IRuntimeStoragePaths
 
     bool UsingLegacyFallback { get; }
 
+    event EventHandler? PathsChanged
+    {
+        add { }
+        remove { }
+    }
+
     void UseLegacyPaths(string legacyDataDirectory, string legacyDatabasePath, string legacySettingsPath);
 }
 
@@ -27,6 +33,8 @@ public sealed class RuntimeStoragePaths(IPlatformService platformService) : IRun
     private string? _overrideDataDir;
     private string? _overrideDbPath;
     private string? _overrideSettingsPath;
+
+    public event EventHandler? PathsChanged;
 
     public string EffectiveDataDirectory
     {
@@ -61,7 +69,18 @@ public sealed class RuntimeStoragePaths(IPlatformService platformService) : IRun
         }
     }
 
-    public string EffectiveLogDirectory => platformService.LogDirectory;
+    public string EffectiveLogDirectory
+    {
+        get
+        {
+            lock (_sync)
+            {
+                return _overrideDataDir is not null
+                    ? Path.Combine(_overrideDataDir, "logs")
+                    : platformService.LogDirectory;
+            }
+        }
+    }
 
     public bool UsingLegacyFallback
     {
@@ -82,5 +101,7 @@ public sealed class RuntimeStoragePaths(IPlatformService platformService) : IRun
             _overrideDbPath = legacyDatabasePath;
             _overrideSettingsPath = legacySettingsPath;
         }
+
+        PathsChanged?.Invoke(this, EventArgs.Empty);
     }
 }

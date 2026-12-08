@@ -1,11 +1,15 @@
+using System.IO.Compression;
+using DroidForge.Application.Services;
 using DroidForge.Core.Entities;
 using DroidForge.Core.Enums;
 using DroidForge.Core.Models;
 using DroidForge.Infrastructure.Database;
+using DroidForge.Infrastructure.Logging;
 using DroidForge.Infrastructure.Storage;
 using DroidForge.Platform.Abstractions;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging.Abstractions;
+using Serilog;
 using Xunit;
 
 namespace DroidForge.Infrastructure.Tests;
@@ -108,6 +112,16 @@ public sealed class LegacyDataMigrationTests : IDisposable
         Assert.True(File.Exists(Path.Combine(_targetDir, "logs", "droidlab-20261130.log")));
         Assert.True(File.Exists(legacyDbPath));
         Assert.True(File.Exists(Path.Combine(_legacyDir, "settings.json")));
+        Assert.Equal(Path.Combine(_targetDir, "logs"), runtimePaths.EffectiveLogDirectory);
+
+        var logExporter = new ZipLogExportService(runtimePaths);
+        Assert.Equal(runtimePaths.EffectiveLogDirectory, logExporter.LogDirectory);
+        var exportZip = Path.Combine(_tempRoot, "migrated-logs.zip");
+        Assert.Equal(1, await logExporter.ExportAsync(exportZip));
+        using (var archive = ZipFile.OpenRead(exportZip))
+        {
+            Assert.Contains(archive.Entries, e => e.Name == "droidlab-20261130.log");
+        }
 
         // 5. Second run is a clean idempotent no-op (AlreadyMigrated)
         var secondReport = await migrator.EnsureMigratedAsync();
@@ -121,17 +135,49 @@ public sealed class LegacyDataMigrationTests : IDisposable
         await File.WriteAllTextAsync(legacyDbPath, "not-a-valid-sqlite-database");
         var legacySettingsPath = Path.Combine(_legacyDir, "settings.json");
         await File.WriteAllTextAsync(legacySettingsPath, "{\"autoRefreshIntervalSeconds\": 14}");
+        var legacyLogsDir = Path.Combine(_legacyDir, "logs");
+        Directory.CreateDirectory(legacyLogsDir);
+        await File.WriteAllTextAsync(Path.Combine(legacyLogsDir, "droidlab-old.log"), "legacy fallback entry");
 
         var platform = new DualDirPlatformService(_targetDir, _legacyDir);
         var runtimePaths = new RuntimeStoragePaths(platform);
+        var pathsChangedCount = 0;
+        runtimePaths.PathsChanged += (_, _) => pathsChangedCount++;
+
+        var liveBuffer = new LiveLogBuffer(100);
+        using var deferredSink = new DeferredFileLogSink(liveBuffer);
+        using var logger = LoggingConfiguration
+            .CreateLoggerConfiguration(platform, liveBuffer, deferredFileSink: deferredSink)
+            .CreateLogger();
+
+        logger.Information("Early startup log before migration");
         var migrator = new LegacyDataMigrator(platform, runtimePaths, NullLogger<LegacyDataMigrator>.Instance);
 
         var report = await migrator.EnsureMigratedAsync();
 
         Assert.Equal(DataMigrationStatus.FallbackToLegacy, report.Status);
         Assert.True(runtimePaths.UsingLegacyFallback);
+        Assert.Equal(1, pathsChangedCount);
         Assert.Equal(legacyDbPath, runtimePaths.EffectiveDatabasePath);
         Assert.Equal(legacySettingsPath, runtimePaths.EffectiveSettingsPath);
+        Assert.Equal(legacyLogsDir, runtimePaths.EffectiveLogDirectory);
+
+        Assert.True(deferredSink.ActivateFileSink(runtimePaths.EffectiveLogDirectory, retentionDays: 14));
+        logger.Information("Post-fallback log entry");
+        logger.Dispose();
+
+        var logExporter = new ZipLogExportService(runtimePaths);
+        Assert.Equal(legacyLogsDir, logExporter.LogDirectory);
+        var exportZip = Path.Combine(_tempRoot, "fallback-logs.zip");
+        var exportedCount = await logExporter.ExportAsync(exportZip);
+        Assert.True(exportedCount >= 2);
+
+        using (var archive = ZipFile.OpenRead(exportZip))
+        {
+            Assert.Contains(archive.Entries, e => e.Name == "droidlab-old.log");
+            Assert.Contains(archive.Entries, e => e.Name.StartsWith("droidforge-", StringComparison.Ordinal));
+        }
+
         Assert.False(File.Exists(Path.Combine(_targetDir, "droidforge.db")));
         Assert.False(File.Exists(Path.Combine(_targetDir, "droidforge.db.migrating")));
     }

@@ -58,8 +58,9 @@ public partial class App : Avalonia.Application
     {
         var platform = platformOverride ?? PlatformServiceFactory.CreateForCurrentPlatform();
         var liveLogBuffer = new LiveLogBuffer(500);
+        var deferredFileSink = new DeferredFileLogSink(liveLogBuffer);
         var serilogLogger = LoggingConfiguration
-            .CreateLoggerConfiguration(platform, liveLogBuffer)
+            .CreateLoggerConfiguration(platform, liveLogBuffer, deferredFileSink: deferredFileSink)
             .CreateLogger();
 
         Log.Logger = serilogLogger;
@@ -73,6 +74,7 @@ public partial class App : Avalonia.Application
 
         services.AddDroidForgeApplication();
         services.AddSingleton<ILiveLogBuffer>(liveLogBuffer);
+        services.AddSingleton(deferredFileSink);
         services.AddDroidForgeInfrastructure(platform);
         services.AddDroidForgeDesktop();
 
@@ -104,6 +106,12 @@ public partial class App : Avalonia.Application
 
         var settingsService = services.GetRequiredService<ISettingsService>();
         await settingsService.InitializeAsync().ConfigureAwait(false);
+
+        var runtimePaths = services.GetService<IRuntimeStoragePaths>();
+        var deferredFileSink = services.GetService<DeferredFileLogSink>();
+        deferredFileSink?.ActivateFileSink(
+            runtimePaths?.EffectiveLogDirectory ?? services.GetRequiredService<IPlatformService>().LogDirectory,
+            settingsService.Current.LogRetentionDays);
 
         workspace.MaskSerialNumbers = settingsService.Current.MaskSerialNumbers;
         workspace.IsAdvancedMode = settingsService.Current.StartInAdvancedMode;

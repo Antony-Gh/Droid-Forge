@@ -11,6 +11,7 @@ using DroidForge.Core.Models;
 using DroidForge.Core.ValueObjects;
 using DroidForge.Desktop.Navigation;
 using DroidForge.Desktop.Services;
+using DroidForge.Infrastructure.Storage;
 using DroidForge.Platform.Abstractions;
 
 namespace DroidForge.Desktop.ViewModels;
@@ -25,6 +26,7 @@ public sealed partial class LogsHistoryViewModel : ViewModelBase, IDisposable
     private readonly IWorkspaceContext _workspace;
     private readonly IUiDispatcher _dispatcher;
     private readonly IDeviceRegistry? _deviceRegistry;
+    private readonly IRuntimeStoragePaths? _runtimeStoragePaths;
 
     [ObservableProperty]
     private OperationItemViewModel? _selectedOperation;
@@ -52,7 +54,8 @@ public sealed partial class LogsHistoryViewModel : ViewModelBase, IDisposable
         IPlatformService platformService,
         IWorkspaceContext workspace,
         IUiDispatcher dispatcher,
-        IDeviceRegistry? deviceRegistry = null)
+        IDeviceRegistry? deviceRegistry = null,
+        IRuntimeStoragePaths? runtimeStoragePaths = null)
     {
         _operationEngine = operationEngine ?? throw new ArgumentNullException(nameof(operationEngine));
         _liveLogBuffer = liveLogBuffer ?? throw new ArgumentNullException(nameof(liveLogBuffer));
@@ -62,6 +65,7 @@ public sealed partial class LogsHistoryViewModel : ViewModelBase, IDisposable
         _workspace = workspace ?? throw new ArgumentNullException(nameof(workspace));
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         _deviceRegistry = deviceRegistry;
+        _runtimeStoragePaths = runtimeStoragePaths;
 
         _logDirectoryPath = _logExportService.LogDirectory;
 
@@ -74,6 +78,11 @@ public sealed partial class LogsHistoryViewModel : ViewModelBase, IDisposable
         if (_deviceRegistry is not null)
         {
             _deviceRegistry.StateChanged += OnDeviceStateChanged;
+        }
+
+        if (_runtimeStoragePaths is not null)
+        {
+            _runtimeStoragePaths.PathsChanged += OnRuntimePathsChanged;
         }
 
         SynchronizeOperations();
@@ -95,7 +104,8 @@ public sealed partial class LogsHistoryViewModel : ViewModelBase, IDisposable
     {
         try
         {
-            var exportDir = Path.Combine(_platformService.ApplicationDataDirectory, "exports");
+            var dataRoot = _runtimeStoragePaths?.EffectiveDataDirectory ?? _platformService.ApplicationDataDirectory;
+            var exportDir = Path.Combine(dataRoot, "exports");
             Directory.CreateDirectory(exportDir);
             var timestamp = DateTimeOffset.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
             var targetFile = Path.Combine(exportDir, $"droidforge-logs-{timestamp}.zip");
@@ -169,7 +179,15 @@ public sealed partial class LogsHistoryViewModel : ViewModelBase, IDisposable
         {
             _deviceRegistry.StateChanged -= OnDeviceStateChanged;
         }
+
+        if (_runtimeStoragePaths is not null)
+        {
+            _runtimeStoragePaths.PathsChanged -= OnRuntimePathsChanged;
+        }
     }
+
+    private void OnRuntimePathsChanged(object? sender, EventArgs e) =>
+        _dispatcher.Post(() => LogDirectoryPath = _logExportService.LogDirectory);
 
     private void OnOperationUpdated(object? sender, OperationRecord e) => _dispatcher.Post(SynchronizeOperations);
 
