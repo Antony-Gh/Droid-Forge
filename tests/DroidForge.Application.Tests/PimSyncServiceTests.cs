@@ -105,14 +105,21 @@ public sealed class PimSyncServiceTests : IDisposable
         Assert.Equal(ErrorCode.ConfirmationDeclined, declinedRes.Error.Code);
         Assert.False(File.Exists(outPath));
 
-        // 3. Approved USB export writes atomic verified JSON
+        // 3. Approved USB export writes atomic verified JSON + companion RFC-4180 CSVs
         confirmation.NextApprove = true;
-        var okRes = await service.ExportUsbPimBundleAsync(usbDevice.Serial, outPath, maskSerialInOutput: true);
+        var okRes = await service.ExportUsbPimBundleWithCsvAsync(usbDevice.Serial, outPath, maskSerialInOutput: true);
         Assert.True(okRes.IsSuccess);
         Assert.Equal(1, okRes.Value.ContactCount);
         Assert.Equal(1, okRes.Value.SmsCount);
         Assert.Equal(1, okRes.Value.CallLogCount);
         Assert.True(File.Exists(outPath));
+        Assert.NotNull(okRes.Value.CsvPaths);
+        Assert.Equal(3, okRes.Value.CsvPaths!.Count);
+        Assert.All(okRes.Value.CsvPaths!, path => Assert.True(File.Exists(path)));
+
+        var smsCsvText = await File.ReadAllTextAsync(okRes.Value.CsvPaths![1]);
+        Assert.Contains("Address,TimestampUtc,Type,Body", smsCsvText);
+        Assert.Contains("Hello", smsCsvText);
 
         using var jsonDoc = JsonDocument.Parse(await File.ReadAllTextAsync(outPath));
         Assert.Equal(SerialMasker.Mask("PIX8USB"), jsonDoc.RootElement.GetProperty("deviceSerial").GetString());

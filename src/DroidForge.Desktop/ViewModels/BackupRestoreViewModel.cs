@@ -216,7 +216,7 @@ public sealed partial class BackupRestoreViewModel : ViewModelBase, IDisposable
 
         try
         {
-            var res = await _pimSyncService.ExportUsbPimBundleAsync(
+            var res = await _pimSyncService.ExportUsbPimBundleWithCsvAsync(
                 _activeSerial,
                 destPath,
                 includeContacts: true,
@@ -226,8 +226,11 @@ public sealed partial class BackupRestoreViewModel : ViewModelBase, IDisposable
 
             if (res.IsSuccess)
             {
+                var csvSuffix = res.Value.CsvPaths is { Count: > 0 } csvs
+                    ? $" (+ {csvs.Count} CSV spreadsheet(s))"
+                    : string.Empty;
                 SetFeedback(
-                    $"Exported {res.Value.ContactCount} contact(s), {res.Value.SmsCount} SMS, {res.Value.CallLogCount} call log(s) to '{res.Value.JsonPath}' (SHA-256: {res.Value.Sha256Hex[..12]}...).",
+                    $"Exported {res.Value.ContactCount} contact(s), {res.Value.SmsCount} SMS, {res.Value.CallLogCount} call log(s) to '{res.Value.JsonPath}'{csvSuffix} (SHA-256: {res.Value.Sha256Hex[..12]}...).",
                     isError: false);
             }
             else if (res.Error.Code != ErrorCode.ConfirmationDeclined)

@@ -37,4 +37,5 @@ public sealed record PimExportSummary(
     int ContactCount,
     int SmsCount,
     int CallLogCount,
-    string Sha256Hex);
+    string Sha256Hex,
+    IReadOnlyList<string>? CsvPaths = null);

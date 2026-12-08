@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -20,6 +21,16 @@ public interface IPimSyncService
         bool includeCallLogs = true,
         bool maskSerialInOutput = false,
         CancellationToken cancellationToken = default);
+
+    Task<Result<PimExportSummary>> ExportUsbPimBundleWithCsvAsync(
+        string serial,
+        string destinationJsonPath,
+        bool includeContacts = true,
+        bool includeSms = true,
+        bool includeCallLogs = true,
+        bool maskSerialInOutput = false,
+        CancellationToken cancellationToken = default) =>
+        ExportUsbPimBundleAsync(serial, destinationJsonPath, includeContacts, includeSms, includeCallLogs, maskSerialInOutput, cancellationToken);
 }
 
 /// <summary>
@@ -41,14 +52,81 @@ public sealed class PimSyncService(
 
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
 
-    public async Task<Result<PimExportSummary>> ExportUsbPimBundleAsync(
+    public Task<Result<PimExportSummary>> ExportUsbPimBundleAsync(
         string serial,
         string destinationJsonPath,
         bool includeContacts = true,
         bool includeSms = true,
         bool includeCallLogs = true,
         bool maskSerialInOutput = false,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        ExportCoreAsync(serial, destinationJsonPath, includeContacts, includeSms, includeCallLogs, maskSerialInOutput, writeCsvCompanions: false, cancellationToken);
+
+    public Task<Result<PimExportSummary>> ExportUsbPimBundleWithCsvAsync(
+        string serial,
+        string destinationJsonPath,
+        bool includeContacts = true,
+        bool includeSms = true,
+        bool includeCallLogs = true,
+        bool maskSerialInOutput = false,
+        CancellationToken cancellationToken = default) =>
+        ExportCoreAsync(serial, destinationJsonPath, includeContacts, includeSms, includeCallLogs, maskSerialInOutput, writeCsvCompanions: true, cancellationToken);
+
+    public static string FormatContactsCsv(IReadOnlyList<PimContactEntry> contacts)
+    {
+        ArgumentNullException.ThrowIfNull(contacts);
+        var sb = new StringBuilder();
+        CsvWriterHelper.AppendCsvRow(sb, "DisplayName", "PhoneNumber", "AccountName");
+        foreach (var c in contacts)
+        {
+            CsvWriterHelper.AppendCsvRow(sb, c.DisplayName, c.PhoneNumber, c.AccountName);
+        }
+
+        return sb.ToString();
+    }
+
+    public static string FormatSmsCsv(IReadOnlyList<PimSmsEntry> messages)
+    {
+        ArgumentNullException.ThrowIfNull(messages);
+        var sb = new StringBuilder();
+        CsvWriterHelper.AppendCsvRow(sb, "Address", "TimestampUtc", "Type", "Body");
+        foreach (var m in messages)
+        {
+            var ts = m.DateUnixMs is { } ms
+                ? DateTimeOffset.FromUnixTimeMilliseconds(ms).UtcDateTime.ToString("O", CultureInfo.InvariantCulture)
+                : string.Empty;
+            CsvWriterHelper.AppendCsvRow(sb, m.Address, ts, m.MessageType, m.Body);
+        }
+
+        return sb.ToString();
+    }
+
+    public static string FormatCallLogsCsv(IReadOnlyList<PimCallLogEntry> callLogs)
+    {
+        ArgumentNullException.ThrowIfNull(callLogs);
+        var sb = new StringBuilder();
+        CsvWriterHelper.AppendCsvRow(sb, "Number", "CachedName", "TimestampUtc", "DurationSeconds", "CallType");
+        foreach (var c in callLogs)
+        {
+            var ts = c.DateUnixMs is { } ms
+                ? DateTimeOffset.FromUnixTimeMilliseconds(ms).UtcDateTime.ToString("O", CultureInfo.InvariantCulture)
+                : string.Empty;
+            var dur = c.DurationSeconds?.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
+            CsvWriterHelper.AppendCsvRow(sb, c.Number, c.CachedName, ts, dur, c.CallType);
+        }
+
+        return sb.ToString();
+    }
+
+    private async Task<Result<PimExportSummary>> ExportCoreAsync(
+        string serial,
+        string destinationJsonPath,
+        bool includeContacts,
+        bool includeSms,
+        bool includeCallLogs,
+        bool maskSerialInOutput,
+        bool writeCsvCompanions,
+        CancellationToken cancellationToken)
     {
         if (!includeContacts && !includeSms && !includeCallLogs)
         {
@@ -96,13 +174,15 @@ public sealed class PimSyncService(
                 Message = $"Read and export {string.Join(", ", kinds)} from '{device.DisplayName}' over USB?",
                 Risk = RiskLevel.High,
                 DataLossPossible = false,
-                ConfirmButtonText = "Export Local JSON",
+                ConfirmButtonText = writeCsvCompanions ? "Export JSON + CSV" : "Export Local JSON",
                 DeviceSerial = validatedSerial.Value,
                 DeviceName = device.DisplayName,
                 Details =
                 [
-                    $"Destination file: {destinationJsonPath}",
-                    "Privacy notice: Exported Contacts, SMS, and Call Logs contain unencrypted personal data saved only to the file above.",
+                    writeCsvCompanions
+                        ? $"Destination JSON + companion CSV files: {destinationJsonPath}"
+                        : $"Destination file: {destinationJsonPath}",
+                    "Privacy notice: Exported Contacts, SMS, and Call Logs contain unencrypted personal data saved only to the local export path above.",
                     "DroidForge never copies or stores PIM content in SQLite or external telemetry.",
                 ],
             },
@@ -171,7 +251,49 @@ public sealed class PimSyncService(
 
         var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(bundle, JsonOptions));
         var sha256 = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+        await WriteAtomicBytesAsync(finalPath, bytes, cancellationToken).ConfigureAwait(false);
 
+        List<string>? csvPaths = null;
+        if (writeCsvCompanions)
+        {
+            csvPaths = [];
+            var stem = Path.Combine(
+                Path.GetDirectoryName(finalPath) ?? ".",
+                Path.GetFileNameWithoutExtension(finalPath));
+
+            if (includeContacts)
+            {
+                var contactsCsv = $"{stem}-contacts.csv";
+                await WriteAtomicBytesAsync(contactsCsv, Encoding.UTF8.GetBytes(FormatContactsCsv(contacts)), cancellationToken).ConfigureAwait(false);
+                csvPaths.Add(contactsCsv);
+            }
+
+            if (includeSms)
+            {
+                var smsCsv = $"{stem}-sms.csv";
+                await WriteAtomicBytesAsync(smsCsv, Encoding.UTF8.GetBytes(FormatSmsCsv(sms)), cancellationToken).ConfigureAwait(false);
+                csvPaths.Add(smsCsv);
+            }
+
+            if (includeCallLogs)
+            {
+                var callsCsv = $"{stem}-calls.csv";
+                await WriteAtomicBytesAsync(callsCsv, Encoding.UTF8.GetBytes(FormatCallLogsCsv(callLogs)), cancellationToken).ConfigureAwait(false);
+                csvPaths.Add(callsCsv);
+            }
+        }
+
+        return Result<PimExportSummary>.Success(new PimExportSummary(
+            finalPath,
+            contacts.Count,
+            sms.Count,
+            callLogs.Count,
+            sha256,
+            csvPaths));
+    }
+
+    private static async Task WriteAtomicBytesAsync(string finalPath, byte[] bytes, CancellationToken cancellationToken)
+    {
         var tempPath = $"{finalPath}.{Guid.NewGuid():N}.droidforge.part";
         try
         {
@@ -185,12 +307,5 @@ public sealed class PimSyncService(
                 try { File.Delete(tempPath); } catch { }
             }
         }
-
-        return Result<PimExportSummary>.Success(new PimExportSummary(
-            finalPath,
-            contacts.Count,
-            sms.Count,
-            callLogs.Count,
-            sha256));
     }
 }

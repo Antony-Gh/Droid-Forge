@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using DroidForge.Core.Entities;
@@ -47,6 +49,8 @@ public interface IFleetExecutionService
     Task<IReadOnlyList<UndoRecord>> GetRecentUndoRecordsAsync(string? deviceIdentity = null, int limit = 100, CancellationToken cancellationToken = default);
 
     string ExportReportJson(FleetRunReport report);
+
+    string ExportReportCsv(FleetRunReport report) => string.Empty;
 }
 
 /// <summary>
@@ -205,6 +209,52 @@ public sealed class FleetExecutionService(
     {
         ArgumentNullException.ThrowIfNull(report);
         return JsonSerializer.Serialize(report, ReportJsonOptions);
+    }
+
+    public string ExportReportCsv(FleetRunReport report)
+    {
+        ArgumentNullException.ThrowIfNull(report);
+        var sb = new StringBuilder();
+        CsvWriterHelper.AppendCsvRow(
+            sb,
+            "BatchId",
+            "ProfileName",
+            "StartedAtUtc",
+            "CompletedAtUtc",
+            "DeviceSerial",
+            "DeviceIdentity",
+            "DisplayName",
+            "PreScreenPassed",
+            "AppliedActions",
+            "SkippedActions",
+            "FailedActions",
+            "Summary",
+            "Errors");
+
+        var batchStr = report.BatchId.ToString("D");
+        var startedStr = report.StartedAt.UtcDateTime.ToString("O", CultureInfo.InvariantCulture);
+        var completedStr = report.CompletedAt.UtcDateTime.ToString("O", CultureInfo.InvariantCulture);
+
+        foreach (var d in report.Devices)
+        {
+            CsvWriterHelper.AppendCsvRow(
+                sb,
+                batchStr,
+                report.ProfileName,
+                startedStr,
+                completedStr,
+                d.Serial,
+                d.DeviceIdentity,
+                d.DisplayName,
+                d.PreScreenPassed ? "true" : "false",
+                d.AppliedActions.ToString(CultureInfo.InvariantCulture),
+                d.SkippedActions.ToString(CultureInfo.InvariantCulture),
+                d.FailedActions.ToString(CultureInfo.InvariantCulture),
+                d.Summary,
+                d.Errors.Count > 0 ? string.Join("; ", d.Errors) : string.Empty);
+        }
+
+        return sb.ToString();
     }
 
     private async Task<FleetDeviceResult> ExecuteSingleDeviceAsync(

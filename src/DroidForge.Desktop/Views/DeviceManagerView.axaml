@@ -307,6 +307,8 @@
                 <Button Classes="primary" Content="Run on Connected Fleet" Command="{Binding RunProfileOnFleetCommand}"
                         IsEnabled="{Binding HasLoadedProfile}" Margin="0,0,8,8" />
                 <Button Classes="secondary" Content="Export Fleet Report (.json)..." Command="{Binding ExportLastFleetReportCommand}"
+                        IsVisible="{Binding HasLastFleetReport}" Margin="0,0,8,8" />
+                <Button Classes="secondary" Content="Export Fleet CSV..." Command="{Binding ExportLastFleetReportCsvCommand}"
                         IsVisible="{Binding HasLastFleetReport}" Margin="0,0,0,8" />
               </WrapPanel>
               <TextBlock Classes="secondary" Text="{Binding FleetRunSummary}" TextWrapping="Wrap"

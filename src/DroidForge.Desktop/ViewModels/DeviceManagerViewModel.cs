@@ -522,6 +522,29 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
     }
 
     [RelayCommand]
+    public async Task ExportLastFleetReportCsvAsync()
+    {
+        if (_fleetExecutionService is null || _lastFleetReport is null || _filePicker is null)
+        {
+            return;
+        }
+
+        var path = await _filePicker.PickSaveFileAsync(
+            "Export Fleet Run Report CSV",
+            $"droidforge-fleet-report-{DateTime.Now:yyyyMMdd_HHmmss}.csv",
+            "csv",
+            "CSV Spreadsheet (*.csv)").ConfigureAwait(true);
+
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return;
+        }
+
+        await File.WriteAllTextAsync(path, _fleetExecutionService.ExportReportCsv(_lastFleetReport)).ConfigureAwait(true);
+        _workspace.Notify($"Exported fleet CSV report to '{path}'.", NotificationTone.Success);
+    }
+
+    [RelayCommand]
     public async Task RefreshUndoJournalAsync()
     {
         if (_fleetExecutionService is null)

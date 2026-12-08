@@ -113,6 +113,11 @@ public sealed class FleetAndUndoJournalTests
         Assert.Equal(SerialMasker.Mask("PIX8A"), report.Devices[0].Serial);
         Assert.Equal(SerialMasker.Mask("PIX8A"), report.Devices[0].MaskedSerial);
 
+        var csv = service.ExportReportCsv(report);
+        Assert.Contains("BatchId,ProfileName,StartedAtUtc", csv);
+        Assert.Contains("\"2 applied, 1 skipped, 0 failed\"", csv);
+        Assert.DoesNotContain("PIX8A", csv);
+
         var undoEntries = await service.GetRecentUndoRecordsAsync();
         Assert.Equal(3, undoEntries.Count);
 
