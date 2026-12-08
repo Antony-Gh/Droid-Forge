@@ -31,8 +31,12 @@ public sealed class WindowsUsbMonitor(ILogger<WindowsUsbMonitor> logger, TimePro
     private Thread? _pumpThread;
     private uint _nativeThreadId;
     private volatile bool _active;
+    private bool _stopRequested;
+    private Task? _shutdownTask;
     private WndProcDelegate? _wndProcKeepAlive;
     private TaskCompletionSource? _stoppedTcs;
+
+    internal TimeSpan ShutdownTimeout { get; init; } = TimeSpan.FromSeconds(3);
 
     private delegate nint WndProcDelegate(nint hWnd, uint msg, nuint wParam, nint lParam);
 
@@ -46,52 +50,73 @@ public sealed class WindowsUsbMonitor(ILogger<WindowsUsbMonitor> logger, TimePro
 
     public void Start()
     {
+        ManualResetEventSlim? startedSignal = null;
         lock (_sync)
         {
             if (_pumpThread is not null)
             {
+                if (_stopRequested)
+                {
+                    logger.LogDebug("Windows USB monitor shutdown is still draining; ignoring overlapping Start().");
+                }
+
                 return;
             }
 
-            var startedSignal = new ManualResetEventSlim(false);
-            _stoppedTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _stopRequested = false;
+            _shutdownTask = null;
+            startedSignal = new ManualResetEventSlim(false);
+            var stoppedTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _stoppedTcs = stoppedTcs;
 
-            _pumpThread = new Thread(() => RunMessagePump(startedSignal))
+            _pumpThread = new Thread(() => RunMessagePump(startedSignal, stoppedTcs))
             {
                 IsBackground = true,
                 Name = "DroidForge.Win32UsbMonitor",
             };
             _pumpThread.Start();
-            startedSignal.Wait(TimeSpan.FromSeconds(3));
-            startedSignal.Dispose();
         }
+
+        startedSignal.Wait(TimeSpan.FromSeconds(3));
+        startedSignal.Dispose();
     }
 
-    public async Task StopAsync()
+    public Task StopAsync()
     {
-        Task? stopTask;
-        uint threadId;
-
+        Task shutdownTask;
         lock (_sync)
         {
             if (_pumpThread is null)
             {
-                return;
+                return Task.CompletedTask;
             }
 
-            threadId = _nativeThreadId;
-            stopTask = _stoppedTcs?.Task;
-            _pumpThread = null;
+            _stopRequested = true;
+            var threadId = _nativeThreadId;
+            var workerExitedTask = _stoppedTcs?.Task ?? Task.CompletedTask;
+            _shutdownTask ??= StopWorkerAsync(threadId, workerExitedTask);
+            shutdownTask = _shutdownTask;
         }
 
+        return shutdownTask;
+    }
+
+    private async Task StopWorkerAsync(uint threadId, Task workerExitedTask)
+    {
         if (threadId != 0)
         {
             _ = PostThreadMessageW(threadId, WmQuit, 0, 0);
         }
 
-        if (stopTask is not null)
+        try
         {
-            await stopTask.WaitAsync(TimeSpan.FromSeconds(3)).ConfigureAwait(false);
+            await workerExitedTask.WaitAsync(ShutdownTimeout).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            logger.LogWarning(
+                "Timed out waiting {TimeoutSeconds:F1}s for Windows USB monitor message loop to exit; keeping WndProc delegate pinned until teardown completes.",
+                ShutdownTimeout.TotalSeconds);
         }
     }
 
@@ -99,18 +124,30 @@ public sealed class WindowsUsbMonitor(ILogger<WindowsUsbMonitor> logger, TimePro
 
     public async ValueTask DisposeAsync() => await StopAsync().ConfigureAwait(false);
 
-    private void RunMessagePump(ManualResetEventSlim startedSignal)
+    private void RunMessagePump(ManualResetEventSlim startedSignal, TaskCompletionSource stoppedTcs)
     {
         nint hwnd = 0;
         nint notifyHandle = 0;
+        nint hInstance = 0;
+        ushort classAtom = 0;
         var className = "DroidForgeUsbMonitor_" + Guid.NewGuid().ToString("N");
 
         try
         {
-            _nativeThreadId = GetCurrentThreadId();
+            var threadId = GetCurrentThreadId();
+            lock (_sync)
+            {
+                _nativeThreadId = threadId;
+                if (_stopRequested)
+                {
+                    TrySignalStarted(startedSignal);
+                    return;
+                }
+            }
+
             _wndProcKeepAlive = WindowProc;
 
-            var hInstance = GetModuleHandleW(null);
+            hInstance = GetModuleHandleW(null);
             var wc = new WndClassExW
             {
                 cbSize = (uint)Marshal.SizeOf<WndClassExW>(),
@@ -119,10 +156,11 @@ public sealed class WindowsUsbMonitor(ILogger<WindowsUsbMonitor> logger, TimePro
                 lpszClassName = className,
             };
 
-            if (RegisterClassExW(ref wc) == 0)
+            classAtom = RegisterClassExW(ref wc);
+            if (classAtom == 0)
             {
                 logger.LogWarning("Win32 RegisterClassExW failed; falling back to periodic polling.");
-                startedSignal.Set();
+                TrySignalStarted(startedSignal);
                 return;
             }
 
@@ -130,7 +168,7 @@ public sealed class WindowsUsbMonitor(ILogger<WindowsUsbMonitor> logger, TimePro
             if (hwnd == 0)
             {
                 logger.LogWarning("Win32 CreateWindowExW (HWND_MESSAGE) failed; falling back to periodic polling.");
-                startedSignal.Set();
+                TrySignalStarted(startedSignal);
                 return;
             }
 
@@ -142,9 +180,24 @@ public sealed class WindowsUsbMonitor(ILogger<WindowsUsbMonitor> logger, TimePro
             };
 
             notifyHandle = RegisterDeviceNotificationW(hwnd, ref filter, DeviceNotifyWindowHandle);
-            _active = notifyHandle != 0;
+
+            bool shouldRun;
+            lock (_sync)
+            {
+                shouldRun = !_stopRequested;
+                if (shouldRun)
+                {
+                    _active = notifyHandle != 0;
+                }
+            }
+
             logger.LogInformation("Windows USB hot-plug monitor started (Active={Active}).", _active);
-            startedSignal.Set();
+            TrySignalStarted(startedSignal);
+
+            if (!shouldRun)
+            {
+                return;
+            }
 
             while (GetMessageW(out var msg, 0, 0, 0) > 0)
             {
@@ -155,7 +208,7 @@ public sealed class WindowsUsbMonitor(ILogger<WindowsUsbMonitor> logger, TimePro
         catch (Exception ex)
         {
             logger.LogWarning(ex, "Windows USB monitor message loop terminated unexpectedly.");
-            startedSignal.Set();
+            TrySignalStarted(startedSignal);
         }
         finally
         {
@@ -170,7 +223,33 @@ public sealed class WindowsUsbMonitor(ILogger<WindowsUsbMonitor> logger, TimePro
                 _ = DestroyWindow(hwnd);
             }
 
-            _stoppedTcs?.TrySetResult();
+            if (classAtom != 0 && hInstance != 0)
+            {
+                _ = UnregisterClassW(className, hInstance);
+            }
+
+            lock (_sync)
+            {
+                _wndProcKeepAlive = null;
+                _nativeThreadId = 0;
+                _pumpThread = null;
+                _stopRequested = false;
+                _shutdownTask = null;
+                _stoppedTcs = null;
+            }
+
+            stoppedTcs.TrySetResult();
+        }
+    }
+
+    private static void TrySignalStarted(ManualResetEventSlim startedSignal)
+    {
+        try
+        {
+            startedSignal.Set();
+        }
+        catch (ObjectDisposedException)
+        {
         }
     }
 
@@ -244,6 +323,9 @@ public sealed class WindowsUsbMonitor(ILogger<WindowsUsbMonitor> logger, TimePro
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern ushort RegisterClassExW(ref WndClassExW lpwcx);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool UnregisterClassW(string lpClassName, nint hInstance);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern nint CreateWindowExW(

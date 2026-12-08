@@ -150,9 +150,24 @@ public sealed class Phase15InfrastructureTests : IDisposable
         {
             await using var winMonitor = new WindowsUsbMonitor(NullLogger<WindowsUsbMonitor>.Instance);
             winMonitor.Start();
+            winMonitor.Start(); // Idempotent overlapping start guard
             Assert.True(winMonitor.IsNativeMonitoringActive);
-            await winMonitor.StopAsync();
+
+            await Task.WhenAll(winMonitor.StopAsync(), winMonitor.StopAsync());
             Assert.False(winMonitor.IsNativeMonitoringActive);
+
+            // Safe restart after shutdown completes
+            winMonitor.Start();
+            Assert.True(winMonitor.IsNativeMonitoringActive);
+            winMonitor.Dispose();
+            Assert.False(winMonitor.IsNativeMonitoringActive);
+        }
+
+        if (OperatingSystem.IsMacOS())
+        {
+            await using var macMonitor = new MacOsIokitUsbMonitor(NullLogger<MacOsIokitUsbMonitor>.Instance);
+            await macMonitor.StopAsync();
+            Assert.False(macMonitor.IsNativeMonitoringActive);
         }
     }
 }

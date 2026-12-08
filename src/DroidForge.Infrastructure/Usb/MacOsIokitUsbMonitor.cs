@@ -27,9 +27,13 @@ public sealed class MacOsIokitUsbMonitor(
     private Thread? _runLoopThread;
     private nint _runLoopRef;
     private volatile bool _active;
+    private bool _stopRequested;
+    private Task? _shutdownTask;
     private TaskCompletionSource? _stoppedTcs;
     private IoServiceMatchingCallback? _matchedCallbackKeepAlive;
     private IoServiceMatchingCallback? _terminatedCallbackKeepAlive;
+
+    internal TimeSpan ShutdownTimeout { get; init; } = TimeSpan.FromSeconds(3);
 
     private delegate void IoServiceMatchingCallback(nint refcon, uint iterator);
 
@@ -43,61 +47,73 @@ public sealed class MacOsIokitUsbMonitor(
 
     public void Start()
     {
+        ManualResetEventSlim? started = null;
         lock (_sync)
         {
             if (_runLoopThread is not null)
             {
+                if (_stopRequested)
+                {
+                    logger.LogDebug("macOS IOKit USB monitor shutdown is still draining; ignoring overlapping Start().");
+                }
+
                 return;
             }
 
-            var started = new ManualResetEventSlim(false);
-            _stoppedTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _stopRequested = false;
+            _shutdownTask = null;
+            started = new ManualResetEventSlim(false);
+            var stoppedTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _stoppedTcs = stoppedTcs;
 
-            _runLoopThread = new Thread(() => RunIoKitLoop(started))
+            _runLoopThread = new Thread(() => RunIoKitLoop(started, stoppedTcs))
             {
                 IsBackground = true,
                 Name = "DroidForge.MacOsIoKitUsbMonitor",
             };
             _runLoopThread.Start();
-            started.Wait(TimeSpan.FromSeconds(3));
-            started.Dispose();
         }
+
+        started.Wait(TimeSpan.FromSeconds(3));
+        started.Dispose();
     }
 
-    public async Task StopAsync()
+    public Task StopAsync()
     {
-        Task? stopTask;
-        nint runLoop;
-
+        Task shutdownTask;
         lock (_sync)
         {
             if (_runLoopThread is null)
             {
-                return;
+                return Task.CompletedTask;
             }
 
-            stopTask = _stoppedTcs?.Task;
-            runLoop = _runLoopRef;
+            _stopRequested = true;
+            var runLoop = _runLoopRef;
+            var workerExitedTask = _stoppedTcs?.Task ?? Task.CompletedTask;
+            _shutdownTask ??= StopWorkerAsync(runLoop, workerExitedTask);
+            shutdownTask = _shutdownTask;
         }
 
+        return shutdownTask;
+    }
+
+    private async Task StopWorkerAsync(nint runLoop, Task workerExitedTask)
+    {
         if (runLoop != 0)
         {
             CFRunLoopStop(runLoop);
         }
 
-        if (stopTask is not null)
+        try
         {
-            await stopTask.WaitAsync(TimeSpan.FromSeconds(3)).ConfigureAwait(false);
+            await workerExitedTask.WaitAsync(ShutdownTimeout).ConfigureAwait(false);
         }
-
-        lock (_sync)
+        catch (TimeoutException)
         {
-            _runLoopThread = null;
-            _runLoopRef = 0;
-            _active = false;
-            _matchedCallbackKeepAlive = null;
-            _terminatedCallbackKeepAlive = null;
-            _stoppedTcs = null;
+            logger.LogWarning(
+                "Timed out waiting {TimeoutSeconds:F1}s for macOS IOKit USB monitor loop to exit; keeping native callback pins alive until worker teardown completes.",
+                ShutdownTimeout.TotalSeconds);
         }
     }
 
@@ -105,27 +121,38 @@ public sealed class MacOsIokitUsbMonitor(
 
     public async ValueTask DisposeAsync() => await StopAsync().ConfigureAwait(false);
 
-    private void RunIoKitLoop(ManualResetEventSlim started)
+    private void RunIoKitLoop(ManualResetEventSlim started, TaskCompletionSource stoppedTcs)
     {
         nint notifyPort = 0;
         nint runLoopSource = 0;
         uint matchedIterator = 0;
         uint terminatedIterator = 0;
-        var kCfRunLoopDefaultMode = CFStringCreateWithCString(0, "kCFRunLoopDefaultMode", 0x08000100);
+        nint kCfRunLoopDefaultMode = 0;
 
         try
         {
+            kCfRunLoopDefaultMode = CFStringCreateWithCString(0, "kCFRunLoopDefaultMode", 0x08000100);
             notifyPort = IONotificationPortCreate(0);
             if (notifyPort == 0 || kCfRunLoopDefaultMode == 0)
             {
                 logger.LogWarning("Could not initialize macOS IOKit notification port; falling back to periodic polling.");
-                started.Set();
+                TrySignalStarted(started);
                 return;
             }
 
-            _runLoopRef = CFRunLoopGetCurrent();
+            var currentRunLoop = CFRunLoopGetCurrent();
+            lock (_sync)
+            {
+                _runLoopRef = currentRunLoop;
+                if (_stopRequested)
+                {
+                    TrySignalStarted(started);
+                    return;
+                }
+            }
+
             runLoopSource = IONotificationPortGetRunLoopSource(notifyPort);
-            CFRunLoopAddSource(_runLoopRef, runLoopSource, kCfRunLoopDefaultMode);
+            CFRunLoopAddSource(currentRunLoop, runLoopSource, kCfRunLoopDefaultMode);
 
             _matchedCallbackKeepAlive = (_, it) => HandleNotification(it, UsbChangeKind.DeviceArrived);
             _terminatedCallbackKeepAlive = (_, it) => HandleNotification(it, UsbChangeKind.DeviceRemoved);
@@ -136,7 +163,7 @@ public sealed class MacOsIokitUsbMonitor(
             if (matchArrived == 0 || matchTerminated == 0)
             {
                 logger.LogWarning("Could not create IOKit USB matching dictionary; falling back to periodic polling.");
-                started.Set();
+                TrySignalStarted(started);
                 return;
             }
 
@@ -159,7 +186,7 @@ public sealed class MacOsIokitUsbMonitor(
             if (kr1 != 0 || kr2 != 0)
             {
                 logger.LogWarning("IOServiceAddMatchingNotification failed ({Kr1}/{Kr2}); falling back to periodic polling.", kr1, kr2);
-                started.Set();
+                TrySignalStarted(started);
                 return;
             }
 
@@ -167,29 +194,73 @@ public sealed class MacOsIokitUsbMonitor(
             DrainIterator(matchedIterator);
             DrainIterator(terminatedIterator);
 
-            _active = true;
-            started.Set();
+            bool shouldRun;
+            lock (_sync)
+            {
+                shouldRun = !_stopRequested;
+                if (shouldRun)
+                {
+                    _active = true;
+                }
+            }
+
+            TrySignalStarted(started);
+            if (!shouldRun)
+            {
+                return;
+            }
+
             logger.LogInformation("macOS IOKit USB hot-plug monitor active.");
             CFRunLoopRun();
         }
         catch (Exception ex)
         {
             logger.LogWarning(ex, "macOS IOKit monitor encountered an error; falling back to periodic polling.");
-            started.Set();
+            TrySignalStarted(started);
         }
         finally
         {
             _active = false;
             if (matchedIterator != 0) _ = IOObjectRelease(matchedIterator);
             if (terminatedIterator != 0) _ = IOObjectRelease(terminatedIterator);
-            if (_runLoopRef != 0 && runLoopSource != 0 && kCfRunLoopDefaultMode != 0)
+
+            nint runLoopRef;
+            lock (_sync)
             {
-                CFRunLoopRemoveSource(_runLoopRef, runLoopSource, kCfRunLoopDefaultMode);
+                runLoopRef = _runLoopRef;
+            }
+
+            if (runLoopRef != 0 && runLoopSource != 0 && kCfRunLoopDefaultMode != 0)
+            {
+                CFRunLoopRemoveSource(runLoopRef, runLoopSource, kCfRunLoopDefaultMode);
             }
 
             if (notifyPort != 0) IONotificationPortDestroy(notifyPort);
             if (kCfRunLoopDefaultMode != 0) CFRelease(kCfRunLoopDefaultMode);
-            _stoppedTcs?.TrySetResult();
+
+            lock (_sync)
+            {
+                _matchedCallbackKeepAlive = null;
+                _terminatedCallbackKeepAlive = null;
+                _runLoopRef = 0;
+                _runLoopThread = null;
+                _stopRequested = false;
+                _shutdownTask = null;
+                _stoppedTcs = null;
+            }
+
+            stoppedTcs.TrySetResult();
+        }
+    }
+
+    private static void TrySignalStarted(ManualResetEventSlim started)
+    {
+        try
+        {
+            started.Set();
+        }
+        catch (ObjectDisposedException)
+        {
         }
     }
 
