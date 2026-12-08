@@ -167,6 +167,41 @@ public sealed class AdbPackageClient(
             $"Uninstall did not report Success: {combined.Trim()}");
     }
 
+    public async Task<Result> RestoreSystemPackageAsync(
+        DeviceSerial serial,
+        AndroidPackageName packageName,
+        CancellationToken cancellationToken = default)
+    {
+        IReadOnlyList<string> args = ["shell", "cmd", "package", "install-existing", packageName.Value];
+        var exec = await RunAdbAsync(serial, args, "cmd package install-existing", timeoutOverride: TimeSpan.FromSeconds(45), cancellationToken)
+            .ConfigureAwait(false);
+        if (!exec.IsSuccess)
+        {
+            return Result.Failure(exec.Error);
+        }
+
+        var combined = $"{exec.Value.StandardOutput}\n{exec.Value.StandardError}".Trim();
+        if ((combined.Contains("installed for user", StringComparison.OrdinalIgnoreCase)
+                || combined.Contains("Success", StringComparison.OrdinalIgnoreCase))
+            && !combined.Contains("Exception", StringComparison.OrdinalIgnoreCase)
+            && !combined.Contains("failed", StringComparison.OrdinalIgnoreCase))
+        {
+            return Result.Success();
+        }
+
+        if (combined.Contains("Exception", StringComparison.OrdinalIgnoreCase)
+            || combined.Contains("SecurityException", StringComparison.OrdinalIgnoreCase))
+        {
+            return Result.Failure(ErrorCode.PermissionDenied, $"Android denied restoring system package: {combined}");
+        }
+
+        return Result.Failure(
+            ErrorCode.CommandFailed,
+            string.IsNullOrWhiteSpace(combined)
+                ? $"System package restore failed for '{packageName.Value}'."
+                : $"System package restore failed: {combined}");
+    }
+
     public async Task<Result> SetPackageEnabledAsync(
         DeviceSerial serial,
         AndroidPackageName packageName,

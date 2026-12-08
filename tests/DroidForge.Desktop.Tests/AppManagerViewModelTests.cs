@@ -120,6 +120,24 @@ public sealed class AppManagerViewModelTests
 
         await vm.UninstallSelectedCommand.ExecuteAsync(null);
         Assert.Contains("com.example.reader", service.Uninstalled);
+
+        // Advanced Mode: removing a non-critical system package pre-fills RestoreSystemPackageIdInput and Restore restores it
+        workspace.IsAdvancedMode = true;
+        service.PackagesOverride =
+        [
+            new AndroidPackageSummary { PackageName = AndroidPackageName.Create("com.vendor.demo"), BaseApkPath = "/product/app/Demo/Demo.apk", IsSystemApp = true, IsDisabled = false },
+        ];
+        await vm.RefreshPackagesCommand.ExecuteAsync(null);
+        vm.SelectScopeCommand.Execute("System");
+        vm.SelectedPackage = vm.VisiblePackages[0];
+        await vm.UninstallSelectedCommand.ExecuteAsync(null);
+        Assert.Equal("com.vendor.demo", vm.RestoreSystemPackageIdInput);
+        Assert.True(vm.CanRestoreSystemPackage);
+
+        await vm.RestoreSystemPackageCommand.ExecuteAsync(null);
+        Assert.Contains("com.vendor.demo", service.Restored);
+        Assert.Equal(string.Empty, vm.RestoreSystemPackageIdInput);
+        Assert.True(vm.IsFeedbackSuccess);
     }
 
     [Fact]
@@ -452,6 +470,7 @@ public sealed class AppManagerViewModelTests
         public List<string> ForceStopped { get; } = [];
         public List<string> Launched { get; } = [];
         public List<string> Uninstalled { get; } = [];
+        public List<string> Restored { get; } = [];
         public List<string> ClearedData { get; } = [];
         public List<(string Pkg, bool Enabled)> EnabledToggles { get; } = [];
         public List<(string Pkg, string Permission, bool Grant)> PermissionChanges { get; } = [];
@@ -539,6 +558,12 @@ public sealed class AppManagerViewModelTests
         public Task<(OperationRecord Record, Result Outcome)> SetPackagePermissionAsync(string serial, AndroidPackageSummary package, string permissionName, bool grant, CancellationToken cancellationToken = default)
         {
             PermissionChanges.Add((package.PackageName.Value, permissionName, grant));
+            return Task.FromResult((MakeOp(), Result.Success()));
+        }
+
+        public Task<(OperationRecord Record, Result Outcome)> RestoreSystemPackageAsync(string serial, AndroidPackageName packageName, bool allowSystemModification = false, CancellationToken cancellationToken = default)
+        {
+            Restored.Add(packageName.Value);
             return Task.FromResult((MakeOp(), Result.Success()));
         }
 

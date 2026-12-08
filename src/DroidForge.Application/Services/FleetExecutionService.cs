@@ -186,6 +186,16 @@ public sealed class FleetExecutionService(
                     : await packageClient.RevokePermissionAsync(serial, pkg.Value, parts[1], cancellationToken).ConfigureAwait(false);
                 break;
             }
+            case UndoActionKind.UninstallSystemPackage:
+            {
+                if (!AndroidPackageName.TryCreate(record.Target, out var pkg, out _))
+                {
+                    return Result.Failure(ErrorCode.ValidationFailed, $"Invalid package name '{record.Target}' in undo record.");
+                }
+
+                rollbackRes = await packageClient.RestoreSystemPackageAsync(serial, pkg.Value, cancellationToken).ConfigureAwait(false);
+                break;
+            }
             default:
                 return Result.Failure(ErrorCode.CommandFailed, $"Unsupported undo action kind '{record.ActionKind}'.");
         }

@@ -128,6 +128,24 @@ public sealed class FleetAndUndoJournalTests
         Assert.Contains(("PIX8A", "com.google.android.feedback", true), pkgClient.EnabledCalls);
         var reloaded = await undoRepo.GetAsync(disablePixEntry.Id);
         Assert.True(reloaded!.IsRolledBack);
+
+        // Verify UninstallSystemPackage undo record rolls back cleanly via RestoreSystemPackageAsync
+        var sysUninstallRecord = new UndoRecord
+        {
+            Id = Guid.NewGuid(),
+            DeviceIdentity = "id-pix8a",
+            DeviceSerial = "PIX8A",
+            ActionKind = UndoActionKind.UninstallSystemPackage,
+            Target = "com.google.android.feedback",
+            PreviousState = "Installed (User 0)",
+            AppliedState = "Uninstalled (User 0)",
+            RecordedAt = DateTimeOffset.UtcNow,
+        };
+        await undoRepo.RecordAsync(sysUninstallRecord);
+        var restoreRollback = await service.RollbackUndoRecordAsync(sysUninstallRecord.Id);
+        Assert.True(restoreRollback.IsSuccess);
+        Assert.Contains(("PIX8A", "com.google.android.feedback"), pkgClient.RestoredPackages);
+        Assert.True((await undoRepo.GetAsync(sysUninstallRecord.Id))!.IsRolledBack);
     }
 
     private sealed class InMemoryUndoJournalRepository : IUndoJournalRepository
@@ -171,6 +189,7 @@ public sealed class FleetAndUndoJournalTests
         public Dictionary<string, IReadOnlyList<AndroidPackageSummary>> InstalledBySerial { get; } = new(StringComparer.Ordinal);
         public List<(string Serial, string Package, bool Enabled)> EnabledCalls { get; } = [];
         public List<(string Serial, string Package, string Permission, bool Granted)> PermissionCalls { get; } = [];
+        public List<(string Serial, string Package)> RestoredPackages { get; } = [];
 
         public Task<Result<IReadOnlyList<AndroidPackageSummary>>> ListPackagesAsync(DeviceSerial serial, CancellationToken cancellationToken = default) =>
             Task.FromResult(InstalledBySerial.TryGetValue(serial.Value, out var list)
@@ -207,6 +226,12 @@ public sealed class FleetAndUndoJournalTests
         public Task<Result> RevokePermissionAsync(DeviceSerial serial, AndroidPackageName packageName, string permissionName, CancellationToken cancellationToken = default)
         {
             PermissionCalls.Add((serial.Value, packageName.Value, permissionName, false));
+            return Task.FromResult(Result.Success());
+        }
+
+        public Task<Result> RestoreSystemPackageAsync(DeviceSerial serial, AndroidPackageName packageName, CancellationToken cancellationToken = default)
+        {
+            RestoredPackages.Add((serial.Value, packageName.Value));
             return Task.FromResult(Result.Success());
         }
     }

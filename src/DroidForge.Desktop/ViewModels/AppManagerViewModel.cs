@@ -316,6 +316,15 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
     private bool _keepDataOnUninstall;
 
     [ObservableProperty]
+    private string _restoreSystemPackageIdInput = string.Empty;
+
+    partial void OnRestoreSystemPackageIdInputChanged(string value)
+    {
+        OnPropertyChanged(nameof(CanRestoreSystemPackage));
+        RestoreSystemPackageCommand.NotifyCanExecuteChanged();
+    }
+
+    [ObservableProperty]
     private int _userAppCount;
 
     [ObservableProperty]
@@ -467,6 +476,11 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
         && !IsOperationRunning
         && SelectedPackage is { IsProtectedSystemPackage: false } pkg
         && (!pkg.IsSystemApp || IsAdvancedMode);
+
+    public bool CanRestoreSystemPackage => IsDeviceAvailable
+        && !IsOperationRunning
+        && IsAdvancedMode
+        && !string.IsNullOrWhiteSpace(RestoreSystemPackageIdInput);
 
     public bool CanClearDataSelected => IsDeviceAvailable
         && !IsOperationRunning
@@ -1235,7 +1249,66 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
                 return;
             }
 
-            SetFeedback($"Uninstalled '{target.PackageName}'.", success: true, warning: false, error: false);
+            if (target.Summary.IsSystemApp)
+            {
+                RestoreSystemPackageIdInput = target.PackageName;
+                SetFeedback(
+                    $"Removed system package '{target.PackageName}' for user 0. Use Undo Journal or 'Restore System App' to reinstall it.",
+                    success: true,
+                    warning: false,
+                    error: false);
+            }
+            else
+            {
+                SetFeedback($"Uninstalled '{target.PackageName}'.", success: true, warning: false, error: false);
+            }
+
+            await RefreshPackagesAsync().ConfigureAwait(true);
+        }
+        finally
+        {
+            IsOperationRunning = false;
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanRestoreSystemPackage))]
+    public async Task RestoreSystemPackageAsync()
+    {
+        var serial = _activeSerial;
+        var rawPackageId = RestoreSystemPackageIdInput.Trim();
+        if (!CanRestoreSystemPackage || string.IsNullOrWhiteSpace(serial))
+        {
+            return;
+        }
+
+        if (!AndroidPackageName.TryCreate(rawPackageId, out var pkgName, out var errorMessage))
+        {
+            SetFeedback(errorMessage ?? $"'{rawPackageId}' is not a valid Android package ID.", success: false, warning: false, error: true);
+            return;
+        }
+
+        IsOperationRunning = true;
+        try
+        {
+            var (_, outcome) = await _appManagerService.RestoreSystemPackageAsync(
+                serial,
+                pkgName.Value,
+                allowSystemModification: IsAdvancedMode).ConfigureAwait(true);
+
+            if (!outcome.IsSuccess)
+            {
+                if (outcome.Error.Code == ErrorCode.ConfirmationDeclined)
+                {
+                    SetFeedback("System package restore cancelled.", success: false, warning: false, error: false);
+                    return;
+                }
+
+                SetFeedback($"Restore failed: {outcome.Error.Message}", success: false, warning: false, error: true);
+                return;
+            }
+
+            RestoreSystemPackageIdInput = string.Empty;
+            SetFeedback($"Restored system package '{pkgName.Value.Value}' for user 0.", success: true, warning: false, error: false);
             await RefreshPackagesAsync().ConfigureAwait(true);
         }
         finally
@@ -2046,6 +2119,7 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(CanOpenSelectedApp));
         OnPropertyChanged(nameof(CanForceStop));
         OnPropertyChanged(nameof(CanUninstallSelected));
+        OnPropertyChanged(nameof(CanRestoreSystemPackage));
         OnPropertyChanged(nameof(CanClearDataSelected));
         OnPropertyChanged(nameof(CanToggleEnableSelected));
         OnPropertyChanged(nameof(ToggleEnableLabel));
@@ -2057,6 +2131,7 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
         InstallApkCommand.NotifyCanExecuteChanged();
         OpenSelectedAppCommand.NotifyCanExecuteChanged();
         UninstallSelectedCommand.NotifyCanExecuteChanged();
+        RestoreSystemPackageCommand.NotifyCanExecuteChanged();
         ClearSelectedDataCommand.NotifyCanExecuteChanged();
         ToggleEnableSelectedCommand.NotifyCanExecuteChanged();
         ForceStopSelectedCommand.NotifyCanExecuteChanged();

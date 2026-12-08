@@ -121,6 +121,34 @@ public sealed class AppManagerServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task RestoreSystemPackageAsync_EnforcesAdvancedMode_AndSystemUninstallRecordsUndo()
+    {
+        var pkgClient = new FakePackageClient();
+        var sync = new FakeExportSyncClient();
+        var undoRepo = new TrackingUndoRepository();
+        var engine = new OperationEngine(new InMemoryOpRepo(), new ToggleConfirm { ShouldConfirm = true }, new DeviceLockManager(), NullLogger<OperationEngine>.Instance);
+        var service = new AppManagerService(pkgClient, sync, new StaticAdbRegistry(), engine, undoRepo);
+
+        var optionalSys = new AndroidPackageSummary { PackageName = AndroidPackageName.Create("com.vendor.bloatware"), IsSystemApp = true };
+        var (_, uninstallRes) = await service.UninstallPackageAsync("DEV001", optionalSys, allowSystemUserUninstall: true);
+        Assert.True(uninstallRes.IsSuccess);
+
+        var recorded = Assert.Single(undoRepo.Records);
+        Assert.Equal(UndoActionKind.UninstallSystemPackage, recorded.ActionKind);
+        Assert.Equal("com.vendor.bloatware", recorded.Target);
+
+        // Normal Mode blocks system package restore
+        var (_, blocked) = await service.RestoreSystemPackageAsync("DEV001", optionalSys.PackageName, allowSystemModification: false);
+        Assert.False(blocked.IsSuccess);
+        Assert.Equal(ErrorCode.PermissionDenied, blocked.Error.Code);
+
+        // Advanced Mode restores system package via install-existing
+        var (_, restored) = await service.RestoreSystemPackageAsync("DEV001", optionalSys.PackageName, allowSystemModification: true);
+        Assert.True(restored.IsSuccess);
+        Assert.Contains("com.vendor.bloatware", pkgClient.Restored);
+    }
+
+    [Fact]
     public async Task ExportApkAsync_PullsAtomicallyViaAdbSync_AndAvoidsOverwritingExistingFiles()
     {
         var (service, _, _, _) = BuildHarness(confirmOutcome: true);
@@ -492,6 +520,19 @@ public sealed class AppManagerServiceTests : IDisposable
         public Task<int> DeleteAllAsync(CancellationToken cancellationToken = default) => Task.FromResult(0);
     }
 
+    private sealed class TrackingUndoRepository : IUndoJournalRepository
+    {
+        public List<UndoRecord> Records { get; } = [];
+        public Task RecordAsync(UndoRecord record, CancellationToken cancellationToken = default)
+        {
+            Records.Add(record);
+            return Task.CompletedTask;
+        }
+        public Task MarkRolledBackAsync(Guid id, DateTimeOffset rolledBackAt, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task<IReadOnlyList<UndoRecord>> GetRecentAsync(string? deviceIdentity = null, int limit = 100, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<UndoRecord>>(Records);
+        public Task<UndoRecord?> GetAsync(Guid id, CancellationToken cancellationToken = default) => Task.FromResult<UndoRecord?>(null);
+    }
+
     private sealed class StaticAdbRegistry : IDeviceRegistry
     {
         public IReadOnlyList<AndroidDevice> Devices { get; } =
@@ -523,6 +564,7 @@ public sealed class AppManagerServiceTests : IDisposable
         public List<(string Pkg, bool ForUser0)> Uninstalled { get; } = [];
         public List<string> Launched { get; } = [];
         public List<string> ClearedData { get; } = [];
+        public List<string> Restored { get; } = [];
         public List<(string Pkg, string Permission, bool Grant)> PermissionChanges { get; } = [];
 
         public Dictionary<string, AndroidPackageDetails> DetailsOverrides { get; } = new(StringComparer.Ordinal);
@@ -581,6 +623,12 @@ public sealed class AppManagerServiceTests : IDisposable
         public Task<Result> RevokePermissionAsync(DeviceSerial serial, AndroidPackageName packageName, string permissionName, CancellationToken cancellationToken = default)
         {
             PermissionChanges.Add((packageName.Value, permissionName, false));
+            return Task.FromResult(Result.Success());
+        }
+
+        public Task<Result> RestoreSystemPackageAsync(DeviceSerial serial, AndroidPackageName packageName, CancellationToken cancellationToken = default)
+        {
+            Restored.Add(packageName.Value);
             return Task.FromResult(Result.Success());
         }
     }

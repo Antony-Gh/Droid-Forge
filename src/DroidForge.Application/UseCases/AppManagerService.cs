@@ -105,6 +105,22 @@ public interface IAppManagerService
             State = OperationState.Failed,
             CreatedAt = DateTimeOffset.UtcNow,
         }, Result.Failure(ErrorCode.CommandFailed, "SetPackagePermissionAsync is not implemented by this service.")));
+
+    Task<(OperationRecord Record, Result Outcome)> RestoreSystemPackageAsync(
+        string serial,
+        AndroidPackageName packageName,
+        bool allowSystemModification = false,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult((new OperationRecord
+        {
+            Id = Guid.NewGuid(),
+            Name = $"Restore System Package '{packageName.Value}'",
+            Category = OperationCategory.Applications,
+            Risk = RiskLevel.Medium,
+            DeviceSerial = serial,
+            State = OperationState.Failed,
+            CreatedAt = DateTimeOffset.UtcNow,
+        }, Result.Failure(ErrorCode.CommandFailed, "RestoreSystemPackageAsync is not implemented by this service.")));
 }
 
 public sealed class AppManagerService(
@@ -385,6 +401,18 @@ public sealed class AppManagerService(
                 }
 
                 ctx.LogInfo($"Uninstalled '{pkgName.Value}'.");
+                if (isSystem)
+                {
+                    await TryRecordUndoAsync(
+                        serial,
+                        UndoActionKind.UninstallSystemPackage,
+                        pkgName.Value,
+                        "Installed (User 0)",
+                        "Uninstalled (User 0)",
+                        "App Manager system package removal (--user 0)",
+                        ctx.CancellationToken).ConfigureAwait(false);
+                }
+
                 return Result<bool>.Success(true);
             },
         };
@@ -762,6 +790,74 @@ public sealed class AppManagerService(
                     grant ? "Granted" : "Denied",
                     "App Manager permission toggle",
                     ctx.CancellationToken).ConfigureAwait(false);
+                return Result<bool>.Success(true);
+            },
+        };
+
+        return RunVoidAsync(definition, cancellationToken);
+    }
+
+    public Task<(OperationRecord Record, Result Outcome)> RestoreSystemPackageAsync(
+        string serial,
+        AndroidPackageName packageName,
+        bool allowSystemModification = false,
+        CancellationToken cancellationToken = default)
+    {
+        var deviceDisplay = ResolveDeviceDisplay(serial);
+
+        var definition = new OperationDefinition<bool>
+        {
+            Name = $"Restore System Package '{packageName.Value}'",
+            Category = OperationCategory.Applications,
+            Risk = RiskLevel.Medium,
+            DeviceSerial = serial,
+            LockMode = DeviceLockMode.Exclusive,
+            Timeout = TimeSpan.FromMinutes(1),
+            Confirmation = new ConfirmationRequest
+            {
+                Title = "Confirm System Package Restore (User 0)",
+                Message = $"Re-install existing system package '{packageName.Value}' for user 0 on '{deviceDisplay}'?",
+                Risk = RiskLevel.Medium,
+                DataLossPossible = false,
+                ConfirmButtonText = "Restore System App",
+                DeviceSerial = serial,
+                DeviceName = deviceDisplay,
+                Details =
+                [
+                    $"Package: {packageName.Value}",
+                    "Command: adb shell cmd package install-existing <package>",
+                    "Restores a pre-installed system package that was previously removed for user 0.",
+                ],
+            },
+            ValidateAsync = ct =>
+            {
+                var ready = ValidateOnlineSystemDevice(serial, out _, out _);
+                if (!ready.IsSuccess)
+                {
+                    return Task.FromResult(ready);
+                }
+
+                if (!allowSystemModification)
+                {
+                    return Task.FromResult(Result.Failure(
+                        ErrorCode.PermissionDenied,
+                        "Switch to Advanced Mode to restore uninstalled system packages for user 0."));
+                }
+
+                return Task.FromResult(Result.Success());
+            },
+            ExecuteAsync = async ctx =>
+            {
+                var validatedSerial = DeviceSerial.Create(serial);
+                ctx.ReportProgress(45, $"Restoring '{packageName.Value}' for user 0...");
+                var res = await packageClient.RestoreSystemPackageAsync(validatedSerial, packageName, ctx.CancellationToken)
+                    .ConfigureAwait(false);
+                if (!res.IsSuccess)
+                {
+                    return Result<bool>.Failure(res.Error);
+                }
+
+                ctx.LogInfo($"Restored system package '{packageName.Value}' for user 0.");
                 return Result<bool>.Success(true);
             },
         };

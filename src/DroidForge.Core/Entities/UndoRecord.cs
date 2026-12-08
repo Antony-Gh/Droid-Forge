@@ -6,6 +6,7 @@ public enum UndoActionKind
     EnablePackage = 1,
     GrantPermission = 2,
     RevokePermission = 3,
+    UninstallSystemPackage = 4,
 }
 
 /// <summary>

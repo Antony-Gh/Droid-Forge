@@ -211,17 +211,38 @@ public sealed class AdbPackageParsersTests
         Assert.Contains(runner.InvokedArgs, args => args.Contains("--archived", StringComparer.Ordinal));
     }
 
+    [Fact]
+    public async Task RestoreSystemPackageAsync_ExecutesAllowlistedInstallExisting_AndDetectsFailures()
+    {
+        var runner = new RecordingPackageProcessRunner();
+        var client = new AdbPackageClient(new StubAdbToolRegistry(), runner, new StubSettingsService());
+        var serial = DeviceSerial.Create("PIX9TEST");
+        var pkg = AndroidPackageName.Create("com.vendor.bloatware");
+
+        runner.NextOutput = "Package com.vendor.bloatware installed for user: 0\n";
+        var ok = await client.RestoreSystemPackageAsync(serial, pkg);
+        Assert.True(ok.IsSuccess);
+        Assert.Contains(
+            runner.InvokedArgs,
+            args => args.SequenceEqual(["-s", "PIX9TEST", "shell", "cmd", "package", "install-existing", "com.vendor.bloatware"]));
+
+        runner.NextOutput = "android.content.pm.PackageManager$NameNotFoundException: Package com.vendor.bloatware doesn't exist";
+        var fail = await client.RestoreSystemPackageAsync(serial, pkg);
+        Assert.False(fail.IsSuccess);
+    }
+
     private sealed class RecordingPackageProcessRunner : IProcessRunner
     {
         public List<IReadOnlyList<string>> InvokedArgs { get; } = [];
+        public string? NextOutput { get; set; }
 
         public Task<ProcessResult> RunAsync(ProcessRequest request, CancellationToken cancellationToken = default)
         {
             InvokedArgs.Add(request.Arguments);
             var joined = string.Join(' ', request.Arguments);
-            var stdout = joined.Contains("-f -i", StringComparison.Ordinal)
+            var stdout = NextOutput ?? (joined.Contains("-f -i", StringComparison.Ordinal)
                 ? "package:/data/app/com.example.user/base.apk=com.example.user  installer=com.android.vending\n"
-                : string.Empty;
+                : string.Empty);
             return Task.FromResult(new ProcessResult { ExitCode = 0, StandardOutput = stdout });
         }
 

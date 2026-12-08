@@ -101,7 +101,23 @@
             <CheckBox IsChecked="{Binding GrantPermissionsOnInstall, Mode=TwoWay}" Content="Grant permissions (-g)" FontSize="11.5" Margin="0,0,14,0" AutomationProperties.Name="Grant runtime permissions on install" />
             <CheckBox IsChecked="{Binding KeepDataOnUninstall, Mode=TwoWay}" Content="Keep data on uninstall (-k)" FontSize="11.5" Margin="0,0,14,0" AutomationProperties.Name="Keep app data on uninstall" />
             <CheckBox IsChecked="{Binding AllowDowngradeOnInstall, Mode=TwoWay}" Content="Allow downgrade (-d)" FontSize="11.5" Margin="0,0,14,0" IsVisible="{Binding IsAdvancedMode}" AutomationProperties.Name="Allow version downgrade on install" />
-            <CheckBox IsChecked="{Binding AllowTestApksOnInstall, Mode=TwoWay}" Content="Allow test APKs (-t)" FontSize="11.5" IsVisible="{Binding IsAdvancedMode}" AutomationProperties.Name="Allow test APKs on install" />
+            <CheckBox IsChecked="{Binding AllowTestApksOnInstall, Mode=TwoWay}" Content="Allow test APKs (-t)" FontSize="11.5" Margin="0,0,14,0" IsVisible="{Binding IsAdvancedMode}" AutomationProperties.Name="Allow test APKs on install" />
+            <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding IsAdvancedMode}" Margin="0,2,0,0">
+              <TextBox Width="220"
+                       FontSize="11.5"
+                       Padding="7,4"
+                       Watermark="System pkg ID to restore..."
+                       Text="{Binding RestoreSystemPackageIdInput, Mode=TwoWay}"
+                       AutomationProperties.Name="System package ID to restore" />
+              <Button Classes="secondary"
+                      Padding="9,4"
+                      FontSize="11.5"
+                      Content="Restore System App"
+                      Command="{Binding RestoreSystemPackageCommand}"
+                      IsEnabled="{Binding CanRestoreSystemPackage}"
+                      AutomationProperties.Name="Restore system package for user 0"
+                      ToolTip.Tip="Re-install a system package removed for user 0 (adb shell cmd package install-existing)" />
+            </StackPanel>
           </WrapPanel>
 
           <Border Grid.Column="1" Classes="badge-success" VerticalAlignment="Center" Padding="8,4" IsVisible="{Binding IsDeviceAvailable}">

@@ -81,4 +81,10 @@ public interface IAdbPackageClient
         string permissionName,
         CancellationToken cancellationToken = default) =>
         Task.FromResult(Result.Failure(Enums.ErrorCode.CommandFailed, "RevokePermissionAsync is not implemented by this package client."));
+
+    Task<Result> RestoreSystemPackageAsync(
+        DeviceSerial serial,
+        AndroidPackageName packageName,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result.Failure(Enums.ErrorCode.CommandFailed, "RestoreSystemPackageAsync is not implemented by this package client."));
 }
