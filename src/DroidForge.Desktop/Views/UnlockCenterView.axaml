@@ -14,7 +14,8 @@
                      Text="Official Fastboot bootloader inspection and audited OEM unlock workflow. Bootloader unlocking permanently erases all user data. DroidForge NEVER bypasses FRP, Google account locks, screen locks, or enterprise MDM." />
         </StackPanel>
         <Button Grid.Column="1" Classes="primary" Padding="12,7" VerticalAlignment="Center"
-                Command="{Binding InspectBootloaderCommand}" IsEnabled="{Binding CanInspect}">
+                Command="{Binding InspectBootloaderCommand}" IsEnabled="{Binding CanInspect}"
+                AutomationProperties.Name="Inspect Bootloader State">
           <TextBlock Text="Inspect Bootloader State" Foreground="#FFFFFF" FontWeight="SemiBold" />
         </Button>
       </Grid>
@@ -69,9 +70,11 @@
               <StackPanel Spacing="8">
                 <TextBlock FontWeight="SemiBold" Foreground="{DynamicResource ErrorBrush}" Text="Audited Official Fastboot Unlock (Advanced Mode)" />
                 <CheckBox IsChecked="{Binding AcknowledgedDataErasure, Mode=TwoWay}"
+                          AutomationProperties.Name="Acknowledge permanent data erasure before unlocking bootloader"
                           Content="I understand unlocking is irreversible without another wipe, permanently erases ALL user data, may trip OEM fuses, and requires physical confirmation." />
                 <Button Classes="danger" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="12,8"
-                        Command="{Binding ExecuteUnlockCommand}" IsEnabled="{Binding CanExecuteUnlock}">
+                        Command="{Binding ExecuteUnlockCommand}" IsEnabled="{Binding CanExecuteUnlock}"
+                        AutomationProperties.Name="Execute official Fastboot flashing unlock">
                   <TextBlock Text="Run Official 'fastboot flashing unlock'" Foreground="#FFFFFF" FontWeight="SemiBold" />
                 </Button>
               </StackPanel>

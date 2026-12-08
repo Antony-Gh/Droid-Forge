@@ -1,3 +1,5 @@
+using DroidForge.Core.Enums;
+
 namespace DroidForge.Core.Models;
 
 /// <summary>User-configurable application settings, persisted as JSON.</summary>
@@ -25,6 +27,8 @@ public sealed record AppSettings
     public bool MaskSerialNumbers { get; init; } = true;
 
     public bool StartInAdvancedMode { get; init; }
+
+    public AppThemeMode ThemeMode { get; init; } = AppThemeMode.Dark;
 
     public int LogRetentionDays { get; init; } = 14;
 

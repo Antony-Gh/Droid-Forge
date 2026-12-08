@@ -268,6 +268,71 @@ public sealed class HeadlessDesktopUiTests : IDisposable
         window.Close();
     }
 
+    [AvaloniaFact]
+    public async Task MainWindow_SupportsThemeSwitching_AndCancelsModalConfirmationOnEscape()
+    {
+        var runner = new UiTestProcessRunner();
+        using var sp = BuildDesktopProvider(runner);
+
+        await sp.GetRequiredService<DatabaseMigrator>().MigrateAsync();
+        await sp.GetRequiredService<IOperationEngine>().InitializeAsync();
+        await sp.GetRequiredService<IToolRegistry>().DetectAsync();
+        await sp.GetRequiredService<IDeviceRegistry>().RefreshAsync();
+
+        var mainVm = sp.GetRequiredService<MainWindowViewModel>();
+        var window = new MainWindow { DataContext = mainVm };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+
+        // 1. Verify Theme switching in SettingsViewModel updates workspace and App.RequestedThemeVariant.
+        mainVm.NavigateTo(NavigationSectionId.Settings);
+        Dispatcher.UIThread.RunJobs();
+        var settingsVm = Assert.IsType<SettingsViewModel>(mainVm.CurrentPage);
+        var workspace = sp.GetRequiredService<IWorkspaceContext>();
+
+        settingsVm.ThemeMode = AppThemeMode.Light;
+        await settingsVm.SaveSettingsCommand.ExecuteAsync(null);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(AppThemeMode.Light, workspace.ThemeMode);
+
+        var app = Assert.IsType<App>(Avalonia.Application.Current);
+        app.ApplyThemeVariant(AppThemeMode.Light);
+        Assert.Equal(Avalonia.Styling.ThemeVariant.Light, app.RequestedThemeVariant);
+        app.ApplyThemeVariant(AppThemeMode.System);
+        Assert.Equal(Avalonia.Styling.ThemeVariant.Default, app.RequestedThemeVariant);
+        app.ApplyThemeVariant(AppThemeMode.Dark);
+        Assert.Equal(Avalonia.Styling.ThemeVariant.Dark, app.RequestedThemeVariant);
+
+        // 2. Verify ModalConfirmation traps tab navigation and dismisses cleanly on Escape.
+        mainVm.NavigateTo(NavigationSectionId.DeviceManager);
+        Dispatcher.UIThread.RunJobs();
+        var deviceMgrVm = Assert.IsType<DeviceManagerViewModel>(mainVm.CurrentPage);
+
+        var confirmationCard = window.FindControl<Avalonia.Controls.Border>("ConfirmationCard");
+        var cancelBtn = window.FindControl<Avalonia.Controls.Button>("ConfirmationCancelButton");
+        Assert.NotNull(confirmationCard);
+        Assert.NotNull(cancelBtn);
+        Assert.Equal(
+            Avalonia.Input.KeyboardNavigationMode.Cycle,
+            Avalonia.Input.KeyboardNavigation.GetTabNavigation(confirmationCard!));
+        Assert.False(string.IsNullOrWhiteSpace(Avalonia.Automation.AutomationProperties.GetName(cancelBtn!)));
+
+        var rebootTask = deviceMgrVm.RebootSystemCommand.ExecuteAsync(null);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.True(mainVm.HasActiveConfirmation);
+        window.KeyPressQwerty(Avalonia.Input.PhysicalKey.Escape, Avalonia.Input.RawInputModifiers.None);
+        Dispatcher.UIThread.RunJobs();
+
+        await rebootTask;
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.False(mainVm.HasActiveConfirmation);
+        Assert.Empty(runner.RebootedSerials);
+
+        window.Close();
+    }
+
     private ServiceProvider BuildDesktopProvider(UiTestProcessRunner runner)
     {
         var services = new ServiceCollection();

@@ -27,21 +27,22 @@
           <StackPanel Spacing="7">
             <TextBlock Classes="h2" Text="Import Local Firmware" />
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
-              <TextBox Text="{Binding ImportArchivePath, Mode=TwoWay}" Watermark="Local .zip or .img path..." FontSize="11" />
-              <Button Grid.Column="1" Classes="secondary" Padding="10,5" Command="{Binding BrowseArchiveCommand}" Content="Browse..." />
+              <TextBox Text="{Binding ImportArchivePath, Mode=TwoWay}" Watermark="Local .zip or .img path..." FontSize="11" AutomationProperties.Name="Firmware archive path" />
+              <Button Grid.Column="1" Classes="secondary" Padding="10,5" Command="{Binding BrowseArchiveCommand}" Content="Browse..." AutomationProperties.Name="Browse for firmware archive" />
             </Grid>
             <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
-              <TextBox Grid.Column="0" Text="{Binding ImportManufacturer, Mode=TwoWay}" Watermark="Manufacturer (e.g. Google)" FontSize="12" />
-              <TextBox Grid.Column="1" Text="{Binding ImportModel, Mode=TwoWay}" Watermark="Model / Board (e.g. shiba)" FontSize="12" />
+              <TextBox Grid.Column="0" Text="{Binding ImportManufacturer, Mode=TwoWay}" Watermark="Manufacturer (e.g. Google)" FontSize="12" AutomationProperties.Name="Firmware manufacturer" />
+              <TextBox Grid.Column="1" Text="{Binding ImportModel, Mode=TwoWay}" Watermark="Model / Board (e.g. shiba)" FontSize="12" AutomationProperties.Name="Firmware model or board" />
             </Grid>
             <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
-              <TextBox Grid.Column="0" Text="{Binding ImportVariant, Mode=TwoWay}" Watermark="Variant (optional)" FontSize="12" />
-              <TextBox Grid.Column="1" Text="{Binding ImportRegion, Mode=TwoWay}" Watermark="Region / SKU (optional)" FontSize="12" />
+              <TextBox Grid.Column="0" Text="{Binding ImportVariant, Mode=TwoWay}" Watermark="Variant (optional)" FontSize="12" AutomationProperties.Name="Firmware variant" />
+              <TextBox Grid.Column="1" Text="{Binding ImportRegion, Mode=TwoWay}" Watermark="Region / SKU (optional)" FontSize="12" AutomationProperties.Name="Firmware region or SKU" />
             </Grid>
-            <TextBox Text="{Binding ImportBuildNumber, Mode=TwoWay}" Watermark="Build Number (auto-detected if blank)" FontSize="12" />
-            <TextBox Text="{Binding ImportExpectedSha256, Mode=TwoWay}" Watermark="Expected SHA-256 checksum (optional strict check)" FontSize="11" />
+            <TextBox Text="{Binding ImportBuildNumber, Mode=TwoWay}" Watermark="Build Number (auto-detected if blank)" FontSize="12" AutomationProperties.Name="Firmware build number" />
+            <TextBox Text="{Binding ImportExpectedSha256, Mode=TwoWay}" Watermark="Expected SHA-256 checksum (optional strict check)" FontSize="11" AutomationProperties.Name="Expected firmware SHA-256 checksum" />
             <Button Classes="primary" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="10,7"
-                    Command="{Binding ImportPackageCommand}" IsEnabled="{Binding CanImport}">
+                    Command="{Binding ImportPackageCommand}" IsEnabled="{Binding CanImport}"
+                    AutomationProperties.Name="Import and verify firmware SHA-256">
               <TextBlock Text="Import &amp; Verify SHA-256" Foreground="#FFFFFF" FontWeight="SemiBold" />
             </Button>
           </StackPanel>
@@ -80,15 +81,16 @@
               <TextBlock Classes="muted" FontSize="12" Text="{Binding CompatibilitySummary}" TextWrapping="Wrap" />
             </StackPanel>
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Top">
-              <Button Classes="secondary" Padding="10,6" Command="{Binding InspectSelectedPackageCommand}" IsEnabled="{Binding HasSelectedPackage}" Content="Verify &amp; Inspect" />
-              <Button Classes="primary" Padding="11,6" Command="{Binding RunCompatibilityCheckCommand}" IsEnabled="{Binding CanValidate}">
+              <Button Classes="secondary" Padding="10,6" Command="{Binding InspectSelectedPackageCommand}" IsEnabled="{Binding HasSelectedPackage}" Content="Verify &amp; Inspect" AutomationProperties.Name="Verify and inspect selected firmware" />
+              <Button Classes="primary" Padding="11,6" Command="{Binding RunCompatibilityCheckCommand}" IsEnabled="{Binding CanValidate}" AutomationProperties.Name="Run 11-point pre-flash check">
                 <TextBlock Text="Run 11-Point Check" Foreground="#FFFFFF" />
               </Button>
               <Button Classes="danger" Padding="11,6" Command="{Binding FlashSelectedPackageCommand}" IsEnabled="{Binding CanFlash}"
+                      AutomationProperties.Name="Flash firmware via Fastboot"
                       ToolTip.Tip="Enabled only after 11-point check passes with 0 blockers AND Advanced Mode is active">
                 <TextBlock Text="Flash (Fastboot)" Foreground="#FFFFFF" FontWeight="SemiBold" />
               </Button>
-              <Button Classes="secondary" Padding="8,6" Command="{Binding RemoveSelectedPackageCommand}" IsEnabled="{Binding HasSelectedPackage}" ToolTip.Tip="Remove from library">
+              <Button Classes="secondary" Padding="8,6" Command="{Binding RemoveSelectedPackageCommand}" IsEnabled="{Binding HasSelectedPackage}" ToolTip.Tip="Remove from library" AutomationProperties.Name="Remove selected firmware from library">
                 <PathIcon Data="{StaticResource IconTrash}" Width="14" Height="14" />
               </Button>
             </StackPanel>

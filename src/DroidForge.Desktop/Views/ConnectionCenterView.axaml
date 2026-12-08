@@ -27,14 +27,15 @@
               <SelectableTextBlock Classes="mono" Text="{Binding AdbPath}" TextWrapping="Wrap" />
             </StackPanel>
             <WrapPanel Orientation="Horizontal" Margin="0,4,0,0">
-              <Button Classes="primary" Content="Re-detect Tools" Command="{Binding RedetectToolsCommand}" Margin="0,0,8,8" />
+              <Button Classes="primary" Content="Re-detect Tools" Command="{Binding RedetectToolsCommand}" Margin="0,0,8,8" AutomationProperties.Name="Re-detect ADB and Fastboot tools" />
               <Button Classes="secondary" Content="Start Server" Command="{Binding StartAdbServerCommand}"
-                      IsEnabled="{Binding IsAdbAvailable}" Margin="0,0,8,8" />
+                      IsEnabled="{Binding IsAdbAvailable}" Margin="0,0,8,8" AutomationProperties.Name="Start ADB server" />
               <Button Classes="secondary" Content="Restart Server" Command="{Binding RestartAdbServerCommand}"
-                      IsEnabled="{Binding IsAdbAvailable}" Margin="0,0,8,8" />
-              <Button Classes="secondary" Content="Configure Path" Command="{Binding OpenSettingsCommand}" Margin="0,0,8,8" />
+                      IsEnabled="{Binding IsAdbAvailable}" Margin="0,0,8,8" AutomationProperties.Name="Restart ADB server" />
+              <Button Classes="secondary" Content="Configure Path" Command="{Binding OpenSettingsCommand}" Margin="0,0,8,8" AutomationProperties.Name="Configure ADB path in Settings" />
               <Button Classes="secondary" Content="Install Official Platform-Tools..." Command="{Binding DownloadPlatformToolsCommand}"
                       IsEnabled="{Binding !IsDownloadingPlatformTools}" Margin="0,0,0,8"
+                      AutomationProperties.Name="Install Official Android Platform-Tools"
                       ToolTip.Tip="Fetch Google's official Android SDK Platform-Tools over HTTPS, verify checksum, and extract atomically after license acceptance" />
             </WrapPanel>
           </StackPanel>
@@ -87,11 +88,13 @@
               <Button Classes="primary"
                       Content="Pair via QR Code"
                       Command="{Binding StartQrPairingCommand}"
-                      IsEnabled="{Binding IsAdbAvailable}" />
+                      IsEnabled="{Binding IsAdbAvailable}"
+                      AutomationProperties.Name="Pair wireless device via QR code" />
               <Button Classes="secondary"
                       Content="Scan LAN (mDNS)"
                       Command="{Binding DiscoverWirelessCommand}"
-                      IsEnabled="{Binding IsAdbAvailable}" />
+                      IsEnabled="{Binding IsAdbAvailable}"
+                      AutomationProperties.Name="Scan LAN for wireless ADB mDNS services" />
             </StackPanel>
           </Grid>
 
@@ -118,8 +121,8 @@
                 <TextBlock Classes="muted" FontSize="11" Text="Ephemeral QR password is never written to disk or logs and auto-expires after 3 minutes." TextWrapping="Wrap" />
               </StackPanel>
               <StackPanel Grid.Column="2" Spacing="8" VerticalAlignment="Center">
-                <Button Classes="secondary" Content="Regenerate QR" Command="{Binding StartQrPairingCommand}" />
-                <Button Classes="secondary" Content="Stop QR" Command="{Binding StopQrPairingCommand}" />
+                <Button Classes="secondary" Content="Regenerate QR" Command="{Binding StartQrPairingCommand}" AutomationProperties.Name="Regenerate wireless pairing QR code" />
+                <Button Classes="secondary" Content="Stop QR" Command="{Binding StopQrPairingCommand}" AutomationProperties.Name="Stop wireless pairing QR code" />
               </StackPanel>
             </Grid>
           </Border>
@@ -131,16 +134,17 @@
                 <TextBlock Classes="h3" Text="1. Pair New Device (Android 11+)" />
                 <StackPanel Spacing="4">
                   <TextBlock Classes="muted" Text="Pairing IP:Port (from phone pairing dialog)" />
-                  <TextBox Watermark="e.g. 192.168.1.42:37123" Text="{Binding PairingEndpointInput}" />
+                  <TextBox Watermark="e.g. 192.168.1.42:37123" Text="{Binding PairingEndpointInput}" AutomationProperties.Name="Wireless pairing IP and port" />
                 </StackPanel>
                 <StackPanel Spacing="4">
                   <TextBlock Classes="muted" Text="6-Digit Pairing Code (ephemeral)" />
-                  <TextBox Watermark="e.g. 482910" PasswordChar="•" Text="{Binding PairingCodeInput}" />
+                  <TextBox Watermark="e.g. 482910" PasswordChar="•" Text="{Binding PairingCodeInput}" AutomationProperties.Name="6-digit wireless pairing code" />
                 </StackPanel>
                 <Button Classes="primary"
                         Content="Pair Wireless Device"
                         Command="{Binding PairWirelessCommand}"
-                        IsEnabled="{Binding !IsWirelessBusy}" />
+                        IsEnabled="{Binding !IsWirelessBusy}"
+                        AutomationProperties.Name="Pair Wireless Device" />
               </StackPanel>
             </Border>
 
@@ -150,19 +154,21 @@
                 <TextBlock Classes="h3" Text="2. Connect or Disconnect Endpoint" />
                 <StackPanel Spacing="4">
                   <TextBlock Classes="muted" Text="Connection IP:Port (from main Wireless debugging screen)" />
-                  <TextBox Watermark="e.g. 192.168.1.42:41555" Text="{Binding ConnectEndpointInput}" />
+                  <TextBox Watermark="e.g. 192.168.1.42:41555" Text="{Binding ConnectEndpointInput}" AutomationProperties.Name="Wireless connection IP and port" />
                 </StackPanel>
                 <WrapPanel Orientation="Horizontal" Margin="0,4,0,0">
                   <Button Classes="primary"
                           Content="Connect Endpoint"
                           Command="{Binding ConnectWirelessCommand}"
                           IsEnabled="{Binding !IsWirelessBusy}"
-                          Margin="0,0,8,8" />
+                          Margin="0,0,8,8"
+                          AutomationProperties.Name="Connect wireless endpoint" />
                   <Button Classes="secondary"
                           Content="Disconnect Endpoint"
                           Command="{Binding DisconnectTypedEndpointCommand}"
                           IsEnabled="{Binding !IsWirelessBusy}"
-                          Margin="0,0,0,8" />
+                          Margin="0,0,0,8"
+                          AutomationProperties.Name="Disconnect typed wireless endpoint" />
                 </WrapPanel>
                 <TextBlock Classes="muted" TextWrapping="Wrap"
                            Text="Requirement: Host and phone must be on the same trusted Wi-Fi/LAN without AP client isolation." />
@@ -185,7 +191,7 @@
                       <Border Grid.Column="1" Classes="badge" VerticalAlignment="Center">
                         <TextBlock FontSize="11" Text="{Binding KindLabel}" />
                       </Border>
-                      <Button Grid.Column="2" Classes="secondary" Content="Use Endpoint" Command="{Binding UseEndpointCommand}" VerticalAlignment="Center" />
+                      <Button Grid.Column="2" Classes="secondary" Content="Use Endpoint" Command="{Binding UseEndpointCommand}" VerticalAlignment="Center" AutomationProperties.Name="Use discovered mDNS endpoint" />
                     </Grid>
                   </Border>
                 </DataTemplate>
@@ -206,7 +212,7 @@
                         <TextBlock Classes="mono muted" Text="{Binding SerialDisplay}" />
                       </StackPanel>
                       <TextBlock Grid.Column="1" Classes="secondary" VerticalAlignment="Center" Text="{Binding ConnectionDisplay}" />
-                      <Button Grid.Column="2" Classes="danger" Content="Disconnect" Command="{Binding DisconnectCommand}" VerticalAlignment="Center" />
+                      <Button Grid.Column="2" Classes="danger" Content="Disconnect" Command="{Binding DisconnectCommand}" VerticalAlignment="Center" AutomationProperties.Name="Disconnect wireless device" />
                     </Grid>
                   </Border>
                 </DataTemplate>

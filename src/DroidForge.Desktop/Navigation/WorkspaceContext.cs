@@ -1,4 +1,5 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using DroidForge.Core.Enums;
 using DroidForge.Modules;
 
 namespace DroidForge.Desktop.Navigation;
@@ -23,6 +24,8 @@ public interface IWorkspaceContext
 
     bool IsFocusMode { get; set; }
 
+    AppThemeMode ThemeMode { get; set; }
+
     NavigationSectionId CurrentSection { get; }
 
     string? NotificationMessage { get; }
@@ -34,6 +37,8 @@ public interface IWorkspaceContext
     event EventHandler? PrivacyChanged;
 
     event EventHandler? FocusModeChanged;
+
+    event EventHandler? ThemeChanged;
 
     event EventHandler<NavigationSectionId>? SectionChanged;
 
@@ -58,6 +63,9 @@ public sealed partial class WorkspaceContext : ObservableObject, IWorkspaceConte
     private bool _isFocusMode;
 
     [ObservableProperty]
+    private AppThemeMode _themeMode = AppThemeMode.Dark;
+
+    [ObservableProperty]
     private NavigationSectionId _currentSection = NavigationSectionId.Dashboard;
 
     [ObservableProperty]
@@ -72,6 +80,8 @@ public sealed partial class WorkspaceContext : ObservableObject, IWorkspaceConte
 
     public event EventHandler? FocusModeChanged;
 
+    public event EventHandler? ThemeChanged;
+
     public event EventHandler<NavigationSectionId>? SectionChanged;
 
     public event EventHandler? NotificationChanged;
@@ -81,6 +91,8 @@ public sealed partial class WorkspaceContext : ObservableObject, IWorkspaceConte
     partial void OnMaskSerialNumbersChanged(bool value) => PrivacyChanged?.Invoke(this, EventArgs.Empty);
 
     partial void OnIsFocusModeChanged(bool value) => FocusModeChanged?.Invoke(this, EventArgs.Empty);
+
+    partial void OnThemeModeChanged(AppThemeMode value) => ThemeChanged?.Invoke(this, EventArgs.Empty);
 
     public void NavigateTo(NavigationSectionId section)
     {

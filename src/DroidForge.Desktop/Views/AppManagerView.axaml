@@ -14,27 +14,29 @@
         <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
           <!-- Scope Filter Buttons -->
           <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-            <Button Classes="secondary" Classes.primary="{Binding IsScopeUser}" Padding="11,5" Command="{Binding SelectScopeCommand}" CommandParameter="User">
+            <Button Classes="secondary" Classes.primary="{Binding IsScopeUser}" Padding="11,5" Command="{Binding SelectScopeCommand}" CommandParameter="User" AutomationProperties.Name="Show User apps">
               <TextBlock FontSize="12" Text="{Binding UserAppCount, StringFormat='User ({0})'}" />
             </Button>
-            <Button Classes="secondary" Classes.primary="{Binding IsScopeSystem}" Padding="11,5" Command="{Binding SelectScopeCommand}" CommandParameter="System">
+            <Button Classes="secondary" Classes.primary="{Binding IsScopeSystem}" Padding="11,5" Command="{Binding SelectScopeCommand}" CommandParameter="System" AutomationProperties.Name="Show System apps">
               <TextBlock FontSize="12" Text="{Binding SystemAppCount, StringFormat='System ({0})'}" />
             </Button>
-            <Button Classes="secondary" Classes.primary="{Binding IsScopeDisabled}" Padding="11,5" Command="{Binding SelectScopeCommand}" CommandParameter="Disabled">
+            <Button Classes="secondary" Classes.primary="{Binding IsScopeDisabled}" Padding="11,5" Command="{Binding SelectScopeCommand}" CommandParameter="Disabled" AutomationProperties.Name="Show Disabled apps">
               <TextBlock FontSize="12" Text="{Binding DisabledAppCount, StringFormat='Disabled ({0})'}" />
             </Button>
-            <Button Classes="secondary" Classes.primary="{Binding IsScopeArchived}" Padding="11,5" Command="{Binding SelectScopeCommand}" CommandParameter="Archived" ToolTip.Tip="Android 15+ archived apps (data kept on device, APK offloaded)">
+            <Button Classes="secondary" Classes.primary="{Binding IsScopeArchived}" Padding="11,5" Command="{Binding SelectScopeCommand}" CommandParameter="Archived" ToolTip.Tip="Android 15+ archived apps (data kept on device, APK offloaded)" AutomationProperties.Name="Show Archived apps">
               <TextBlock FontSize="12" Text="{Binding ArchivedAppCount, StringFormat='Archived ({0})'}" />
             </Button>
-            <Button Classes="secondary" Classes.primary="{Binding IsScopeAll}" Padding="11,5" Command="{Binding SelectScopeCommand}" CommandParameter="All">
+            <Button Classes="secondary" Classes.primary="{Binding IsScopeAll}" Padding="11,5" Command="{Binding SelectScopeCommand}" CommandParameter="All" AutomationProperties.Name="Show All apps">
               <TextBlock FontSize="12" Text="{Binding TotalPackageCount, StringFormat='All ({0})'}" />
             </Button>
             <Button Classes="secondary" Classes.primary="{Binding FilterCatalogOnly}" Padding="11,5" Command="{Binding ToggleCatalogFilterCommand}"
+                    AutomationProperties.Name="Filter OEM Debloater Catalog apps"
                     ToolTip.Tip="Filter to packages recognized in DroidForge's conservative OEM Debloater Catalog">
               <TextBlock FontSize="12" Text="{Binding CatalogAppCount, StringFormat='Catalog ({0})'}" />
             </Button>
             <Button Classes="secondary" Padding="10,5" Command="{Binding SelectSafeCatalogPackagesCommand}"
                     IsVisible="{Binding IsDeviceAvailable}"
+                    AutomationProperties.Name="Select Safe OEM catalog packages"
                     ToolTip.Tip="Check all enabled Safe-tier OEM catalog packages for batch debloat or profile export">
               <TextBlock FontSize="12" Text="Select Safe" />
             </Button>
@@ -60,8 +62,9 @@
                        BorderThickness="0"
                        Padding="2,5"
                        FontSize="12"
-                       VerticalAlignment="Center" />
-              <Button Grid.Column="2" Classes="fm-sort-header" Padding="4" Command="{Binding ClearSearchCommand}" IsVisible="{Binding HasSearchQuery}">
+                       VerticalAlignment="Center"
+                       AutomationProperties.Name="Search installed packages" />
+              <Button Grid.Column="2" Classes="fm-sort-header" Padding="4" Command="{Binding ClearSearchCommand}" IsVisible="{Binding HasSearchQuery}" AutomationProperties.Name="Clear package search">
                 <PathIcon Data="{StaticResource IconClose}" Width="11" Height="11" Foreground="{DynamicResource TextMutedBrush}" />
               </Button>
             </Grid>
@@ -73,6 +76,7 @@
                     Padding="11,6"
                     Command="{Binding InstallApkCommand}"
                     IsEnabled="{Binding CanInstallApk}"
+                    AutomationProperties.Name="Install APK or bundle"
                     ToolTip.Tip="Inspect and install .apk, split .apk sets, or .apks / .xapk / .apkm bundles">
               <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                 <PathIcon Data="{StaticResource IconUpload}" Width="14" Height="14" Foreground="#FFFFFF" />
@@ -83,6 +87,7 @@
                     Padding="9,6"
                     Command="{Binding RefreshPackagesCommand}"
                     IsEnabled="{Binding CanRefresh}"
+                    AutomationProperties.Name="Refresh installed packages"
                     ToolTip.Tip="Reload installed packages">
               <PathIcon Data="{StaticResource IconRefresh}" Width="14" Height="14" />
             </Button>
@@ -92,11 +97,11 @@
         <!-- Row 1: Install Options & Device Pill -->
         <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="10">
           <WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-            <CheckBox IsChecked="{Binding ReplaceExistingOnInstall, Mode=TwoWay}" Content="Replace existing (-r)" FontSize="11.5" Margin="0,0,14,0" />
-            <CheckBox IsChecked="{Binding GrantPermissionsOnInstall, Mode=TwoWay}" Content="Grant permissions (-g)" FontSize="11.5" Margin="0,0,14,0" />
-            <CheckBox IsChecked="{Binding KeepDataOnUninstall, Mode=TwoWay}" Content="Keep data on uninstall (-k)" FontSize="11.5" Margin="0,0,14,0" />
-            <CheckBox IsChecked="{Binding AllowDowngradeOnInstall, Mode=TwoWay}" Content="Allow downgrade (-d)" FontSize="11.5" Margin="0,0,14,0" IsVisible="{Binding IsAdvancedMode}" />
-            <CheckBox IsChecked="{Binding AllowTestApksOnInstall, Mode=TwoWay}" Content="Allow test APKs (-t)" FontSize="11.5" IsVisible="{Binding IsAdvancedMode}" />
+            <CheckBox IsChecked="{Binding ReplaceExistingOnInstall, Mode=TwoWay}" Content="Replace existing (-r)" FontSize="11.5" Margin="0,0,14,0" AutomationProperties.Name="Replace existing app on install" />
+            <CheckBox IsChecked="{Binding GrantPermissionsOnInstall, Mode=TwoWay}" Content="Grant permissions (-g)" FontSize="11.5" Margin="0,0,14,0" AutomationProperties.Name="Grant runtime permissions on install" />
+            <CheckBox IsChecked="{Binding KeepDataOnUninstall, Mode=TwoWay}" Content="Keep data on uninstall (-k)" FontSize="11.5" Margin="0,0,14,0" AutomationProperties.Name="Keep app data on uninstall" />
+            <CheckBox IsChecked="{Binding AllowDowngradeOnInstall, Mode=TwoWay}" Content="Allow downgrade (-d)" FontSize="11.5" Margin="0,0,14,0" IsVisible="{Binding IsAdvancedMode}" AutomationProperties.Name="Allow version downgrade on install" />
+            <CheckBox IsChecked="{Binding AllowTestApksOnInstall, Mode=TwoWay}" Content="Allow test APKs (-t)" FontSize="11.5" IsVisible="{Binding IsAdvancedMode}" AutomationProperties.Name="Allow test APKs on install" />
           </WrapPanel>
 
           <Border Grid.Column="1" Classes="badge-success" VerticalAlignment="Center" Padding="8,4" IsVisible="{Binding IsDeviceAvailable}">
@@ -117,32 +122,32 @@
       <Border Classes="banner-info fm-slide-in" Padding="12,7" IsVisible="{Binding IsFeedbackInfo}">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
           <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="{Binding FeedbackMessage}" />
-          <Button Grid.Column="1" Classes="secondary" Padding="9,3" FontSize="11.5" Content="Dismiss" Command="{Binding DismissFeedbackCommand}" />
+          <Button Grid.Column="1" Classes="secondary" Padding="9,3" FontSize="11.5" Content="Dismiss" Command="{Binding DismissFeedbackCommand}" AutomationProperties.Name="Dismiss feedback banner" />
         </Grid>
       </Border>
       <Border Classes="banner-success fm-slide-in" Padding="12,7" IsVisible="{Binding IsFeedbackSuccess}">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
           <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="{Binding FeedbackMessage}" />
-          <Button Grid.Column="1" Classes="secondary" Padding="9,3" FontSize="11.5" Content="Dismiss" Command="{Binding DismissFeedbackCommand}" />
+          <Button Grid.Column="1" Classes="secondary" Padding="9,3" FontSize="11.5" Content="Dismiss" Command="{Binding DismissFeedbackCommand}" AutomationProperties.Name="Dismiss feedback banner" />
         </Grid>
       </Border>
       <Border Classes="banner-warning fm-slide-in" Padding="12,7" IsVisible="{Binding IsFeedbackWarning}">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
           <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="{Binding FeedbackMessage}" />
-          <Button Grid.Column="1" Classes="secondary" Padding="9,3" FontSize="11.5" Content="Dismiss" Command="{Binding DismissFeedbackCommand}" />
+          <Button Grid.Column="1" Classes="secondary" Padding="9,3" FontSize="11.5" Content="Dismiss" Command="{Binding DismissFeedbackCommand}" AutomationProperties.Name="Dismiss feedback banner" />
         </Grid>
       </Border>
       <Border Classes="banner-error fm-slide-in" Padding="12,7" IsVisible="{Binding IsFeedbackError}">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
           <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="{Binding FeedbackMessage}" />
-          <Button Grid.Column="1" Classes="secondary" Padding="9,3" FontSize="11.5" Content="Dismiss" Command="{Binding DismissFeedbackCommand}" />
+          <Button Grid.Column="1" Classes="secondary" Padding="9,3" FontSize="11.5" Content="Dismiss" Command="{Binding DismissFeedbackCommand}" AutomationProperties.Name="Dismiss feedback banner" />
         </Grid>
       </Border>
 
       <Border Classes="banner-error fm-slide-in" Padding="12,7" IsVisible="{Binding HasError}">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
           <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="{Binding ErrorMessage}" />
-          <Button Grid.Column="1" Classes="secondary" Content="Retry" Command="{Binding RefreshPackagesCommand}" IsEnabled="{Binding CanRefresh}" />
+          <Button Grid.Column="1" Classes="secondary" Content="Retry" Command="{Binding RefreshPackagesCommand}" IsEnabled="{Binding CanRefresh}" AutomationProperties.Name="Retry loading packages" />
         </Grid>
       </Border>
       <Border Classes="elevated-card fm-slide-in" Padding="12,7" IsVisible="{Binding HasBatchSelection}">
@@ -152,12 +157,15 @@
           <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
             <Button Classes="danger" Padding="10,4" Content="Disable Selected..."
                     Command="{Binding DisableBatchSelectedCommand}"
-                    IsEnabled="{Binding CanBatchDebloat}" />
+                    IsEnabled="{Binding CanBatchDebloat}"
+                    AutomationProperties.Name="Disable selected batch packages" />
             <Button Classes="secondary" Padding="10,4" Content="Save as Profile..."
                     Command="{Binding SaveBatchAsProfileCommand}"
-                    IsEnabled="{Binding CanBatchDebloat}" />
+                    IsEnabled="{Binding CanBatchDebloat}"
+                    AutomationProperties.Name="Save selected packages as profile" />
             <Button Classes="secondary" Padding="10,4" Content="Clear"
-                    Command="{Binding ClearBatchSelectionCommand}" />
+                    Command="{Binding ClearBatchSelectionCommand}"
+                    AutomationProperties.Name="Clear batch selection" />
           </StackPanel>
         </Grid>
       </Border>
@@ -176,25 +184,25 @@
                   CornerRadius="10,10,0,0"
                   Padding="14,7">
             <Grid ColumnDefinitions="*,180,86,90" ColumnSpacing="10">
-              <Button Grid.Column="0" Classes="fm-sort-header" HorizontalAlignment="Left" Command="{Binding SortByCommand}" CommandParameter="Name">
+              <Button Grid.Column="0" Classes="fm-sort-header" HorizontalAlignment="Left" Command="{Binding SortByCommand}" CommandParameter="Name" AutomationProperties.Name="Sort packages by application name">
                 <StackPanel Orientation="Horizontal" Spacing="5">
                   <TextBlock Classes="section-header" Text="APPLICATION" />
                   <TextBlock Classes="section-header" Foreground="{DynamicResource PrimaryBlueBrush}" Text="{Binding NameSortGlyph}" />
                 </StackPanel>
               </Button>
-              <Button Grid.Column="1" Classes="fm-sort-header" HorizontalAlignment="Left" Command="{Binding SortByCommand}" CommandParameter="Installer">
+              <Button Grid.Column="1" Classes="fm-sort-header" HorizontalAlignment="Left" Command="{Binding SortByCommand}" CommandParameter="Installer" AutomationProperties.Name="Sort packages by installer">
                 <StackPanel Orientation="Horizontal" Spacing="5">
                   <TextBlock Classes="section-header" Text="INSTALLER" />
                   <TextBlock Classes="section-header" Foreground="{DynamicResource PrimaryBlueBrush}" Text="{Binding InstallerSortGlyph}" />
                 </StackPanel>
               </Button>
-              <Button Grid.Column="2" Classes="fm-sort-header" HorizontalAlignment="Left" Command="{Binding SortByCommand}" CommandParameter="Type">
+              <Button Grid.Column="2" Classes="fm-sort-header" HorizontalAlignment="Left" Command="{Binding SortByCommand}" CommandParameter="Type" AutomationProperties.Name="Sort packages by type">
                 <StackPanel Orientation="Horizontal" Spacing="5">
                   <TextBlock Classes="section-header" Text="TYPE" />
                   <TextBlock Classes="section-header" Foreground="{DynamicResource PrimaryBlueBrush}" Text="{Binding TypeSortGlyph}" />
                 </StackPanel>
               </Button>
-              <Button Grid.Column="3" Classes="fm-sort-header" HorizontalAlignment="Left" Command="{Binding SortByCommand}" CommandParameter="State">
+              <Button Grid.Column="3" Classes="fm-sort-header" HorizontalAlignment="Left" Command="{Binding SortByCommand}" CommandParameter="State" AutomationProperties.Name="Sort packages by state">
                 <StackPanel Orientation="Horizontal" Spacing="5">
                   <TextBlock Classes="section-header" Text="STATE" />
                   <TextBlock Classes="section-header" Foreground="{DynamicResource PrimaryBlueBrush}" Text="{Binding StateSortGlyph}" />
@@ -222,7 +230,7 @@
             <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="8" Margin="24" IsVisible="{Binding IsFilteredEmpty}">
               <TextBlock Classes="h2" HorizontalAlignment="Center" Text="No matching packages" />
               <TextBlock Classes="secondary" HorizontalAlignment="Center" Text="Try clearing the search query or switching to All packages." />
-              <Button Classes="secondary" Content="Clear Search" Command="{Binding ClearSearchCommand}" HorizontalAlignment="Center" />
+              <Button Classes="secondary" Content="Clear Search" Command="{Binding ClearSearchCommand}" HorizontalAlignment="Center" AutomationProperties.Name="Clear package search" />
             </StackPanel>
 
             <!-- Packages List -->
@@ -245,6 +253,7 @@
                                 Padding="0"
                                 MinWidth="20"
                                 VerticalAlignment="Center"
+                                AutomationProperties.Name="{Binding PackageName}"
                                 ToolTip.Tip="Select package for batch debloat or DeviceProfile export" />
                       <!-- Real Extracted Launcher Icon OR Vibrant Monogram Squircle -->
                       <Border Grid.Column="1"
@@ -396,10 +405,10 @@
                   </StackPanel>
 
                   <StackPanel Grid.Column="2" Spacing="4" VerticalAlignment="Top">
-                    <Button Classes="secondary" Padding="7,5" Command="{Binding CopyPackageNameCommand}" ToolTip.Tip="Copy package ID">
+                    <Button Classes="secondary" Padding="7,5" Command="{Binding CopyPackageNameCommand}" ToolTip.Tip="Copy package ID" AutomationProperties.Name="Copy selected package ID">
                       <PathIcon Data="{StaticResource IconCopy}" Width="12" Height="12" />
                     </Button>
-                    <Button Classes="secondary" Padding="7,5" Command="{Binding CopyAppInfoCommand}" ToolTip.Tip="Copy full app diagnostic info">
+                    <Button Classes="secondary" Padding="7,5" Command="{Binding CopyAppInfoCommand}" ToolTip.Tip="Copy full app diagnostic info" AutomationProperties.Name="Copy full application diagnostic info">
                       <PathIcon Data="{StaticResource IconInfo}" Width="12" Height="12" />
                     </Button>
                   </StackPanel>
@@ -413,22 +422,23 @@
                         Margin="0,0,6,6"
                         Command="{Binding OpenSelectedAppCommand}"
                         IsEnabled="{Binding CanOpenSelectedApp}"
+                        AutomationProperties.Name="Open selected application"
                         ToolTip.Tip="Launch the selected application on the connected Android device">
                   <StackPanel Orientation="Horizontal" Spacing="5">
                     <PathIcon Data="{StaticResource IconOpenExternal}" Width="13" Height="13" Foreground="#FFFFFF" />
                     <TextBlock FontSize="12" Text="Open App" Foreground="#FFFFFF" VerticalAlignment="Center" />
                   </StackPanel>
                 </Button>
-                <Button Classes="secondary" Padding="10,5" Margin="0,0,6,6" Command="{Binding ExportSelectedApkCommand}" IsEnabled="{Binding CanExportApk}">
+                <Button Classes="secondary" Padding="10,5" Margin="0,0,6,6" Command="{Binding ExportSelectedApkCommand}" IsEnabled="{Binding CanExportApk}" AutomationProperties.Name="Export selected APK or split bundle">
                   <StackPanel Orientation="Horizontal" Spacing="5">
                     <PathIcon Data="{StaticResource IconDownload}" Width="13" Height="13" />
                     <TextBlock FontSize="12" Text="Export APK" VerticalAlignment="Center" />
                   </StackPanel>
                 </Button>
-                <Button Classes="secondary" Padding="10,5" Margin="0,0,6,6" Command="{Binding ForceStopSelectedCommand}" IsEnabled="{Binding CanForceStop}">
+                <Button Classes="secondary" Padding="10,5" Margin="0,0,6,6" Command="{Binding ForceStopSelectedCommand}" IsEnabled="{Binding CanForceStop}" AutomationProperties.Name="Force stop selected application">
                   <TextBlock FontSize="12" Text="Force Stop" />
                 </Button>
-                <Button Classes="secondary" Padding="10,5" Margin="0,0,6,6" Command="{Binding ToggleEnableSelectedCommand}" IsEnabled="{Binding CanToggleEnableSelected}">
+                <Button Classes="secondary" Padding="10,5" Margin="0,0,6,6" Command="{Binding ToggleEnableSelectedCommand}" IsEnabled="{Binding CanToggleEnableSelected}" AutomationProperties.Name="{Binding ToggleEnableLabel}">
                   <TextBlock FontSize="12" Text="{Binding ToggleEnableLabel}" />
                 </Button>
                 <Button Classes="secondary"
@@ -436,10 +446,11 @@
                         Margin="0,0,6,6"
                         Command="{Binding ClearSelectedDataCommand}"
                         IsEnabled="{Binding CanClearDataSelected}"
+                        AutomationProperties.Name="Clear application storage and cache"
                         ToolTip.Tip="Wipe all local app storage and cache (adb shell pm clear)">
                   <TextBlock FontSize="12" Text="Clear Data" />
                 </Button>
-                <Button Classes="danger" Padding="10,5" Margin="0,0,0,6" Command="{Binding UninstallSelectedCommand}" IsEnabled="{Binding CanUninstallSelected}">
+                <Button Classes="danger" Padding="10,5" Margin="0,0,0,6" Command="{Binding UninstallSelectedCommand}" IsEnabled="{Binding CanUninstallSelected}" AutomationProperties.Name="{Binding UninstallLabel}">
                   <StackPanel Orientation="Horizontal" Spacing="5">
                     <PathIcon Data="{StaticResource IconTrash}" Width="13" Height="13" />
                     <TextBlock FontSize="12" Text="{Binding UninstallLabel}" VerticalAlignment="Center" />
@@ -532,7 +543,8 @@
                   <TextBox Text="{Binding PermissionSearchQuery, Mode=TwoWay}"
                            Watermark="Filter permissions (e.g. CAMERA, STORAGE)..."
                            FontSize="11"
-                           Padding="7,4" />
+                           Padding="7,4"
+                           AutomationProperties.Name="Filter package permissions" />
                   <ItemsControl ItemsSource="{Binding SelectedPermissionItems}" IsVisible="{Binding HasSelectedPermissions}">
                     <ItemsControl.ItemTemplate>
                       <DataTemplate x:DataType="vm:PackagePermissionItemViewModel">
@@ -558,6 +570,7 @@
                                   Command="{Binding $parent[UserControl].((vm:AppManagerViewModel)DataContext).TogglePermissionCommand}"
                                   CommandParameter="{Binding}"
                                   IsEnabled="{Binding !$parent[UserControl].((vm:AppManagerViewModel)DataContext).IsOperationRunning}"
+                                  AutomationProperties.Name="{Binding Name}"
                                   ToolTip.Tip="Toggle runtime permission via adb shell pm grant/revoke" />
                         </Grid>
                       </DataTemplate>
@@ -614,7 +627,7 @@
               </StackPanel>
               <TextBlock Classes="mono secondary" FontSize="11.5" Text="{Binding PendingInstallPackageDisplay}" TextTrimming="CharacterEllipsis" />
             </StackPanel>
-            <Button Grid.Column="2" Classes="secondary" Padding="6,5" VerticalAlignment="Top" Command="{Binding CancelPendingInstallCommand}">
+            <Button Grid.Column="2" Classes="secondary" Padding="6,5" VerticalAlignment="Top" Command="{Binding CancelPendingInstallCommand}" AutomationProperties.Name="Close APK install inspector">
               <PathIcon Data="{StaticResource IconClose}" Width="12" Height="12" />
             </Button>
           </Grid>
@@ -684,7 +697,8 @@
                   <TextBox Text="{Binding PendingInspectorPermissionFilter, Mode=TwoWay}"
                            Watermark="Filter requested permissions..."
                            FontSize="11"
-                           Padding="7,4" />
+                           Padding="7,4"
+                           AutomationProperties.Name="Filter requested APK permissions" />
                   <ItemsControl ItemsSource="{Binding PendingInstallPermissions}" IsVisible="{Binding HasPendingInstallPermissions}">
                     <ItemsControl.ItemTemplate>
                       <DataTemplate x:DataType="x:String">
@@ -699,8 +713,8 @@
 
           <!-- Inspector Footer Actions -->
           <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-            <Button Classes="secondary" Content="Cancel" Command="{Binding CancelPendingInstallCommand}" />
-            <Button Classes="primary" Command="{Binding ConfirmPendingInstallCommand}">
+            <Button Classes="secondary" Content="Cancel" Command="{Binding CancelPendingInstallCommand}" AutomationProperties.Name="Cancel pending APK installation" />
+            <Button Classes="primary" Command="{Binding ConfirmPendingInstallCommand}" AutomationProperties.Name="Install inspected APK now">
               <StackPanel Orientation="Horizontal" Spacing="6">
                 <PathIcon Data="{StaticResource IconUpload}" Width="13" Height="13" Foreground="#FFFFFF" />
                 <TextBlock Text="Install Now" Foreground="#FFFFFF" VerticalAlignment="Center" />

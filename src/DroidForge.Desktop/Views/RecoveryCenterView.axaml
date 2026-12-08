@@ -14,8 +14,8 @@
                      Text="Uses official Android ADB Recovery and ADB Sideload interfaces only. Stock recovery verifies OEM cryptographic signatures before installing any OTA archive." />
         </StackPanel>
         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-          <Button Classes="secondary" Padding="10,6" Command="{Binding RebootRecoveryCommand}" CommandParameter="recovery" IsEnabled="{Binding CanRebootToRecovery}" Content="Reboot Recovery" />
-          <Button Classes="secondary" Padding="10,6" Command="{Binding RebootRecoveryCommand}" CommandParameter="sideload" IsEnabled="{Binding CanRebootToRecovery}" Content="Reboot Sideload" />
+          <Button Classes="secondary" Padding="10,6" Command="{Binding RebootRecoveryCommand}" CommandParameter="recovery" IsEnabled="{Binding CanRebootToRecovery}" Content="Reboot Recovery" AutomationProperties.Name="Reboot device to Recovery" />
+          <Button Classes="secondary" Padding="10,6" Command="{Binding RebootRecoveryCommand}" CommandParameter="sideload" IsEnabled="{Binding CanRebootToRecovery}" Content="Reboot Sideload" AutomationProperties.Name="Reboot device to Sideload" />
         </StackPanel>
       </Grid>
     </Border>
@@ -34,11 +34,11 @@
             <TextBlock Classes="muted" FontSize="12" Text="{Binding OtaSummaryText}" TextWrapping="Wrap" />
 
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
-              <TextBox Text="{Binding OtaPackagePath, Mode=TwoWay}" Watermark="Path to official OTA .zip archive..." FontSize="12" />
-              <Button Grid.Column="1" Classes="secondary" Padding="10,6" Command="{Binding BrowseOtaPackageCommand}" Content="Browse..." />
+              <TextBox Text="{Binding OtaPackagePath, Mode=TwoWay}" Watermark="Path to official OTA .zip archive..." FontSize="12" AutomationProperties.Name="OTA package archive path" />
+              <Button Grid.Column="1" Classes="secondary" Padding="10,6" Command="{Binding BrowseOtaPackageCommand}" Content="Browse..." AutomationProperties.Name="Browse for OTA archive" />
             </Grid>
 
-            <TextBox Text="{Binding ExpectedSha256, Mode=TwoWay}" Watermark="Optional expected SHA-256 checksum for strict verification" FontSize="11" />
+            <TextBox Text="{Binding ExpectedSha256, Mode=TwoWay}" Watermark="Optional expected SHA-256 checksum for strict verification" FontSize="11" AutomationProperties.Name="Expected OTA SHA-256 checksum" />
 
             <ItemsControl ItemsSource="{Binding ValidationNotes}">
               <ItemsControl.ItemTemplate>
@@ -49,8 +49,9 @@
             </ItemsControl>
 
             <StackPanel Orientation="Horizontal" Spacing="8">
-              <Button Classes="secondary" Padding="12,7" Command="{Binding ValidateOtaCommand}" IsEnabled="{Binding CanValidateOta}" Content="Validate OTA Archive" />
+              <Button Classes="secondary" Padding="12,7" Command="{Binding ValidateOtaCommand}" IsEnabled="{Binding CanValidateOta}" Content="Validate OTA Archive" AutomationProperties.Name="Validate OTA Archive" />
               <Button Classes="primary" Padding="14,7" Command="{Binding StartSideloadCommand}" IsEnabled="{Binding CanSideload}"
+                      AutomationProperties.Name="Start ADB Sideload"
                       ToolTip.Tip="Enabled when OTA archive is verified and device is connected in ADB Sideload mode">
                 <TextBlock Text="Start ADB Sideload" Foreground="#FFFFFF" FontWeight="SemiBold" />
               </Button>
@@ -66,7 +67,7 @@
                 <TextBlock Classes="h3" Text="Recovery Log Inspector (/tmp/recovery.log)" />
                 <TextBlock Classes="muted" FontSize="11" Text="Available when device is connected in ADB Recovery mode and recovery exposes logs." />
               </StackPanel>
-              <Button Grid.Column="1" Classes="secondary" Padding="10,5" Command="{Binding ReadRecoveryLogCommand}" IsEnabled="{Binding CanReadRecoveryLog}" Content="Read Recovery Log" />
+              <Button Grid.Column="1" Classes="secondary" Padding="10,5" Command="{Binding ReadRecoveryLogCommand}" IsEnabled="{Binding CanReadRecoveryLog}" Content="Read Recovery Log" AutomationProperties.Name="Read Recovery Log" />
             </Grid>
             <TextBox Grid.Row="1"
                      Text="{Binding RecoveryLogText}"
@@ -75,6 +76,7 @@
                      FontFamily="Cascadia Mono, Consolas, Courier New, monospace"
                      FontSize="11"
                      Background="{DynamicResource MainBgBrush}"
+                     AutomationProperties.Name="Recovery log output"
                      Watermark="Recovery log output appears here when read from a connected Recovery environment..." />
           </Grid>
         </Border>

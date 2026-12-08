@@ -197,7 +197,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
             if (!_pages.ContainsKey(descriptor.Id))
             {
-                _pages[descriptor.Id] = new PlannedModuleViewModel(descriptor, _deviceRegistry, _workspace, _dispatcher);
+                throw new InvalidOperationException($"No ViewModel is registered for navigation section '{descriptor.Id}'.");
             }
 
             NavigationItems.Add(new NavigationItemViewModel(descriptor, showGroup, _workspace.NavigateTo));

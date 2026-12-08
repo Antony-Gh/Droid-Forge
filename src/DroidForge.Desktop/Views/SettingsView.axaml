@@ -20,24 +20,24 @@
           <StackPanel Spacing="4">
             <TextBlock Classes="h3" Text="ADB Executable Path Override" />
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-              <TextBox Watermark="Absolute path to adb / adb.exe (optional)" Text="{Binding AdbPathOverride}" />
-              <Button Grid.Column="1" Classes="secondary" Content="Clear" Command="{Binding ClearAdbOverrideCommand}" />
+              <TextBox Watermark="Absolute path to adb / adb.exe (optional)" Text="{Binding AdbPathOverride}" AutomationProperties.Name="ADB executable path override" />
+              <Button Grid.Column="1" Classes="secondary" Content="Clear" Command="{Binding ClearAdbOverrideCommand}" AutomationProperties.Name="Clear ADB path override" />
             </Grid>
           </StackPanel>
 
           <StackPanel Spacing="4">
             <TextBlock Classes="h3" Text="Fastboot Executable Path Override" />
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-              <TextBox Watermark="Absolute path to fastboot / fastboot.exe (optional)" Text="{Binding FastbootPathOverride}" />
-              <Button Grid.Column="1" Classes="secondary" Content="Clear" Command="{Binding ClearFastbootOverrideCommand}" />
+              <TextBox Watermark="Absolute path to fastboot / fastboot.exe (optional)" Text="{Binding FastbootPathOverride}" AutomationProperties.Name="Fastboot executable path override" />
+              <Button Grid.Column="1" Classes="secondary" Content="Clear" Command="{Binding ClearFastbootOverrideCommand}" AutomationProperties.Name="Clear Fastboot path override" />
             </Grid>
           </StackPanel>
 
           <StackPanel Spacing="4">
             <TextBlock Classes="h3" Text="External scrcpy Path Override (Optional Companion Tool)" />
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-              <TextBox Watermark="Absolute path to scrcpy / scrcpy.exe (optional — never bundled)" Text="{Binding ScrcpyPathOverride}" />
-              <Button Grid.Column="1" Classes="secondary" Content="Clear" Command="{Binding ClearScrcpyOverrideCommand}" />
+              <TextBox Watermark="Absolute path to scrcpy / scrcpy.exe (optional — never bundled)" Text="{Binding ScrcpyPathOverride}" AutomationProperties.Name="scrcpy executable path override" />
+              <Button Grid.Column="1" Classes="secondary" Content="Clear" Command="{Binding ClearScrcpyOverrideCommand}" AutomationProperties.Name="Clear scrcpy path override" />
             </Grid>
           </StackPanel>
         </StackPanel>
@@ -48,27 +48,40 @@
         <StackPanel Spacing="14">
           <TextBlock Classes="h2" Text="Connection, Privacy &amp; Interface Preferences" />
 
-          <CheckBox IsChecked="{Binding AutoRefreshEnabled}" Content="Enable periodic background ADB device scanning" />
+          <CheckBox IsChecked="{Binding AutoRefreshEnabled}" Content="Enable periodic background ADB device scanning" AutomationProperties.Name="Enable periodic background ADB device scanning" />
 
           <Grid ColumnDefinitions="260,160,*" ColumnSpacing="12">
             <TextBlock VerticalAlignment="Center" Text="Auto-refresh interval (seconds)" />
             <NumericUpDown Grid.Column="1" Minimum="2" Maximum="300" Increment="1" FormatString="0"
-                           Value="{Binding AutoRefreshIntervalSeconds}" />
+                           Value="{Binding AutoRefreshIntervalSeconds}"
+                           AutomationProperties.Name="Auto-refresh interval in seconds" />
             <TextBlock Grid.Column="2" Classes="muted" VerticalAlignment="Center" Text="2–300 seconds" />
           </Grid>
 
           <Grid ColumnDefinitions="260,160,*" ColumnSpacing="12">
             <TextBlock VerticalAlignment="Center" Text="ADB command timeout (seconds)" />
             <NumericUpDown Grid.Column="1" Minimum="3" Maximum="300" Increment="1" FormatString="0"
-                           Value="{Binding CommandTimeoutSeconds}" />
+                           Value="{Binding CommandTimeoutSeconds}"
+                           AutomationProperties.Name="ADB command timeout in seconds" />
             <TextBlock Grid.Column="2" Classes="muted" VerticalAlignment="Center" Text="3–300 seconds" />
           </Grid>
 
           <CheckBox IsChecked="{Binding MaskSerialNumbers}"
+                    AutomationProperties.Name="Mask device serial numbers in UI cards and headers"
                     Content="Mask device serial numbers in UI cards and headers (recommended for screen sharing)" />
 
           <CheckBox IsChecked="{Binding StartInAdvancedMode}"
+                    AutomationProperties.Name="Start DroidForge in Advanced Mode by default"
                     Content="Start DroidForge in Advanced Mode by default" />
+
+          <Grid ColumnDefinitions="260,160,*" ColumnSpacing="12">
+            <TextBlock VerticalAlignment="Center" Text="Appearance theme" />
+            <ComboBox Grid.Column="1"
+                      ItemsSource="{Binding ThemeModes}"
+                      SelectedItem="{Binding ThemeMode}"
+                      AutomationProperties.Name="Appearance theme" />
+            <TextBlock Grid.Column="2" Classes="muted" VerticalAlignment="Center" Text="Dark, Light, or follow OS System setting" />
+          </Grid>
         </StackPanel>
       </Border>
 
@@ -80,20 +93,22 @@
           <Grid ColumnDefinitions="260,160,*" ColumnSpacing="12">
             <TextBlock VerticalAlignment="Center" Text="Log file retention (days)" />
             <NumericUpDown Grid.Column="1" Minimum="1" Maximum="365" Increment="1" FormatString="0"
-                           Value="{Binding LogRetentionDays}" />
+                           Value="{Binding LogRetentionDays}"
+                           AutomationProperties.Name="Log file retention days" />
             <TextBlock Grid.Column="2" Classes="muted" VerticalAlignment="Center" Text="1–365 days" />
           </Grid>
 
           <Grid ColumnDefinitions="260,160,*" ColumnSpacing="12">
             <TextBlock VerticalAlignment="Center" Text="Operation history retention (days)" />
             <NumericUpDown Grid.Column="1" Minimum="1" Maximum="3650" Increment="5" FormatString="0"
-                           Value="{Binding HistoryRetentionDays}" />
+                           Value="{Binding HistoryRetentionDays}"
+                           AutomationProperties.Name="Operation history retention days" />
             <TextBlock Grid.Column="2" Classes="muted" VerticalAlignment="Center" Text="1–3650 days" />
           </Grid>
 
           <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,6,0,0">
-            <Button Classes="primary" Content="Save &amp; Apply Settings" Command="{Binding SaveSettingsCommand}" />
-            <Button Classes="secondary" Content="Reset Form to Defaults" Command="{Binding ResetDefaultsCommand}" />
+            <Button Classes="primary" Content="Save &amp; Apply Settings" Command="{Binding SaveSettingsCommand}" AutomationProperties.Name="Save and apply settings" />
+            <Button Classes="secondary" Content="Reset Form to Defaults" Command="{Binding ResetDefaultsCommand}" AutomationProperties.Name="Reset settings form to defaults" />
           </StackPanel>
         </StackPanel>
       </Border>

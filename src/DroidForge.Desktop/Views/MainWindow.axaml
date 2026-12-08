@@ -45,9 +45,6 @@
     <DataTemplate DataType="vm:UnlockCenterViewModel">
       <views:UnlockCenterView />
     </DataTemplate>
-    <DataTemplate DataType="vm:PlannedModuleViewModel">
-      <views:PlannedModuleView />
-    </DataTemplate>
     <DataTemplate DataType="vm:LogsHistoryViewModel">
       <views:LogsHistoryView />
     </DataTemplate>
@@ -58,7 +55,7 @@
 
   <Panel>
     <!-- Main Shell Grid -->
-    <Grid ColumnDefinitions="Auto,*" RowDefinitions="*,30">
+    <Grid ColumnDefinitions="Auto,*" RowDefinitions="*,30" IsEnabled="{Binding !HasActiveConfirmation}">
 
       <!-- Left Navigation Sidebar (Collapsible, hidden in Enlarged Focus Mode) -->
       <Border Grid.Row="0" Grid.RowSpan="2" Grid.Column="0"
@@ -297,13 +294,17 @@
     </Grid>
 
     <!-- Modal Confirmation Overlay -->
-    <Border Background="{DynamicResource ModalBackdropBrush}"
-            IsVisible="{Binding HasActiveConfirmation}">
-      <Border Classes="card"
+    <Border x:Name="ConfirmationOverlay"
+            Background="{DynamicResource ModalBackdropBrush}"
+            IsVisible="{Binding HasActiveConfirmation}"
+            AutomationProperties.Name="Operation confirmation dialog">
+      <Border x:Name="ConfirmationCard"
+              Classes="card"
               Width="520"
               Padding="22"
               HorizontalAlignment="Center"
               VerticalAlignment="Center"
+              KeyboardNavigation.TabNavigation="Cycle"
               DataContext="{Binding ActiveConfirmation}">
         <StackPanel Spacing="14" x:DataType="dialogs:ConfirmationPromptViewModel">
           <Grid ColumnDefinitions="*,Auto">
@@ -338,8 +339,16 @@
           </Border>
 
           <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10" Margin="0,4,0,0">
-            <Button Classes="secondary" Content="Cancel" Command="{Binding CancelCommand}" />
-            <Button Classes="primary" Content="{Binding ConfirmButtonText}" Command="{Binding ConfirmCommand}" />
+            <Button x:Name="ConfirmationCancelButton"
+                    Classes="secondary"
+                    Content="Cancel"
+                    Command="{Binding CancelCommand}"
+                    AutomationProperties.Name="Cancel confirmation" />
+            <Button x:Name="ConfirmationConfirmButton"
+                    Classes="primary"
+                    Content="{Binding ConfirmButtonText}"
+                    Command="{Binding ConfirmCommand}"
+                    AutomationProperties.Name="{Binding ConfirmButtonText}" />
           </StackPanel>
         </StackPanel>
       </Border>

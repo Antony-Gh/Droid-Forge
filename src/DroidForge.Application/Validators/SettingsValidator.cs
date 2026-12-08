@@ -39,6 +39,13 @@ public static class SettingsValidator
                 "Operation history retention must be between 1 and 3650 days.");
         }
 
+        if (!Enum.IsDefined(settings.ThemeMode))
+        {
+            return Result.Failure(
+                ErrorCode.ValidationFailed,
+                "Theme mode must be Dark, Light, or System.");
+        }
+
         if (!string.IsNullOrWhiteSpace(settings.AdbPathOverride) && !IsAbsolutePath(settings.AdbPathOverride))
         {
             return Result.Failure(
@@ -66,6 +73,7 @@ public static class SettingsValidator
     public static AppSettings Normalize(AppSettings settings) => settings with
     {
         SchemaVersion = AppSettings.CurrentSchemaVersion,
+        ThemeMode = Enum.IsDefined(settings.ThemeMode) ? settings.ThemeMode : AppThemeMode.Dark,
         AdbPathOverride = string.IsNullOrWhiteSpace(settings.AdbPathOverride) ? null : settings.AdbPathOverride.Trim(),
         FastbootPathOverride = string.IsNullOrWhiteSpace(settings.FastbootPathOverride) ? null : settings.FastbootPathOverride.Trim(),
         ScrcpyPathOverride = string.IsNullOrWhiteSpace(settings.ScrcpyPathOverride) ? null : settings.ScrcpyPathOverride.Trim(),

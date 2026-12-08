@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -8,16 +9,63 @@ namespace DroidForge.Desktop.Views;
 
 public partial class MainWindow : Window
 {
+    private MainWindowViewModel? _boundViewModel;
+
     public MainWindow()
     {
         InitializeComponent();
         AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
+        DataContextChanged += OnWindowDataContextChanged;
+        Closed += OnWindowClosed;
+    }
+
+    private void OnWindowDataContextChanged(object? sender, EventArgs e)
+    {
+        if (_boundViewModel is not null)
+        {
+            _boundViewModel.PropertyChanged -= OnViewModelPropertyChanged;
+        }
+
+        _boundViewModel = DataContext as MainWindowViewModel;
+        if (_boundViewModel is not null)
+        {
+            _boundViewModel.PropertyChanged += OnViewModelPropertyChanged;
+        }
+    }
+
+    private void OnWindowClosed(object? sender, EventArgs e)
+    {
+        if (_boundViewModel is not null)
+        {
+            _boundViewModel.PropertyChanged -= OnViewModelPropertyChanged;
+            _boundViewModel = null;
+        }
+    }
+
+    private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(MainWindowViewModel.HasActiveConfirmation)
+            && _boundViewModel?.HasActiveConfirmation == true)
+        {
+            Dispatcher.UIThread.Post(() => ConfirmationCancelButton.Focus(), DispatcherPriority.Input);
+        }
     }
 
     private void OnWindowKeyDown(object? sender, KeyEventArgs e)
     {
         if (DataContext is not MainWindowViewModel vm)
         {
+            return;
+        }
+
+        if (vm.HasActiveConfirmation)
+        {
+            if (e.Key == Key.Escape)
+            {
+                vm.ActiveConfirmation?.CancelCommand.Execute(null);
+                e.Handled = true;
+            }
+
             return;
         }
 

@@ -229,6 +229,11 @@ public sealed class ApplicationEngineAndServicesTests
 
         var relativePath = new AppSettings { AdbPathOverride = @"tools\adb.exe" };
         Assert.False(SettingsValidator.Validate(relativePath).IsSuccess);
+
+        Assert.True(SettingsValidator.Validate(new AppSettings { ThemeMode = AppThemeMode.Light }).IsSuccess);
+        Assert.True(SettingsValidator.Validate(new AppSettings { ThemeMode = AppThemeMode.System }).IsSuccess);
+        Assert.False(SettingsValidator.Validate(new AppSettings { ThemeMode = (AppThemeMode)999 }).IsSuccess);
+        Assert.Equal(AppThemeMode.Dark, SettingsValidator.Normalize(new AppSettings { ThemeMode = (AppThemeMode)999 }).ThemeMode);
     }
 
     private sealed class StubConfirmationService(bool decision) : IConfirmationService

@@ -15,13 +15,16 @@
         </StackPanel>
         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
           <Button Classes="secondary" Padding="10,6" Command="{Binding ExportUsbPimCommand}" IsEnabled="{Binding CanCreateBackup}"
+                  AutomationProperties.Name="Export USB PIM data"
                   ToolTip.Tip="Consent-gated USB-only export of Contacts, SMS, and Call Logs via adb shell content query">
             <TextBlock Text="Export USB PIM..." />
           </Button>
-          <Button Classes="secondary" Padding="10,6" Command="{Binding ImportBackupFolderCommand}" IsEnabled="{Binding !IsBusy}">
+          <Button Classes="secondary" Padding="10,6" Command="{Binding ImportBackupFolderCommand}" IsEnabled="{Binding !IsBusy}"
+                  AutomationProperties.Name="Import backup archive folder">
             <TextBlock Text="Import Archive..." />
           </Button>
-          <Button Classes="secondary" Padding="9,6" Command="{Binding RefreshBackupsCommand}" IsEnabled="{Binding !IsBusy}" ToolTip.Tip="Refresh archive list">
+          <Button Classes="secondary" Padding="9,6" Command="{Binding RefreshBackupsCommand}" IsEnabled="{Binding !IsBusy}" ToolTip.Tip="Refresh archive list"
+                  AutomationProperties.Name="Refresh backup archives">
             <PathIcon Data="{StaticResource IconRefresh}" Width="14" Height="14" />
           </Button>
         </StackPanel>
@@ -36,7 +39,7 @@
             <TextBlock FontWeight="SemiBold" Foreground="{DynamicResource PrimaryBlueBrush}" Text="{Binding BusyPhase}" />
             <TextBlock Classes="muted" Text="{Binding BusyDetail}" TextTrimming="CharacterEllipsis" />
           </StackPanel>
-          <Button Grid.Column="1" Classes="danger" Padding="10,4" Command="{Binding CancelActiveOperationCommand}" Content="Cancel" />
+          <Button Grid.Column="1" Classes="danger" Padding="10,4" Command="{Binding CancelActiveOperationCommand}" Content="Cancel" AutomationProperties.Name="Cancel active backup operation" />
           <ProgressBar Grid.Row="1" Grid.ColumnSpan="2" Minimum="0" Maximum="100" Value="{Binding ProgressPercent}" Height="6" />
         </Grid>
       </Border>
@@ -61,7 +64,7 @@
             <ItemsControl ItemsSource="{Binding Presets}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="vm:BackupPresetItemViewModel">
-                  <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}" Margin="0,2">
+                  <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}" Margin="0,2" AutomationProperties.Name="{Binding Label}">
                     <StackPanel Spacing="1">
                       <StackPanel Orientation="Horizontal" Spacing="6">
                         <TextBlock FontWeight="SemiBold" FontSize="12" Text="{Binding Label}" />
@@ -75,16 +78,17 @@
             </ItemsControl>
 
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
-              <TextBox Text="{Binding CustomRemotePath, Mode=TwoWay}" Watermark="Optional extra path (e.g. /sdcard/Notes)" FontSize="12" />
+              <TextBox Text="{Binding CustomRemotePath, Mode=TwoWay}" Watermark="Optional extra path (e.g. /sdcard/Notes)" FontSize="12" AutomationProperties.Name="Custom remote path to include in backup" />
             </Grid>
 
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
-              <TextBox Text="{Binding DestinationDirectory, Mode=TwoWay}" Watermark="Local backup folder" FontSize="11" />
-              <Button Grid.Column="1" Classes="secondary" Padding="10,6" Command="{Binding BrowseDestinationFolderCommand}" Content="Folder..." />
+              <TextBox Text="{Binding DestinationDirectory, Mode=TwoWay}" Watermark="Local backup folder" FontSize="11" AutomationProperties.Name="Local backup destination folder" />
+              <Button Grid.Column="1" Classes="secondary" Padding="10,6" Command="{Binding BrowseDestinationFolderCommand}" Content="Folder..." AutomationProperties.Name="Browse backup destination folder" />
             </Grid>
 
             <Button Classes="primary" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="12,8"
-                    Command="{Binding StartBackupCommand}" IsEnabled="{Binding CanCreateBackup}">
+                    Command="{Binding StartBackupCommand}" IsEnabled="{Binding CanCreateBackup}"
+                    AutomationProperties.Name="Start SHA-256 Verified Backup">
               <StackPanel Orientation="Horizontal" Spacing="8">
                 <PathIcon Data="{StaticResource IconDownload}" Width="14" Height="14" Foreground="#FFFFFF" />
                 <TextBlock Text="Start SHA-256 Verified Backup" Foreground="#FFFFFF" FontWeight="SemiBold" />
@@ -131,12 +135,12 @@
               <TextBlock Classes="muted" FontSize="12" Text="{Binding VerificationHeadline}" TextWrapping="Wrap" />
             </StackPanel>
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Top">
-              <Button Classes="secondary" Padding="10,6" Command="{Binding VerifySelectedBackupCommand}" IsEnabled="{Binding CanVerifyOrManage}" Content="Verify Integrity" />
-              <Button Classes="primary" Padding="10,6" Command="{Binding PreviewRestoreCommand}" IsEnabled="{Binding CanPreviewRestore}" Content="Preview Restore" />
-              <Button Classes="secondary" Padding="8,6" Command="{Binding OpenSelectedBackupFolderCommand}" IsEnabled="{Binding CanVerifyOrManage}" ToolTip.Tip="Open archive folder">
+              <Button Classes="secondary" Padding="10,6" Command="{Binding VerifySelectedBackupCommand}" IsEnabled="{Binding CanVerifyOrManage}" Content="Verify Integrity" AutomationProperties.Name="Verify backup archive integrity" />
+              <Button Classes="primary" Padding="10,6" Command="{Binding PreviewRestoreCommand}" IsEnabled="{Binding CanPreviewRestore}" Content="Preview Restore" AutomationProperties.Name="Preview selective restore" />
+              <Button Classes="secondary" Padding="8,6" Command="{Binding OpenSelectedBackupFolderCommand}" IsEnabled="{Binding CanVerifyOrManage}" ToolTip.Tip="Open archive folder" AutomationProperties.Name="Open backup archive folder">
                 <PathIcon Data="{StaticResource IconOpenExternal}" Width="14" Height="14" />
               </Button>
-              <Button Classes="danger" Padding="8,6" Command="{Binding DeleteSelectedBackupCommand}" CommandParameter="disk" IsEnabled="{Binding CanVerifyOrManage}" ToolTip.Tip="Delete archive from disk">
+              <Button Classes="danger" Padding="8,6" Command="{Binding DeleteSelectedBackupCommand}" CommandParameter="disk" IsEnabled="{Binding CanVerifyOrManage}" ToolTip.Tip="Delete archive from disk" AutomationProperties.Name="Delete selected backup archive from disk">
                 <PathIcon Data="{StaticResource IconTrash}" Width="14" Height="14" />
               </Button>
             </StackPanel>
@@ -157,8 +161,8 @@
           <Grid Grid.Row="2" ColumnDefinitions="*,Auto" IsVisible="{Binding HasRestorePreview}">
             <TextBlock VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource AccentCyanBrush}" Text="{Binding RestoreSummaryText}" />
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
-              <Button Classes="secondary" Padding="8,4" FontSize="11" Command="{Binding SelectNewRestoreItemsOnlyCommand}" Content="Select New Only" />
-              <Button Classes="secondary" Padding="8,4" FontSize="11" Command="{Binding SelectAllRestoreItemsCommand}" Content="Select All" />
+              <Button Classes="secondary" Padding="8,4" FontSize="11" Command="{Binding SelectNewRestoreItemsOnlyCommand}" Content="Select New Only" AutomationProperties.Name="Select only non-existing restore items" />
+              <Button Classes="secondary" Padding="8,4" FontSize="11" Command="{Binding SelectAllRestoreItemsCommand}" Content="Select All" AutomationProperties.Name="Select all restore items" />
             </StackPanel>
           </Grid>
 
@@ -167,7 +171,7 @@
             <ListBox.ItemTemplate>
               <DataTemplate x:DataType="vm:RestorePreviewItemViewModel">
                 <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="10" Margin="2,3">
-                  <CheckBox Grid.Column="0" IsChecked="{Binding IsSelected, Mode=TwoWay}" VerticalAlignment="Center" />
+                  <CheckBox Grid.Column="0" IsChecked="{Binding IsSelected, Mode=TwoWay}" VerticalAlignment="Center" AutomationProperties.Name="{Binding RelativePath}" />
                   <StackPanel Grid.Column="1" Spacing="1">
                     <TextBlock FontSize="12" Text="{Binding RemoteDestinationPath}" TextTrimming="CharacterEllipsis" />
                     <TextBlock Classes="mono muted" FontSize="10" Text="{Binding RelativePath}" />
@@ -185,8 +189,10 @@
           <!-- Restore Execution Bar -->
           <Grid Grid.Row="4" ColumnDefinitions="*,Auto" IsVisible="{Binding HasRestorePreview}">
             <CheckBox IsChecked="{Binding OverwriteExistingOnRestore, Mode=TwoWay}"
+                      AutomationProperties.Name="Overwrite existing files on device during restore"
                       Content="Overwrite files that already exist on device (otherwise skip existing)" />
-            <Button Grid.Column="1" Classes="primary" Padding="14,8" Command="{Binding ExecuteRestoreCommand}" IsEnabled="{Binding CanExecuteRestore}">
+            <Button Grid.Column="1" Classes="primary" Padding="14,8" Command="{Binding ExecuteRestoreCommand}" IsEnabled="{Binding CanExecuteRestore}"
+                    AutomationProperties.Name="Restore selected files to device">
               <StackPanel Orientation="Horizontal" Spacing="7">
                 <PathIcon Data="{StaticResource IconUpload}" Width="14" Height="14" Foreground="#FFFFFF" />
                 <TextBlock Text="Restore Selected Files" Foreground="#FFFFFF" FontWeight="SemiBold" />

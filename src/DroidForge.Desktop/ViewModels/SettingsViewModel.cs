@@ -2,6 +2,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DroidForge.Application.Services;
 using DroidForge.Application.UseCases;
+using DroidForge.Core.Enums;
 using DroidForge.Core.Models;
 using DroidForge.Desktop.Navigation;
 using DroidForge.Desktop.Services;
@@ -42,6 +43,11 @@ public sealed partial class SettingsViewModel : ViewModelBase, IDisposable
 
     [ObservableProperty]
     private bool _startInAdvancedMode;
+
+    [ObservableProperty]
+    private AppThemeMode _themeMode = AppThemeMode.Dark;
+
+    public IReadOnlyList<AppThemeMode> ThemeModes { get; } = Enum.GetValues<AppThemeMode>();
 
     [ObservableProperty]
     private decimal? _logRetentionDays = 14;
@@ -145,6 +151,7 @@ public sealed partial class SettingsViewModel : ViewModelBase, IDisposable
             CommandTimeoutSeconds = (int)Math.Round(CommandTimeoutSeconds ?? 20),
             MaskSerialNumbers = MaskSerialNumbers,
             StartInAdvancedMode = StartInAdvancedMode,
+            ThemeMode = ThemeMode,
             LogRetentionDays = (int)Math.Round(LogRetentionDays ?? 14),
             HistoryRetentionDays = (int)Math.Round(HistoryRetentionDays ?? 90),
         };
@@ -161,6 +168,7 @@ public sealed partial class SettingsViewModel : ViewModelBase, IDisposable
         ValidationError = null;
         HasValidationError = false;
         _workspace.MaskSerialNumbers = _settingsService.Current.MaskSerialNumbers;
+        _workspace.ThemeMode = _settingsService.Current.ThemeMode;
         LoadFromCurrent(_settingsService.Current);
 
         var pathsChanged = !string.Equals(previous.AdbPathOverride, _settingsService.Current.AdbPathOverride, StringComparison.Ordinal)
@@ -202,6 +210,7 @@ public sealed partial class SettingsViewModel : ViewModelBase, IDisposable
         CommandTimeoutSeconds = settings.CommandTimeoutSeconds;
         MaskSerialNumbers = settings.MaskSerialNumbers;
         StartInAdvancedMode = settings.StartInAdvancedMode;
+        ThemeMode = settings.ThemeMode;
         LogRetentionDays = settings.LogRetentionDays;
         HistoryRetentionDays = settings.HistoryRetentionDays;
     }

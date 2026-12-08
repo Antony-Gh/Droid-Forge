@@ -2,9 +2,11 @@ using System.Reflection;
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Avalonia.Styling;
 using DroidForge.Application;
 using DroidForge.Application.Operations;
 using DroidForge.Application.Services;
+using DroidForge.Core.Enums;
 using DroidForge.Core.Interfaces;
 using DroidForge.Desktop.Navigation;
 using DroidForge.Desktop.ViewModels;
@@ -24,6 +26,7 @@ namespace DroidForge.Desktop;
 public partial class App : Avalonia.Application
 {
     private ServiceProvider? _serviceProvider;
+    private IWorkspaceContext? _workspaceContext;
 
     /// <summary>Optional pre-built service provider injected by headless UI tests.</summary>
     public static ServiceProvider? TestServiceProviderOverride { get; set; }
@@ -35,6 +38,10 @@ public partial class App : Avalonia.Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             _serviceProvider = TestServiceProviderOverride ?? BuildProductionServices();
+
+            _workspaceContext = _serviceProvider.GetRequiredService<IWorkspaceContext>();
+            _workspaceContext.ThemeChanged += OnWorkspaceThemeChanged;
+            ApplyThemeVariant(_workspaceContext.ThemeMode);
 
             var mainViewModel = _serviceProvider.GetRequiredService<MainWindowViewModel>();
             var mainWindow = new MainWindow
@@ -115,6 +122,7 @@ public partial class App : Avalonia.Application
 
         workspace.MaskSerialNumbers = settingsService.Current.MaskSerialNumbers;
         workspace.IsAdvancedMode = settingsService.Current.StartInAdvancedMode;
+        workspace.ThemeMode = settingsService.Current.ThemeMode;
 
         try
         {
@@ -154,8 +162,41 @@ public partial class App : Avalonia.Application
         logger.LogInformation("DroidForge startup initialization completed.");
     }
 
+    private void OnWorkspaceThemeChanged(object? sender, EventArgs e)
+    {
+        if (_workspaceContext is not null)
+        {
+            ApplyThemeVariant(_workspaceContext.ThemeMode);
+        }
+    }
+
+    public void ApplyThemeVariant(AppThemeMode mode)
+    {
+        var variant = mode switch
+        {
+            AppThemeMode.Light => ThemeVariant.Light,
+            AppThemeMode.System => ThemeVariant.Default,
+            _ => ThemeVariant.Dark,
+        };
+
+        if (Avalonia.Threading.Dispatcher.UIThread.CheckAccess())
+        {
+            RequestedThemeVariant = variant;
+        }
+        else
+        {
+            Avalonia.Threading.Dispatcher.UIThread.Post(() => RequestedThemeVariant = variant);
+        }
+    }
+
     private void OnDesktopExit(object? sender, ControlledApplicationLifetimeExitEventArgs e)
     {
+        if (_workspaceContext is not null)
+        {
+            _workspaceContext.ThemeChanged -= OnWorkspaceThemeChanged;
+            _workspaceContext = null;
+        }
+
         if (_serviceProvider is not null && TestServiceProviderOverride is null)
         {
             var logger = _serviceProvider.GetService<ILoggerFactory>()?.CreateLogger("DroidForge.Shutdown");

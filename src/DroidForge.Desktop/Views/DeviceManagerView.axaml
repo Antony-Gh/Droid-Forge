@@ -12,7 +12,7 @@
         <StackPanel Spacing="12">
           <Grid ColumnDefinitions="*,Auto">
             <TextBlock Classes="h2" Text="Detected Devices" VerticalAlignment="Center" />
-            <Button Grid.Column="1" Classes="secondary" Content="Scan" Command="{Binding RefreshCommand}" />
+            <Button Grid.Column="1" Classes="secondary" Content="Scan" Command="{Binding RefreshCommand}" AutomationProperties.Name="Scan for connected devices" />
           </Grid>
 
           <TextBlock Classes="secondary" IsVisible="{Binding !HasDevices}" TextWrapping="Wrap"
@@ -21,7 +21,7 @@
           <ItemsControl ItemsSource="{Binding Devices}" IsVisible="{Binding HasDevices}">
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:DeviceCardViewModel">
-                <Button Classes="card-hit" Command="{Binding SelectCommand}" Margin="0,0,0,8">
+                <Button Classes="card-hit" Command="{Binding SelectCommand}" Margin="0,0,0,8" AutomationProperties.Name="{Binding DisplayName}">
                   <Border Classes="device-card" Classes.selected="{Binding IsSelected}">
                     <StackPanel Spacing="4">
                       <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
@@ -198,6 +198,7 @@
                         Margin="0,0,8,8"
                         Command="{Binding CaptureScreenshotCommand}"
                         IsEnabled="{Binding CanExecuteQuickAction}"
+                        AutomationProperties.Name="Save device screenshot as PNG"
                         ToolTip.Tip="Capture a lossless PNG screenshot via adb exec-out screencap -p">
                   <TextBlock Text="Save Screenshot (.png)..." Foreground="#FFFFFF" />
                 </Button>
@@ -206,44 +207,49 @@
                         Margin="0,0,8,8"
                         Command="{Binding CollectBugreportCommand}"
                         IsEnabled="{Binding CanExecuteQuickAction}"
+                        AutomationProperties.Name="Collect device bugreport archive"
                         ToolTip.Tip="Run adb bugreport into a diagnostic .zip archive" />
                 <Button Classes="secondary"
                         Content="Mirror Screen (scrcpy)"
                         Margin="0,0,8,8"
                         Command="{Binding StartMirroringCommand}"
                         IsEnabled="{Binding CanStartMirroring}"
+                        AutomationProperties.Name="Mirror screen with scrcpy"
                         ToolTip.Tip="Launch external scrcpy window bound to this device serial" />
                 <Button Classes="secondary"
                         Content="Mirror &amp; Record (.mp4)..."
                         Margin="0,0,8,8"
                         Command="{Binding RecordMirroringCommand}"
                         IsEnabled="{Binding CanStartMirroring}"
+                        AutomationProperties.Name="Mirror and record screen with scrcpy"
                         ToolTip.Tip="Mirror display and record screen video locally via external scrcpy" />
                 <Button Classes="danger"
                         Content="Stop Mirroring"
                         Margin="0,0,8,8"
                         Command="{Binding StopMirroringCommand}"
-                        IsVisible="{Binding IsMirroringActive}" />
+                        IsVisible="{Binding IsMirroringActive}"
+                        AutomationProperties.Name="Stop scrcpy screen mirroring" />
                 <Button Classes="secondary"
                         Content="Open Last Capture"
                         Margin="0,0,0,8"
                         Command="{Binding OpenLastCapturedArtifactCommand}"
-                        IsVisible="{Binding HasLastCapturedArtifact}" />
+                        IsVisible="{Binding HasLastCapturedArtifact}"
+                        AutomationProperties.Name="Open last captured screenshot or recording" />
               </WrapPanel>
 
               <WrapPanel Orientation="Horizontal">
                 <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,14,4" VerticalAlignment="Center">
                   <TextBlock Classes="muted" FontSize="11.5" Text="Max Size" VerticalAlignment="Center" />
-                  <NumericUpDown Minimum="0" Maximum="4096" Increment="128" FormatString="0" Width="92" Value="{Binding ScrcpyMaxSize}" />
+                  <NumericUpDown Minimum="0" Maximum="4096" Increment="128" FormatString="0" Width="92" Value="{Binding ScrcpyMaxSize}" AutomationProperties.Name="scrcpy maximum resolution" />
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,14,4" VerticalAlignment="Center">
                   <TextBlock Classes="muted" FontSize="11.5" Text="Max FPS" VerticalAlignment="Center" />
-                  <NumericUpDown Minimum="0" Maximum="240" Increment="15" FormatString="0" Width="82" Value="{Binding ScrcpyMaxFps}" />
+                  <NumericUpDown Minimum="0" Maximum="240" Increment="15" FormatString="0" Width="82" Value="{Binding ScrcpyMaxFps}" AutomationProperties.Name="scrcpy maximum frame rate" />
                 </StackPanel>
-                <CheckBox IsChecked="{Binding ScrcpyStayAwake, Mode=TwoWay}" Content="Stay Awake" FontSize="11.5" Margin="0,0,12,4" />
-                <CheckBox IsChecked="{Binding ScrcpyTurnScreenOff, Mode=TwoWay}" Content="Screen Off" FontSize="11.5" Margin="0,0,12,4" />
-                <CheckBox IsChecked="{Binding ScrcpyReadOnly, Mode=TwoWay}" Content="View Only (--no-control)" FontSize="11.5" Margin="0,0,12,4" />
-                <CheckBox IsChecked="{Binding ScrcpyAlwaysOnTop, Mode=TwoWay}" Content="Always on Top" FontSize="11.5" Margin="0,0,0,4" />
+                <CheckBox IsChecked="{Binding ScrcpyStayAwake, Mode=TwoWay}" Content="Stay Awake" FontSize="11.5" Margin="0,0,12,4" AutomationProperties.Name="Keep device awake while mirroring" />
+                <CheckBox IsChecked="{Binding ScrcpyTurnScreenOff, Mode=TwoWay}" Content="Screen Off" FontSize="11.5" Margin="0,0,12,4" AutomationProperties.Name="Turn device screen off while mirroring" />
+                <CheckBox IsChecked="{Binding ScrcpyReadOnly, Mode=TwoWay}" Content="View Only (--no-control)" FontSize="11.5" Margin="0,0,12,4" AutomationProperties.Name="View-only mirroring without touch input" />
+                <CheckBox IsChecked="{Binding ScrcpyAlwaysOnTop, Mode=TwoWay}" Content="Always on Top" FontSize="11.5" Margin="0,0,0,4" AutomationProperties.Name="Keep mirroring window always on top" />
               </WrapPanel>
             </StackPanel>
           </Border>
@@ -255,7 +261,8 @@
                 <TextBlock Classes="h2" Text="Developer Quick Toggles &amp; Window Inspector" />
                 <Button Grid.Column="1" Classes="secondary" Content="Inspect Active Window"
                         Command="{Binding RefreshDeveloperQuickStateCommand}"
-                        IsEnabled="{Binding CanExecuteQuickAction}" />
+                        IsEnabled="{Binding CanExecuteQuickAction}"
+                        AutomationProperties.Name="Inspect active device window" />
               </Grid>
               <TextBlock Classes="secondary" Text="{Binding DeveloperQuickStateSummary}" TextWrapping="Wrap" />
               <StackPanel Spacing="4">
@@ -263,14 +270,14 @@
                 <SelectableTextBlock Classes="mono muted" Text="{Binding DeveloperTopActivity, StringFormat='Top Activity: {0}'}" TextWrapping="Wrap" />
               </StackPanel>
               <WrapPanel Orientation="Horizontal">
-                <Button Classes="secondary" Content="Stay Awake ON" Command="{Binding SetStayAwakeCommand}" CommandParameter="{x:True}" IsEnabled="{Binding CanExecuteQuickAction}" Margin="0,0,8,8" />
-                <Button Classes="secondary" Content="Stay Awake OFF" Command="{Binding SetStayAwakeCommand}" CommandParameter="{x:False}" IsEnabled="{Binding CanExecuteQuickAction}" Margin="0,0,8,8" />
-                <Button Classes="secondary" Content="Animations 0x" Command="{Binding SetAnimationScaleCommand}" CommandParameter="Off" IsEnabled="{Binding CanExecuteQuickAction}" Margin="0,0,8,8" />
-                <Button Classes="secondary" Content="Animations 0.5x" Command="{Binding SetAnimationScaleCommand}" CommandParameter="Half" IsEnabled="{Binding CanExecuteQuickAction}" Margin="0,0,8,8" />
-                <Button Classes="secondary" Content="Animations 1x" Command="{Binding SetAnimationScaleCommand}" CommandParameter="Normal" IsEnabled="{Binding CanExecuteQuickAction}" Margin="0,0,8,8" />
-                <Button Classes="secondary" Content="Layout Bounds ON" Command="{Binding SetLayoutBoundsCommand}" CommandParameter="{x:True}" IsEnabled="{Binding CanExecuteQuickAction}" Margin="0,0,8,8" />
-                <Button Classes="secondary" Content="Layout Bounds OFF" Command="{Binding SetLayoutBoundsCommand}" CommandParameter="{x:False}" IsEnabled="{Binding CanExecuteQuickAction}" Margin="0,0,8,8" />
-                <Button Classes="secondary" Content="Reset wm size / density" Command="{Binding ResetDisplayOverridesCommand}" IsEnabled="{Binding CanExecuteQuickAction}" Margin="0,0,0,8" />
+                <Button Classes="secondary" Content="Stay Awake ON" Command="{Binding SetStayAwakeCommand}" CommandParameter="{x:True}" IsEnabled="{Binding CanExecuteQuickAction}" Margin="0,0,8,8" AutomationProperties.Name="Turn Stay Awake on" />
+                <Button Classes="secondary" Content="Stay Awake OFF" Command="{Binding SetStayAwakeCommand}" CommandParameter="{x:False}" IsEnabled="{Binding CanExecuteQuickAction}" Margin="0,0,8,8" AutomationProperties.Name="Turn Stay Awake off" />
+                <Button Classes="secondary" Content="Animations 0x" Command="{Binding SetAnimationScaleCommand}" CommandParameter="Off" IsEnabled="{Binding CanExecuteQuickAction}" Margin="0,0,8,8" AutomationProperties.Name="Set animations scale to 0x" />
+                <Button Classes="secondary" Content="Animations 0.5x" Command="{Binding SetAnimationScaleCommand}" CommandParameter="Half" IsEnabled="{Binding CanExecuteQuickAction}" Margin="0,0,8,8" AutomationProperties.Name="Set animations scale to 0.5x" />
+                <Button Classes="secondary" Content="Animations 1x" Command="{Binding SetAnimationScaleCommand}" CommandParameter="Normal" IsEnabled="{Binding CanExecuteQuickAction}" Margin="0,0,8,8" AutomationProperties.Name="Set animations scale to 1x" />
+                <Button Classes="secondary" Content="Layout Bounds ON" Command="{Binding SetLayoutBoundsCommand}" CommandParameter="{x:True}" IsEnabled="{Binding CanExecuteQuickAction}" Margin="0,0,8,8" AutomationProperties.Name="Show layout bounds" />
+                <Button Classes="secondary" Content="Layout Bounds OFF" Command="{Binding SetLayoutBoundsCommand}" CommandParameter="{x:False}" IsEnabled="{Binding CanExecuteQuickAction}" Margin="0,0,8,8" AutomationProperties.Name="Hide layout bounds" />
+                <Button Classes="secondary" Content="Reset wm size / density" Command="{Binding ResetDisplayOverridesCommand}" IsEnabled="{Binding CanExecuteQuickAction}" Margin="0,0,0,8" AutomationProperties.Name="Reset display size and density overrides" />
               </WrapPanel>
             </StackPanel>
           </Border>
@@ -282,13 +289,13 @@
               <TextBlock Classes="muted" Text="{Binding RebootHint}" TextWrapping="Wrap" />
               <WrapPanel Orientation="Horizontal">
                 <Button Classes="secondary" Content="Reboot System" Command="{Binding RebootSystemCommand}"
-                        IsEnabled="{Binding CanReboot}" Margin="0,0,8,8" />
+                        IsEnabled="{Binding CanReboot}" Margin="0,0,8,8" AutomationProperties.Name="Reboot device to system" />
                 <Button Classes="secondary" Content="Reboot to Bootloader" Command="{Binding RebootBootloaderCommand}"
-                        IsEnabled="{Binding CanReboot}" Margin="0,0,8,8" />
+                        IsEnabled="{Binding CanReboot}" Margin="0,0,8,8" AutomationProperties.Name="Reboot device to Bootloader" />
                 <Button Classes="secondary" Content="Reboot to Recovery" Command="{Binding RebootRecoveryCommand}"
-                        IsEnabled="{Binding CanRebootRecoveryOrSideload}" Margin="0,0,8,8" />
+                        IsEnabled="{Binding CanRebootRecoveryOrSideload}" Margin="0,0,8,8" AutomationProperties.Name="Reboot device to Recovery" />
                 <Button Classes="secondary" Content="Reboot to Sideload" Command="{Binding RebootSideloadCommand}"
-                        IsEnabled="{Binding CanRebootRecoveryOrSideload}" Margin="0,0,8,8" />
+                        IsEnabled="{Binding CanRebootRecoveryOrSideload}" Margin="0,0,8,8" AutomationProperties.Name="Reboot device to Sideload" />
               </WrapPanel>
             </StackPanel>
           </Border>
@@ -298,18 +305,18 @@
             <StackPanel Spacing="10">
               <Grid ColumnDefinitions="*,Auto">
                 <TextBlock Classes="h2" Text="Profiles, Fleet Batch Runner &amp; Undo Journal" />
-                <Button Grid.Column="1" Classes="secondary" Content="Refresh Journal" Command="{Binding RefreshUndoJournalCommand}" />
+                <Button Grid.Column="1" Classes="secondary" Content="Refresh Journal" Command="{Binding RefreshUndoJournalCommand}" AutomationProperties.Name="Refresh Undo Journal" />
               </Grid>
               <TextBlock Classes="muted" Text="{Binding LoadedProfileSummary}" TextWrapping="Wrap" />
               <WrapPanel Orientation="Horizontal">
-                <Button Classes="secondary" Content="Export Conservative Template..." Command="{Binding ExportConservativeProfileCommand}" Margin="0,0,8,8" />
-                <Button Classes="secondary" Content="Import Profile (.json)..." Command="{Binding ImportProfileCommand}" Margin="0,0,8,8" />
+                <Button Classes="secondary" Content="Export Conservative Template..." Command="{Binding ExportConservativeProfileCommand}" Margin="0,0,8,8" AutomationProperties.Name="Export conservative profile template" />
+                <Button Classes="secondary" Content="Import Profile (.json)..." Command="{Binding ImportProfileCommand}" Margin="0,0,8,8" AutomationProperties.Name="Import profile JSON" />
                 <Button Classes="primary" Content="Run on Connected Fleet" Command="{Binding RunProfileOnFleetCommand}"
-                        IsEnabled="{Binding HasLoadedProfile}" Margin="0,0,8,8" />
+                        IsEnabled="{Binding HasLoadedProfile}" Margin="0,0,8,8" AutomationProperties.Name="Run profile on connected fleet" />
                 <Button Classes="secondary" Content="Export Fleet Report (.json)..." Command="{Binding ExportLastFleetReportCommand}"
-                        IsVisible="{Binding HasLastFleetReport}" Margin="0,0,8,8" />
+                        IsVisible="{Binding HasLastFleetReport}" Margin="0,0,8,8" AutomationProperties.Name="Export fleet report JSON" />
                 <Button Classes="secondary" Content="Export Fleet CSV..." Command="{Binding ExportLastFleetReportCsvCommand}"
-                        IsVisible="{Binding HasLastFleetReport}" Margin="0,0,0,8" />
+                        IsVisible="{Binding HasLastFleetReport}" Margin="0,0,0,8" AutomationProperties.Name="Export fleet report CSV" />
               </WrapPanel>
               <TextBlock Classes="secondary" Text="{Binding FleetRunSummary}" TextWrapping="Wrap"
                          IsVisible="{Binding FleetRunSummary, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
@@ -327,7 +334,8 @@
                                   Command="{Binding RollbackCommand}"
                                   CommandParameter="{Binding}"
                                   IsEnabled="{Binding CanRollback}"
-                                  Padding="8,3" />
+                                  Padding="8,3"
+                                  AutomationProperties.Name="{Binding Summary}" />
                         </Grid>
                       </DataTemplate>
                     </ItemsControl.ItemTemplate>
@@ -345,7 +353,7 @@
                   <TextBlock Classes="h2" Text="{Binding PropertyInspectorTitle}" />
                   <TextBlock Classes="muted" Text="{Binding TotalPropertyCount, StringFormat='Total entries retrieved: {0} (showing up to 400 matching rows)'}" />
                 </StackPanel>
-                <TextBox Grid.Column="1" Watermark="Filter key or value..." Text="{Binding PropertySearchText}" VerticalAlignment="Center" />
+                <TextBox Grid.Column="1" Watermark="Filter key or value..." Text="{Binding PropertySearchText}" VerticalAlignment="Center" AutomationProperties.Name="Filter device properties by key or value" />
               </Grid>
 
               <Border Classes="elevated-card" MaxHeight="360">
