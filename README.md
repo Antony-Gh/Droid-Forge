@@ -12,27 +12,29 @@ DroidForge is an independent software product designed for everyday Android user
 
 ---
 
-## Implemented Capabilities (v1.0.0-rc.1 — Release Candidate; All 12 Modules Active)
+## Implemented Capabilities (`1.1.0-alpha.1` on `dev/v1.1` / `1.0.0-rc.1` on `master`; All 12 Modules Active)
 
-- **Unified Dual-Mode Workstation**:
-  - **Normal Mode** (default): Dark graphite workstation UI (`#090D14` / `#101724`) with electric cyan/blue/violet accents, collapsible sidebar, multi-device cards, guided empty/unauthorized/offline states, auto-dismiss toasts, and confirmation-gated actions.
+- **Unified Dual-Mode Workstation & Global Command Palette (`Ctrl+K`)**:
+  - **Normal Mode** (default): Dark graphite workstation UI (`#090D14` / `#101724`) with electric cyan/blue/violet accents, collapsible sidebar, multi-device cards, guided empty/unauthorized/offline states, auto-dismiss toasts, `Ctrl+K` Global Command Palette, and confirmation-gated actions.
   - **Advanced Mode**: Instant header switch exposing resolved tool paths, ADB protocol version, USB hot-plug monitor status, searchable `getprop` & `fastboot getvar` inspector, technical error details, live structured log stream, and guarded servicing operations (Fastboot flashing / audited bootloader unlock).
-- **Phase 1 & 1.5 — Unified ADB, Fastboot & Wireless Connection Engine**:
-  - Automatic discovery and validation for `adb` and `fastboot`, unified ADB/Fastboot enumeration (`System`, `Recovery`, `Sideload`, `Rescue`, `Bootloader`, `Fastbootd`), native Win32/Linux USB hot-plug monitoring, Android 11+ Wireless Debugging (`mdns`, `pair`, `connect`, `disconnect`), and full device telemetry.
-- **Phase 2 — File Manager & Application Manager**:
+- **Phase 1, 1.5 & 9 — Unified ADB, Fastboot, Event-Driven Tracking & Platform-Tools**:
+  - Automatic discovery and validation for `adb`, `fastboot`, and optional external `scrcpy`, unified enumeration (`System`, `Recovery`, `Sideload`, `Rescue`, `Bootloader`, `Fastbootd`), event-driven ADB daemon tracking (`host:track-devices-l`), SQLite `device_sessions` history, native USB hot-plug monitors (Win32 `WM_DEVICECHANGE`, Linux `AF_NETLINK` + `inotify` fallback, macOS `IOKit`), license-gated `dl.google.com` Platform-Tools downloader, Android 11+ Wireless Debugging (`mdns`, `pair`, `connect`, QR code pairing), OEM/transport `DeviceQuirkAdvisor`, and allowlisted Developer Quick Toggles & Window Inspector.
+- **Phase 2, 8 & 9 — File Manager & Application Manager**:
   - Explorer-style Android storage browser with multi-select, drag-and-drop Copy/Move, image/video thumbnails, file opening, and a SQLite-persisted Transfer Queue with retry/recovery and SHA-256 verification.
-  - Application Manager with pure-.NET AXML/ARSC icon & real label extraction (including R8-obfuscated and split APKs), priority selected-app loading, Open App launch, single/split APK install, APK export, force-stop, disable, and uninstall.
-- **Phase 3 — Backup & Restore Center**:
+  - Application Manager with pure-.NET AXML/ARSC icon & real label extraction (including R8-obfuscated and split APKs), Pre-Install Local APK Inspector for `.apk`/`.apks`/`.xapk`/`.apkm` bundles, priority selected-app loading, Open App launch, Android 15 `--archived` filter, `pm clear` / runtime `pm grant` / `pm revoke`, curated OEM Debloater Catalog (`Safe`/`Optional`/`Caution`), batch Safe catalog debloat, reusable `DeviceProfile` JSON export/import, Multi-Device Fleet Batch Runner with JSON/CSV reporting, and SQLite Universal Undo Journal rollback.
+- **Phase 3 & 9 — Backup, Restore & USB-Only PIM Exporter**:
   - Selective shared-storage backups with versioned `manifest.json`, per-file SHA-256 checksums, incomplete-archive detection, standalone integrity verification, restore previews (`New` vs `Exists`), and confirmation-gated selective restore.
-- **Phase 4 — Diagnostics & Repair Center**:
-  - Multi-point device health reports persisted in SQLite, authorized `logcat` & crash-buffer capture with built-in privacy redaction (emails, IPs, tokens, IMEIs, serials), diagnostics export, and documented non-destructive maintenance workflows.
+  - Consent-gated, USB-only Contacts, SMS & Call-Log exporter (`PimSyncService`) producing atomic SHA-256 JSON and companion CSV spreadsheets with zero SQLite PII retention.
+- **Phase 4 & 8 — Diagnostics, Streaming Logcat, Screenshots, Bugreports & scrcpy**:
+  - Multi-point device health reports persisted in SQLite, live streaming 10,000-entry `Logcat` ring-buffer viewer with pause/clear/severity filters (`V+`–`E+`) and privacy redaction, lossless PNG screenshots (`exec-out screencap -p`), audited `adb bugreport` `.zip` archives, and external unbundled `scrcpy` mirroring/recording controls.
 - **Phase 5 — Firmware Center**:
   - Local firmware archive library with streaming SHA-256 verification, partition/OTA manifest inspection, an **11-point pre-flash compatibility validator**, allowlisted Fastboot flashing (Advanced Mode + Critical confirmation), and SQLite audit history.
 - **Phase 6 — Recovery Center & Bootloader Unlock Center**:
   - Recovery Center with OTA `.zip` SHA-256/payload validation, audited `adb sideload`, `/tmp/recovery.log` inspection, and OEM recovery entry guides.
   - Bootloader Unlock Center with read-only Fastboot lock & `get_unlock_ability` inspection, official OEM unlock policies, and multi-step audited `fastboot flashing unlock` (never bypasses FRP, account locks, screen locks, or MDM).
-- **Phase 7 — Cross-Platform Packaging & Release Automation**:
-  - Packaging templates and scripts for Windows (`.zip`, WiX v5 `.msi`, MSIX manifest, Authenticode signing), macOS (`.app`, Hardened Runtime entitlements, `notarytool`, `.dmg`), Linux (`.tar.gz`, `.deb`), and `.github/workflows/release.yml`.
+- **Phase 7 & 9 — Headless CLI, Cross-Platform Packaging & CI Automation**:
+  - Headless `droidforge-cli` (`DroidForge.Cli`) supporting `devices`, `info`, `health`, `screenshot`, `bugreport`, `install`, and `fleet-run --profile` with `--json` output and deterministic exit codes.
+  - Packaging templates and scripts shipping both `DroidForge` and `droidforge-cli` for Windows (`.zip`, WiX v5 `.msi`, MSIX manifest, Authenticode signing), macOS (`.app`, Hardened Runtime entitlements, `notarytool`, `.dmg`), Linux (`.tar.gz`, `.deb`), plus cross-platform `.github/workflows/ci.yml` and `release.yml`.
 - **Command Safety, Auditing & Persistence**:
   - Safe process execution via `ProcessStartInfo.ArgumentList` (`SafeProcessRunner`), explicit `-s <serial>` binding, central `OperationEngine` with per-device locks and modal confirmations, versioned SQLite migrations, rolling Serilog logs, and non-destructive `DroidLab -> DroidForge` migration.
 
@@ -52,14 +54,16 @@ DroidForge/
 │   ├── DroidForge.Application/     # OperationEngine, DeviceRegistry, Diagnostics, Settings, UseCases
 │   ├── DroidForge.Infrastructure/  # SafeProcessRunner, Adb/Fastboot clients, USB monitors, SQLite, Serilog
 │   ├── DroidForge.Modules/         # Feature descriptors & safety boundaries for all 12 sections
-│   └── DroidForge.Desktop/         # Avalonia 11.3 MVVM desktop UI, graphite theme, vector emblem & icons
+│   ├── DroidForge.Desktop/         # Avalonia 11.3 MVVM desktop UI, graphite theme, vector emblem & icons
+│   └── DroidForge.Cli/             # Headless CLI automation entrypoint (droidforge-cli)
 ├── tests/
 │   ├── DroidForge.Core.Tests/
 │   ├── DroidForge.Platform.Tests/
 │   ├── DroidForge.Application.Tests/
 │   ├── DroidForge.Infrastructure.Tests/
 │   ├── DroidForge.Integration.Tests/
-│   └── DroidForge.Desktop.Tests/
+│   ├── DroidForge.Desktop.Tests/
+│   └── DroidForge.Cli.Tests/
 ├── docs/                           # Architecture, ADRs, protocols, security, testing, release & Phase 2 plan
 ├── scripts/                        # Local .NET 10 SDK bootstrap & Windows publish scripts
 ├── tools/                          # Bundled adb/fastboot notes & OS packaging templates/icons
@@ -82,6 +86,7 @@ dotnet restore DroidForge.sln
 dotnet build DroidForge.sln --configuration Release
 dotnet test DroidForge.sln --configuration Release
 dotnet run --project src/DroidForge.Desktop/DroidForge.Desktop.csproj
+dotnet run --project src/DroidForge.Cli/DroidForge.Cli.csproj -- --help
 ```
 
 ---
