@@ -117,13 +117,13 @@ public sealed class AppManagerService(
         string serial,
         CancellationToken cancellationToken = default)
     {
-        var ready = ValidateOnlineSystemDevice(serial, out var validatedSerial, out _);
+        var ready = ValidateOnlineSystemDevice(serial, out var validatedSerial, out var device);
         if (!ready.IsSuccess)
         {
             return Task.FromResult(Result<IReadOnlyList<AndroidPackageSummary>>.Failure(ready.Error));
         }
 
-        return packageClient.ListPackagesAsync(validatedSerial, cancellationToken);
+        return packageClient.ListPackagesAsync(validatedSerial, device?.Info?.SdkLevel, cancellationToken);
     }
 
     public async Task<Result<AndroidPackageDetails>> GetPackageDetailsAsync(

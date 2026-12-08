@@ -15,6 +15,12 @@ public interface IAdbPackageClient
         DeviceSerial serial,
         CancellationToken cancellationToken = default);
 
+    Task<Result<IReadOnlyList<AndroidPackageSummary>>> ListPackagesAsync(
+        DeviceSerial serial,
+        int? sdkLevel,
+        CancellationToken cancellationToken = default) =>
+        ListPackagesAsync(serial, cancellationToken);
+
     Task<Result<AndroidPackageDetails>> GetPackageDetailsAsync(
         DeviceSerial serial,
         AndroidPackageName packageName,

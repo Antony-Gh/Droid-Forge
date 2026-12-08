@@ -1,4 +1,8 @@
+using DroidForge.Application.Services;
+using DroidForge.Core.Enums;
+using DroidForge.Core.Interfaces;
 using DroidForge.Core.Models;
+using DroidForge.Core.Results;
 using DroidForge.Core.ValueObjects;
 using DroidForge.Infrastructure.Adb;
 using Xunit;
@@ -180,5 +184,70 @@ public sealed class AdbPackageParsersTests
         Assert.True(AndroidPackageDetails.IsValidPermissionName("com.android.vending.BILLING"));
         Assert.False(AndroidPackageDetails.IsValidPermissionName("android.permission.CAMERA;rm -rf /"));
         Assert.False(AndroidPackageDetails.IsValidPermissionName("notapermission"));
+    }
+
+    [Fact]
+    public async Task ListPackagesAsync_SkipsArchivedQueryBelowSdk35AndRunsOnSdk35OrUnknown()
+    {
+        var runner = new RecordingPackageProcessRunner();
+        var client = new AdbPackageClient(new StubAdbToolRegistry(), runner, new StubSettingsService());
+        var serial = DeviceSerial.Create("PIX9TEST");
+
+        // SDK 34 (Android 14): must NOT invoke --archived
+        var res34 = await client.ListPackagesAsync(serial, sdkLevel: 34);
+        Assert.True(res34.IsSuccess);
+        Assert.DoesNotContain(runner.InvokedArgs, args => args.Contains("--archived", StringComparer.Ordinal));
+
+        // SDK 35 (Android 15): MUST invoke --archived
+        runner.InvokedArgs.Clear();
+        var res35 = await client.ListPackagesAsync(serial, sdkLevel: 35);
+        Assert.True(res35.IsSuccess);
+        Assert.Contains(runner.InvokedArgs, args => args.Contains("--archived", StringComparer.Ordinal));
+
+        // Unknown SDK (null): preserves probing --archived
+        runner.InvokedArgs.Clear();
+        var resNull = await client.ListPackagesAsync(serial, sdkLevel: null);
+        Assert.True(resNull.IsSuccess);
+        Assert.Contains(runner.InvokedArgs, args => args.Contains("--archived", StringComparer.Ordinal));
+    }
+
+    private sealed class RecordingPackageProcessRunner : IProcessRunner
+    {
+        public List<IReadOnlyList<string>> InvokedArgs { get; } = [];
+
+        public Task<ProcessResult> RunAsync(ProcessRequest request, CancellationToken cancellationToken = default)
+        {
+            InvokedArgs.Add(request.Arguments);
+            var joined = string.Join(' ', request.Arguments);
+            var stdout = joined.Contains("-f -i", StringComparison.Ordinal)
+                ? "package:/data/app/com.example.user/base.apk=com.example.user  installer=com.android.vending\n"
+                : string.Empty;
+            return Task.FromResult(new ProcessResult { ExitCode = 0, StandardOutput = stdout });
+        }
+
+        public Task<ProcessResult> RunStreamingAsync(ProcessRequest request, ProcessStreamHandlers handlers, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+    }
+
+    private sealed class StubAdbToolRegistry : IToolRegistry
+    {
+        public ToolInfo Get(ToolKind kind) => new()
+        {
+            Kind = kind,
+            Status = kind == ToolKind.Adb ? ToolStatus.Available : ToolStatus.NotFound,
+            Path = kind == ToolKind.Adb ? @"C:\adb\adb.exe" : null,
+            Version = "35.0.2",
+        };
+        public event EventHandler? ToolsChanged { add { } remove { } }
+        public Task<IReadOnlyList<ToolInfo>> DetectAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<ToolInfo>>([Get(ToolKind.Adb)]);
+    }
+
+    private sealed class StubSettingsService : ISettingsService
+    {
+        public AppSettings Current => new();
+        public event EventHandler<AppSettings>? SettingsChanged { add { } remove { } }
+        public Task InitializeAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task<Result> UpdateAsync(AppSettings updated, CancellationToken cancellationToken = default) => Task.FromResult(Result.Success());
     }
 }

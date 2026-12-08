@@ -18,8 +18,14 @@ public sealed class AdbPackageClient(
     IProcessRunner processRunner,
     ISettingsService settingsService) : IAdbPackageClient
 {
+    public Task<Result<IReadOnlyList<AndroidPackageSummary>>> ListPackagesAsync(
+        DeviceSerial serial,
+        CancellationToken cancellationToken = default) =>
+        ListPackagesAsync(serial, sdkLevel: null, cancellationToken);
+
     public async Task<Result<IReadOnlyList<AndroidPackageSummary>>> ListPackagesAsync(
         DeviceSerial serial,
+        int? sdkLevel,
         CancellationToken cancellationToken = default)
     {
         // Query full package list with APK paths and installer, falling back to -f if -i is unsupported on older builds.
@@ -45,18 +51,24 @@ public sealed class AdbPackageClient(
             "cmd package query-activities",
             timeoutOverride: TimeSpan.FromSeconds(15),
             cancellationToken).ConfigureAwait(false);
-        var archivedRes = await RunAdbAsync(
-            serial,
-            ["shell", "pm", "list", "packages", "--archived"],
-            "pm list packages --archived",
-            timeoutOverride: TimeSpan.FromSeconds(10),
-            cancellationToken).ConfigureAwait(false);
+        var queryArchived = sdkLevel is null || sdkLevel >= 35;
+        Result<ProcessResult>? archivedRes = null;
+        if (queryArchived)
+        {
+            archivedRes = await RunAdbAsync(
+                serial,
+                ["shell", "pm", "list", "packages", "--archived"],
+                "pm list packages --archived",
+                timeoutOverride: TimeSpan.FromSeconds(10),
+                cancellationToken).ConfigureAwait(false);
+        }
 
         var sysSet = sysRes.IsSuccess ? AdbPackageParsers.ParseSimplePackageSet(sysRes.Value.StandardOutput) : [];
         var disSet = disRes.IsSuccess ? AdbPackageParsers.ParseSimplePackageSet(disRes.Value.StandardOutput) : [];
         var launchableSet = launchableRes.IsSuccess ? AdbPackageParsers.ParseLaunchablePackages(launchableRes.Value.StandardOutput) : [];
-        var archivedSet = archivedRes.IsSuccess && !LooksLikePmOptionError(archivedRes.Value.StandardOutput, archivedRes.Value.StandardError)
-            ? AdbPackageParsers.ParseSimplePackageSet(archivedRes.Value.StandardOutput)
+        var archivedSet = archivedRes is { IsSuccess: true } archived
+            && !LooksLikePmOptionError(archived.Value.StandardOutput, archived.Value.StandardError)
+            ? AdbPackageParsers.ParseSimplePackageSet(archived.Value.StandardOutput)
             : [];
 
         var parsed = AdbPackageParsers.ParsePackageList(fullRes.Value.StandardOutput, sysSet, disSet, launchableSet, archivedSet);

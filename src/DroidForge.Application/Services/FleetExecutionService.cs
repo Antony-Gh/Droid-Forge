@@ -311,7 +311,7 @@ public sealed class FleetExecutionService(
 
         var serial = parsedSerial.Value;
 
-        var listRes = await packageClient.ListPackagesAsync(serial, cancellationToken).ConfigureAwait(false);
+        var listRes = await packageClient.ListPackagesAsync(serial, device.Info?.SdkLevel, cancellationToken).ConfigureAwait(false);
         if (!listRes.IsSuccess)
         {
             return new FleetDeviceResult(
