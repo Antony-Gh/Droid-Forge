@@ -599,20 +599,8 @@ public sealed class DeviceMaintenanceService(
                     Directory.CreateDirectory(dir);
                 }
 
-                var tempPath = $"{finalPath}.{Guid.NewGuid():N}.droidforge.part";
-                try
-                {
-                    ctx.ReportProgress(80, $"Writing screenshot ({capture.Value.Length:N0} bytes)...");
-                    await File.WriteAllBytesAsync(tempPath, capture.Value, ctx.CancellationToken).ConfigureAwait(false);
-                    File.Move(tempPath, finalPath, overwrite: true);
-                }
-                finally
-                {
-                    if (File.Exists(tempPath))
-                    {
-                        try { File.Delete(tempPath); } catch { }
-                    }
-                }
+                ctx.ReportProgress(80, $"Writing screenshot ({capture.Value.Length:N0} bytes)...");
+                await AtomicFileWriter.WriteAllBytesAsync(finalPath, capture.Value, ctx.CancellationToken).ConfigureAwait(false);
 
                 ctx.LogInfo($"Saved PNG screenshot ({capture.Value.Length:N0} bytes) to '{finalPath}'.");
                 return Result<string>.Success(finalPath);

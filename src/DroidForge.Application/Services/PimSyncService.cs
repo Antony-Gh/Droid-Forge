@@ -251,7 +251,7 @@ public sealed class PimSyncService(
 
         var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(bundle, JsonOptions));
         var sha256 = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
-        await WriteAtomicBytesAsync(finalPath, bytes, cancellationToken).ConfigureAwait(false);
+        await AtomicFileWriter.WriteAllBytesAsync(finalPath, bytes, cancellationToken).ConfigureAwait(false);
 
         List<string>? csvPaths = null;
         if (writeCsvCompanions)
@@ -264,21 +264,21 @@ public sealed class PimSyncService(
             if (includeContacts)
             {
                 var contactsCsv = $"{stem}-contacts.csv";
-                await WriteAtomicBytesAsync(contactsCsv, Encoding.UTF8.GetBytes(FormatContactsCsv(contacts)), cancellationToken).ConfigureAwait(false);
+                await AtomicFileWriter.WriteAllBytesAsync(contactsCsv, Encoding.UTF8.GetBytes(FormatContactsCsv(contacts)), cancellationToken).ConfigureAwait(false);
                 csvPaths.Add(contactsCsv);
             }
 
             if (includeSms)
             {
                 var smsCsv = $"{stem}-sms.csv";
-                await WriteAtomicBytesAsync(smsCsv, Encoding.UTF8.GetBytes(FormatSmsCsv(sms)), cancellationToken).ConfigureAwait(false);
+                await AtomicFileWriter.WriteAllBytesAsync(smsCsv, Encoding.UTF8.GetBytes(FormatSmsCsv(sms)), cancellationToken).ConfigureAwait(false);
                 csvPaths.Add(smsCsv);
             }
 
             if (includeCallLogs)
             {
                 var callsCsv = $"{stem}-calls.csv";
-                await WriteAtomicBytesAsync(callsCsv, Encoding.UTF8.GetBytes(FormatCallLogsCsv(callLogs)), cancellationToken).ConfigureAwait(false);
+                await AtomicFileWriter.WriteAllBytesAsync(callsCsv, Encoding.UTF8.GetBytes(FormatCallLogsCsv(callLogs)), cancellationToken).ConfigureAwait(false);
                 csvPaths.Add(callsCsv);
             }
         }
@@ -290,22 +290,5 @@ public sealed class PimSyncService(
             callLogs.Count,
             sha256,
             csvPaths));
-    }
-
-    private static async Task WriteAtomicBytesAsync(string finalPath, byte[] bytes, CancellationToken cancellationToken)
-    {
-        var tempPath = $"{finalPath}.{Guid.NewGuid():N}.droidforge.part";
-        try
-        {
-            await File.WriteAllBytesAsync(tempPath, bytes, cancellationToken).ConfigureAwait(false);
-            File.Move(tempPath, finalPath, overwrite: true);
-        }
-        finally
-        {
-            if (File.Exists(tempPath))
-            {
-                try { File.Delete(tempPath); } catch { }
-            }
-        }
     }
 }

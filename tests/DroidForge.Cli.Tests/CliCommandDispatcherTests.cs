@@ -107,6 +107,11 @@ public sealed class CliCommandDispatcherTests : IDisposable
         Assert.Equal(0, code);
         Assert.True(File.Exists(reportOutPath));
         Assert.Contains("CLI Profile", stdout2.ToString());
+
+        var (dispatcher3, _, stderr3) = CreateDispatcher(adbAvailable: true, devices: [sample]);
+        var errCode = await dispatcher3.ExecuteAsync(["fleet-run", "--profile", profilePath, "--out", _tempDir, "--yes"]);
+        Assert.Equal(4, errCode);
+        Assert.Contains("Error writing fleet report", stderr3.ToString());
     }
 
     private static (CliCommandDispatcher Dispatcher, StringWriter Stdout, StringWriter Stderr) CreateDispatcher(

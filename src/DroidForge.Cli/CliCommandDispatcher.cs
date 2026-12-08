@@ -322,14 +322,16 @@ public sealed class CliCommandDispatcher(
         var reportJson = fleetExecutionService.ExportReportJson(res.Value);
         if (!string.IsNullOrWhiteSpace(outPath))
         {
-            var fullOut = Path.GetFullPath(outPath);
-            var dir = Path.GetDirectoryName(fullOut);
-            if (!string.IsNullOrWhiteSpace(dir))
+            try
             {
-                Directory.CreateDirectory(dir);
+                var fullOut = Path.GetFullPath(outPath);
+                await AtomicFileWriter.WriteAllTextAsync(fullOut, reportJson, cancellationToken: cancellationToken).ConfigureAwait(false);
             }
-
-            await File.WriteAllTextAsync(fullOut, reportJson, cancellationToken).ConfigureAwait(false);
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
+            {
+                await stderr.WriteLineAsync($"Error writing fleet report: {ex.Message}").ConfigureAwait(false);
+                return 4;
+            }
         }
 
         await stdout.WriteLineAsync(reportJson).ConfigureAwait(false);

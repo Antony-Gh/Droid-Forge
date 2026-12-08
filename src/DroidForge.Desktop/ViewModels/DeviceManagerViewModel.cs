@@ -269,11 +269,18 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
             return;
         }
 
-        await File.WriteAllTextAsync(path, DeviceProfileSerializer.Serialize(profile)).ConfigureAwait(true);
-        _loadedProfile = profile;
-        HasLoadedProfile = true;
-        LoadedProfileSummary = $"Loaded '{profile.Name}' ({profile.DisablePackages.Count} disable rule(s)) -> saved to {path}";
-        _workspace.Notify($"Saved conservative device profile to '{path}'.", NotificationTone.Success);
+        try
+        {
+            await AtomicFileWriter.WriteAllTextAsync(path, DeviceProfileSerializer.Serialize(profile)).ConfigureAwait(true);
+            _loadedProfile = profile;
+            HasLoadedProfile = true;
+            LoadedProfileSummary = $"Loaded '{profile.Name}' ({profile.DisablePackages.Count} disable rule(s)) -> saved to {path}";
+            _workspace.Notify($"Saved conservative device profile to '{path}'.", NotificationTone.Success);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
+        {
+            _workspace.Notify($"Failed to save device profile: {ex.Message}", NotificationTone.Error);
+        }
     }
 
     [RelayCommand]
@@ -291,7 +298,17 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
             return;
         }
 
-        var json = await File.ReadAllTextAsync(file).ConfigureAwait(true);
+        string json;
+        try
+        {
+            json = await File.ReadAllTextAsync(file).ConfigureAwait(true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
+        {
+            _workspace.Notify($"Failed to read device profile: {ex.Message}", NotificationTone.Error);
+            return;
+        }
+
         var parsed = DeviceProfileSerializer.ParseAndValidate(json, _oemCatalogService);
         if (!parsed.IsSuccess)
         {
@@ -517,8 +534,15 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
             return;
         }
 
-        await File.WriteAllTextAsync(path, _fleetExecutionService.ExportReportJson(_lastFleetReport)).ConfigureAwait(true);
-        _workspace.Notify($"Exported fleet report to '{path}'.", NotificationTone.Success);
+        try
+        {
+            await AtomicFileWriter.WriteAllTextAsync(path, _fleetExecutionService.ExportReportJson(_lastFleetReport)).ConfigureAwait(true);
+            _workspace.Notify($"Exported fleet report to '{path}'.", NotificationTone.Success);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
+        {
+            _workspace.Notify($"Failed to export fleet report: {ex.Message}", NotificationTone.Error);
+        }
     }
 
     [RelayCommand]
@@ -540,8 +564,15 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
             return;
         }
 
-        await File.WriteAllTextAsync(path, _fleetExecutionService.ExportReportCsv(_lastFleetReport)).ConfigureAwait(true);
-        _workspace.Notify($"Exported fleet CSV report to '{path}'.", NotificationTone.Success);
+        try
+        {
+            await AtomicFileWriter.WriteAllTextAsync(path, _fleetExecutionService.ExportReportCsv(_lastFleetReport)).ConfigureAwait(true);
+            _workspace.Notify($"Exported fleet CSV report to '{path}'.", NotificationTone.Success);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
+        {
+            _workspace.Notify($"Failed to export fleet CSV report: {ex.Message}", NotificationTone.Error);
+        }
     }
 
     [RelayCommand]

@@ -844,8 +844,15 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
             return;
         }
 
-        await File.WriteAllTextAsync(savePath, DeviceProfileSerializer.Serialize(profile)).ConfigureAwait(true);
-        SetFeedback($"Saved {selectedPkgs.Length} rule(s) to '{savePath}'.", success: true, warning: false, error: false);
+        try
+        {
+            await AtomicFileWriter.WriteAllTextAsync(savePath, DeviceProfileSerializer.Serialize(profile)).ConfigureAwait(true);
+            SetFeedback($"Saved {selectedPkgs.Length} rule(s) to '{savePath}'.", success: true, warning: false, error: false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
+        {
+            SetFeedback($"Failed to save batch profile: {ex.Message}", success: false, warning: false, error: true);
+        }
     }
 
     [RelayCommand(CanExecute = nameof(CanBatchDebloat))]

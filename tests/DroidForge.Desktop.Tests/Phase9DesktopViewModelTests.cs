@@ -220,6 +220,40 @@ public sealed class Phase9DesktopViewModelTests : IDisposable
         Assert.Contains("3 contact(s)", vm.FeedbackMessage);
     }
 
+    [Fact]
+    public async Task DeviceManagerViewModel_ProfileAndReportFileIoErrors_SurfaceNotificationWithoutThrowing()
+    {
+        var usb = new AndroidDevice
+        {
+            Serial = "IO_DEV1",
+            Engine = DeviceEngine.Adb,
+            Status = DeviceStatus.Online,
+            Mode = DeviceMode.System,
+            ConnectionType = ConnectionType.Usb,
+            RawState = "device",
+            Info = new DeviceInfo { Manufacturer = "Google", Model = "Pixel 9" },
+        };
+
+        var workspace = new WorkspaceContext();
+        using var vm = new DeviceManagerViewModel(
+            new StubRegistry([usb]),
+            new StubMaintenanceService(),
+            workspace,
+            new ImmediateDispatcher(),
+            filePicker: new FixedPathFilePicker(savePath: _tempDir, openPath: _tempDir),
+            fleetExecutionService: new StubFleetExecutionService(),
+            oemCatalogService: new OemCatalogService());
+
+        await vm.ExportConservativeProfileCommand.ExecuteAsync(null);
+        Assert.False(vm.HasLoadedProfile);
+        Assert.Equal(NotificationTone.Error, workspace.NotificationTone);
+        Assert.Contains("Failed to save device profile", workspace.NotificationMessage, StringComparison.OrdinalIgnoreCase);
+
+        await vm.ImportProfileCommand.ExecuteAsync(null);
+        Assert.Equal(NotificationTone.Error, workspace.NotificationTone);
+        Assert.Contains("Failed to read device profile", workspace.NotificationMessage, StringComparison.OrdinalIgnoreCase);
+    }
+
     private sealed class ImmediateDispatcher : IUiDispatcher
     {
         public bool CheckAccess() => true;
@@ -230,6 +264,14 @@ public sealed class Phase9DesktopViewModelTests : IDisposable
     {
         public Task<string?> PickFileForUploadAsync(string title, CancellationToken cancellationToken = default) => Task.FromResult<string?>(null);
         public Task<string?> PickDestinationFolderAsync(string title, CancellationToken cancellationToken = default) => Task.FromResult<string?>(folder);
+    }
+
+    private sealed class FixedPathFilePicker(string? savePath, string? openPath) : IHostFilePicker
+    {
+        public Task<string?> PickFileForUploadAsync(string title, CancellationToken cancellationToken = default) => Task.FromResult(openPath);
+        public Task<string?> PickDestinationFolderAsync(string title, CancellationToken cancellationToken = default) => Task.FromResult<string?>(null);
+        public Task<string?> PickSaveFileAsync(string title, string suggestedFileName, string defaultExtension, string filterDescription, CancellationToken cancellationToken = default) =>
+            Task.FromResult(savePath);
     }
 
     private sealed class StubOpener : IHostFileOpener

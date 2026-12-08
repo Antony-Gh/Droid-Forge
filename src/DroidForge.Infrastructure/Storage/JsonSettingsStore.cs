@@ -1,4 +1,5 @@
 using System.Text.Json;
+using DroidForge.Application.Services;
 using DroidForge.Core.Interfaces;
 using DroidForge.Core.Models;
 using DroidForge.Platform.Abstractions;
@@ -61,24 +62,15 @@ public sealed class JsonSettingsStore : ISettingsStore
         }
     }
 
-    public async Task SaveAsync(AppSettings settings, CancellationToken cancellationToken = default)
+    public Task SaveAsync(AppSettings settings, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(settings);
 
         var path = _settingsPathProvider();
-        var dir = Path.GetDirectoryName(path);
-        if (!string.IsNullOrWhiteSpace(dir))
-        {
-            Directory.CreateDirectory(dir);
-        }
-
-        var tempPath = path + ".tmp";
-        await using (var stream = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None))
-        {
-            await JsonSerializer.SerializeAsync(stream, settings, SerializerOptions, cancellationToken).ConfigureAwait(false);
-            await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
-        }
-
-        File.Move(tempPath, path, overwrite: true);
+        return AtomicFileWriter.WriteWithStreamAsync(
+            path,
+            (stream, ct) => JsonSerializer.SerializeAsync(stream, settings, SerializerOptions, ct),
+            overwrite: true,
+            cancellationToken);
     }
 }
