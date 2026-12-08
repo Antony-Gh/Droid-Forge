@@ -100,4 +100,10 @@ public interface IAdbClient
         DeviceSerial serial,
         CancellationToken cancellationToken = default) =>
         Task.FromResult(Result.Failure(Enums.ErrorCode.CommandFailed, "ResetDisplaySizeAndDensityAsync is not implemented by this ADB client."));
+
+    Task<Result<string>> QueryContentProviderAsync(
+        DeviceSerial serial,
+        PimDataKind kind,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result<string>.Failure(Enums.ErrorCode.CommandFailed, "QueryContentProviderAsync is not implemented by this ADB client."));
 }

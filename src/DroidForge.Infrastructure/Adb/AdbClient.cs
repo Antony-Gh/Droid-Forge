@@ -530,6 +530,30 @@ public sealed class AdbClient(
         return densityRes.IsSuccess ? Result.Success() : Result.Failure(densityRes.Error);
     }
 
+    public async Task<Result<string>> QueryContentProviderAsync(
+        DeviceSerial serial,
+        PimDataKind kind,
+        CancellationToken cancellationToken = default)
+    {
+        var uri = kind switch
+        {
+            PimDataKind.Contacts => "content://contacts/phones/",
+            PimDataKind.SmsMessages => "content://sms/",
+            PimDataKind.CallLogs => "content://call_log/calls/",
+            _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unsupported PIM content provider."),
+        };
+
+        var exec = await ExecuteDeviceAdbAsync(
+            serial,
+            ["shell", "content", "query", "--uri", uri],
+            $"adb shell content query --uri {uri}",
+            cancellationToken).ConfigureAwait(false);
+
+        return exec.IsSuccess
+            ? Result<string>.Success(exec.Value.StandardOutput)
+            : Result<string>.Failure(exec.Error);
+    }
+
     private Task<Result<ProcessResult>> ExecuteDeviceAdbAsync(
         DeviceSerial serial,
         IReadOnlyList<string> deviceArgs,

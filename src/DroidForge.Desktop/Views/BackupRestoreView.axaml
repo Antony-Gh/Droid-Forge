@@ -14,6 +14,10 @@
                      Text="Modern Android isolates private app data. DroidForge performs verified selective shared-storage backups with per-file SHA-256 manifests and never silently overwrites existing backup archives." />
         </StackPanel>
         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <Button Classes="secondary" Padding="10,6" Command="{Binding ExportUsbPimCommand}" IsEnabled="{Binding CanCreateBackup}"
+                  ToolTip.Tip="Consent-gated USB-only export of Contacts, SMS, and Call Logs via adb shell content query">
+            <TextBlock Text="Export USB PIM..." />
+          </Button>
           <Button Classes="secondary" Padding="10,6" Command="{Binding ImportBackupFolderCommand}" IsEnabled="{Binding !IsBusy}">
             <TextBlock Text="Import Archive..." />
           </Button>

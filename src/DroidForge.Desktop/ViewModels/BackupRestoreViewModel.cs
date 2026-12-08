@@ -87,6 +87,7 @@ public sealed partial class BackupRestoreViewModel : ViewModelBase, IDisposable
     private readonly IHostFilePicker _filePicker;
     private readonly IHostFileOpener _fileOpener;
     private readonly IUiDispatcher _dispatcher;
+    private readonly IPimSyncService? _pimSyncService;
     private CancellationTokenSource? _activeCts;
     private bool _disposed;
     private string? _activeSerial;
@@ -97,7 +98,8 @@ public sealed partial class BackupRestoreViewModel : ViewModelBase, IDisposable
         IWorkspaceContext workspace,
         IHostFilePicker filePicker,
         IHostFileOpener fileOpener,
-        IUiDispatcher dispatcher)
+        IUiDispatcher dispatcher,
+        IPimSyncService? pimSyncService = null)
     {
         _backupService = backupService ?? throw new ArgumentNullException(nameof(backupService));
         _deviceRegistry = deviceRegistry ?? throw new ArgumentNullException(nameof(deviceRegistry));
@@ -105,6 +107,7 @@ public sealed partial class BackupRestoreViewModel : ViewModelBase, IDisposable
         _filePicker = filePicker ?? throw new ArgumentNullException(nameof(filePicker));
         _fileOpener = fileOpener ?? throw new ArgumentNullException(nameof(fileOpener));
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
+        _pimSyncService = pimSyncService;
 
         foreach (var preset in _backupService.DefaultPresets)
         {
@@ -183,6 +186,62 @@ public sealed partial class BackupRestoreViewModel : ViewModelBase, IDisposable
     public bool HasBackups => Backups.Count > 0;
     public bool HasFeedback => !string.IsNullOrWhiteSpace(FeedbackMessage);
     public bool CanCreateBackup => IsDeviceAvailable && !IsBusy;
+
+    [RelayCommand(CanExecute = nameof(CanCreateBackup))]
+    public async Task ExportUsbPimAsync()
+    {
+        if (_pimSyncService is null || string.IsNullOrWhiteSpace(_activeSerial))
+        {
+            SetFeedback("USB PIM export service is unavailable.", isError: true);
+            return;
+        }
+
+        var suggested = $"droidforge-pim-{DateTime.Now:yyyyMMdd_HHmmss}.json";
+        var destPath = await _filePicker.PickSaveFileAsync(
+            "Export USB Personal Data (Contacts / SMS / Call Logs)",
+            suggested,
+            "json",
+            "JSON Export (*.json)").ConfigureAwait(true);
+
+        if (string.IsNullOrWhiteSpace(destPath))
+        {
+            return;
+        }
+
+        IsBusy = true;
+        BusyPhase = "Exporting USB PIM";
+        BusyDetail = "Querying Contacts, SMS, and Call Logs via ADB content provider...";
+        ProgressPercent = 40;
+        NotifyCommandStates();
+
+        try
+        {
+            var res = await _pimSyncService.ExportUsbPimBundleAsync(
+                _activeSerial,
+                destPath,
+                includeContacts: true,
+                includeSms: true,
+                includeCallLogs: true,
+                maskSerialInOutput: _workspace.MaskSerialNumbers).ConfigureAwait(true);
+
+            if (res.IsSuccess)
+            {
+                SetFeedback(
+                    $"Exported {res.Value.ContactCount} contact(s), {res.Value.SmsCount} SMS, {res.Value.CallLogCount} call log(s) to '{res.Value.JsonPath}' (SHA-256: {res.Value.Sha256Hex[..12]}...).",
+                    isError: false);
+            }
+            else if (res.Error.Code != ErrorCode.ConfirmationDeclined)
+            {
+                SetFeedback(res.Error.Message, isError: true);
+            }
+        }
+        finally
+        {
+            ProgressPercent = 100;
+            IsBusy = false;
+            NotifyCommandStates();
+        }
+    }
     public bool CanPreviewRestore => IsDeviceAvailable && HasSelectedBackup && !IsBusy;
     public bool CanExecuteRestore => IsDeviceAvailable && HasSelectedBackup && HasRestorePreview && !IsBusy;
     public bool CanVerifyOrManage => HasSelectedBackup && !IsBusy;
@@ -573,6 +632,7 @@ public sealed partial class BackupRestoreViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(CanExecuteRestore));
         OnPropertyChanged(nameof(CanVerifyOrManage));
         StartBackupCommand.NotifyCanExecuteChanged();
+        ExportUsbPimCommand.NotifyCanExecuteChanged();
         VerifySelectedBackupCommand.NotifyCanExecuteChanged();
         PreviewRestoreCommand.NotifyCanExecuteChanged();
         ExecuteRestoreCommand.NotifyCanExecuteChanged();

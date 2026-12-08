@@ -30,6 +30,7 @@ public static class DependencyInjection
         services.AddSingleton<IFleetExecutionService, FleetExecutionService>();
         services.AddSingleton<IAppManagerService, AppManagerService>();
         services.AddSingleton<IBackupService, BackupService>();
+        services.AddSingleton<IPimSyncService, PimSyncService>();
         services.AddSingleton<IRepairCenterService, RepairCenterService>();
         services.AddSingleton<IFirmwareCenterService, FirmwareCenterService>();
         services.AddSingleton<IRecoveryCenterService, RecoveryCenterService>();
