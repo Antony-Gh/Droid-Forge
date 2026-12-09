@@ -345,6 +345,79 @@
             </StackPanel>
           </Border>
 
+          <!-- Advanced Mode: ADB Port Forwarding (forward / reverse) -->
+          <Border Classes="card" IsVisible="{Binding IsAdvancedMode}">
+            <StackPanel Spacing="10">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                <StackPanel Spacing="2">
+                  <TextBlock Classes="h2" Text="ADB Port Forwarding (Advanced Mode)" />
+                  <TextBlock Classes="muted" Text="Allowlisted numeric TCP port tunnels via adb forward / adb reverse (1–65535)." />
+                </StackPanel>
+                <Button Grid.Column="1"
+                        Classes="secondary"
+                        Content="Refresh Tunnels"
+                        Command="{Binding RefreshPortForwardsCommand}"
+                        IsEnabled="{Binding CanManagePortForwards}"
+                        AutomationProperties.Name="Refresh active ADB port forwards" />
+              </Grid>
+
+              <WrapPanel Orientation="Horizontal">
+                <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,12,6" VerticalAlignment="Center">
+                  <TextBlock Classes="muted" Text="Mode" VerticalAlignment="Center" />
+                  <ComboBox Width="125"
+                            ItemsSource="{Binding ForwardDirections}"
+                            SelectedItem="{Binding SelectedForwardDirection}"
+                            AutomationProperties.Name="Port forwarding direction" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,12,6" VerticalAlignment="Center">
+                  <TextBlock Classes="muted" Text="Host Port" VerticalAlignment="Center" />
+                  <NumericUpDown Minimum="1" Maximum="65535" Increment="1" FormatString="0" Width="108"
+                                 Value="{Binding ForwardHostPort}"
+                                 AutomationProperties.Name="Host TCP port" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,12,6" VerticalAlignment="Center">
+                  <TextBlock Classes="muted" Text="Device Port" VerticalAlignment="Center" />
+                  <NumericUpDown Minimum="1" Maximum="65535" Increment="1" FormatString="0" Width="108"
+                                 Value="{Binding ForwardDevicePort}"
+                                 AutomationProperties.Name="Device TCP port" />
+                </StackPanel>
+                <Button Classes="primary"
+                        Content="Add Tunnel"
+                        Command="{Binding AddPortForwardCommand}"
+                        IsEnabled="{Binding CanManagePortForwards}"
+                        Margin="0,0,0,6"
+                        AutomationProperties.Name="Add ADB port forward tunnel" />
+              </WrapPanel>
+
+              <TextBlock Classes="muted" IsVisible="{Binding !HasPortForwardRules}" Text="No active ADB forward or reverse TCP rules queried yet." />
+
+              <Border Classes="elevated-card" MaxHeight="160" IsVisible="{Binding HasPortForwardRules}">
+                <ScrollViewer>
+                  <ItemsControl ItemsSource="{Binding PortForwardRules}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:PortForwardItemViewModel">
+                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10" Margin="0,0,0,6">
+                          <Border Classes="badge" Padding="6,2" VerticalAlignment="Center">
+                            <TextBlock FontSize="11" Text="{Binding DirectionLabel}" />
+                          </Border>
+                          <TextBlock Grid.Column="1" Classes="mono" Text="{Binding MappingSummary}" VerticalAlignment="Center" />
+                          <Button Grid.Column="2"
+                                  Classes="danger"
+                                  Content="Remove"
+                                  Padding="8,3"
+                                  Command="{Binding RemoveCommand}"
+                                  CommandParameter="{Binding}"
+                                  IsEnabled="{Binding CanRemove}"
+                                  AutomationProperties.Name="{Binding MappingSummary}" />
+                        </Grid>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </ScrollViewer>
+              </Border>
+            </StackPanel>
+          </Border>
+
           <!-- Advanced Mode: Searchable getprop / getvar Inspector -->
           <Border Classes="card" IsVisible="{Binding IsAdvancedMode}">
             <StackPanel Spacing="10">

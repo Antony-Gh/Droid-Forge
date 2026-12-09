@@ -274,6 +274,49 @@ public sealed class Phase9DesktopViewModelTests : IDisposable
         Assert.Contains("undo journal", workspace.NotificationMessage, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Fact]
+    public async Task DeviceManagerViewModel_PortForwardingRequiresAdvancedMode_AndManagesRules()
+    {
+        var usb = new AndroidDevice
+        {
+            Serial = "PIX9PORT",
+            Engine = DeviceEngine.Adb,
+            Status = DeviceStatus.Online,
+            Mode = DeviceMode.System,
+            ConnectionType = ConnectionType.Usb,
+            RawState = "device",
+            Info = new DeviceInfo { Manufacturer = "Google", Model = "Pixel 9" },
+        };
+
+        var workspace = new WorkspaceContext { IsAdvancedMode = false };
+        var maintenance = new StubMaintenanceService();
+        using var vm = new DeviceManagerViewModel(
+            new StubRegistry([usb]),
+            maintenance,
+            workspace,
+            new ImmediateDispatcher());
+
+        Assert.False(vm.CanManagePortForwards);
+
+        workspace.IsAdvancedMode = true;
+        Assert.True(vm.CanManagePortForwards);
+
+        vm.SelectedForwardDirection = AdbForwardDirection.Reverse;
+        vm.ForwardHostPort = 5173;
+        vm.ForwardDevicePort = 8081;
+        await vm.AddPortForwardCommand.ExecuteAsync(null);
+
+        Assert.True(vm.HasPortForwardRules);
+        var ruleVm = Assert.Single(vm.PortForwardRules);
+        Assert.Equal(AdbForwardDirection.Reverse, ruleVm.Rule.Direction);
+        Assert.Equal(5173, ruleVm.Rule.HostPort);
+        Assert.Equal(8081, ruleVm.Rule.DevicePort);
+
+        await vm.RemovePortForwardCommand.ExecuteAsync(ruleVm);
+        Assert.False(vm.HasPortForwardRules);
+        Assert.Empty(vm.PortForwardRules);
+    }
+
     private sealed class ImmediateDispatcher : IUiDispatcher
     {
         public bool CheckAccess() => true;
@@ -382,6 +425,43 @@ public sealed class Phase9DesktopViewModelTests : IDisposable
         public Task<(OperationRecord Record, Result Outcome)> ResetDisplayOverridesAsync(string serial, CancellationToken cancellationToken = default)
         {
             DisplayResetCalls++;
+            return Task.FromResult((MakeOp(), Result.Success()));
+        }
+
+        private readonly List<AdbPortForwardRule> _portRules = [];
+
+        public Task<Result<IReadOnlyList<AdbPortForwardRule>>> ListPortForwardsAsync(string serial, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<IReadOnlyList<AdbPortForwardRule>>.Success(_portRules.ToArray()));
+
+        public Task<(OperationRecord Record, Result Outcome)> AddPortForwardAsync(
+            string serial,
+            AdbForwardDirection direction,
+            int hostPort,
+            int devicePort,
+            bool allowAdvancedOperations = false,
+            CancellationToken cancellationToken = default)
+        {
+            if (!allowAdvancedOperations)
+            {
+                return Task.FromResult((MakeOp(), Result.Failure(ErrorCode.PermissionDenied, "Requires Advanced Mode")));
+            }
+
+            _portRules.Add(new AdbPortForwardRule(direction, hostPort, devicePort, $"tcp:{hostPort}", $"tcp:{devicePort}"));
+            return Task.FromResult((MakeOp(), Result.Success()));
+        }
+
+        public Task<(OperationRecord Record, Result Outcome)> RemovePortForwardAsync(
+            string serial,
+            AdbPortForwardRule rule,
+            bool allowAdvancedOperations = false,
+            CancellationToken cancellationToken = default)
+        {
+            if (!allowAdvancedOperations)
+            {
+                return Task.FromResult((MakeOp(), Result.Failure(ErrorCode.PermissionDenied, "Requires Advanced Mode")));
+            }
+
+            _portRules.Remove(rule);
             return Task.FromResult((MakeOp(), Result.Success()));
         }
 

@@ -95,6 +95,36 @@ public sealed class ScreenshotBugreportScrcpyTests : IDisposable
         Assert.True(SettingsValidator.Validate(good).IsSuccess);
     }
 
+    [Fact]
+    public async Task DeviceMaintenanceService_PortForwardingRequiresAdvancedMode_AndValidatesPorts()
+    {
+        var registry = new OnlineRegistry();
+        var engine = new OperationEngine(new NoOpRepo(), new RecordingConfirm { ShouldConfirm = true }, new DeviceLockManager(), NullLogger<OperationEngine>.Instance);
+        var adbClient = new FakeCaptureAdbClient();
+        var service = new DeviceMaintenanceService(engine, registry, new UnusedToolRegistry(), adbClient);
+
+        var (_, blocked) = await service.AddPortForwardAsync("DEV001", AdbForwardDirection.Forward, 8080, 8080, allowAdvancedOperations: false);
+        Assert.False(blocked.IsSuccess);
+        Assert.Equal(ErrorCode.PermissionDenied, blocked.Error.Code);
+
+        var (_, invalidPort) = await service.AddPortForwardAsync("DEV001", AdbForwardDirection.Forward, 0, 8080, allowAdvancedOperations: true);
+        Assert.False(invalidPort.IsSuccess);
+        Assert.Equal(ErrorCode.ValidationFailed, invalidPort.Error.Code);
+
+        var (_, added) = await service.AddPortForwardAsync("DEV001", AdbForwardDirection.Forward, 8080, 8081, allowAdvancedOperations: true);
+        Assert.True(added.IsSuccess);
+
+        var listed = await service.ListPortForwardsAsync("DEV001");
+        Assert.True(listed.IsSuccess);
+        var rule = Assert.Single(listed.Value);
+        Assert.Equal(8080, rule.HostPort);
+        Assert.Equal(8081, rule.DevicePort);
+
+        var (_, removed) = await service.RemovePortForwardAsync("DEV001", rule, allowAdvancedOperations: true);
+        Assert.True(removed.IsSuccess);
+        Assert.Empty((await service.ListPortForwardsAsync("DEV001")).Value);
+    }
+
     private sealed class FakeScrcpyLauncher : IScrcpyLauncher
     {
         public List<int> StoppedPids { get; } = [];
@@ -140,6 +170,23 @@ public sealed class ScreenshotBugreportScrcpyTests : IDisposable
             BugreportCalls++;
             await File.WriteAllBytesAsync(hostDestinationZipPath, [0x50, 0x4B, 0x05, 0x06], ct);
             return Result<string>.Success(hostDestinationZipPath);
+        }
+
+        private readonly List<AdbPortForwardRule> _forwards = [];
+
+        public Task<Result<IReadOnlyList<AdbPortForwardRule>>> ListPortForwardsAsync(DeviceSerial serial, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<IReadOnlyList<AdbPortForwardRule>>.Success(_forwards.ToArray()));
+
+        public Task<Result> AddPortForwardAsync(DeviceSerial serial, AdbForwardDirection direction, int hostPort, int devicePort, CancellationToken cancellationToken = default)
+        {
+            _forwards.Add(new AdbPortForwardRule(direction, hostPort, devicePort, $"tcp:{hostPort}", $"tcp:{devicePort}"));
+            return Task.FromResult(Result.Success());
+        }
+
+        public Task<Result> RemovePortForwardAsync(DeviceSerial serial, AdbPortForwardRule rule, CancellationToken cancellationToken = default)
+        {
+            _forwards.Remove(rule);
+            return Task.FromResult(Result.Success());
         }
     }
 

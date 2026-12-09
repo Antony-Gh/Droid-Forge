@@ -209,6 +209,22 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
 
     public ObservableCollection<UndoRecordItemViewModel> UndoRecords { get; } = [];
 
+    public ObservableCollection<PortForwardItemViewModel> PortForwardRules { get; } = [];
+
+    public IReadOnlyList<AdbForwardDirection> ForwardDirections { get; } = Enum.GetValues<AdbForwardDirection>();
+
+    [ObservableProperty]
+    private bool _hasPortForwardRules;
+
+    [ObservableProperty]
+    private AdbForwardDirection _selectedForwardDirection = AdbForwardDirection.Forward;
+
+    [ObservableProperty]
+    private decimal? _forwardHostPort = 8080;
+
+    [ObservableProperty]
+    private decimal? _forwardDevicePort = 8080;
+
     [ObservableProperty]
     private bool _hasUndoRecords;
 
@@ -252,6 +268,8 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
     public bool CanStartMirroring => CanExecuteQuickAction && !IsMirroringActive && _scrcpyService is not null;
 
     public bool CanStopMirroring => HasSelectedDevice && IsMirroringActive && _scrcpyService is not null;
+
+    public bool CanManagePortForwards => CanExecuteQuickAction && IsAdvancedMode;
 
     [RelayCommand]
     public async Task ExportConservativeProfileAsync()
@@ -515,6 +533,111 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
             {
                 _workspace.Notify(outcome.Error.Message, NotificationTone.Error);
             }
+        }
+        finally
+        {
+            IsBusyQuickAction = false;
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanManagePortForwards))]
+    public async Task RefreshPortForwardsAsync()
+    {
+        var selected = _deviceRegistry.SelectedDevice;
+        if (!CanManagePortForwards || selected is null)
+        {
+            return;
+        }
+
+        IsBusyQuickAction = true;
+        try
+        {
+            var res = await _maintenanceService.ListPortForwardsAsync(selected.Serial).ConfigureAwait(true);
+            if (!res.IsSuccess)
+            {
+                _workspace.Notify(res.Error.Message, NotificationTone.Error);
+                return;
+            }
+
+            PortForwardRules.Clear();
+            foreach (var rule in res.Value)
+            {
+                PortForwardRules.Add(new PortForwardItemViewModel(rule, RemovePortForwardCommand));
+            }
+
+            HasPortForwardRules = PortForwardRules.Count > 0;
+        }
+        finally
+        {
+            IsBusyQuickAction = false;
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanManagePortForwards))]
+    public async Task AddPortForwardAsync()
+    {
+        var selected = _deviceRegistry.SelectedDevice;
+        if (!CanManagePortForwards || selected is null)
+        {
+            return;
+        }
+
+        var hostPort = (int)Math.Round(ForwardHostPort ?? 0);
+        var devicePort = (int)Math.Round(ForwardDevicePort ?? 0);
+        IsBusyQuickAction = true;
+        try
+        {
+            var (_, outcome) = await _maintenanceService.AddPortForwardAsync(
+                selected.Serial,
+                SelectedForwardDirection,
+                hostPort,
+                devicePort,
+                allowAdvancedOperations: IsAdvancedMode).ConfigureAwait(true);
+
+            if (!outcome.IsSuccess)
+            {
+                _workspace.Notify(outcome.Error.Message, NotificationTone.Error);
+                return;
+            }
+
+            _workspace.Notify(
+                $"Added {SelectedForwardDirection} tunnel (host:{hostPort} <-> device:{devicePort}) on {selected.DisplayName}.",
+                NotificationTone.Success);
+            IsBusyQuickAction = false;
+            await RefreshPortForwardsAsync().ConfigureAwait(true);
+        }
+        finally
+        {
+            IsBusyQuickAction = false;
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanManagePortForwards))]
+    public async Task RemovePortForwardAsync(PortForwardItemViewModel? item)
+    {
+        var selected = _deviceRegistry.SelectedDevice;
+        if (!CanManagePortForwards || selected is null || item is null)
+        {
+            return;
+        }
+
+        IsBusyQuickAction = true;
+        try
+        {
+            var (_, outcome) = await _maintenanceService.RemovePortForwardAsync(
+                selected.Serial,
+                item.Rule,
+                allowAdvancedOperations: IsAdvancedMode).ConfigureAwait(true);
+
+            if (!outcome.IsSuccess)
+            {
+                _workspace.Notify(outcome.Error.Message, NotificationTone.Error);
+                return;
+            }
+
+            _workspace.Notify($"Removed tunnel {item.MappingSummary}.", NotificationTone.Info);
+            IsBusyQuickAction = false;
+            await RefreshPortForwardsAsync().ConfigureAwait(true);
         }
         finally
         {
@@ -960,6 +1083,7 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         var adv = _workspace.IsAdvancedMode;
 
         IsAdvancedMode = adv;
+        OnPropertyChanged(nameof(CanManagePortForwards));
 
         var sig = string.Join(';', all.Select(d => $"{d.Serial}:{(int)d.Status}:{(int)d.Mode}:{(int)d.Engine}:{d.DisplayName}:{d.Info?.Battery?.Percent}:{d.Info?.Storage?.AvailableBytes}"))
             + $"|{selected?.Serial}|{mask}|{adv}";
@@ -989,6 +1113,8 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
             TotalPropertyCount = 0;
             FilteredProperties.Clear();
             TelemetryWarnings.Clear();
+            PortForwardRules.Clear();
+            HasPortForwardRules = false;
             CanReboot = false;
             CanRebootRecoveryOrSideload = false;
             CanRunAdbDeviceActions = false;
@@ -1156,6 +1282,7 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(CanExecuteQuickAction));
         OnPropertyChanged(nameof(CanStartMirroring));
         OnPropertyChanged(nameof(CanStopMirroring));
+        OnPropertyChanged(nameof(CanManagePortForwards));
         CaptureScreenshotCommand.NotifyCanExecuteChanged();
         CollectBugreportCommand.NotifyCanExecuteChanged();
         StartMirroringCommand.NotifyCanExecuteChanged();
@@ -1166,6 +1293,9 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         SetAnimationScaleCommand.NotifyCanExecuteChanged();
         SetLayoutBoundsCommand.NotifyCanExecuteChanged();
         ResetDisplayOverridesCommand.NotifyCanExecuteChanged();
+        RefreshPortForwardsCommand.NotifyCanExecuteChanged();
+        AddPortForwardCommand.NotifyCanExecuteChanged();
+        RemovePortForwardCommand.NotifyCanExecuteChanged();
     }
 
     private static string SanitizeFileToken(string? input)
@@ -1217,4 +1347,19 @@ public sealed class UndoRecordItemViewModel
     public string TimestampDisplay { get; }
 
     public IRelayCommand<UndoRecordItemViewModel?> RollbackCommand { get; }
+}
+
+public sealed class PortForwardItemViewModel(
+    AdbPortForwardRule rule,
+    IRelayCommand<PortForwardItemViewModel?> removeCommand)
+{
+    public AdbPortForwardRule Rule { get; } = rule;
+
+    public string DirectionLabel => Rule.DirectionLabel;
+
+    public string MappingSummary => Rule.MappingSummary;
+
+    public bool CanRemove => Rule.CanRemoveByPort;
+
+    public IRelayCommand<PortForwardItemViewModel?> RemoveCommand { get; } = removeCommand;
 }

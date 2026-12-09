@@ -66,6 +66,44 @@ public sealed class DeveloperQuickTogglesTests
         Assert.Contains(runner.Calls, c => c.SequenceEqual(["-s", "PIX8PRO", "shell", "wm", "density", "reset"]));
     }
 
+    [Fact]
+    public async Task AdbClient_PortForwardingValidatesTcpPortsAndParsesForwardReverseLists()
+    {
+        var runner = new RecordingProcessRunner();
+        var client = new AdbClient(new StubToolRegistry(), runner, new StubSettingsService());
+        var serial = DeviceSerial.Create("PIX8PRO");
+
+        var rulesRes = await client.ListPortForwardsAsync(serial);
+        Assert.True(rulesRes.IsSuccess);
+        Assert.Equal(2, rulesRes.Value.Count);
+
+        var fwd = Assert.Single(rulesRes.Value, r => r.Direction == AdbForwardDirection.Forward);
+        Assert.Equal(8080, fwd.HostPort);
+        Assert.Equal(8081, fwd.DevicePort);
+        Assert.True(fwd.CanRemoveByPort);
+
+        var rev = Assert.Single(rulesRes.Value, r => r.Direction == AdbForwardDirection.Reverse);
+        Assert.Equal(3000, rev.DevicePort);
+        Assert.Equal(3001, rev.HostPort);
+        Assert.True(rev.CanRemoveByPort);
+
+        runner.Calls.Clear();
+        Assert.True((await client.AddPortForwardAsync(serial, AdbForwardDirection.Forward, 9000, 9090)).IsSuccess);
+        Assert.True(runner.Calls[0].SequenceEqual(["-s", "PIX8PRO", "forward", "tcp:9000", "tcp:9090"]));
+
+        runner.Calls.Clear();
+        Assert.True((await client.AddPortForwardAsync(serial, AdbForwardDirection.Reverse, 4000, 4001)).IsSuccess);
+        Assert.True(runner.Calls[0].SequenceEqual(["-s", "PIX8PRO", "reverse", "tcp:4001", "tcp:4000"]));
+
+        runner.Calls.Clear();
+        Assert.True((await client.RemovePortForwardAsync(serial, rev)).IsSuccess);
+        Assert.True(runner.Calls[0].SequenceEqual(["-s", "PIX8PRO", "reverse", "--remove", "tcp:3000"]));
+
+        var badPort = await client.AddPortForwardAsync(serial, AdbForwardDirection.Forward, 70000, 8080);
+        Assert.False(badPort.IsSuccess);
+        Assert.Equal(ErrorCode.ValidationFailed, badPort.Error.Code);
+    }
+
     private sealed class RecordingProcessRunner : IProcessRunner
     {
         public List<string[]> Calls { get; } = [];
@@ -84,6 +122,8 @@ public sealed class DeveloperQuickTogglesTests
                 var s when s.Contains("dumpsys activity activities") => "  mResumedActivity: ActivityRecord{1 u0 com.example.app/.MainActivity t9}\n",
                 var s when s.Contains("wm size") && !s.Contains("reset") => "Physical size: 1080x2400\n",
                 var s when s.Contains("wm density") && !s.Contains("reset") => "Physical density: 420\n",
+                var s when s.Contains("forward --list") => "PIX8PRO tcp:8080 tcp:8081\nOTHERDEV tcp:7777 tcp:7778\n",
+                var s when s.Contains("reverse --list") => "UsbFfs tcp:3000 tcp:3001\n",
                 _ => string.Empty,
             };
 

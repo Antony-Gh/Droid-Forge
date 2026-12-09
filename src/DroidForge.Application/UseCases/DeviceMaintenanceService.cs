@@ -138,6 +138,47 @@ public interface IDeviceMaintenanceService
             State = OperationState.Failed,
             CreatedAt = DateTimeOffset.UtcNow,
         }, Result.Failure(ErrorCode.CommandFailed, "ResetDisplayOverridesAsync is not implemented by this service.")));
+
+    Task<Result<IReadOnlyList<AdbPortForwardRule>>> ListPortForwardsAsync(
+        string serial,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result<IReadOnlyList<AdbPortForwardRule>>.Failure(
+            ErrorCode.CommandFailed,
+            "ListPortForwardsAsync is not implemented by this service."));
+
+    Task<(OperationRecord Record, Result Outcome)> AddPortForwardAsync(
+        string serial,
+        AdbForwardDirection direction,
+        int hostPort,
+        int devicePort,
+        bool allowAdvancedOperations = false,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult((new OperationRecord
+        {
+            Id = Guid.NewGuid(),
+            Name = "Add ADB Port Forward",
+            Category = OperationCategory.Maintenance,
+            Risk = RiskLevel.Medium,
+            DeviceSerial = serial,
+            State = OperationState.Failed,
+            CreatedAt = DateTimeOffset.UtcNow,
+        }, Result.Failure(ErrorCode.CommandFailed, "AddPortForwardAsync is not implemented by this service.")));
+
+    Task<(OperationRecord Record, Result Outcome)> RemovePortForwardAsync(
+        string serial,
+        AdbPortForwardRule rule,
+        bool allowAdvancedOperations = false,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult((new OperationRecord
+        {
+            Id = Guid.NewGuid(),
+            Name = "Remove ADB Port Forward",
+            Category = OperationCategory.Maintenance,
+            Risk = RiskLevel.Low,
+            DeviceSerial = serial,
+            State = OperationState.Failed,
+            CreatedAt = DateTimeOffset.UtcNow,
+        }, Result.Failure(ErrorCode.CommandFailed, "RemovePortForwardAsync is not implemented by this service.")));
 }
 
 public sealed class DeviceMaintenanceService(
@@ -738,6 +779,144 @@ public sealed class DeviceMaintenanceService(
             "Reset Display Size & Density",
             s => adbClient.ResetDisplaySizeAndDensityAsync(s, cancellationToken),
             cancellationToken);
+
+    public Task<Result<IReadOnlyList<AdbPortForwardRule>>> ListPortForwardsAsync(
+        string serial,
+        CancellationToken cancellationToken = default)
+    {
+        var ready = ValidateOnlineAdbSystemDevice(serial);
+        if (!ready.IsSuccess)
+        {
+            return Task.FromResult(Result<IReadOnlyList<AdbPortForwardRule>>.Failure(ready.Error));
+        }
+
+        return adbClient.ListPortForwardsAsync(DeviceSerial.Create(serial), cancellationToken);
+    }
+
+    public async Task<(OperationRecord Record, Result Outcome)> AddPortForwardAsync(
+        string serial,
+        AdbForwardDirection direction,
+        int hostPort,
+        int devicePort,
+        bool allowAdvancedOperations = false,
+        CancellationToken cancellationToken = default)
+    {
+        var opName = direction == AdbForwardDirection.Forward
+            ? $"Add ADB Forward (localhost:{hostPort} -> device:{devicePort})"
+            : $"Add ADB Reverse (device:{devicePort} -> localhost:{hostPort})";
+
+        var definition = new OperationDefinition<bool>
+        {
+            Name = opName,
+            Category = OperationCategory.Maintenance,
+            Risk = RiskLevel.Medium,
+            DeviceSerial = serial,
+            LockMode = DeviceLockMode.Shared,
+            Timeout = TimeSpan.FromSeconds(25),
+            ValidateAsync = _ =>
+            {
+                if (!allowAdvancedOperations)
+                {
+                    return Task.FromResult(Result.Failure(
+                        ErrorCode.PermissionDenied,
+                        "Switch to Advanced Mode to configure ADB port forwarding tunnels."));
+                }
+
+                var ready = ValidateOnlineAdbSystemDevice(serial);
+                if (!ready.IsSuccess)
+                {
+                    return Task.FromResult(ready);
+                }
+
+                if (hostPort is < 1 or > 65535 || devicePort is < 1 or > 65535)
+                {
+                    return Task.FromResult(Result.Failure(
+                        ErrorCode.ValidationFailed,
+                        "TCP ports must be between 1 and 65535."));
+                }
+
+                return Task.FromResult(Result.Success());
+            },
+            ExecuteAsync = async ctx =>
+            {
+                var validated = DeviceSerial.Create(serial);
+                ctx.ReportProgress(50, $"{opName}...");
+                var res = await adbClient.AddPortForwardAsync(validated, direction, hostPort, devicePort, ctx.CancellationToken)
+                    .ConfigureAwait(false);
+                if (!res.IsSuccess)
+                {
+                    return Result<bool>.Failure(res.Error);
+                }
+
+                ctx.LogInfo($"{opName} succeeded.");
+                return Result<bool>.Success(true);
+            },
+        };
+
+        var (record, outcome) = await operationEngine.RunAsync(definition, cancellationToken).ConfigureAwait(false);
+        return (record, outcome.IsSuccess ? Result.Success() : Result.Failure(outcome.Error));
+    }
+
+    public async Task<(OperationRecord Record, Result Outcome)> RemovePortForwardAsync(
+        string serial,
+        AdbPortForwardRule rule,
+        bool allowAdvancedOperations = false,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(rule);
+
+        var opName = $"Remove ADB {rule.Direction} ({rule.MappingSummary})";
+        var definition = new OperationDefinition<bool>
+        {
+            Name = opName,
+            Category = OperationCategory.Maintenance,
+            Risk = RiskLevel.Low,
+            DeviceSerial = serial,
+            LockMode = DeviceLockMode.Shared,
+            Timeout = TimeSpan.FromSeconds(25),
+            ValidateAsync = _ =>
+            {
+                if (!allowAdvancedOperations)
+                {
+                    return Task.FromResult(Result.Failure(
+                        ErrorCode.PermissionDenied,
+                        "Switch to Advanced Mode to remove ADB port forwarding tunnels."));
+                }
+
+                var ready = ValidateOnlineAdbSystemDevice(serial);
+                if (!ready.IsSuccess)
+                {
+                    return Task.FromResult(ready);
+                }
+
+                if (!rule.CanRemoveByPort)
+                {
+                    return Task.FromResult(Result.Failure(
+                        ErrorCode.ValidationFailed,
+                        "Only numeric TCP port forwarding rules (1–65535) can be removed safely."));
+                }
+
+                return Task.FromResult(Result.Success());
+            },
+            ExecuteAsync = async ctx =>
+            {
+                var validated = DeviceSerial.Create(serial);
+                ctx.ReportProgress(50, $"{opName}...");
+                var res = await adbClient.RemovePortForwardAsync(validated, rule, ctx.CancellationToken)
+                    .ConfigureAwait(false);
+                if (!res.IsSuccess)
+                {
+                    return Result<bool>.Failure(res.Error);
+                }
+
+                ctx.LogInfo($"{opName} succeeded.");
+                return Result<bool>.Success(true);
+            },
+        };
+
+        var (record, outcome) = await operationEngine.RunAsync(definition, cancellationToken).ConfigureAwait(false);
+        return (record, outcome.IsSuccess ? Result.Success() : Result.Failure(outcome.Error));
+    }
 
     private async Task<(OperationRecord Record, Result Outcome)> RunDeveloperToggleAsync(
         string serial,

@@ -106,4 +106,29 @@ public interface IAdbClient
         PimDataKind kind,
         CancellationToken cancellationToken = default) =>
         Task.FromResult(Result<string>.Failure(Enums.ErrorCode.CommandFailed, "QueryContentProviderAsync is not implemented by this ADB client."));
+
+    Task<Result<IReadOnlyList<AdbPortForwardRule>>> ListPortForwardsAsync(
+        DeviceSerial serial,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result<IReadOnlyList<AdbPortForwardRule>>.Failure(
+            Enums.ErrorCode.CommandFailed,
+            "ListPortForwardsAsync is not implemented by this ADB client."));
+
+    Task<Result> AddPortForwardAsync(
+        DeviceSerial serial,
+        AdbForwardDirection direction,
+        int hostPort,
+        int devicePort,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result.Failure(
+            Enums.ErrorCode.CommandFailed,
+            "AddPortForwardAsync is not implemented by this ADB client."));
+
+    Task<Result> RemovePortForwardAsync(
+        DeviceSerial serial,
+        AdbPortForwardRule rule,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result.Failure(
+            Enums.ErrorCode.CommandFailed,
+            "RemovePortForwardAsync is not implemented by this ADB client."));
 }

@@ -554,6 +554,156 @@ public sealed class AdbClient(
             : Result<string>.Failure(exec.Error);
     }
 
+    public async Task<Result<IReadOnlyList<AdbPortForwardRule>>> ListPortForwardsAsync(
+        DeviceSerial serial,
+        CancellationToken cancellationToken = default)
+    {
+        var rules = new List<AdbPortForwardRule>();
+
+        var forwardRes = await ExecuteDeviceAdbAsync(
+            serial,
+            ["forward", "--list"],
+            "adb forward --list",
+            cancellationToken).ConfigureAwait(false);
+        if (!forwardRes.IsSuccess)
+        {
+            return Result<IReadOnlyList<AdbPortForwardRule>>.Failure(forwardRes.Error);
+        }
+
+        rules.AddRange(ParsePortForwardOutput(forwardRes.Value.StandardOutput, AdbForwardDirection.Forward, serial.Value));
+
+        var reverseRes = await ExecuteDeviceAdbAsync(
+            serial,
+            ["reverse", "--list"],
+            "adb reverse --list",
+            cancellationToken).ConfigureAwait(false);
+        if (reverseRes.IsSuccess)
+        {
+            rules.AddRange(ParsePortForwardOutput(reverseRes.Value.StandardOutput, AdbForwardDirection.Reverse, serial.Value));
+        }
+
+        return Result<IReadOnlyList<AdbPortForwardRule>>.Success(rules);
+    }
+
+    public async Task<Result> AddPortForwardAsync(
+        DeviceSerial serial,
+        AdbForwardDirection direction,
+        int hostPort,
+        int devicePort,
+        CancellationToken cancellationToken = default)
+    {
+        if (hostPort is < 1 or > 65535 || devicePort is < 1 or > 65535)
+        {
+            return Result.Failure(ErrorCode.ValidationFailed, "TCP port numbers must be between 1 and 65535.");
+        }
+
+        IReadOnlyList<string> args = direction == AdbForwardDirection.Forward
+            ? ["forward", $"tcp:{hostPort}", $"tcp:{devicePort}"]
+            : ["reverse", $"tcp:{devicePort}", $"tcp:{hostPort}"];
+        var desc = direction == AdbForwardDirection.Forward ? "adb forward" : "adb reverse";
+
+        var exec = await ExecuteDeviceAdbAsync(serial, args, desc, cancellationToken).ConfigureAwait(false);
+        return exec.IsSuccess ? Result.Success() : Result.Failure(exec.Error);
+    }
+
+    public async Task<Result> RemovePortForwardAsync(
+        DeviceSerial serial,
+        AdbPortForwardRule rule,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(rule);
+
+        if (!rule.CanRemoveByPort)
+        {
+            return Result.Failure(
+                ErrorCode.ValidationFailed,
+                "Only numeric TCP port forwarding rules (1–65535) can be removed safely.");
+        }
+
+        IReadOnlyList<string> args = rule.Direction == AdbForwardDirection.Forward
+            ? ["forward", "--remove", $"tcp:{rule.HostPort}"]
+            : ["reverse", "--remove", $"tcp:{rule.DevicePort}"];
+        var desc = rule.Direction == AdbForwardDirection.Forward ? "adb forward --remove" : "adb reverse --remove";
+
+        var exec = await ExecuteDeviceAdbAsync(serial, args, desc, cancellationToken).ConfigureAwait(false);
+        return exec.IsSuccess ? Result.Success() : Result.Failure(exec.Error);
+    }
+
+    public static IReadOnlyList<AdbPortForwardRule> ParsePortForwardOutput(
+        string? output,
+        AdbForwardDirection direction,
+        string? expectedSerial = null)
+    {
+        if (string.IsNullOrWhiteSpace(output))
+        {
+            return [];
+        }
+
+        var rules = new List<AdbPortForwardRule>();
+        var lines = output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        foreach (var line in lines)
+        {
+            var tokens = line.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries);
+            string specA;
+            string specB;
+            if (tokens.Length == 2)
+            {
+                specA = tokens[0];
+                specB = tokens[1];
+            }
+            else if (tokens.Length >= 3)
+            {
+                if (direction == AdbForwardDirection.Forward
+                    && !string.IsNullOrWhiteSpace(expectedSerial)
+                    && !string.Equals(tokens[0], expectedSerial, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                specA = tokens[1];
+                specB = tokens[2];
+            }
+            else
+            {
+                continue;
+            }
+
+            if (direction == AdbForwardDirection.Forward)
+            {
+                rules.Add(new AdbPortForwardRule(
+                    Direction: AdbForwardDirection.Forward,
+                    HostPort: TryParseTcpPort(specA),
+                    DevicePort: TryParseTcpPort(specB),
+                    RawLocalSpec: specA,
+                    RawRemoteSpec: specB));
+            }
+            else
+            {
+                // adb reverse --list format: <transport> <remote-on-device> <local-on-host>
+                rules.Add(new AdbPortForwardRule(
+                    Direction: AdbForwardDirection.Reverse,
+                    HostPort: TryParseTcpPort(specB),
+                    DevicePort: TryParseTcpPort(specA),
+                    RawLocalSpec: specB,
+                    RawRemoteSpec: specA));
+            }
+        }
+
+        return rules;
+    }
+
+    private static int TryParseTcpPort(string spec)
+    {
+        if (spec.StartsWith("tcp:", StringComparison.OrdinalIgnoreCase)
+            && int.TryParse(spec.AsSpan(4), out var port)
+            && port is >= 1 and <= 65535)
+        {
+            return port;
+        }
+
+        return 0;
+    }
+
     private Task<Result<ProcessResult>> ExecuteDeviceAdbAsync(
         DeviceSerial serial,
         IReadOnlyList<string> deviceArgs,
