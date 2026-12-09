@@ -60,6 +60,13 @@ public sealed partial class RepairCenterViewModel : ViewModelBase, IDisposable
     public ObservableCollection<DeviceHealthCheckItem> HealthChecks { get; } = [];
     public ObservableCollection<DeviceHealthReport> ReportHistory { get; } = [];
     public ObservableCollection<MaintenanceWorkflowDescriptor> Workflows { get; } = [];
+    public ObservableCollection<MemoryProcessUsage> TopMemoryProcesses { get; } = [];
+
+    [ObservableProperty]
+    private string _memorySummaryText = "Click 'Memory Info' to inspect RAM & top processes (dumpsys meminfo).";
+
+    [ObservableProperty]
+    private bool _hasMemoryDiagnostics;
 
     [ObservableProperty]
     private bool _isDeviceAvailable;
@@ -257,6 +264,46 @@ public sealed partial class RepairCenterViewModel : ViewModelBase, IDisposable
                     FeedbackMessage = $"Health diagnostics completed: {res.Value.HealthScore}/100 ({res.Value.OverallStatus}).";
                     _workspace.Notify(FeedbackMessage, res.Value.OverallStatus == HealthCheckStatus.Critical ? NotificationTone.Warning : NotificationTone.Success);
                     await LoadHistoryAsync().ConfigureAwait(true);
+                }
+                else
+                {
+                    FeedbackMessage = res.Error.Message;
+                    _workspace.Notify(res.Error.Message, NotificationTone.Error);
+                }
+            }).ConfigureAwait(false);
+        }
+        finally
+        {
+            _dispatcher.Post(() => IsBusy = false);
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanRunDeviceChecks))]
+    public async Task InspectMemoryAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_activeSerial))
+        {
+            return;
+        }
+
+        IsBusy = true;
+        try
+        {
+            var res = await _repairService.GetMemoryDiagnosticsAsync(_activeSerial).ConfigureAwait(false);
+            await DispatchAsync(() =>
+            {
+                if (res.IsSuccess)
+                {
+                    MemorySummaryText = res.Value.OverviewSummary;
+                    TopMemoryProcesses.Clear();
+                    foreach (var proc in res.Value.TopProcesses)
+                    {
+                        TopMemoryProcesses.Add(proc);
+                    }
+
+                    HasMemoryDiagnostics = true;
+                    FeedbackMessage = res.Value.OverviewSummary;
+                    _workspace.Notify("Loaded read-only RAM & process memory diagnostics.", NotificationTone.Info);
                 }
                 else
                 {
@@ -598,6 +645,12 @@ public sealed partial class RepairCenterViewModel : ViewModelBase, IDisposable
 
         _activeSerial = nextSerial;
         IsDeviceAvailable = ok;
+        if (!ok)
+        {
+            TopMemoryProcesses.Clear();
+            HasMemoryDiagnostics = false;
+            MemorySummaryText = "Click 'Memory Info' to inspect RAM & top processes (dumpsys meminfo).";
+        }
         DeviceBannerText = ok
             ? $"Active Device: {d!.DisplayName} (Android {d.Info?.AndroidVersion ?? "Unknown"}) • Authorized Diagnostics & Maintenance"
             : "Connect an authorized Android device in ADB System mode to run diagnostics and logcat capture.";
@@ -610,6 +663,7 @@ public sealed partial class RepairCenterViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(CanToggleLiveStream));
         OnPropertyChanged(nameof(CanExport));
         RunHealthCheckCommand.NotifyCanExecuteChanged();
+        InspectMemoryCommand.NotifyCanExecuteChanged();
         CaptureLogcatCommand.NotifyCanExecuteChanged();
         ToggleLiveLogcatCommand.NotifyCanExecuteChanged();
         TogglePauseLogcatCommand.NotifyCanExecuteChanged();

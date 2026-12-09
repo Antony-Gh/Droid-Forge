@@ -66,6 +66,8 @@ public sealed class AppManagerViewModelTests
         Assert.Contains("Android 14", vm.DetailsSdkDisplay, StringComparison.Ordinal);
         Assert.True(vm.CanOpenSelectedApp);
         Assert.True(vm.CanExportApk);
+        Assert.True(vm.HasSelectedAppOps);
+        Assert.Equal("FINE_LOCATION", Assert.Single(vm.SelectedAppOps).Operation);
         Assert.True(vm.CanUninstallSelected);
         Assert.True(vm.CanToggleEnableSelected);
         Assert.True(vm.HasSelectedApkPaths);
@@ -566,6 +568,9 @@ public sealed class AppManagerViewModelTests
             Restored.Add(packageName.Value);
             return Task.FromResult((MakeOp(), Result.Success()));
         }
+
+        public Task<Result<IReadOnlyList<PackageAppOpEntry>>> GetPackageAppOpsAsync(string serial, AndroidPackageName packageName, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<IReadOnlyList<PackageAppOpEntry>>.Success([new PackageAppOpEntry("FINE_LOCATION", "allow", null)]));
 
         private static OperationRecord MakeOp() => new()
         {

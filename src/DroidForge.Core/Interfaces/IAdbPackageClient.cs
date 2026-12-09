@@ -87,4 +87,12 @@ public interface IAdbPackageClient
         AndroidPackageName packageName,
         CancellationToken cancellationToken = default) =>
         Task.FromResult(Result.Failure(Enums.ErrorCode.CommandFailed, "RestoreSystemPackageAsync is not implemented by this package client."));
+
+    Task<Result<IReadOnlyList<PackageAppOpEntry>>> GetPackageAppOpsAsync(
+        DeviceSerial serial,
+        AndroidPackageName packageName,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result<IReadOnlyList<PackageAppOpEntry>>.Failure(
+            Enums.ErrorCode.CommandFailed,
+            "GetPackageAppOpsAsync is not implemented by this package client."));
 }

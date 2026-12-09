@@ -86,6 +86,13 @@ public sealed class LiveLogcatQrAndPaletteTests
 
         vm.ToggleLiveLogcatCommand.Execute(null);
         Assert.False(vm.IsStreamingLogcat);
+
+        // Read-only memory diagnostics (dumpsys meminfo)
+        Assert.False(vm.HasMemoryDiagnostics);
+        await vm.InspectMemoryCommand.ExecuteAsync(null);
+        Assert.True(vm.HasMemoryDiagnostics);
+        Assert.Contains("Total RAM:", vm.MemorySummaryText, StringComparison.Ordinal);
+        Assert.Equal("com.android.systemui", Assert.Single(vm.TopMemoryProcesses).ProcessName);
     }
 
     [AvaloniaFact]
@@ -246,6 +253,14 @@ public sealed class LiveLogcatQrAndPaletteTests
         public Task<Result<LogcatCaptureResult>> CaptureLogcatAsync(string s, LogcatBuffer b, int m, bool r = true, CancellationToken ct = default) => Task.FromResult(Result<LogcatCaptureResult>.Failure(ErrorCode.CommandFailed, "unused"));
         public Task<Result<string>> ExecuteMaintenanceWorkflowAsync(string? s, MaintenanceWorkflowKind k, CancellationToken ct = default) => Task.FromResult(Result<string>.Success("ok"));
         public Task<Result<string>> ExportDiagnosticsBundleAsync(DeviceHealthReport? r, LogcatCaptureResult? l, string f, CancellationToken ct = default) => Task.FromResult(Result<string>.Success(f));
+
+        public Task<Result<MemoryDiagnosticsSummary>> GetMemoryDiagnosticsAsync(string serial, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<MemoryDiagnosticsSummary>.Success(new MemoryDiagnosticsSummary(
+                8_388_608L,
+                3_145_728L,
+                5_242_880L,
+                [new MemoryProcessUsage("com.android.systemui", 450_000L)],
+                "Total RAM: 8,388,608K")));
 
         public async Task<Result> StreamLogcatAsync(string serial, LogcatBuffer buffer, int tailLines, Action<string> onLine, CancellationToken ct = default)
         {

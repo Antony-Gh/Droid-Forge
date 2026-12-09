@@ -89,6 +89,21 @@ public sealed class RepairCenterServiceTests
         Assert.Equal(1, diagClient.TrimCalls);
     }
 
+    [Fact]
+    public async Task GetMemoryDiagnosticsAsync_ReturnsParsedSummaryForOnlineDevice()
+    {
+        var diagClient = new FakeDiagnosticsClient();
+        var service = CreateService(new FakeRepairAdbClient(), diagClient, new InMemoryReportRepo(), confirmAll: true);
+
+        var res = await service.GetMemoryDiagnosticsAsync("RF8N90ABCDE");
+        Assert.True(res.IsSuccess);
+        Assert.Equal(8_388_608L, res.Value.TotalRamKilobytes);
+        Assert.Contains("systemui", res.Value.TopProcesses[0].ProcessName, StringComparison.Ordinal);
+
+        var offline = await service.GetMemoryDiagnosticsAsync("MISSING");
+        Assert.False(offline.IsSuccess);
+    }
+
     private static RepairCenterService CreateService(
         IAdbClient adb,
         IAdbDiagnosticsClient diagClient,
@@ -126,6 +141,14 @@ public sealed class RepairCenterServiceTests
             TrimCalls++;
             return Task.FromResult(Result<string>.Success($"Trimmed {targetSizeToken}"));
         }
+
+        public Task<Result<MemoryDiagnosticsSummary>> GetMemoryDiagnosticsAsync(DeviceSerial serial, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<MemoryDiagnosticsSummary>.Success(new MemoryDiagnosticsSummary(
+                8_388_608L,
+                2_097_152L,
+                6_291_456L,
+                [new MemoryProcessUsage("com.android.systemui", 450_000L)],
+                "Total RAM: 8,388,608K")));
     }
 
     private sealed class FakeRepairAdbClient : IAdbClient

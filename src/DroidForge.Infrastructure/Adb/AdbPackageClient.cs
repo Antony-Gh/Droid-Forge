@@ -589,4 +589,25 @@ public sealed class AdbPackageClient(
 
         return Result<ProcessResult>.Success(result);
     }
+
+    public async Task<Result<IReadOnlyList<PackageAppOpEntry>>> GetPackageAppOpsAsync(
+        DeviceSerial serial,
+        AndroidPackageName packageName,
+        CancellationToken cancellationToken = default)
+    {
+        var exec = await RunAdbAsync(
+            serial,
+            ["shell", "cmd", "appops", "get", packageName.Value],
+            "cmd appops get",
+            timeoutOverride: TimeSpan.FromSeconds(20),
+            cancellationToken).ConfigureAwait(false);
+
+        if (!exec.IsSuccess)
+        {
+            return Result<IReadOnlyList<PackageAppOpEntry>>.Failure(exec.Error);
+        }
+
+        var entries = AdbPackageParsers.ParseAppOpsOutput(exec.Value.StandardOutput);
+        return Result<IReadOnlyList<PackageAppOpEntry>>.Success(entries);
+    }
 }

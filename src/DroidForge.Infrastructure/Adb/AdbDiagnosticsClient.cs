@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
 using DroidForge.Application.Services;
 using DroidForge.Core.Enums;
 using DroidForge.Core.Interfaces;
@@ -8,7 +10,7 @@ using DroidForge.Infrastructure.Security;
 
 namespace DroidForge.Infrastructure.Adb;
 
-public sealed class AdbDiagnosticsClient(
+public sealed partial class AdbDiagnosticsClient(
     IToolRegistry toolRegistry,
     IProcessRunner processRunner,
     ISettingsService settingsService) : IAdbDiagnosticsClient
@@ -172,4 +174,132 @@ public sealed class AdbDiagnosticsClient(
 
         return Result<ProcessResult>.Success(result);
     }
+
+    public async Task<Result<MemoryDiagnosticsSummary>> GetMemoryDiagnosticsAsync(
+        DeviceSerial serial,
+        CancellationToken cancellationToken = default)
+    {
+        var exec = await RunAdbAsync(
+            ["-s", serial.Value, "shell", "dumpsys", "meminfo"],
+            "adb shell dumpsys meminfo",
+            cancellationToken).ConfigureAwait(false);
+
+        if (!exec.IsSuccess)
+        {
+            return Result<MemoryDiagnosticsSummary>.Failure(exec.Error);
+        }
+
+        if (exec.Value.ExitCode != 0)
+        {
+            var err = string.IsNullOrWhiteSpace(exec.Value.StandardError) ? exec.Value.StandardOutput : exec.Value.StandardError;
+            return Result<MemoryDiagnosticsSummary>.Failure(
+                ErrorCode.CommandFailed,
+                $"Memory diagnostics failed: {err.Trim()}",
+                LogSanitizer.Sanitize(err));
+        }
+
+        return Result<MemoryDiagnosticsSummary>.Success(ParseMemoryDiagnostics(exec.Value.StandardOutput));
+    }
+
+    public static MemoryDiagnosticsSummary ParseMemoryDiagnostics(string? output)
+    {
+        if (string.IsNullOrWhiteSpace(output))
+        {
+            return new MemoryDiagnosticsSummary(null, null, null, [], string.Empty);
+        }
+
+        long? totalRam = null;
+        long? freeRam = null;
+        long? usedPss = null;
+        var processes = new List<MemoryProcessUsage>();
+        var inTotalPssByProcess = false;
+        var summaryLines = new List<string>();
+
+        var lines = output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+        foreach (var rawLine in lines)
+        {
+            var trimmed = rawLine.Trim();
+            if (trimmed.Length == 0)
+            {
+                continue;
+            }
+
+            if (trimmed.StartsWith("Total RAM:", StringComparison.OrdinalIgnoreCase))
+            {
+                totalRam ??= ParseLeadingKbValue(trimmed["Total RAM:".Length..]);
+                summaryLines.Add(trimmed);
+                inTotalPssByProcess = false;
+                continue;
+            }
+
+            if (trimmed.StartsWith("Free RAM:", StringComparison.OrdinalIgnoreCase))
+            {
+                freeRam ??= ParseLeadingKbValue(trimmed["Free RAM:".Length..]);
+                summaryLines.Add(trimmed);
+                inTotalPssByProcess = false;
+                continue;
+            }
+
+            if (trimmed.StartsWith("Used RAM:", StringComparison.OrdinalIgnoreCase))
+            {
+                usedPss ??= ParseLeadingKbValue(trimmed["Used RAM:".Length..]);
+                summaryLines.Add(trimmed);
+                inTotalPssByProcess = false;
+                continue;
+            }
+
+            if (trimmed.StartsWith("Total PSS by process:", StringComparison.OrdinalIgnoreCase))
+            {
+                inTotalPssByProcess = true;
+                continue;
+            }
+
+            if (trimmed.StartsWith("Total PSS by OOM adjustment:", StringComparison.OrdinalIgnoreCase)
+                || trimmed.StartsWith("Total PSS by category:", StringComparison.OrdinalIgnoreCase))
+            {
+                inTotalPssByProcess = false;
+                continue;
+            }
+
+            if (inTotalPssByProcess)
+            {
+                var match = ProcessPssRegex().Match(trimmed);
+                if (match.Success
+                    && TryParseKilobytes(match.Groups[1].Value, out var pssKb))
+                {
+                    processes.Add(new MemoryProcessUsage(match.Groups[2].Value.Trim(), pssKb));
+                }
+            }
+        }
+
+        var topProcesses = processes
+            .OrderByDescending(p => p.TotalPssKilobytes)
+            .Take(10)
+            .ToArray();
+
+        return new MemoryDiagnosticsSummary(
+            TotalRamKilobytes: totalRam,
+            FreeRamKilobytes: freeRam,
+            UsedPssKilobytes: usedPss,
+            TopProcesses: topProcesses,
+            RawExcerpt: string.Join('\n', summaryLines));
+    }
+
+    private static long? ParseLeadingKbValue(string text)
+    {
+        var match = LeadingKbRegex().Match(text);
+        return match.Success && TryParseKilobytes(match.Groups[1].Value, out var kb) ? kb : null;
+    }
+
+    private static bool TryParseKilobytes(string rawNumber, out long value)
+    {
+        var cleaned = rawNumber.Replace(",", string.Empty, StringComparison.Ordinal).Trim();
+        return long.TryParse(cleaned, NumberStyles.Integer, CultureInfo.InvariantCulture, out value);
+    }
+
+    [GeneratedRegex(@"^\s*([\d,]+)\s*[kK][bB]?\b", RegexOptions.CultureInvariant)]
+    private static partial Regex LeadingKbRegex();
+
+    [GeneratedRegex(@"^\s*([\d,]+)\s*[kK][bB]?\s*:\s*([^\(\s]+)", RegexOptions.CultureInvariant)]
+    private static partial Regex ProcessPssRegex();
 }

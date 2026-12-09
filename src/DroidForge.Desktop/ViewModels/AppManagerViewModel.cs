@@ -413,6 +413,8 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
 
     public ObservableCollection<PackagePermissionItemViewModel> SelectedPermissionItems { get; } = [];
 
+    public ObservableCollection<PackageAppOpEntry> SelectedAppOps { get; } = [];
+
     public ObservableCollection<LocalApkSplitEntry> PendingInstallSplits { get; } = [];
 
     public ObservableCollection<string> PendingInstallPermissions { get; } = [];
@@ -432,6 +434,8 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
     public bool HasSelectedApkPaths => SelectedApkPaths.Count > 0;
 
     public bool HasSelectedPermissions => SelectedPermissions.Count > 0;
+
+    public bool HasSelectedAppOps => SelectedAppOps.Count > 0;
 
     public bool HasError => !string.IsNullOrWhiteSpace(ErrorMessage);
 
@@ -539,6 +543,10 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
     public string DetailsPermissionsSummary => SelectedDetails is { } d
         ? $"{d.GrantedPermissions.Count} granted / {d.RequestedPermissions.Count} requested"
         : "Unavailable";
+
+    public string DetailsAppOpsSummary => SelectedAppOps.Count > 0
+        ? $"{SelectedAppOps.Count} operation(s)"
+        : "None recorded";
 
     public bool IsSelectedStopped => SelectedDetails?.IsStopped == true;
 
@@ -700,6 +708,7 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
         SelectedApkPaths.Clear();
         SelectedPermissions.Clear();
         SelectedPermissionItems.Clear();
+        SelectedAppOps.Clear();
         NotifyActionStatesChanged();
 
         if (value is not null && IsDeviceAvailable && !string.IsNullOrWhiteSpace(_activeSerial))
@@ -1643,6 +1652,12 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
                 return;
             }
 
+            var appOpsRes = await _appManagerService.GetPackageAppOpsAsync(serial, item.Summary.PackageName, token).ConfigureAwait(false);
+            if (_disposed || token.IsCancellationRequested || gen != Interlocked.Read(ref _detailsGeneration))
+            {
+                return;
+            }
+
             await DispatchAsync(() =>
             {
                 if (_disposed || gen != Interlocked.Read(ref _detailsGeneration))
@@ -1651,6 +1666,18 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
                 }
 
                 IsLoadingDetails = false;
+                SelectedAppOps.Clear();
+                if (appOpsRes.IsSuccess)
+                {
+                    foreach (var op in appOpsRes.Value)
+                    {
+                        SelectedAppOps.Add(op);
+                    }
+                }
+
+                OnPropertyChanged(nameof(HasSelectedAppOps));
+                OnPropertyChanged(nameof(DetailsAppOpsSummary));
+
                 if (res.IsSuccess)
                 {
                     SelectedDetails = res.Value;
@@ -2158,11 +2185,13 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(DetailsCodePathDisplay));
         OnPropertyChanged(nameof(DetailsNativeLibDisplay));
         OnPropertyChanged(nameof(DetailsPermissionsSummary));
+        OnPropertyChanged(nameof(DetailsAppOpsSummary));
         OnPropertyChanged(nameof(IsSelectedStopped));
         OnPropertyChanged(nameof(IsSelectedDebuggable));
         OnPropertyChanged(nameof(IsSelectedSuspended));
         OnPropertyChanged(nameof(HasSelectedApkPaths));
         OnPropertyChanged(nameof(HasSelectedPermissions));
+        OnPropertyChanged(nameof(HasSelectedAppOps));
     }
 
     private static string FormatSdkLabel(int? api) => api switch

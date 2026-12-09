@@ -231,6 +231,62 @@ public sealed class AdbPackageParsersTests
         Assert.False(fail.IsSuccess);
     }
 
+    [Fact]
+    public async Task AppOpsAndMemoryDiagnostics_ParseAllowlistedOutputsCleanly()
+    {
+        var runner = new RecordingPackageProcessRunner();
+        var client = new AdbPackageClient(new StubAdbToolRegistry(), runner, new StubSettingsService());
+        var diagClient = new AdbDiagnosticsClient(new StubAdbToolRegistry(), runner, new StubSettingsService());
+        var serial = DeviceSerial.Create("PIX9TEST");
+        var pkg = AndroidPackageName.Create("com.example.user");
+
+        runner.NextOutput = """
+            Uid mode: COARSE_LOCATION: ignore
+            CAMERA: allow; time=+2d1h; duration=+12s
+            RUN_ANY_IN_BACKGROUND: ignore
+            """;
+        var appOpsRes = await client.GetPackageAppOpsAsync(serial, pkg);
+        Assert.True(appOpsRes.IsSuccess);
+        Assert.Equal(2, appOpsRes.Value.Count);
+        Assert.Equal("CAMERA", appOpsRes.Value[0].Operation);
+        Assert.Equal("allow", appOpsRes.Value[0].Mode);
+        Assert.Equal("time=+2d1h; duration=+12s", appOpsRes.Value[0].Detail);
+        Assert.Equal("RUN_ANY_IN_BACKGROUND", appOpsRes.Value[1].Operation);
+        Assert.Equal("ignore", appOpsRes.Value[1].Mode);
+        Assert.Contains(runner.InvokedArgs, a => a.SequenceEqual(["-s", "PIX9TEST", "shell", "cmd", "appops", "get", "com.example.user"]));
+
+        runner.NextOutput = "No operations.\n";
+        var emptyOps = await client.GetPackageAppOpsAsync(serial, pkg);
+        Assert.True(emptyOps.IsSuccess);
+        Assert.Empty(emptyOps.Value);
+
+        runner.NextOutput = """
+            Applications Memory Usage (in Kilobytes):
+            Uptime: 123456 Realtime: 234567
+
+            Total PSS by process:
+                215,432K: system (pid 1000)
+                512,000K: com.android.systemui (pid 2000 / activities)
+                 98,100K: com.example.user (pid 3000 / activities)
+
+            Total PSS by OOM adjustment:
+                512,000K: Persistent
+
+            Total RAM: 11,534,336K (status normal)
+             Free RAM:  3,145,728K (  800,000K cached pss + ...)
+             Used RAM:  7,864,320K (6,000,000K used pss + ...)
+            """;
+        var memRes = await diagClient.GetMemoryDiagnosticsAsync(serial);
+        Assert.True(memRes.IsSuccess);
+        Assert.Equal(11_534_336L, memRes.Value.TotalRamKilobytes);
+        Assert.Equal(3_145_728L, memRes.Value.FreeRamKilobytes);
+        Assert.Equal(7_864_320L, memRes.Value.UsedPssKilobytes);
+        Assert.Equal(3, memRes.Value.TopProcesses.Count);
+        Assert.Equal("com.android.systemui", memRes.Value.TopProcesses[0].ProcessName);
+        Assert.Equal(512_000L, memRes.Value.TopProcesses[0].TotalPssKilobytes);
+        Assert.Contains(runner.InvokedArgs, a => a.SequenceEqual(["-s", "PIX9TEST", "shell", "dumpsys", "meminfo"]));
+    }
+
     private sealed class RecordingPackageProcessRunner : IProcessRunner
     {
         public List<IReadOnlyList<string>> InvokedArgs { get; } = [];

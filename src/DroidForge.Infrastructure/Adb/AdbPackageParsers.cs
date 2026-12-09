@@ -641,6 +641,56 @@ public static partial class AdbPackageParsers
         };
     }
 
+    /// <summary>
+    /// Parses read-only <c>adb shell cmd appops get &lt;package&gt;</c> output into structured AppOps mode entries.
+    /// </summary>
+    public static IReadOnlyList<PackageAppOpEntry> ParseAppOpsOutput(string? output)
+    {
+        if (string.IsNullOrWhiteSpace(output))
+        {
+            return [];
+        }
+
+        var entries = new List<PackageAppOpEntry>();
+        var lines = output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        foreach (var line in lines)
+        {
+            if (line.Equals("No operations.", StringComparison.OrdinalIgnoreCase)
+                || line.StartsWith("Uid mode:", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var colonIdx = line.IndexOf(':');
+            if (colonIdx <= 0 || colonIdx >= line.Length - 1)
+            {
+                continue;
+            }
+
+            var op = line[..colonIdx].Trim();
+            if (op.Length == 0 || op.Contains(' '))
+            {
+                continue;
+            }
+
+            var rest = line[(colonIdx + 1)..].Trim();
+            var semiIdx = rest.IndexOf(';');
+            var mode = (semiIdx >= 0 ? rest[..semiIdx] : rest).Trim();
+            var detail = semiIdx >= 0 && semiIdx + 1 < rest.Length
+                ? rest[(semiIdx + 1)..].Trim()
+                : null;
+
+            if (mode.Length == 0)
+            {
+                continue;
+            }
+
+            entries.Add(new PackageAppOpEntry(op, mode, string.IsNullOrWhiteSpace(detail) ? null : detail));
+        }
+
+        return entries;
+    }
+
     private static bool IsSystemPartitionPath(string path) =>
         path.StartsWith("/system/", StringComparison.Ordinal)
         || path.StartsWith("/system_ext/", StringComparison.Ordinal)

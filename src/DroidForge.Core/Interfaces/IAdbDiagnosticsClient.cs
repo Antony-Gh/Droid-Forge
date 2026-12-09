@@ -34,4 +34,12 @@ public interface IAdbDiagnosticsClient
         Action<string> onLine,
         CancellationToken cancellationToken = default) =>
         Task.FromResult(Result.Failure(Enums.ErrorCode.CommandFailed, "StreamLogcatAsync is not implemented by this diagnostics client."));
+
+    /// <summary>Runs read-only <c>adb -s SERIAL shell dumpsys meminfo</c> and parses RAM &amp; top process PSS metrics.</summary>
+    Task<Result<MemoryDiagnosticsSummary>> GetMemoryDiagnosticsAsync(
+        DeviceSerial serial,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result<MemoryDiagnosticsSummary>.Failure(
+            Enums.ErrorCode.CommandFailed,
+            "GetMemoryDiagnosticsAsync is not implemented by this diagnostics client."));
 }

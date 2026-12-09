@@ -43,6 +43,13 @@ public interface IRepairCenterService
         Action<string> onLine,
         CancellationToken cancellationToken = default) =>
         Task.FromResult(Result.Failure(ErrorCode.CommandFailed, "StreamLogcatAsync is not implemented by this service."));
+
+    Task<Result<MemoryDiagnosticsSummary>> GetMemoryDiagnosticsAsync(
+        string serial,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result<MemoryDiagnosticsSummary>.Failure(
+            ErrorCode.CommandFailed,
+            "GetMemoryDiagnosticsAsync is not implemented by this service."));
 }
 
 public sealed class RepairCenterService(
@@ -368,6 +375,43 @@ public sealed class RepairCenterService(
             tailLines,
             onLine,
             cancellationToken);
+    }
+
+    public async Task<Result<MemoryDiagnosticsSummary>> GetMemoryDiagnosticsAsync(
+        string serial,
+        CancellationToken cancellationToken = default)
+    {
+        var validated = ValidateOnlineAdbDevice(serial);
+        if (!validated.IsSuccess)
+        {
+            return Result<MemoryDiagnosticsSummary>.Failure(validated.Error);
+        }
+
+        var (device, validatedSerial) = validated.Value;
+        var def = new OperationDefinition<MemoryDiagnosticsSummary>
+        {
+            Name = $"Inspect RAM & top processes on {device.DisplayName}",
+            Category = OperationCategory.Diagnostics,
+            Risk = RiskLevel.None,
+            DeviceSerial = validatedSerial.Value,
+            LockMode = DeviceLockMode.Shared,
+            ExecuteAsync = async ctx =>
+            {
+                ctx.ReportProgress(0.35, "Querying Android memory diagnostics (dumpsys meminfo)...");
+                var res = await diagnosticsClient.GetMemoryDiagnosticsAsync(validatedSerial, ctx.CancellationToken)
+                    .ConfigureAwait(false);
+                if (!res.IsSuccess)
+                {
+                    return Result<MemoryDiagnosticsSummary>.Failure(res.Error);
+                }
+
+                ctx.ReportProgress(1.0, res.Value.OverviewSummary);
+                return res;
+            },
+        };
+
+        var (_, outcome) = await operationEngine.RunAsync(def, cancellationToken).ConfigureAwait(false);
+        return outcome;
     }
 
     public async Task<Result<string>> ExportDiagnosticsBundleAsync(

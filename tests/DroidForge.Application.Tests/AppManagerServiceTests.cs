@@ -146,6 +146,11 @@ public sealed class AppManagerServiceTests : IDisposable
         var (_, restored) = await service.RestoreSystemPackageAsync("DEV001", optionalSys.PackageName, allowSystemModification: true);
         Assert.True(restored.IsSuccess);
         Assert.Contains("com.vendor.bloatware", pkgClient.Restored);
+
+        // Read-only AppOps inspection works for online ADB system devices
+        var appOpsRes = await service.GetPackageAppOpsAsync("DEV001", optionalSys.PackageName);
+        Assert.True(appOpsRes.IsSuccess);
+        Assert.Equal("CAMERA", Assert.Single(appOpsRes.Value).Operation);
     }
 
     [Fact]
@@ -631,6 +636,9 @@ public sealed class AppManagerServiceTests : IDisposable
             Restored.Add(packageName.Value);
             return Task.FromResult(Result.Success());
         }
+
+        public Task<Result<IReadOnlyList<PackageAppOpEntry>>> GetPackageAppOpsAsync(DeviceSerial serial, AndroidPackageName packageName, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<IReadOnlyList<PackageAppOpEntry>>.Success([new PackageAppOpEntry("CAMERA", "allow", "time=+1m")]));
     }
 
     private sealed class FakeExportSyncClient : IAdbSyncClient

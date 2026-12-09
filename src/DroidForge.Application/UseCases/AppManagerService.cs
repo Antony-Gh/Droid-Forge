@@ -121,6 +121,14 @@ public interface IAppManagerService
             State = OperationState.Failed,
             CreatedAt = DateTimeOffset.UtcNow,
         }, Result.Failure(ErrorCode.CommandFailed, "RestoreSystemPackageAsync is not implemented by this service.")));
+
+    Task<Result<IReadOnlyList<PackageAppOpEntry>>> GetPackageAppOpsAsync(
+        string serial,
+        AndroidPackageName packageName,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result<IReadOnlyList<PackageAppOpEntry>>.Failure(
+            ErrorCode.CommandFailed,
+            "GetPackageAppOpsAsync is not implemented by this service."));
 }
 
 public sealed class AppManagerService(
@@ -171,6 +179,20 @@ public sealed class AppManagerService(
         }
 
         return Result<AndroidPackageDetails>.Success(details);
+    }
+
+    public Task<Result<IReadOnlyList<PackageAppOpEntry>>> GetPackageAppOpsAsync(
+        string serial,
+        AndroidPackageName packageName,
+        CancellationToken cancellationToken = default)
+    {
+        var ready = ValidateOnlineSystemDevice(serial, out var validatedSerial, out _);
+        if (!ready.IsSuccess)
+        {
+            return Task.FromResult(Result<IReadOnlyList<PackageAppOpEntry>>.Failure(ready.Error));
+        }
+
+        return packageClient.GetPackageAppOpsAsync(validatedSerial, packageName, cancellationToken);
     }
 
     public Task<(OperationRecord Record, Result<string> Outcome)> InstallApksAsync(
