@@ -128,11 +128,48 @@ public sealed class BackupServiceTests : IDisposable
         Assert.False(preview.IsSuccess);
     }
 
+    [Fact]
+    public async Task CreateBackupAsync_PrefersVerifiedCompanionStreamWhenStorageGranted_AndFallsBackToAdbSyncPerFile()
+    {
+        var remoteFiles = new Dictionary<string, byte[]>(StringComparer.Ordinal)
+        {
+            ["/sdcard/DCIM/shot.jpg"] = "COMPANION-BINARY-JPG"u8.ToArray(),
+            ["/sdcard/Documents/fallback.txt"] = "SYNC-FALLBACK-TEXT"u8.ToArray(),
+        };
+
+        var sync = new FakeBackupSyncClient(remoteFiles);
+        var mutation = new FakeBackupMutationClient();
+        var repo = new InMemoryBackupRepository();
+        var session = new FakeBackupCompanionSession(new Dictionary<string, byte[]>(StringComparer.Ordinal)
+        {
+            ["/sdcard/DCIM/shot.jpg"] = remoteFiles["/sdcard/DCIM/shot.jpg"],
+            // Omit /sdcard/Documents/fallback.txt so StreamBackupFileAsync fails and falls back cleanly to IAdbSyncClient.
+        });
+        var companionSvc = new FakeCompanionSessionService(session);
+        var service = CreateService(sync, mutation, repo, confirmAll: true, companionSvc);
+
+        var createRes = await service.CreateBackupAsync(
+            "DEV001",
+            _tempRoot,
+            ["/sdcard/DCIM", "/sdcard/Documents"]);
+
+        Assert.True(createRes.IsSuccess);
+        Assert.Equal(2, createRes.Value.FileCount);
+        Assert.Contains("/sdcard/DCIM/shot.jpg", session.StreamedPaths);
+        Assert.DoesNotContain("/sdcard/DCIM/shot.jpg", sync.ReceivedPaths);
+        Assert.Contains("/sdcard/Documents/fallback.txt", sync.ReceivedPaths);
+
+        var verify = await service.VerifyBackupAsync(createRes.Value.Id);
+        Assert.True(verify.IsSuccess);
+        Assert.True(verify.Value.IsValid);
+    }
+
     private static BackupService CreateService(
         IAdbSyncClient sync,
         IAdbFileMutationClient mutation,
         IBackupRepository repo,
-        bool confirmAll)
+        bool confirmAll,
+        ICompanionSessionService? companionSessionService = null)
     {
         var registry = new OnlineAdbRegistry("DEV001");
         var engine = new OperationEngine(
@@ -149,11 +186,13 @@ public sealed class BackupServiceTests : IDisposable
             repo,
             engine,
             TimeProvider.System,
-            NullLogger<BackupService>.Instance);
+            NullLogger<BackupService>.Instance,
+            companionSessionService);
     }
 
     private sealed class FakeBackupSyncClient(Dictionary<string, byte[]> files) : IAdbSyncClient
     {
+        public List<string> ReceivedPaths { get; } = [];
         public Task<Result<AdbSyncCapabilities>> GetCapabilitiesAsync(DeviceSerial serial, CancellationToken cancellationToken = default) =>
             Task.FromResult(Result<AdbSyncCapabilities>.Success(new AdbSyncCapabilities(true, true, false, new HashSet<string>())));
 
@@ -224,6 +263,7 @@ public sealed class BackupServiceTests : IDisposable
                 return Result<long>.Failure(ErrorCode.CommandFailed, "File not found");
             }
 
+            ReceivedPaths.Add(remoteSource.Value);
             await localDestination.WriteAsync(data, cancellationToken).ConfigureAwait(false);
             return Result<long>.Success(data.Length);
         }
@@ -309,5 +349,68 @@ public sealed class BackupServiceTests : IDisposable
         public void SelectDevice(string? serial1) { }
         public Task<Result<IReadOnlyList<AndroidDevice>>> RefreshAsync(CancellationToken cancellationToken = default) => Task.FromResult(Result<IReadOnlyList<AndroidDevice>>.Success(Devices));
         public Task<Result<IReadOnlyList<MdnsWirelessService>>> RefreshWirelessServicesAsync(CancellationToken cancellationToken = default) => Task.FromResult(Result<IReadOnlyList<MdnsWirelessService>>.Success([]));
+    }
+
+    private sealed class FakeCompanionSessionService(ICompanionSession session) : ICompanionSessionService
+    {
+        public Task<Result<ICompanionSession>> OpenVerifiedSessionAsync(
+            string serial,
+            CompanionHelperProfile? profileOverride = null,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<ICompanionSession>.Success(session));
+    }
+
+    private sealed class FakeBackupCompanionSession(Dictionary<string, byte[]> files) : ICompanionSession
+    {
+        public List<string> StreamedPaths { get; } = [];
+        public DeviceSerial DeviceSerial { get; } = DeviceSerial.TryCreate("DEV001", out var s) ? s!.Value : throw new InvalidOperationException();
+        public int LocalForwardPort => 15000;
+
+        public Task<Result<long>> PingAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<long>.Success(1L));
+
+        public Task<Result<CompanionCapabilities>> GetCapabilitiesAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<CompanionCapabilities>.Success(new CompanionCapabilities(
+                SdkInt: 35,
+                VersionName: "3.0.0",
+                VersionCode: 2,
+                ContactsGranted: true,
+                CallLogGranted: true,
+                SmsGranted: true,
+                StorageGranted: true,
+                SupportedVideoCodecs: ["h264"],
+                SupportedAudioCodecs: ["aac"])));
+
+        public Task<Result<IReadOnlyList<PimContactEntry>>> ExportContactsAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<IReadOnlyList<PimContactEntry>>.Success([]));
+
+        public Task<Result<IReadOnlyList<PimCallLogEntry>>> ExportCallLogsAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<IReadOnlyList<PimCallLogEntry>>.Success([]));
+
+        public Task<Result<IReadOnlyList<PimSmsEntry>>> ExportSmsAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<IReadOnlyList<PimSmsEntry>>.Success([]));
+
+        public Task<Result<IReadOnlyList<CompanionBackupRoot>>> GetBackupRootsAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<IReadOnlyList<CompanionBackupRoot>>.Success([
+                new CompanionBackupRoot("primary", "Shared Internal Storage", "/storage/emulated/0", 10_000_000_000, 64_000_000_000, false),
+            ]));
+
+        public async Task<Result<long>> StreamBackupFileAsync(
+            string remotePath,
+            Stream destination,
+            IProgress<long>? bytesProgress = null,
+            CancellationToken cancellationToken = default)
+        {
+            if (!files.TryGetValue(remotePath, out var bytes))
+            {
+                return Result<long>.Failure(ErrorCode.CommandFailed, "Not readable via companion.");
+            }
+
+            StreamedPaths.Add(remotePath);
+            await destination.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
+            return Result<long>.Success(bytes.Length);
+        }
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 }

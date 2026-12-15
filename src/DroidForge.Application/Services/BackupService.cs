@@ -59,7 +59,8 @@ public sealed class BackupService(
     IBackupRepository backupRepository,
     IOperationEngine operationEngine,
     TimeProvider timeProvider,
-    ILogger<BackupService> logger) : IBackupService
+    ILogger<BackupService> logger,
+    ICompanionSessionService? companionSessionService = null) : IBackupService
 {
     private const string ManifestFileName = "manifest.json";
     private const string IncompleteMarkerName = ".droidforge-incomplete";
@@ -192,6 +193,9 @@ public sealed class BackupService(
                     var entries = new List<BackupFileEntry>(discovered.Count);
                     long processedBytes = 0;
 
+                    await using var companionSession = await TryOpenVerifiedStorageCompanionAsync(validatedSerial.Value, ct)
+                        .ConfigureAwait(false);
+
                     for (var i = 0; i < discovered.Count; i++)
                     {
                         ct.ThrowIfCancellationRequested();
@@ -218,17 +222,43 @@ public sealed class BackupService(
                         {
                             await using (var fs = new FileStream(tempPart, FileMode.Create, FileAccess.ReadWrite, FileShare.None, 65536, useAsync: true))
                             {
-                                var recv = await syncClient.ReceiveFileAsync(
-                                    validatedSerial,
-                                    remoteFile.Value,
-                                    fs,
-                                    expectedTotalBytes: item.Size > 0 ? item.Size : null,
-                                    progress: null,
-                                    ct).ConfigureAwait(false);
-
-                                if (!recv.IsSuccess)
+                                var pulledViaCompanion = false;
+                                if (companionSession is not null)
                                 {
-                                    return Result<BackupRecord>.Failure(recv.Error);
+                                    var streamRes = await companionSession.StreamBackupFileAsync(
+                                        remoteFile.Value.Value,
+                                        fs,
+                                        bytesProgress: null,
+                                        cancellationToken: ct).ConfigureAwait(false);
+                                    if (streamRes.IsSuccess)
+                                    {
+                                        pulledViaCompanion = true;
+                                    }
+                                    else
+                                    {
+                                        logger.LogDebug(
+                                            "Companion DFCP backup stream unavailable for {Path} ({Reason}); falling back to ADB sync.",
+                                            remoteFile.Value.Value,
+                                            streamRes.Error.Message);
+                                        fs.SetLength(0);
+                                        fs.Position = 0;
+                                    }
+                                }
+
+                                if (!pulledViaCompanion)
+                                {
+                                    var recv = await syncClient.ReceiveFileAsync(
+                                        validatedSerial,
+                                        remoteFile.Value,
+                                        fs,
+                                        expectedTotalBytes: item.Size > 0 ? item.Size : null,
+                                        progress: null,
+                                        ct).ConfigureAwait(false);
+
+                                    if (!recv.IsSuccess)
+                                    {
+                                        return Result<BackupRecord>.Failure(recv.Error);
+                                    }
                                 }
 
                                 await fs.FlushAsync(ct).ConfigureAwait(false);
@@ -1185,6 +1215,43 @@ public sealed class BackupService(
 
         var result = sb.ToString().Trim('_');
         return string.IsNullOrWhiteSpace(result) ? "Device" : result[..Math.Min(28, result.Length)];
+    }
+
+    private async Task<ICompanionSession?> TryOpenVerifiedStorageCompanionAsync(
+        string serial,
+        CancellationToken cancellationToken)
+    {
+        if (companionSessionService is null)
+        {
+            return null;
+        }
+
+        var sessionRes = await companionSessionService.OpenVerifiedSessionAsync(serial, cancellationToken: cancellationToken)
+            .ConfigureAwait(false);
+        if (!sessionRes.IsSuccess)
+        {
+            logger.LogDebug("Companion backup acceleration skipped: {Reason}", sessionRes.Error.Message);
+            return null;
+        }
+
+        var session = sessionRes.Value;
+        var capRes = await session.GetCapabilitiesAsync(cancellationToken).ConfigureAwait(false);
+        if (!capRes.IsSuccess || !capRes.Value.StorageGranted)
+        {
+            logger.LogDebug("Verified companion does not hold storage permission; using standard ADB sync.");
+            await session.DisposeAsync().ConfigureAwait(false);
+            return null;
+        }
+
+        var rootsRes = await session.GetBackupRootsAsync(cancellationToken).ConfigureAwait(false);
+        if (rootsRes.IsSuccess)
+        {
+            logger.LogDebug(
+                "Opened DFCP/1 backup companion session ({RootCount} root(s) reported).",
+                rootsRes.Value.Count);
+        }
+
+        return session;
     }
 
     private static void TryDeleteDirectoryQuietly(string dir)
