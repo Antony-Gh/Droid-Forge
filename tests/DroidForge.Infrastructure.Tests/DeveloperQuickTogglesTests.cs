@@ -102,6 +102,22 @@ public sealed class DeveloperQuickTogglesTests
         var badPort = await client.AddPortForwardAsync(serial, AdbForwardDirection.Forward, 70000, 8080);
         Assert.False(badPort.IsSuccess);
         Assert.Equal(ErrorCode.ValidationFailed, badPort.Error.Code);
+
+        runner.Calls.Clear();
+        var tcpRes = await client.EnableTcpIpModeAsync(serial, 5555);
+        Assert.True(tcpRes.IsSuccess);
+        Assert.Contains("5555", tcpRes.Value);
+        Assert.True(runner.Calls[0].SequenceEqual(["-s", "PIX8PRO", "tcpip", "5555"]));
+
+        var lowTcpPort = await client.EnableTcpIpModeAsync(serial, 80);
+        Assert.False(lowTcpPort.IsSuccess);
+        Assert.Equal(ErrorCode.ValidationFailed, lowTcpPort.Error.Code);
+
+        runner.Calls.Clear();
+        var usbRes = await client.SwitchToUsbModeAsync(serial);
+        Assert.True(usbRes.IsSuccess);
+        Assert.Contains("USB", usbRes.Value, StringComparison.OrdinalIgnoreCase);
+        Assert.True(runner.Calls[0].SequenceEqual(["-s", "PIX8PRO", "usb"]));
     }
 
     private sealed class RecordingProcessRunner : IProcessRunner
@@ -124,6 +140,8 @@ public sealed class DeveloperQuickTogglesTests
                 var s when s.Contains("wm density") && !s.Contains("reset") => "Physical density: 420\n",
                 var s when s.Contains("forward --list") => "PIX8PRO tcp:8080 tcp:8081\nOTHERDEV tcp:7777 tcp:7778\n",
                 var s when s.Contains("reverse --list") => "UsbFfs tcp:3000 tcp:3001\n",
+                var s when s.Contains("tcpip 5555") => "restarting in TCP mode port: 5555\n",
+                var s when s.EndsWith(" usb") => "restarting in USB mode\n",
                 _ => string.Empty,
             };
 

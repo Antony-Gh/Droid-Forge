@@ -606,6 +606,54 @@ public sealed class AdbClient(
         return exec.IsSuccess ? Result.Success() : Result.Failure(exec.Error);
     }
 
+    public async Task<Result<string>> EnableTcpIpModeAsync(
+        DeviceSerial serial,
+        int port = 5555,
+        CancellationToken cancellationToken = default)
+    {
+        if (port is < 1024 or > 65535)
+        {
+            return Result<string>.Failure(
+                ErrorCode.ValidationFailed,
+                "ADB TCP/IP port must be between 1024 and 65535 (default: 5555).");
+        }
+
+        var portText = port.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var exec = await ExecuteDeviceAdbAsync(serial, ["tcpip", portText], $"adb tcpip {portText}", cancellationToken)
+            .ConfigureAwait(false);
+        return InterpretTransportModeResult(exec, $"restarting in TCP mode port: {portText}");
+    }
+
+    public Task<Result<string>> SwitchToUsbModeAsync(
+        DeviceSerial serial,
+        CancellationToken cancellationToken = default) =>
+        SwitchToUsbModeCoreAsync(serial, cancellationToken);
+
+    private async Task<Result<string>> SwitchToUsbModeCoreAsync(
+        DeviceSerial serial,
+        CancellationToken cancellationToken)
+    {
+        var exec = await ExecuteDeviceAdbAsync(serial, ["usb"], "adb usb", cancellationToken)
+            .ConfigureAwait(false);
+        return InterpretTransportModeResult(exec, "restarting in USB mode");
+    }
+
+    private static Result<string> InterpretTransportModeResult(Result<ProcessResult> exec, string defaultSummary)
+    {
+        if (!exec.IsSuccess)
+        {
+            return Result<string>.Failure(exec.Error);
+        }
+
+        var summary = CombineStreams(exec.Value).Trim();
+        if (summary.Contains("error:", StringComparison.OrdinalIgnoreCase))
+        {
+            return Result<string>.Failure(ErrorCode.CommandFailed, summary);
+        }
+
+        return Result<string>.Success(string.IsNullOrWhiteSpace(summary) ? defaultSummary : summary);
+    }
+
     public async Task<Result> RemovePortForwardAsync(
         DeviceSerial serial,
         AdbPortForwardRule rule,

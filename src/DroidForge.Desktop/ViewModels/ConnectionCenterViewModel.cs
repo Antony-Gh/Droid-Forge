@@ -157,6 +157,24 @@ public sealed partial class ConnectionCenterViewModel : ViewModelBase, IDisposab
     [ObservableProperty]
     private bool _hasCompanionDetails;
 
+    [ObservableProperty]
+    private string _tcpIpPortInput = "5555";
+
+    [ObservableProperty]
+    private string _tcpIpTargetSummary = "No online USB ADB device selected.";
+
+    [ObservableProperty]
+    private bool _canEnableTcpIp;
+
+    [ObservableProperty]
+    private bool _canRevertToUsb;
+
+    [ObservableProperty]
+    private string _tcpIpStatusText = string.Empty;
+
+    [ObservableProperty]
+    private bool _hasTcpIpStatus;
+
     public ConnectionCenterViewModel(
         IDeviceRegistry deviceRegistry,
         IDeviceMaintenanceService maintenanceService,
@@ -392,6 +410,76 @@ public sealed partial class ConnectionCenterViewModel : ViewModelBase, IDisposab
 
     [RelayCommand]
     private Task DisconnectTypedEndpointAsync() => DisconnectEndpointCoreAsync(ConnectEndpointInput);
+
+    [RelayCommand]
+    private async Task EnableTcpIpModeAsync()
+    {
+        var usbTarget = ResolveUsbTcpIpTarget();
+        if (usbTarget is null)
+        {
+            _workspace.Notify("Connect and select an online USB ADB System device to switch to TCP/IP mode.", NotificationTone.Warning);
+            return;
+        }
+
+        if (!int.TryParse(TcpIpPortInput?.Trim(), out var port) || port is < 1024 or > 65535)
+        {
+            _workspace.Notify("Enter a valid ADB TCP/IP port between 1024 and 65535 (default: 5555).", NotificationTone.Warning);
+            return;
+        }
+
+        IsWirelessBusy = true;
+        try
+        {
+            var (_, outcome) = await _maintenanceService.EnableWirelessTcpIpAsync(usbTarget.Serial, port).ConfigureAwait(true);
+            if (outcome.IsSuccess)
+            {
+                TcpIpStatusText = outcome.Value;
+                HasTcpIpStatus = true;
+                _workspace.Notify($"ADB TCP/IP enabled on port {port}. Remember to revert to USB or reboot when done.", NotificationTone.Success);
+            }
+            else if (outcome.Error.Code != ErrorCode.ConfirmationDeclined)
+            {
+                _workspace.Notify(outcome.Error.Message, NotificationTone.Error);
+            }
+        }
+        finally
+        {
+            IsWirelessBusy = false;
+            Synchronize();
+        }
+    }
+
+    [RelayCommand]
+    private async Task RevertAdbToUsbAsync()
+    {
+        var target = ResolveRevertUsbTarget();
+        if (target is null)
+        {
+            _workspace.Notify("Select or connect an online ADB System device to run 'adb usb'.", NotificationTone.Warning);
+            return;
+        }
+
+        IsWirelessBusy = true;
+        try
+        {
+            var (_, outcome) = await _maintenanceService.RevertAdbToUsbAsync(target.Serial).ConfigureAwait(true);
+            if (outcome.IsSuccess)
+            {
+                TcpIpStatusText = outcome.Value;
+                HasTcpIpStatus = true;
+                _workspace.Notify(outcome.Value, NotificationTone.Success);
+            }
+            else
+            {
+                _workspace.Notify(outcome.Error.Message, NotificationTone.Error);
+            }
+        }
+        finally
+        {
+            IsWirelessBusy = false;
+            Synchronize();
+        }
+    }
 
     [RelayCommand]
     private void OpenSettings() => _workspace.NavigateTo(Modules.NavigationSectionId.Settings);
@@ -683,6 +771,7 @@ public sealed partial class ConnectionCenterViewModel : ViewModelBase, IDisposab
         HasQuirkHints = QuirkHints.Count > 0;
 
         SynchronizeCompanionState();
+        SynchronizeTcpIpState(mask);
 
         SearchedLocations.Clear();
         foreach (var loc in state.AdbTool.SearchedLocations)
@@ -725,4 +814,58 @@ public sealed partial class ConnectionCenterViewModel : ViewModelBase, IDisposab
 
     private static string BuildCompanionInspectionKey(string serial, CompanionHelperProfile profile) =>
         $"{serial}|{profile.PackageName}|{profile.ExpectedSignerSha256}|{profile.MinVersionCode}|{profile.AllowBaseApkPullFallback}";
+
+    private AndroidDevice? ResolveUsbTcpIpTarget()
+    {
+        if (_deviceRegistry.SelectedDevice is { Engine: DeviceEngine.Adb, Status: DeviceStatus.Online, Mode: DeviceMode.System, ConnectionType: ConnectionType.Usb } sel)
+        {
+            return sel;
+        }
+
+        return _deviceRegistry.Devices.FirstOrDefault(d =>
+            d.Engine == DeviceEngine.Adb
+            && d.Status == DeviceStatus.Online
+            && d.Mode == DeviceMode.System
+            && d.ConnectionType == ConnectionType.Usb);
+    }
+
+    private AndroidDevice? ResolveRevertUsbTarget()
+    {
+        if (_deviceRegistry.SelectedDevice is { Engine: DeviceEngine.Adb, Status: DeviceStatus.Online, Mode: DeviceMode.System } sel
+            && sel.ConnectionType is ConnectionType.WirelessTcp or ConnectionType.Usb)
+        {
+            return sel;
+        }
+
+        return _deviceRegistry.Devices.FirstOrDefault(d =>
+            d.Engine == DeviceEngine.Adb
+            && d.Status == DeviceStatus.Online
+            && d.Mode == DeviceMode.System
+            && d.ConnectionType == ConnectionType.WirelessTcp)
+            ?? ResolveUsbTcpIpTarget();
+    }
+
+    private void SynchronizeTcpIpState(bool mask)
+    {
+        var usbTarget = ResolveUsbTcpIpTarget();
+        var revertTarget = ResolveRevertUsbTarget();
+
+        CanEnableTcpIp = IsAdbAvailable && usbTarget is not null && !IsWirelessBusy;
+        CanRevertToUsb = IsAdbAvailable && revertTarget is not null && !IsWirelessBusy;
+
+        if (usbTarget is not null)
+        {
+            var shownSerial = mask ? DroidForge.Core.ValueObjects.SerialMasker.Mask(usbTarget.Serial) : usbTarget.Serial;
+            TcpIpTargetSummary = $"USB target: {usbTarget.DisplayName} ({shownSerial})";
+        }
+        else if (revertTarget is { ConnectionType: ConnectionType.WirelessTcp })
+        {
+            var shownSerial = mask ? DroidForge.Core.ValueObjects.SerialMasker.Mask(revertTarget.Serial) : revertTarget.Serial;
+            TcpIpTargetSummary = $"Wireless TCP target active: {revertTarget.DisplayName} ({shownSerial})";
+        }
+        else
+        {
+            TcpIpTargetSummary = "Connect an online USB ADB device to initialize legacy 'adb tcpip 5555' mode.";
+        }
+    }
 }

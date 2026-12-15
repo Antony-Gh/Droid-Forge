@@ -67,6 +67,36 @@ public sealed class ScreenshotBugreportScrcpyTests : IDisposable
     }
 
     [Fact]
+    public async Task EnableWirelessTcpIpAndRevertUsb_RequiresHighRiskConfirmationAndUsbTransport()
+    {
+        var registry = new OnlineRegistry();
+        var confirm = new RecordingConfirm { ShouldConfirm = false };
+        var engine = new OperationEngine(new NoOpRepo(), confirm, new DeviceLockManager(), NullLogger<OperationEngine>.Instance);
+        var adbClient = new FakeCaptureAdbClient();
+        var service = new DeviceMaintenanceService(engine, registry, new UnusedToolRegistry(), adbClient);
+
+        // 1. Declining confirmation blocks adb tcpip 5555
+        var (_, declined) = await service.EnableWirelessTcpIpAsync("DEV001", 5555);
+        Assert.False(declined.IsSuccess);
+        Assert.Equal(ErrorCode.ConfirmationDeclined, declined.Error.Code);
+        Assert.Equal(RiskLevel.High, confirm.LastRequest?.Risk);
+        Assert.Contains(confirm.LastRequest!.Details, d => d.Contains("unencrypted", StringComparison.OrdinalIgnoreCase));
+        Assert.Empty(adbClient.TcpIpPorts);
+
+        // 2. Confirming switches USB device to TCP/IP 5555 and includes revert guidance
+        confirm.ShouldConfirm = true;
+        var (_, enabled) = await service.EnableWirelessTcpIpAsync("DEV001", 5555);
+        Assert.True(enabled.IsSuccess);
+        Assert.Equal([5555], adbClient.TcpIpPorts);
+        Assert.Contains("adb usb", enabled.Value, StringComparison.OrdinalIgnoreCase);
+
+        // 3. Reverting runs adb usb
+        var (_, reverted) = await service.RevertAdbToUsbAsync("DEV001");
+        Assert.True(reverted.IsSuccess);
+        Assert.Equal(1, adbClient.SwitchToUsbCalls);
+    }
+
+    [Fact]
     public async Task ScrcpyService_ManagesPerDeviceSessionsAndPreventsDuplicateLaunches()
     {
         var registry = new OnlineRegistry();
@@ -188,12 +218,32 @@ public sealed class ScreenshotBugreportScrcpyTests : IDisposable
             _forwards.Remove(rule);
             return Task.FromResult(Result.Success());
         }
+
+        public List<int> TcpIpPorts { get; } = [];
+        public int SwitchToUsbCalls { get; private set; }
+
+        public Task<Result<string>> EnableTcpIpModeAsync(DeviceSerial serial, int port = 5555, CancellationToken cancellationToken = default)
+        {
+            TcpIpPorts.Add(port);
+            return Task.FromResult(Result<string>.Success($"restarting in TCP mode port: {port}"));
+        }
+
+        public Task<Result<string>> SwitchToUsbModeAsync(DeviceSerial serial, CancellationToken cancellationToken = default)
+        {
+            SwitchToUsbCalls++;
+            return Task.FromResult(Result<string>.Success("restarting in USB mode"));
+        }
     }
 
     private sealed class RecordingConfirm : IConfirmationService
     {
         public bool ShouldConfirm { get; set; } = true;
-        public Task<bool> ConfirmAsync(ConfirmationRequest request, CancellationToken ct = default) => Task.FromResult(ShouldConfirm);
+        public ConfirmationRequest? LastRequest { get; private set; }
+        public Task<bool> ConfirmAsync(ConfirmationRequest request, CancellationToken ct = default)
+        {
+            LastRequest = request;
+            return Task.FromResult(ShouldConfirm);
+        }
     }
 
     private sealed class NoOpRepo : IOperationRepository

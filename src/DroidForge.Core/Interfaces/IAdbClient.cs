@@ -131,4 +131,21 @@ public interface IAdbClient
         Task.FromResult(Result.Failure(
             Enums.ErrorCode.CommandFailed,
             "RemovePortForwardAsync is not implemented by this ADB client."));
+
+    /// <summary>Runs <c>adb -s SERIAL tcpip PORT</c> for legacy USB-to-Wi-Fi debugging on Android 8–10 devices.</summary>
+    Task<Result<string>> EnableTcpIpModeAsync(
+        DeviceSerial serial,
+        int port = 5555,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result<string>.Failure(
+            Enums.ErrorCode.CommandFailed,
+            "EnableTcpIpModeAsync is not implemented by this ADB client."));
+
+    /// <summary>Runs <c>adb -s SERIAL usb</c> to revert an Android device from TCP/IP ADB back to USB-only mode.</summary>
+    Task<Result<string>> SwitchToUsbModeAsync(
+        DeviceSerial serial,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result<string>.Failure(
+            Enums.ErrorCode.CommandFailed,
+            "SwitchToUsbModeAsync is not implemented by this ADB client."));
 }

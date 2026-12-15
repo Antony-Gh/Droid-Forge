@@ -214,6 +214,17 @@ public sealed class Phase9DesktopViewModelTests : IDisposable
         await settingsVm.SaveSettingsCommand.ExecuteAsync(null);
         Assert.False(connVm.IsCompanionConfigured);
         Assert.Equal("Not Configured", connVm.CompanionStatusBadge);
+
+        // Legacy USB-to-Wi-Fi bridge (PROP-05)
+        Assert.True(connVm.CanEnableTcpIp);
+        Assert.True(connVm.CanRevertToUsb);
+        await connVm.EnableTcpIpModeCommand.ExecuteAsync(null);
+        Assert.Equal(5555, maintenance.LastTcpIpPort);
+        Assert.True(connVm.HasTcpIpStatus);
+        Assert.Contains("adb usb", connVm.TcpIpStatusText, StringComparison.OrdinalIgnoreCase);
+
+        await connVm.RevertAdbToUsbCommand.ExecuteAsync(null);
+        Assert.Equal(1, maintenance.RevertUsbCalls);
     }
 
     [Fact]
@@ -526,6 +537,21 @@ public sealed class Phase9DesktopViewModelTests : IDisposable
 
             _portRules.Remove(rule);
             return Task.FromResult((MakeOp(), Result.Success()));
+        }
+
+        public int? LastTcpIpPort { get; private set; }
+        public int RevertUsbCalls { get; private set; }
+
+        public Task<(OperationRecord Record, Result<string> Outcome)> EnableWirelessTcpIpAsync(string serial, int port = 5555, CancellationToken cancellationToken = default)
+        {
+            LastTcpIpPort = port;
+            return Task.FromResult((MakeOp(), Result<string>.Success($"TCP/IP enabled on port {port}. Click 'Revert to USB (adb usb)' or reboot when done.")));
+        }
+
+        public Task<(OperationRecord Record, Result<string> Outcome)> RevertAdbToUsbAsync(string serial, CancellationToken cancellationToken = default)
+        {
+            RevertUsbCalls++;
+            return Task.FromResult((MakeOp(), Result<string>.Success("Reverted to USB-only ADB mode (restarting in USB mode).")));
         }
 
         private static OperationRecord MakeOp() => new()

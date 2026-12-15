@@ -176,6 +176,42 @@
             </Border>
           </Grid>
 
+          <!-- Android 8-10 Legacy USB-to-Wi-Fi Bridge (adb tcpip 5555) -->
+          <Border Classes="elevated-card">
+            <StackPanel Spacing="8">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <TextBlock Classes="h3" Text="3. Legacy USB-to-Wi-Fi Bridge (Android 8–10 · adb tcpip)" VerticalAlignment="Center" />
+                <Border Grid.Column="1" Classes="chip">
+                  <TextBlock Classes="caption" Text="Unencrypted LAN · Trusted Wi-Fi Only" />
+                </Border>
+              </Grid>
+              <TextBlock Classes="muted" TextWrapping="Wrap"
+                         Text="For older Android 8–10 devices without Wireless Debugging mDNS pairing: enable TCP/IP mode over USB, connect via &lt;phone-ip&gt;:5555 above, and revert to USB ('adb usb') or reboot when finished." />
+              <TextBlock Classes="caption" Text="{Binding TcpIpTargetSummary}" />
+              <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock Classes="muted" Text="Port:" VerticalAlignment="Center" Margin="0,0,6,6" />
+                <TextBox Width="88"
+                         Text="{Binding TcpIpPortInput, Mode=TwoWay}"
+                         Watermark="5555"
+                         Margin="0,0,10,6"
+                         AutomationProperties.Name="ADB TCP/IP port number" />
+                <Button Classes="secondary"
+                        Content="Enable TCP/IP Mode..."
+                        Command="{Binding EnableTcpIpModeCommand}"
+                        IsEnabled="{Binding CanEnableTcpIp}"
+                        Margin="0,0,8,6"
+                        AutomationProperties.Name="Enable legacy ADB TCP/IP over Wi-Fi" />
+                <Button Classes="secondary"
+                        Content="Revert to USB (adb usb)"
+                        Command="{Binding RevertAdbToUsbCommand}"
+                        IsEnabled="{Binding CanRevertToUsb}"
+                        Margin="0,0,0,6"
+                        AutomationProperties.Name="Revert ADB back to USB mode" />
+              </WrapPanel>
+              <TextBlock Classes="caption" TextWrapping="Wrap" Text="{Binding TcpIpStatusText}" IsVisible="{Binding HasTcpIpStatus}" />
+            </StackPanel>
+          </Border>
+
           <!-- Discovered mDNS Services -->
           <StackPanel Spacing="6" IsVisible="{Binding HasMdnsServices}">
             <TextBlock Classes="section-header" Text="DISCOVERED MDNS WIRELESS SERVICES" />

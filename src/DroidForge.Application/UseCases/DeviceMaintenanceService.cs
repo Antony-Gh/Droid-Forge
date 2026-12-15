@@ -179,6 +179,35 @@ public interface IDeviceMaintenanceService
             State = OperationState.Failed,
             CreatedAt = DateTimeOffset.UtcNow,
         }, Result.Failure(ErrorCode.CommandFailed, "RemovePortForwardAsync is not implemented by this service.")));
+
+    Task<(OperationRecord Record, Result<string> Outcome)> EnableWirelessTcpIpAsync(
+        string serial,
+        int port = 5555,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult((new OperationRecord
+        {
+            Id = Guid.NewGuid(),
+            Name = "Enable Legacy ADB TCP/IP Mode",
+            Category = OperationCategory.Connection,
+            Risk = RiskLevel.High,
+            DeviceSerial = serial,
+            State = OperationState.Failed,
+            CreatedAt = DateTimeOffset.UtcNow,
+        }, Result<string>.Failure(ErrorCode.CommandFailed, "EnableWirelessTcpIpAsync is not implemented by this service.")));
+
+    Task<(OperationRecord Record, Result<string> Outcome)> RevertAdbToUsbAsync(
+        string serial,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult((new OperationRecord
+        {
+            Id = Guid.NewGuid(),
+            Name = "Revert ADB to USB Mode",
+            Category = OperationCategory.Connection,
+            Risk = RiskLevel.Low,
+            DeviceSerial = serial,
+            State = OperationState.Failed,
+            CreatedAt = DateTimeOffset.UtcNow,
+        }, Result<string>.Failure(ErrorCode.CommandFailed, "RevertAdbToUsbAsync is not implemented by this service.")));
 }
 
 public sealed class DeviceMaintenanceService(
@@ -916,6 +945,120 @@ public sealed class DeviceMaintenanceService(
 
         var (record, outcome) = await operationEngine.RunAsync(definition, cancellationToken).ConfigureAwait(false);
         return (record, outcome.IsSuccess ? Result.Success() : Result.Failure(outcome.Error));
+    }
+
+    public Task<(OperationRecord Record, Result<string> Outcome)> EnableWirelessTcpIpAsync(
+        string serial,
+        int port = 5555,
+        CancellationToken cancellationToken = default)
+    {
+        var targetDevice = deviceRegistry.Devices.FirstOrDefault(d => string.Equals(d.Serial, serial, StringComparison.Ordinal));
+        var displayName = targetDevice?.DisplayName ?? serial;
+
+        var definition = new OperationDefinition<string>
+        {
+            Name = $"Enable ADB TCP/IP Mode (port {port})",
+            Category = OperationCategory.Connection,
+            Risk = RiskLevel.High,
+            DeviceSerial = serial,
+            LockMode = DeviceLockMode.Exclusive,
+            Timeout = TimeSpan.FromSeconds(30),
+            Confirmation = new ConfirmationRequest
+            {
+                Title = "Enable Legacy ADB Over Wi-Fi (Unencrypted TCP/IP)?",
+                Message = $"Switch '{displayName}' from USB ADB to TCP/IP listening on port {port}?",
+                Risk = RiskLevel.High,
+                DataLossPossible = false,
+                ConfirmButtonText = $"Enable TCP/IP ({port})",
+                DeviceSerial = serial,
+                DeviceName = displayName,
+                Details =
+                [
+                    "Transport security: Legacy 'adb tcpip' traffic is unencrypted over Wi-Fi/LAN without Android 11+ TLS pairing (Android 8–10 fallback).",
+                    $"Network exposure: Use only on a trusted private Wi-Fi network — any reachable host on your LAN may attempt ADB connections to port {port}.",
+                    $"Next step: After enabling, connect to '<device-ip>:{port}' in Connection Center, then unplug USB if desired.",
+                    "How to revert: Click 'Revert to USB (adb usb)', run 'adb usb' while connected, or reboot the Android device.",
+                ],
+            },
+            ValidateAsync = _ =>
+            {
+                if (port is < 1024 or > 65535)
+                {
+                    return Task.FromResult(Result.Failure(
+                        ErrorCode.ValidationFailed,
+                        "ADB TCP/IP port must be between 1024 and 65535 (recommended: 5555)."));
+                }
+
+                var ready = ValidateOnlineAdbSystemDevice(serial);
+                if (!ready.IsSuccess)
+                {
+                    return Task.FromResult(ready);
+                }
+
+                var dev = deviceRegistry.Devices.FirstOrDefault(d => string.Equals(d.Serial, serial, StringComparison.Ordinal));
+                if (dev is not { ConnectionType: ConnectionType.Usb })
+                {
+                    return Task.FromResult(Result.Failure(
+                        ErrorCode.ValidationFailed,
+                        "Legacy 'adb tcpip' setup must be started over an active USB ADB connection."));
+                }
+
+                return Task.FromResult(Result.Success());
+            },
+            ExecuteAsync = async ctx =>
+            {
+                var validated = DeviceSerial.Create(serial);
+                ctx.ReportProgress(45, $"Switching {displayName} to ADB TCP/IP port {port}...");
+                var res = await adbClient.EnableTcpIpModeAsync(validated, port, ctx.CancellationToken).ConfigureAwait(false);
+                if (!res.IsSuccess)
+                {
+                    return res;
+                }
+
+                ctx.LogInfo($"Enabled legacy ADB TCP/IP port {port}: {res.Value}");
+                ctx.ReportProgress(85, "Refreshing ADB device transports...");
+                await deviceRegistry.RefreshAsync(ctx.CancellationToken).ConfigureAwait(false);
+                return Result<string>.Success(
+                    $"TCP/IP mode enabled on port {port} ({res.Value}). Connect via '<device-ip>:{port}'. When finished, click 'Revert to USB (adb usb)' or reboot the phone.");
+            },
+        };
+
+        return operationEngine.RunAsync(definition, cancellationToken);
+    }
+
+    public Task<(OperationRecord Record, Result<string> Outcome)> RevertAdbToUsbAsync(
+        string serial,
+        CancellationToken cancellationToken = default)
+    {
+        var displayName = deviceRegistry.Devices.FirstOrDefault(d => string.Equals(d.Serial, serial, StringComparison.Ordinal))?.DisplayName ?? serial;
+        var definition = new OperationDefinition<string>
+        {
+            Name = "Revert ADB to USB Mode (adb usb)",
+            Category = OperationCategory.Connection,
+            Risk = RiskLevel.Low,
+            DeviceSerial = serial,
+            LockMode = DeviceLockMode.Exclusive,
+            Timeout = TimeSpan.FromSeconds(25),
+            ValidateAsync = _ => Task.FromResult(ValidateOnlineAdbSystemDevice(serial)),
+            ExecuteAsync = async ctx =>
+            {
+                var validated = DeviceSerial.Create(serial);
+                ctx.ReportProgress(45, $"Reverting {displayName} back to USB-only ADB mode...");
+                var res = await adbClient.SwitchToUsbModeAsync(validated, ctx.CancellationToken).ConfigureAwait(false);
+                if (!res.IsSuccess)
+                {
+                    return res;
+                }
+
+                ctx.LogInfo($"Reverted ADB transport to USB mode: {res.Value}");
+                ctx.ReportProgress(85, "Refreshing connected devices...");
+                await deviceRegistry.RefreshAsync(ctx.CancellationToken).ConfigureAwait(false);
+                return Result<string>.Success(
+                    $"Reverted '{displayName}' to USB-only ADB mode ({res.Value}). Reconnect USB if managing it remotely over Wi-Fi.");
+            },
+        };
+
+        return operationEngine.RunAsync(definition, cancellationToken);
     }
 
     private async Task<(OperationRecord Record, Result Outcome)> RunDeveloperToggleAsync(
