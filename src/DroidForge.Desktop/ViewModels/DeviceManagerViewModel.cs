@@ -149,6 +149,24 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
     private bool _scrcpyAlwaysOnTop;
 
     [ObservableProperty]
+    private bool _scrcpyDisableAudio;
+
+    [ObservableProperty]
+    private bool _scrcpyVirtualDisplay;
+
+    [ObservableProperty]
+    private string _scrcpyVirtualDisplaySpec = string.Empty;
+
+    [ObservableProperty]
+    private bool _isScrcpyNoAudioSupported = true;
+
+    [ObservableProperty]
+    private bool _isScrcpyVirtualDisplaySupported = true;
+
+    [ObservableProperty]
+    private string _scrcpyCompatibilityHint = "Audio (--no-audio, v2.0+) and virtual display (--new-display, v3.0+) checked against detected scrcpy version.";
+
+    [ObservableProperty]
     private string? _lastCapturedArtifactPath;
 
     public bool HasLastCapturedArtifact => !string.IsNullOrWhiteSpace(LastCapturedArtifactPath);
@@ -1416,6 +1434,27 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
             ? $"External scrcpy {scrcpyTool.Version ?? "detected"} ({scrcpyTool.Source})"
             : "External scrcpy not found in PATH or Settings (optional, never bundled).";
 
+        IsScrcpyNoAudioSupported = !scrcpyTool.IsAvailable || ScrcpyCompatibility.SupportsNoAudio(scrcpyTool.Version);
+        IsScrcpyVirtualDisplaySupported = !scrcpyTool.IsAvailable || ScrcpyCompatibility.SupportsVirtualDisplay(scrcpyTool.Version);
+        if (!IsScrcpyNoAudioSupported)
+        {
+            ScrcpyDisableAudio = false;
+        }
+        if (!IsScrcpyVirtualDisplaySupported)
+        {
+            ScrcpyVirtualDisplay = false;
+        }
+
+        ScrcpyCompatibilityHint = !scrcpyTool.IsAvailable
+            ? "Install external scrcpy 2.0+ (--no-audio) / 3.0+ (--new-display) to enable extended controls."
+            : (ScrcpyCompatibility.TryParseVersion(scrcpyTool.Version, out var ver)
+                ? (ver!.Major >= 3
+                    ? $"scrcpy {ver}: audio toggle (--no-audio) and virtual display (--new-display) supported."
+                    : ver.Major == 2
+                        ? $"scrcpy {ver}: audio toggle (--no-audio) supported; virtual display (--new-display) requires scrcpy 3.0+."
+                        : $"scrcpy {ver}: upgrade to scrcpy 2.0+ for --no-audio and 3.0+ for --new-display.")
+                : "scrcpy version unparsed: extended flags (--no-audio, --new-display) remain available if supported by your build.");
+
         var activeSession = _scrcpyService?.GetActiveSession(selected.Serial);
         IsMirroringActive = activeSession is not null;
         ActiveMirroringLabel = activeSession is null
@@ -1481,6 +1520,9 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         TurnScreenOff = ScrcpyTurnScreenOff,
         ReadOnly = ScrcpyReadOnly,
         AlwaysOnTop = ScrcpyAlwaysOnTop,
+        DisableAudio = IsScrcpyNoAudioSupported && ScrcpyDisableAudio,
+        UseVirtualDisplay = IsScrcpyVirtualDisplaySupported && ScrcpyVirtualDisplay,
+        VirtualDisplaySpec = string.IsNullOrWhiteSpace(ScrcpyVirtualDisplaySpec) ? null : ScrcpyVirtualDisplaySpec.Trim(),
         RecordFilePath = recordFilePath,
     };
 

@@ -249,8 +249,30 @@
                 <CheckBox IsChecked="{Binding ScrcpyStayAwake, Mode=TwoWay}" Content="Stay Awake" FontSize="11.5" Margin="0,0,12,4" AutomationProperties.Name="Keep device awake while mirroring" />
                 <CheckBox IsChecked="{Binding ScrcpyTurnScreenOff, Mode=TwoWay}" Content="Screen Off" FontSize="11.5" Margin="0,0,12,4" AutomationProperties.Name="Turn device screen off while mirroring" />
                 <CheckBox IsChecked="{Binding ScrcpyReadOnly, Mode=TwoWay}" Content="View Only (--no-control)" FontSize="11.5" Margin="0,0,12,4" AutomationProperties.Name="View-only mirroring without touch input" />
-                <CheckBox IsChecked="{Binding ScrcpyAlwaysOnTop, Mode=TwoWay}" Content="Always on Top" FontSize="11.5" Margin="0,0,0,4" AutomationProperties.Name="Keep mirroring window always on top" />
+                <CheckBox IsChecked="{Binding ScrcpyAlwaysOnTop, Mode=TwoWay}" Content="Always on Top" FontSize="11.5" Margin="0,0,12,4" AutomationProperties.Name="Keep mirroring window always on top" />
+                <CheckBox IsChecked="{Binding ScrcpyDisableAudio, Mode=TwoWay}"
+                          Content="Mute Audio (--no-audio)"
+                          FontSize="11.5"
+                          Margin="0,0,12,4"
+                          IsEnabled="{Binding IsScrcpyNoAudioSupported}"
+                          AutomationProperties.Name="Disable scrcpy audio forwarding"
+                          ToolTip.Tip="Requires scrcpy 2.0+" />
+                <CheckBox IsChecked="{Binding ScrcpyVirtualDisplay, Mode=TwoWay}"
+                          Content="Virtual Display (--new-display)"
+                          FontSize="11.5"
+                          Margin="0,0,8,4"
+                          IsEnabled="{Binding IsScrcpyVirtualDisplaySupported}"
+                          AutomationProperties.Name="Mirror inside an isolated virtual display"
+                          ToolTip.Tip="Requires scrcpy 3.0+" />
+                <TextBox Width="136"
+                         FontSize="11.5"
+                         Watermark="1920x1080 (auto)"
+                         Text="{Binding ScrcpyVirtualDisplaySpec, Mode=TwoWay}"
+                         IsVisible="{Binding ScrcpyVirtualDisplay}"
+                         Margin="0,0,0,4"
+                         AutomationProperties.Name="Optional virtual display resolution and DPI" />
               </WrapPanel>
+              <TextBlock Classes="caption" Text="{Binding ScrcpyCompatibilityHint}" TextWrapping="Wrap" />
             </StackPanel>
           </Border>
 

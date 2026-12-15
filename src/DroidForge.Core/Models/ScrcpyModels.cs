@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 namespace DroidForge.Core.Models;
 
 /// <summary>Options controlling external <c>scrcpy</c> screen mirroring and recording.</summary>
@@ -24,6 +26,15 @@ public sealed record ScrcpyLaunchOptions
     /// <summary>Pin the mirroring window on top of other host windows (<c>--always-on-top</c>).</summary>
     public bool AlwaysOnTop { get; init; }
 
+    /// <summary>Disable audio forwarding (<c>--no-audio</c>, scrcpy 2.0+).</summary>
+    public bool DisableAudio { get; init; }
+
+    /// <summary>Launch scrcpy on a virtual display (<c>--new-display</c>, scrcpy 3.0+).</summary>
+    public bool UseVirtualDisplay { get; init; }
+
+    /// <summary>Optional virtual display geometry (<c>WIDTHxHEIGHT</c> or <c>WIDTHxHEIGHT/DPI</c>, e.g. <c>1920x1080</c>).</summary>
+    public string? VirtualDisplaySpec { get; init; }
+
     /// <summary>Optional local <c>.mp4</c> or <c>.mkv</c> output path for <c>--record</c>.</summary>
     public string? RecordFilePath { get; init; }
 }
@@ -36,3 +47,52 @@ public sealed record ScrcpySessionInfo(
     bool IsRecording,
     string? RecordFilePath,
     DateTimeOffset StartedAt);
+
+/// <summary>Version-gating and virtual-display spec helpers for external <c>scrcpy</c> invocations.</summary>
+public static partial class ScrcpyCompatibility
+{
+    public static bool TryParseVersion(string? rawVersion, out Version? parsed)
+    {
+        parsed = null;
+        if (string.IsNullOrWhiteSpace(rawVersion))
+        {
+            return false;
+        }
+
+        var match = SemVerPrefixRegex().Match(rawVersion.Trim());
+        if (!match.Success)
+        {
+            return false;
+        }
+
+        if (Version.TryParse(match.Value, out var ver))
+        {
+            parsed = ver;
+            return true;
+        }
+
+        return false;
+    }
+
+    public static bool SupportsNoAudio(string? rawVersion) =>
+        !TryParseVersion(rawVersion, out var v) || v is { Major: >= 2 };
+
+    public static bool SupportsVirtualDisplay(string? rawVersion) =>
+        !TryParseVersion(rawVersion, out var v) || v is { Major: >= 3 };
+
+    public static bool IsValidVirtualDisplaySpec(string? spec)
+    {
+        if (string.IsNullOrWhiteSpace(spec))
+        {
+            return true;
+        }
+
+        return VirtualDisplaySpecRegex().IsMatch(spec.Trim());
+    }
+
+    [GeneratedRegex(@"\d+\.\d+(?:\.\d+)?", RegexOptions.CultureInvariant)]
+    private static partial Regex SemVerPrefixRegex();
+
+    [GeneratedRegex(@"^\d{3,4}x\d{3,4}(?:/\d{2,3})?$", RegexOptions.CultureInvariant)]
+    private static partial Regex VirtualDisplaySpecRegex();
+}

@@ -451,6 +451,37 @@ public sealed class Phase9DesktopViewModelTests : IDisposable
         Assert.DoesNotContain(vm.PortForwardPresets, p => p.IsSavedCustom);
     }
 
+    [Fact]
+    public void DeviceManagerViewModel_GatesScrcpyExtendedControlsByDetectedVersion()
+    {
+        var usb = new AndroidDevice
+        {
+            Serial = "PIX9SCR",
+            Engine = DeviceEngine.Adb,
+            Status = DeviceStatus.Online,
+            Mode = DeviceMode.System,
+            ConnectionType = ConnectionType.Usb,
+        };
+
+        var registry = new StubRegistry([usb]) { ScrcpyVersionOverride = "2.4" };
+        using var vm = new DeviceManagerViewModel(
+            registry,
+            new StubMaintenanceService(),
+            new WorkspaceContext(),
+            new ImmediateDispatcher());
+
+        Assert.True(vm.IsScrcpyAvailable);
+        Assert.True(vm.IsScrcpyNoAudioSupported);
+        Assert.False(vm.IsScrcpyVirtualDisplaySupported);
+        Assert.Contains("3.0+", vm.ScrcpyCompatibilityHint, StringComparison.Ordinal);
+
+        registry.ScrcpyVersionOverride = "3.1";
+        registry.RaiseStateChanged();
+        Assert.True(vm.IsScrcpyNoAudioSupported);
+        Assert.True(vm.IsScrcpyVirtualDisplaySupported);
+        Assert.Contains("--new-display", vm.ScrcpyCompatibilityHint, StringComparison.Ordinal);
+    }
+
     private sealed class ImmediateDispatcher : IUiDispatcher
     {
         public bool CheckAccess() => true;
@@ -497,17 +528,21 @@ public sealed class Phase9DesktopViewModelTests : IDisposable
         IReadOnlyList<AndroidDevice> devices,
         IReadOnlyList<DeviceSession>? sessions = null) : IDeviceRegistry
     {
+        public string? ScrcpyVersionOverride { get; set; }
         public IReadOnlyList<AndroidDevice> Devices => devices;
         public AndroidDevice? SelectedDevice => devices.FirstOrDefault();
         public ConnectionState ConnectionState => new()
         {
             AdbTool = new ToolInfo { Kind = ToolKind.Adb, Status = ToolStatus.Available, Path = "/usr/bin/adb", Version = "35.0.2" },
             FastbootTool = new ToolInfo { Kind = ToolKind.Fastboot, Status = ToolStatus.NotFound },
-            ScrcpyTool = new ToolInfo { Kind = ToolKind.Scrcpy, Status = ToolStatus.NotFound },
+            ScrcpyTool = string.IsNullOrWhiteSpace(ScrcpyVersionOverride)
+                ? new ToolInfo { Kind = ToolKind.Scrcpy, Status = ToolStatus.NotFound }
+                : new ToolInfo { Kind = ToolKind.Scrcpy, Status = ToolStatus.Available, Path = "/usr/bin/scrcpy", Version = ScrcpyVersionOverride },
         };
         public IReadOnlyList<DeviceSession> Sessions => sessions ?? [];
         public IReadOnlyList<MdnsWirelessService> DiscoveredWirelessServices => [];
-        public event EventHandler? StateChanged { add { } remove { } }
+        public event EventHandler? StateChanged;
+        public void RaiseStateChanged() => StateChanged?.Invoke(this, EventArgs.Empty);
         public void SelectDevice(string? serial) { }
         public Task<Result<IReadOnlyList<AndroidDevice>>> RefreshAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult(Result<IReadOnlyList<AndroidDevice>>.Success(devices));

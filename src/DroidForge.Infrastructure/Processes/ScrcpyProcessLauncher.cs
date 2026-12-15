@@ -70,6 +70,25 @@ public sealed class ScrcpyProcessLauncher(
             args.Add("--always-on-top");
         }
 
+        if (options.DisableAudio)
+        {
+            args.Add("--no-audio");
+        }
+
+        if (options.UseVirtualDisplay)
+        {
+            if (!ScrcpyCompatibility.IsValidVirtualDisplaySpec(options.VirtualDisplaySpec))
+            {
+                return Result<IReadOnlyList<string>>.Failure(
+                    ErrorCode.ValidationFailed,
+                    "Virtual display geometry must match WIDTHxHEIGHT or WIDTHxHEIGHT/DPI (e.g. 1920x1080 or 1280x720/240), or be left blank.");
+            }
+
+            args.Add(string.IsNullOrWhiteSpace(options.VirtualDisplaySpec)
+                ? "--new-display"
+                : $"--new-display={options.VirtualDisplaySpec.Trim()}");
+        }
+
         if (!string.IsNullOrWhiteSpace(windowTitle))
         {
             var sanitizedTitle = windowTitle.Replace('\r', ' ').Replace('\n', ' ').Trim();
@@ -117,6 +136,20 @@ public sealed class ScrcpyProcessLauncher(
             return Result<ScrcpySessionInfo>.Failure(
                 scrcpy.Status is ToolStatus.Invalid or ToolStatus.ConfiguredPathInvalid ? ErrorCode.ToolInvalid : ErrorCode.ToolNotFound,
                 scrcpy.Message ?? "External scrcpy executable was not found. Install scrcpy or set its path in Settings.");
+        }
+
+        if (options.DisableAudio && !ScrcpyCompatibility.SupportsNoAudio(scrcpy.Version))
+        {
+            return Result<ScrcpySessionInfo>.Failure(
+                ErrorCode.ValidationFailed,
+                $"Audio control (--no-audio) requires external scrcpy 2.0 or newer (detected version: {scrcpy.Version}).");
+        }
+
+        if (options.UseVirtualDisplay && !ScrcpyCompatibility.SupportsVirtualDisplay(scrcpy.Version))
+        {
+            return Result<ScrcpySessionInfo>.Failure(
+                ErrorCode.ValidationFailed,
+                $"Virtual display mode (--new-display) requires external scrcpy 3.0 or newer (detected version: {scrcpy.Version}).");
         }
 
         var argsRes = BuildArguments(serial, windowTitle, options);

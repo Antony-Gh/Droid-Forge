@@ -36,6 +36,9 @@ public sealed class ScrcpyAndCaptureTests
             TurnScreenOff = true,
             ReadOnly = true,
             AlwaysOnTop = true,
+            DisableAudio = true,
+            UseVirtualDisplay = true,
+            VirtualDisplaySpec = "1920x1080/240",
             RecordFilePath = @"C:\Captures\demo.mp4",
         });
 
@@ -51,8 +54,22 @@ public sealed class ScrcpyAndCaptureTests
         Assert.Contains("--turn-screen-off", ok.Value);
         Assert.Contains("--no-control", ok.Value);
         Assert.Contains("--always-on-top", ok.Value);
+        Assert.Contains("--no-audio", ok.Value);
+        Assert.Contains("--new-display=1920x1080/240", ok.Value);
         Assert.Contains("--record=C:\\Captures\\demo.mp4", ok.Value);
         Assert.Contains("--window-title=Pixel 8 Test", ok.Value);
+
+        var bareDisplay = launcher.BuildArguments(serial, null, new ScrcpyLaunchOptions { UseVirtualDisplay = true });
+        Assert.True(bareDisplay.IsSuccess);
+        Assert.Contains("--new-display", bareDisplay.Value);
+
+        var badDisplaySpec = launcher.BuildArguments(serial, null, new ScrcpyLaunchOptions
+        {
+            UseVirtualDisplay = true,
+            VirtualDisplaySpec = "1080p;--bad",
+        });
+        Assert.False(badDisplaySpec.IsSuccess);
+        Assert.Equal(ErrorCode.ValidationFailed, badDisplaySpec.Error.Code);
 
         var badRec = launcher.BuildArguments(serial, "Test", new ScrcpyLaunchOptions
         {
@@ -66,6 +83,33 @@ public sealed class ScrcpyAndCaptureTests
             RecordFilePath = @"C:\Captures\video.exe",
         });
         Assert.False(badExt.IsSuccess);
+    }
+
+    [Fact]
+    public async Task ScrcpyProcessLauncher_EnforcesDetectedVersionCompatibilityForAudioAndVirtualDisplay()
+    {
+        var serial = DeviceSerial.Create("ABC12345");
+        var tools = new DummyToolRegistry { ScrcpyVersion = "1.25" };
+        var launcher = new ScrcpyProcessLauncher(
+            tools,
+            new ChildProcessRegistry(NullLogger<ChildProcessRegistry>.Instance),
+            NullLogger<ScrcpyProcessLauncher>.Instance);
+
+        var v1NoAudio = await launcher.LaunchAsync(serial, null, new ScrcpyLaunchOptions { DisableAudio = true });
+        Assert.False(v1NoAudio.IsSuccess);
+        Assert.Equal(ErrorCode.ValidationFailed, v1NoAudio.Error.Code);
+        Assert.Contains("2.0", v1NoAudio.Error.Message);
+
+        tools.ScrcpyVersion = "2.4";
+        var v2NewDisplay = await launcher.LaunchAsync(serial, null, new ScrcpyLaunchOptions { UseVirtualDisplay = true });
+        Assert.False(v2NewDisplay.IsSuccess);
+        Assert.Equal(ErrorCode.ValidationFailed, v2NewDisplay.Error.Code);
+        Assert.Contains("3.0", v2NewDisplay.Error.Message);
+
+        Assert.True(ScrcpyCompatibility.SupportsNoAudio("2.0"));
+        Assert.False(ScrcpyCompatibility.SupportsVirtualDisplay("2.7"));
+        Assert.True(ScrcpyCompatibility.SupportsVirtualDisplay("3.1"));
+        Assert.True(ScrcpyCompatibility.SupportsVirtualDisplay(null));
     }
 
     [Fact]
@@ -109,8 +153,15 @@ public sealed class ScrcpyAndCaptureTests
 
     private sealed class DummyToolRegistry : IToolRegistry
     {
+        public string? ScrcpyVersion { get; set; } = "3.1";
         public event EventHandler? ToolsChanged { add { } remove { } }
-        public ToolInfo Get(ToolKind kind) => new() { Kind = kind, Status = ToolStatus.Available, Path = @"C:\Tools\adb.exe" };
+        public ToolInfo Get(ToolKind kind) => new()
+        {
+            Kind = kind,
+            Status = ToolStatus.Available,
+            Path = kind == ToolKind.Scrcpy ? @"C:\Tools\scrcpy.exe" : @"C:\Tools\adb.exe",
+            Version = kind == ToolKind.Scrcpy ? ScrcpyVersion : "35.0.2",
+        };
         public Task<IReadOnlyList<ToolInfo>> DetectAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<ToolInfo>>([]);
     }
 
