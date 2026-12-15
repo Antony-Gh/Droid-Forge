@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using DroidForge.Application;
 using DroidForge.Application.Operations;
 using DroidForge.Application.Services;
@@ -139,6 +141,73 @@ public sealed class Phase15ConnectionIntegrationTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task EndToEndDiStack_VerifiesCompanionPersistsPresetsSwitchesTcpIpAndExportsMeminfo()
+    {
+        using var rsa = RSA.Create(2048);
+        var req = new CertificateRequest("CN=DroidForge Integration Companion", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        using var cert = req.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddYears(1));
+        var certHex = Convert.ToHexString(cert.RawData);
+        var expectedSha256 = Convert.ToHexString(SHA256.HashData(cert.RawData));
+
+        var runner = new MultiToolProcessRunner { CompanionCertHex = certHex };
+        var services = new ServiceCollection();
+        services.AddSingleton<ILoggerFactory>(NullLoggerFactory.Instance);
+        services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
+        services.AddDroidForgeApplication();
+        services.AddDroidForgeInfrastructure(new TestPlatform(_tempDir, _fakeBinDir));
+        services.AddSingleton<IProcessRunner>(runner);
+        services.AddSingleton<IUsbMonitor>(new FakeUsbMonitor());
+        services.AddSingleton<IConfirmationService>(new AutoAcceptConfirmation());
+
+        using var sp = services.BuildServiceProvider();
+        await sp.GetRequiredService<DatabaseMigrator>().MigrateAsync();
+        await sp.GetRequiredService<IOperationEngine>().InitializeAsync();
+        var settings = sp.GetRequiredService<ISettingsService>();
+        await settings.InitializeAsync();
+        await sp.GetRequiredService<IToolRegistry>().DetectAsync();
+        await sp.GetRequiredService<IDeviceRegistry>().RefreshAsync();
+
+        // 1. Settings persistence for CompanionProfile and PortForwardPresets
+        var profile = new CompanionHelperProfile
+        {
+            DisplayName = "Optional Integration Helper",
+            PackageName = "org.example.companion",
+            ExpectedSignerSha256 = expectedSha256,
+            MinVersionCode = 10,
+        };
+        var saveRes = await settings.UpdateAsync(settings.Current with
+        {
+            CompanionProfile = profile,
+            PortForwardPresets = [new SavedPortForwardPreset("Metro", AdbForwardDirection.Reverse, 8081, 8081)],
+        });
+        Assert.True(saveRes.IsSuccess);
+
+        // 2. CompanionVerificationService through real AdbPackageClient + AdbPackageParsers DER extraction
+        var companionSvc = sp.GetRequiredService<ICompanionVerificationService>();
+        var compRes = await companionSvc.InspectCompanionAsync("ADBONLINE01", settings.Current.CompanionProfile);
+        Assert.True(compRes.IsSuccess);
+        Assert.Equal(CompanionVerificationState.Verified, compRes.Value.State);
+        Assert.Equal(CompanionVerificationSource.DumpsysSignatures, compRes.Value.Source);
+        Assert.Equal(expectedSha256, compRes.Value.ObservedSignerSha256);
+
+        // 3. PROP-05 Legacy adb tcpip 5555 -> adb usb revert workflow
+        var maintenance = sp.GetRequiredService<IDeviceMaintenanceService>();
+        var (_, tcpRes) = await maintenance.EnableWirelessTcpIpAsync("ADBONLINE01", 5555);
+        Assert.True(tcpRes.IsSuccess);
+        var (_, usbRes) = await maintenance.RevertAdbToUsbAsync("ADBONLINE01");
+        Assert.True(usbRes.IsSuccess);
+
+        // 4. RepairCenter meminfo query + bundle export writing meminfo.json and meminfo.txt
+        var repair = sp.GetRequiredService<IRepairCenterService>();
+        var memRes = await repair.GetMemoryDiagnosticsAsync("ADBONLINE01");
+        Assert.True(memRes.IsSuccess);
+        var exportRes = await repair.ExportDiagnosticsBundleAsync(null, null, memRes.Value, _tempDir);
+        Assert.True(exportRes.IsSuccess);
+        Assert.True(File.Exists(Path.Combine(exportRes.Value, "meminfo.json")));
+        Assert.True(File.Exists(Path.Combine(exportRes.Value, "meminfo.txt")));
+    }
+
     private sealed class AutoAcceptConfirmation : IConfirmationService
     {
         public Task<bool> ConfirmAsync(ConfirmationRequest request, CancellationToken cancellationToken = default) =>
@@ -173,6 +242,7 @@ public sealed class Phase15ConnectionIntegrationTests : IDisposable
         public string? LastStandardInput { get; private set; }
         public bool IncludeWirelessDevice { get; set; }
         public string? ExtraUsbSerial { get; set; }
+        public string? CompanionCertHex { get; set; }
 
         public Task<ProcessResult> RunAsync(ProcessRequest request, CancellationToken cancellationToken = default)
         {
@@ -262,6 +332,21 @@ public sealed class Phase15ConnectionIntegrationTests : IDisposable
                 "-s ADBONLINE01 shell settings get global device_name" => new ProcessResult { ExitCode = 0, StandardOutput = "Pixel 8\n" },
                 "-s ADBONLINE01 shell uname -r" => new ProcessResult { ExitCode = 0, StandardOutput = "6.1.75-android14\n" },
                 "-s ADBONLINE01 shell cat /proc/uptime" => new ProcessResult { ExitCode = 0, StandardOutput = "1200.0 2400.0\n" },
+                "-s ADBONLINE01 tcpip 5555" => new ProcessResult { ExitCode = 0, StandardOutput = "restarting in TCP mode port: 5555\n" },
+                "-s ADBONLINE01 usb" => new ProcessResult { ExitCode = 0, StandardOutput = "restarting in USB mode\n" },
+                "-s ADBONLINE01 shell pm path org.example.companion" => new ProcessResult { ExitCode = 0, StandardOutput = "package:/data/app/org.example.companion/base.apk\n" },
+                "-s ADBONLINE01 shell dumpsys package org.example.companion" => new ProcessResult
+                {
+                    ExitCode = 0,
+                    StandardOutput = CompanionCertHex is null
+                        ? string.Empty
+                        : $"Package [org.example.companion] (1):\n  versionCode=12 minSdk=24 targetSdk=35\n  versionName=1.2.0\n  apkSigningVersion=3\n  signatures:[{CompanionCertHex}]\n  User 0: installed=true hidden=false stopped=false\n",
+                },
+                "-s ADBONLINE01 shell dumpsys meminfo" => new ProcessResult
+                {
+                    ExitCode = 0,
+                    StandardOutput = "Applications Memory Usage (in Kilobytes):\nTotal PSS by process:\n    256,000K: com.android.systemui (pid 2000)\nTotal RAM: 8,388,608K\n Free RAM: 2,097,152K\n Used RAM: 6,291,456K\n",
+                },
                 _ => new ProcessResult { ExitCode = 1, StandardError = "unhandled adb" },
             };
         }

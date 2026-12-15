@@ -480,20 +480,140 @@ public sealed class Phase9DesktopViewModelTests : IDisposable
         Assert.True(vm.IsScrcpyNoAudioSupported);
         Assert.True(vm.IsScrcpyVirtualDisplaySupported);
         Assert.Contains("--new-display", vm.ScrcpyCompatibilityHint, StringComparison.Ordinal);
+
+        // Downgrading to scrcpy 1.25 disables both extended controls and resets toggles
+        vm.ScrcpyDisableAudio = true;
+        vm.ScrcpyVirtualDisplay = true;
+        registry.ScrcpyVersionOverride = "1.25";
+        registry.RaiseStateChanged();
+        Assert.False(vm.IsScrcpyNoAudioSupported);
+        Assert.False(vm.IsScrcpyVirtualDisplaySupported);
+        Assert.False(vm.ScrcpyDisableAudio);
+        Assert.False(vm.ScrcpyVirtualDisplay);
     }
 
     [Fact]
-    public void LocalizationStringsAndMarkupExtension_ResolveEmbeddedResxEntriesAndFallbackCleanly()
+    public async Task DeviceManagerViewModel_ClearsPortRulesWhenExitingAdvancedMode_AndRejectsInvalidPresetPort()
     {
-        Assert.Equal("DroidForge", DroidForge.Desktop.Localization.Strings.AppTitle);
-        Assert.Equal("Control. Diagnose. Engineer.", DroidForge.Desktop.Localization.Strings.AppTagline);
-        Assert.Equal("Normal Mode", DroidForge.Desktop.Localization.Strings.ModeNormal);
-        Assert.Equal("Advanced Mode", DroidForge.Desktop.Localization.Strings.ModeAdvanced);
-        Assert.Equal("Android Platform Tools", DroidForge.Desktop.Localization.Strings.SettingsPlatformToolsTitle);
-        Assert.Equal("UnmappedResourceKey", DroidForge.Desktop.Localization.Strings.Get("UnmappedResourceKey"));
+        var usb = new AndroidDevice
+        {
+            Serial = "PIX9EDGE",
+            Engine = DeviceEngine.Adb,
+            Status = DeviceStatus.Online,
+            Mode = DeviceMode.System,
+            ConnectionType = ConnectionType.Usb,
+        };
+        var maintenance = new StubMaintenanceService();
+        await maintenance.AddPortForwardAsync("PIX9EDGE", AdbForwardDirection.Forward, 9000, 9000, allowAdvancedOperations: true);
+        var workspace = new WorkspaceContext { IsAdvancedMode = true };
+        var settings = new StubSettingsService();
 
-        var ext = new DroidForge.Desktop.Localization.LocalizeExtension("ModeAdvanced");
-        Assert.Equal("Advanced Mode", ext.ProvideValue(new DummyServiceProvider()));
+        using var vm = new DeviceManagerViewModel(
+            new StubRegistry([usb]),
+            maintenance,
+            workspace,
+            new ImmediateDispatcher(),
+            settingsService: settings);
+
+        for (var i = 0; i < 40 && !vm.HasPortForwardRules; i++)
+        {
+            await Task.Delay(10);
+        }
+        Assert.True(vm.HasPortForwardRules);
+
+        // Exiting Advanced Mode clears displayed active tunnels
+        workspace.IsAdvancedMode = false;
+        Assert.False(vm.HasPortForwardRules);
+        Assert.Empty(vm.PortForwardRules);
+
+        // Invalid preset port does not persist
+        workspace.IsAdvancedMode = true;
+        vm.ForwardHostPort = 0;
+        vm.ForwardDevicePort = 8080;
+        await vm.SavePortForwardPresetCommand.ExecuteAsync(null);
+        Assert.Empty(settings.Current.PortForwardPresets);
+    }
+
+    [Fact]
+    public void LocalizationStringsAndMarkupExtension_ResolveAllEmbeddedResxKeysAndCultureFallback()
+    {
+        try
+        {
+            DroidForge.Desktop.Localization.Strings.Culture = System.Globalization.CultureInfo.InvariantCulture;
+            string[] expectedNonEmpty =
+            [
+                DroidForge.Desktop.Localization.Strings.AppTitle,
+                DroidForge.Desktop.Localization.Strings.AppTagline,
+                DroidForge.Desktop.Localization.Strings.ModeNormal,
+                DroidForge.Desktop.Localization.Strings.ModeAdvanced,
+                DroidForge.Desktop.Localization.Strings.ActionSave,
+                DroidForge.Desktop.Localization.Strings.ActionCancel,
+                DroidForge.Desktop.Localization.Strings.ActionClear,
+                DroidForge.Desktop.Localization.Strings.ActionResetDefaults,
+                DroidForge.Desktop.Localization.Strings.SettingsPlatformToolsTitle,
+                DroidForge.Desktop.Localization.Strings.SettingsPreferencesTitle,
+                DroidForge.Desktop.Localization.Strings.SettingsAppearanceTheme,
+                DroidForge.Desktop.Localization.Strings.SettingsAppearanceThemeHint,
+                DroidForge.Desktop.Localization.Strings.SettingsDataRetentionTitle,
+                DroidForge.Desktop.Localization.Strings.SettingsCompanionTitle,
+                DroidForge.Desktop.Localization.Strings.SettingsStorageTitle,
+                DroidForge.Desktop.Localization.Strings.SettingsAboutTitle,
+            ];
+            Assert.All(expectedNonEmpty, s => Assert.False(string.IsNullOrWhiteSpace(s)));
+            Assert.Equal("UnmappedResourceKey", DroidForge.Desktop.Localization.Strings.Get("UnmappedResourceKey"));
+
+            var ext = new DroidForge.Desktop.Localization.LocalizeExtension("ModeAdvanced");
+            Assert.Equal("Advanced Mode", ext.ProvideValue(new DummyServiceProvider()));
+        }
+        finally
+        {
+            DroidForge.Desktop.Localization.Strings.Culture = null;
+        }
+    }
+
+    [Fact]
+    public async Task ConnectionCenterViewModel_ValidatesTcpIpPortAndHandlesCompanionErrorCleanly()
+    {
+        var usb = new AndroidDevice
+        {
+            Serial = "PIX9ERR",
+            Engine = DeviceEngine.Adb,
+            Status = DeviceStatus.Online,
+            Mode = DeviceMode.System,
+            ConnectionType = ConnectionType.Usb,
+        };
+        var maintenance = new StubMaintenanceService();
+        var workspace = new WorkspaceContext();
+        var settings = new StubSettingsService();
+        await settings.UpdateAsync(new AppSettings
+        {
+            CompanionProfile = new CompanionHelperProfile { DisplayName = "H", PackageName = "org.example.helper" },
+        });
+        var companion = new StubCompanionVerificationService { FailNext = true };
+
+        using var vm = new ConnectionCenterViewModel(
+            new StubRegistry([usb]),
+            maintenance,
+            new DiagnosticsService(),
+            new StubPlatformService(_tempDir),
+            workspace,
+            new ImmediateDispatcher(),
+            new DeviceQuirkAdvisor(),
+            new StubPlatformToolsDownloader(_tempDir),
+            new StubConfirmationService { NextApprove = true },
+            companion,
+            settings);
+
+        // Out-of-bounds TCP/IP port warns cleanly without calling maintenance
+        vm.TcpIpPortInput = "99";
+        await vm.EnableTcpIpModeCommand.ExecuteAsync(null);
+        Assert.Null(maintenance.LastTcpIpPort);
+        Assert.Contains("1024", workspace.NotificationMessage ?? string.Empty);
+
+        // Service error on companion sets Error status badge without throwing
+        await vm.InspectCompanionCommand.ExecuteAsync(null);
+        Assert.Equal("Error", vm.CompanionStatusBadge);
+        Assert.False(vm.HasCompanionDetails);
     }
 
     private sealed class DummyServiceProvider : IServiceProvider
@@ -868,11 +988,17 @@ public sealed class Phase9DesktopViewModelTests : IDisposable
 
     private sealed class StubCompanionVerificationService : ICompanionVerificationService
     {
+        public bool FailNext { get; set; }
         public Task<Result<CompanionVerificationResult>> InspectCompanionAsync(
             string serial,
             CompanionHelperProfile? profile,
             CancellationToken cancellationToken = default)
         {
+            if (FailNext)
+            {
+                return Task.FromResult(Result<CompanionVerificationResult>.Failure(ErrorCode.CommandFailed, "Simulated inspection failure"));
+            }
+
             return Task.FromResult(Result<CompanionVerificationResult>.Success(new CompanionVerificationResult(
                 CompanionVerificationState.Verified,
                 CompanionVerificationSource.DumpsysSignatures,

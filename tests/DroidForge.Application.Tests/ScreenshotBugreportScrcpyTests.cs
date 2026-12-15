@@ -94,6 +94,29 @@ public sealed class ScreenshotBugreportScrcpyTests : IDisposable
         var (_, reverted) = await service.RevertAdbToUsbAsync("DEV001");
         Assert.True(reverted.IsSuccess);
         Assert.Equal(1, adbClient.SwitchToUsbCalls);
+
+        // 4. Port out of bounds fails before confirmation
+        confirm.CallCount = 0;
+        var (_, badPort) = await service.EnableWirelessTcpIpAsync("DEV001", 80);
+        Assert.False(badPort.IsSuccess);
+        Assert.Equal(ErrorCode.ValidationFailed, badPort.Error.Code);
+        Assert.Equal(0, confirm.CallCount);
+
+        // 5. Missing/offline device fails on RevertAdbToUsbAsync
+        var (_, missingRevert) = await service.RevertAdbToUsbAsync("MISSING");
+        Assert.False(missingRevert.IsSuccess);
+        Assert.Equal(ErrorCode.DeviceNotFound, missingRevert.Error.Code);
+
+        // 6. Non-USB (WirelessTcp) device cannot initialize adb tcpip
+        var wifiRegistry = new OnlineRegistry(ConnectionType.WirelessTcp, "192.168.1.50:5555");
+        var wifiService = new DeviceMaintenanceService(
+            new OperationEngine(new NoOpRepo(), confirm, new DeviceLockManager(), NullLogger<OperationEngine>.Instance),
+            wifiRegistry,
+            new UnusedToolRegistry(),
+            adbClient);
+        var (_, nonUsb) = await wifiService.EnableWirelessTcpIpAsync("192.168.1.50:5555", 5555);
+        Assert.False(nonUsb.IsSuccess);
+        Assert.Equal(ErrorCode.ValidationFailed, nonUsb.Error.Code);
     }
 
     [Fact]
@@ -239,9 +262,11 @@ public sealed class ScreenshotBugreportScrcpyTests : IDisposable
     private sealed class RecordingConfirm : IConfirmationService
     {
         public bool ShouldConfirm { get; set; } = true;
+        public int CallCount { get; set; }
         public ConfirmationRequest? LastRequest { get; private set; }
         public Task<bool> ConfirmAsync(ConfirmationRequest request, CancellationToken ct = default)
         {
+            CallCount++;
             LastRequest = request;
             return Task.FromResult(ShouldConfirm);
         }
@@ -264,11 +289,13 @@ public sealed class ScreenshotBugreportScrcpyTests : IDisposable
         public Task<IReadOnlyList<ToolInfo>> DetectAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<ToolInfo>>([]);
     }
 
-    private sealed class OnlineRegistry : IDeviceRegistry
+    private sealed class OnlineRegistry(
+        ConnectionType connectionType = ConnectionType.Usb,
+        string serial = "DEV001") : IDeviceRegistry
     {
         public IReadOnlyList<AndroidDevice> Devices { get; } =
         [
-            new AndroidDevice { Serial = "DEV001", Engine = DeviceEngine.Adb, Status = DeviceStatus.Online, Mode = DeviceMode.System, ConnectionType = ConnectionType.Usb },
+            new AndroidDevice { Serial = serial, Engine = DeviceEngine.Adb, Status = DeviceStatus.Online, Mode = DeviceMode.System, ConnectionType = connectionType },
         ];
         public AndroidDevice? SelectedDevice => Devices[0];
         public ConnectionState ConnectionState { get; } = new();

@@ -114,6 +114,35 @@ public sealed class PlatformServiceTests
         Assert.DoesNotContain("remain planned", macLimitations, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Fact]
+    public void PlatformServiceFactory_CreatesCurrentOsService_AndRejectsRelativeEnvOverrides()
+    {
+        var current = PlatformServiceFactory.CreateForCurrentPlatform();
+        Assert.NotEmpty(current.ApplicationDataDirectory);
+        Assert.NotEmpty(current.GetConnectionTroubleshootingHints());
+        Assert.NotEmpty(current.GetKnownLimitations());
+
+        var relativeEnv = new FakePlatformEnvironment
+        {
+            ApplicationBaseDirectory = "/opt/droidforge",
+            PathListSeparator = ':',
+            Variables =
+            {
+                [PlatformServiceBase.DataDirectoryOverrideVariable] = "relative/data",
+                [PlatformServiceBase.LegacyDataDirectoryOverrideVariable] = "../legacy",
+            },
+            SpecialFolders =
+            {
+                [Environment.SpecialFolder.UserProfile] = "/home/alex",
+            },
+        };
+
+        var linux = new LinuxPlatformService(relativeEnv);
+        Assert.False(linux.UsingLegacyEnvironmentOverride);
+        Assert.EndsWith("droidforge", linux.ApplicationDataDirectory, StringComparison.Ordinal);
+        Assert.NotNull(linux.LegacyApplicationDataDirectory);
+    }
+
     private sealed class FakePlatformEnvironment : IPlatformEnvironment
     {
         public Dictionary<string, string> Variables { get; } = new(StringComparer.OrdinalIgnoreCase);

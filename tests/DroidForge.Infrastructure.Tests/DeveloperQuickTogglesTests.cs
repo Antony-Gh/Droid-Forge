@@ -118,11 +118,31 @@ public sealed class DeveloperQuickTogglesTests
         Assert.True(usbRes.IsSuccess);
         Assert.Contains("USB", usbRes.Value, StringComparison.OrdinalIgnoreCase);
         Assert.True(runner.Calls[0].SequenceEqual(["-s", "PIX8PRO", "usb"]));
+
+        var highTcpPort = await client.EnableTcpIpModeAsync(serial, 65536);
+        Assert.False(highTcpPort.IsSuccess);
+        Assert.Equal(ErrorCode.ValidationFailed, highTcpPort.Error.Code);
+
+        runner.NextOutputOverride = string.Empty;
+        var emptyTcpOk = await client.EnableTcpIpModeAsync(serial, 5555);
+        Assert.True(emptyTcpOk.IsSuccess);
+        Assert.Equal("restarting in TCP mode port: 5555", emptyTcpOk.Value);
+
+        runner.NextOutputOverride = "error: device unauthorized";
+        var tcpErr = await client.EnableTcpIpModeAsync(serial, 5555);
+        Assert.False(tcpErr.IsSuccess);
+        Assert.Equal(ErrorCode.CommandFailed, tcpErr.Error.Code);
+
+        runner.NextOutputOverride = "error: closed";
+        var usbErr = await client.SwitchToUsbModeAsync(serial);
+        Assert.False(usbErr.IsSuccess);
+        Assert.Equal(ErrorCode.CommandFailed, usbErr.Error.Code);
     }
 
     private sealed class RecordingProcessRunner : IProcessRunner
     {
         public List<string[]> Calls { get; } = [];
+        public string? NextOutputOverride { get; set; }
 
         public Task<ProcessResult> RunAsync(ProcessRequest request, CancellationToken cancellationToken = default)
         {
@@ -130,7 +150,7 @@ public sealed class DeveloperQuickTogglesTests
             Calls.Add(args);
             var joined = string.Join(' ', args);
 
-            var stdout = joined switch
+            var stdout = NextOutputOverride ?? (joined switch
             {
                 var s when s.Contains("stay_on_while_plugged_in") && s.Contains("get") => "3\n",
                 var s when s.Contains("window_animation_scale") && s.Contains("get") => "0.5\n",
@@ -143,7 +163,7 @@ public sealed class DeveloperQuickTogglesTests
                 var s when s.Contains("tcpip 5555") => "restarting in TCP mode port: 5555\n",
                 var s when s.EndsWith(" usb") => "restarting in USB mode\n",
                 _ => string.Empty,
-            };
+            });
 
             return Task.FromResult(new ProcessResult
             {

@@ -2,6 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using DroidForge.Application;
 using DroidForge.Application.Operations;
 using DroidForge.Application.Services;
@@ -329,6 +330,36 @@ public sealed class HeadlessDesktopUiTests : IDisposable
 
         Assert.False(mainVm.HasActiveConfirmation);
         Assert.Empty(runner.RebootedSerials);
+
+        // 3. Verify newly added v2.0 UI controls across Connection Center, Device Manager, App Manager, and Settings render without binding errors.
+        mainVm.IsAdvancedMode = true;
+        Dispatcher.UIThread.RunJobs();
+
+        mainVm.NavigateTo(NavigationSectionId.ConnectionCenter);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Contains(window.GetVisualDescendants().OfType<Button>(),
+            b => string.Equals(b.Content?.ToString(), "Inspect Companion", StringComparison.Ordinal));
+        Assert.Contains(window.GetVisualDescendants().OfType<Button>(),
+            b => string.Equals(b.Content?.ToString(), "Enable TCP/IP Mode...", StringComparison.Ordinal));
+
+        mainVm.NavigateTo(NavigationSectionId.DeviceManager);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Contains(window.GetVisualDescendants().OfType<CheckBox>(),
+            c => string.Equals(c.Content?.ToString(), "Mute Audio (--no-audio)", StringComparison.Ordinal));
+        Assert.Contains(window.GetVisualDescendants().OfType<CheckBox>(),
+            c => string.Equals(c.Content?.ToString(), "Virtual Display (--new-display)", StringComparison.Ordinal));
+        Assert.Contains(window.GetVisualDescendants().OfType<Button>(),
+            b => string.Equals(b.Content?.ToString(), "Save Preset", StringComparison.Ordinal));
+
+        mainVm.NavigateTo(NavigationSectionId.AppManager);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Contains(window.GetVisualDescendants().OfType<CheckBox>(),
+            c => string.Equals(c.Content?.ToString(), "Bypass low targetSdk block (Android 14+)", StringComparison.Ordinal));
+
+        mainVm.NavigateTo(NavigationSectionId.Settings);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(),
+            t => string.Equals(t.Text, "Android Platform Tools", StringComparison.Ordinal));
 
         window.Close();
     }

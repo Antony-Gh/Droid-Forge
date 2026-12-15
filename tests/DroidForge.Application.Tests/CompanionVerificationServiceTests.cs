@@ -204,6 +204,90 @@ public sealed class CompanionVerificationServiceTests
         Assert.Equal(CompanionVerificationState.Mismatch, res.Value.State);
     }
 
+    [Fact]
+    public async Task InspectCompanionAsync_ValidatesInputsDeviceStateAndPulledApkMismatchOrMissingCert()
+    {
+        var sut = CreateService(out var packages, out var sync, out var inspector);
+
+        var badPkg = await sut.InspectCompanionAsync("DEV1", new CompanionHelperProfile { PackageName = "not a pkg" });
+        Assert.False(badPkg.IsSuccess);
+        Assert.Equal(ErrorCode.ValidationFailed, badPkg.Error.Code);
+
+        var badFp = await sut.InspectCompanionAsync("DEV1", new CompanionHelperProfile
+        {
+            PackageName = "org.example.helper",
+            ExpectedSignerSha256 = "1234",
+        });
+        Assert.False(badFp.IsSuccess);
+        Assert.Equal(ErrorCode.ValidationFailed, badFp.Error.Code);
+
+        var missingDev = await sut.InspectCompanionAsync("NOPE", new CompanionHelperProfile { PackageName = "org.example.helper" });
+        Assert.False(missingDev.IsSuccess);
+        Assert.Equal(ErrorCode.DeviceNotFound, missingDev.Error.Code);
+
+        // Non-system mode device rejected
+        var recoveryReg = new FakeDeviceRegistry(new AndroidDevice
+        {
+            Serial = "REC1",
+            Engine = DeviceEngine.Adb,
+            Status = DeviceStatus.Online,
+            Mode = DeviceMode.Recovery,
+            ConnectionType = ConnectionType.Usb,
+        });
+        var recoverySut = new CompanionVerificationService(packages, sync, inspector, recoveryReg);
+        var recRes = await recoverySut.InspectCompanionAsync("REC1", new CompanionHelperProfile { PackageName = "org.example.helper" });
+        Assert.False(recRes.IsSuccess);
+        Assert.Equal(ErrorCode.ValidationFailed, recRes.Error.Code);
+
+        // Pulled base.apk signer mismatch -> Mismatch, temp file deleted
+        packages.NextDetails = Result<AndroidPackageDetails>.Success(new AndroidPackageDetails
+        {
+            PackageName = AndroidPackageName.Create("org.example.helper"),
+            VersionCode = 20,
+            BaseApkPath = "/data/app/org.example.helper/base.apk",
+        });
+        inspector.NextFingerprint = OtherSha256;
+        var mismatchRes = await sut.InspectCompanionAsync("DEV1", new CompanionHelperProfile
+        {
+            PackageName = "org.example.helper",
+            ExpectedSignerSha256 = SampleSha256,
+            AllowBaseApkPullFallback = true,
+        });
+        Assert.True(mismatchRes.IsSuccess);
+        Assert.Equal(CompanionVerificationState.Mismatch, mismatchRes.Value.State);
+        Assert.Equal(CompanionVerificationSource.PulledBaseApk, mismatchRes.Value.Source);
+        Assert.False(File.Exists(inspector.LastInspectedPath));
+
+        // Pulled base.apk missing extractable certificate -> Unverifiable, temp file deleted
+        inspector.NextFingerprint = null;
+        var unverifiableRes = await sut.InspectCompanionAsync("DEV1", new CompanionHelperProfile
+        {
+            PackageName = "org.example.helper",
+            ExpectedSignerSha256 = SampleSha256,
+            AllowBaseApkPullFallback = true,
+        });
+        Assert.True(unverifiableRes.IsSuccess);
+        Assert.Equal(CompanionVerificationState.Unverifiable, unverifiableRes.Value.State);
+        Assert.False(File.Exists(inspector.LastInspectedPath));
+
+        // Missing BaseApkPath -> Unverifiable without calling sync
+        var callsBefore = sync.ReceiveCalls;
+        packages.NextDetails = Result<AndroidPackageDetails>.Success(new AndroidPackageDetails
+        {
+            PackageName = AndroidPackageName.Create("org.example.helper"),
+            VersionCode = 20,
+        });
+        var noPathRes = await sut.InspectCompanionAsync("DEV1", new CompanionHelperProfile
+        {
+            PackageName = "org.example.helper",
+            ExpectedSignerSha256 = SampleSha256,
+            AllowBaseApkPullFallback = true,
+        });
+        Assert.True(noPathRes.IsSuccess);
+        Assert.Equal(CompanionVerificationState.Unverifiable, noPathRes.Value.State);
+        Assert.Equal(callsBefore, sync.ReceiveCalls);
+    }
+
     private static CompanionVerificationService CreateService(
         out FakePackageClient packageClient,
         out FakeSyncClient syncClient) =>
@@ -220,9 +304,9 @@ public sealed class CompanionVerificationServiceTests
         return new CompanionVerificationService(packageClient, syncClient, apkInspector, new FakeDeviceRegistry());
     }
 
-    private sealed class FakeDeviceRegistry : IDeviceRegistry
+    private sealed class FakeDeviceRegistry(AndroidDevice? overrideDevice = null) : IDeviceRegistry
     {
-        private readonly AndroidDevice _device = new()
+        private readonly AndroidDevice _device = overrideDevice ?? new()
         {
             Serial = "DEV1",
             Engine = DeviceEngine.Adb,

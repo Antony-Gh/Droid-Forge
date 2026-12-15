@@ -132,6 +132,24 @@ public sealed class RepairCenterServiceTests
             Assert.DoesNotContain("alice@example.com", jsonText, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("alice@example.com", txtText, StringComparison.OrdinalIgnoreCase);
             Assert.Contains("com.android.systemui", txtText, StringComparison.Ordinal);
+
+            // Empty bundle inputs and blank folder rejected cleanly
+            var noInputs = await service.ExportDiagnosticsBundleAsync(null, null, null, tempDir);
+            Assert.False(noInputs.IsSuccess);
+            Assert.Equal(ErrorCode.ValidationFailed, noInputs.Error.Code);
+
+            var noDir = await service.ExportDiagnosticsBundleAsync(null, null, mem, "   ");
+            Assert.False(noDir.IsSuccess);
+            Assert.Equal(ErrorCode.ValidationFailed, noDir.Error.Code);
+
+            // Combined bundle writes health-report.json + logcat-main.txt + meminfo.* and redacts device serial
+            var report = new DeviceHealthReport("id1", "RF8N90ABCDE", "Pixel 9", "15", DateTimeOffset.UtcNow, 95, HealthCheckStatus.Healthy, []);
+            var logcat = new LogcatCaptureResult("RF8N90ABCDE", LogcatBuffer.Main, 1, false, 0, DateTimeOffset.UtcNow, "dev=RF8N90ABCDE ok");
+            var fullRes = await service.ExportDiagnosticsBundleAsync(report, logcat, mem with { RawExcerpt = "serial=RF8N90ABCDE ok" }, tempDir);
+            Assert.True(fullRes.IsSuccess);
+            Assert.True(File.Exists(Path.Combine(fullRes.Value, "health-report.json")));
+            Assert.True(File.Exists(Path.Combine(fullRes.Value, "logcat-main.txt")));
+            Assert.DoesNotContain("RF8N90ABCDE", await File.ReadAllTextAsync(Path.Combine(fullRes.Value, "meminfo.txt")), StringComparison.Ordinal);
         }
         finally
         {

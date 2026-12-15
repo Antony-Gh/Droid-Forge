@@ -112,6 +112,29 @@ public sealed class ScrcpyAndCaptureTests
         Assert.False(ScrcpyCompatibility.SupportsVirtualDisplay("2.7"));
         Assert.True(ScrcpyCompatibility.SupportsVirtualDisplay("3.1"));
         Assert.True(ScrcpyCompatibility.SupportsVirtualDisplay(null));
+
+        // Unknown scrcpy version still validates VirtualDisplaySpec safely
+        tools.ScrcpyVersion = null;
+        var unknownBadSpec = await launcher.LaunchAsync(serial, null, new ScrcpyLaunchOptions
+        {
+            DisableAudio = true,
+            UseVirtualDisplay = true,
+            VirtualDisplaySpec = "bad-spec",
+        });
+        Assert.False(unknownBadSpec.IsSuccess);
+        Assert.Equal(ErrorCode.ValidationFailed, unknownBadSpec.Error.Code);
+
+        // Numeric arguments clamp strictly into safe bounds
+        var clamped = launcher.BuildArguments(serial, null, new ScrcpyLaunchOptions
+        {
+            MaxSize = 100,
+            MaxFps = 999,
+            BitRateMbps = 500,
+        });
+        Assert.True(clamped.IsSuccess);
+        Assert.Contains("320", clamped.Value);
+        Assert.Contains("240", clamped.Value);
+        Assert.Contains("100M", clamped.Value);
     }
 
     [Fact]

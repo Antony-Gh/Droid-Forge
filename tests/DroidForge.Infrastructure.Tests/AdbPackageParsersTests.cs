@@ -350,6 +350,34 @@ public sealed class AdbPackageParsersTests
         var blocked = await client.InstallApkAsync(serial, "legacy.apk", new ApkInstallOptions());
         Assert.False(blocked.IsSuccess);
         Assert.Contains("Bypass low targetSdk block", blocked.Error.Message, StringComparison.OrdinalIgnoreCase);
+
+        runner.NextOutput = "Error: Unknown option: --bypass-low-target-sdk-block";
+        var unsupportedFlag = await client.InstallApkAsync(serial, "legacy.apk", opts);
+        Assert.False(unsupportedFlag.IsSuccess);
+        Assert.Contains("Android 14+", unsupportedFlag.Error.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void ParsePackageDetails_HandlesInlineDerSignatureDeduplicationAndMalformedDerHexSafely()
+    {
+        using var rsa = RSA.Create(2048);
+        var req = new CertificateRequest("CN=Inline DER Helper", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        using var cert = req.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddYears(1));
+        var certHex = Convert.ToHexString(cert.RawData);
+        var expectedDigest = Convert.ToHexString(SHA256.HashData(cert.RawData));
+        var malformedDerHex = "3082" + new string('F', 140);
+
+        var dumpsys = $$"""
+            Package [org.example.inline] (10):
+              versionCode=11 minSdk=24 targetSdk=34
+              signatures:[{{certHex}}]
+              SHA-256: {{expectedDigest.ToLowerInvariant()}}
+              {{malformedDerHex}}
+            """;
+
+        var details = AdbPackageParsers.ParsePackageDetails(AndroidPackageName.Create("org.example.inline"), dumpsys, []);
+        var singleDigest = Assert.Single(details.SigningCertSha256Digests);
+        Assert.Equal(expectedDigest, singleDigest);
     }
 
     private sealed class RecordingPackageProcessRunner : IProcessRunner

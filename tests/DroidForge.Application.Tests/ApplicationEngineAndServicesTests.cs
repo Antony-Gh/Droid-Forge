@@ -274,10 +274,28 @@ public sealed class ApplicationEngineAndServicesTests
 
         var validPresets = SettingsValidator.Normalize(new AppSettings
         {
-            PortForwardPresets = [new SavedPortForwardPreset("  Vite Dev  ", AdbForwardDirection.Reverse, 5173, 5173)],
+            PortForwardPresets =
+            [
+                new SavedPortForwardPreset("  Vite Dev  ", AdbForwardDirection.Reverse, 5173, 5173),
+                new SavedPortForwardPreset("   ", AdbForwardDirection.Forward, 8080, 8080),
+            ],
         });
         Assert.True(SettingsValidator.Validate(validPresets).IsSuccess);
-        Assert.Equal("Vite Dev", Assert.Single(validPresets.PortForwardPresets).Label);
+        Assert.Equal("Vite Dev", validPresets.PortForwardPresets[0].Label);
+        Assert.Equal("Forward 8080↔8080", validPresets.PortForwardPresets[1].Label);
+
+        Assert.False(SettingsValidator.Validate(new AppSettings
+        {
+            PortForwardPresets = Enumerable.Range(1, 51).Select(i => new SavedPortForwardPreset($"P{i}", AdbForwardDirection.Forward, 8000 + i, 8000 + i)).ToArray(),
+        }).IsSuccess);
+        Assert.False(SettingsValidator.Validate(new AppSettings
+        {
+            PortForwardPresets = [new SavedPortForwardPreset(new string('X', 61), AdbForwardDirection.Forward, 8080, 8080)],
+        }).IsSuccess);
+        Assert.False(SettingsValidator.Validate(new AppSettings
+        {
+            CompanionProfile = new CompanionHelperProfile { PackageName = "org.example.helper", DisplayName = new string('D', 121) },
+        }).IsSuccess);
     }
 
     private sealed class StubConfirmationService(bool decision) : IConfirmationService
