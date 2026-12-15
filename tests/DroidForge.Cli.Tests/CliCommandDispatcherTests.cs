@@ -248,6 +248,60 @@ public sealed class CliCommandDispatcherTests : IDisposable
         Assert.Equal(Path.GetFullPath(shotPath), plainOut.ToString().Trim());
     }
 
+    [Fact]
+    public async Task ExecuteAsync_PackagesForwardAndMeminfo_EmitStructuredJsonAndValidateErrors()
+    {
+        // 1. packages --scope user --json & invalid scope JSON error
+        var (pkgDisp, pkgOut, pkgErr) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(0, await pkgDisp.ExecuteAsync(["packages", "--serial", "SER1", "--scope", "user", "--json"]));
+        Assert.Equal(string.Empty, pkgErr.ToString());
+        using (var doc = JsonDocument.Parse(pkgOut.ToString()))
+        {
+            Assert.Equal("packages", doc.RootElement.GetProperty("command").GetString());
+            Assert.Equal("User", doc.RootElement.GetProperty("scope").GetString());
+            Assert.Equal(1, doc.RootElement.GetProperty("count").GetInt32());
+            Assert.Equal("com.example.user", doc.RootElement.GetProperty("packages")[0].GetProperty("packageName").GetString());
+        }
+
+        var (badScopeDisp, badScopeOut, badScopeErr) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(2, await badScopeDisp.ExecuteAsync(["packages", "--serial", "SER1", "--scope", "bogus", "--json"]));
+        Assert.Equal(string.Empty, badScopeErr.ToString());
+        using (var doc = JsonDocument.Parse(badScopeOut.ToString()))
+        {
+            Assert.Equal("InvalidUsage", doc.RootElement.GetProperty("error").GetProperty("code").GetString());
+        }
+
+        // 2. forward --json & plain text
+        var (fwdDisp, fwdOut, fwdErr) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(0, await fwdDisp.ExecuteAsync(["forward", "--serial", "SER1", "--json"]));
+        Assert.Equal(string.Empty, fwdErr.ToString());
+        using (var doc = JsonDocument.Parse(fwdOut.ToString()))
+        {
+            Assert.Equal("forward", doc.RootElement.GetProperty("command").GetString());
+            Assert.Equal(1, doc.RootElement.GetProperty("count").GetInt32());
+            Assert.Equal(8080, doc.RootElement.GetProperty("rules")[0].GetProperty("hostPort").GetInt32());
+        }
+
+        // 3. meminfo --json & plain text
+        var (memDisp, memOut, memErr) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(0, await memDisp.ExecuteAsync(["meminfo", "--serial", "SER1", "--json"]));
+        Assert.Equal(string.Empty, memErr.ToString());
+        using (var doc = JsonDocument.Parse(memOut.ToString()))
+        {
+            Assert.Equal("meminfo", doc.RootElement.GetProperty("command").GetString());
+            Assert.Equal(8_388_608L, doc.RootElement.GetProperty("totalRamKilobytes").GetInt64());
+            Assert.Equal("com.android.systemui", doc.RootElement.GetProperty("topProcesses")[0].GetProperty("processName").GetString());
+        }
+
+        var (memUsageDisp, memUsageOut, memUsageErr) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(2, await memUsageDisp.ExecuteAsync(["meminfo", "--json"]));
+        Assert.Equal(string.Empty, memUsageErr.ToString());
+        using (var doc = JsonDocument.Parse(memUsageOut.ToString()))
+        {
+            Assert.Equal("meminfo", doc.RootElement.GetProperty("error").GetProperty("command").GetString());
+        }
+    }
+
     private static (CliCommandDispatcher Dispatcher, StringWriter Stdout, StringWriter Stderr) CreateDispatcher(
         bool adbAvailable,
         IReadOnlyList<AndroidDevice> devices,
@@ -267,7 +321,8 @@ public sealed class CliCommandDispatcherTests : IDisposable
             new StubFleet(),
             confirmation,
             stdout,
-            stderr);
+            stderr,
+            new StubRepairCenter());
         return (dispatcher, stdout, stderr);
     }
 
@@ -349,12 +404,20 @@ public sealed class CliCommandDispatcherTests : IDisposable
             await File.WriteAllBytesAsync(destinationZipPath, [1, 2, 3], cancellationToken).ConfigureAwait(false);
             return (MakeCliOp(), Result<string>.Success(destinationZipPath));
         }
+
+        public Task<Result<IReadOnlyList<AdbPortForwardRule>>> ListPortForwardsAsync(string serial, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<IReadOnlyList<AdbPortForwardRule>>.Success([
+                new AdbPortForwardRule(AdbForwardDirection.Forward, 8080, 8081, "tcp:8080", "tcp:8081"),
+            ]));
     }
 
     private sealed class StubAppManager : IAppManagerService
     {
         public Task<Result<IReadOnlyList<AndroidPackageSummary>>> ListPackagesAsync(string serial, CancellationToken cancellationToken = default) =>
-            throw new NotSupportedException();
+            Task.FromResult(Result<IReadOnlyList<AndroidPackageSummary>>.Success([
+                new AndroidPackageSummary { PackageName = AndroidPackageName.Create("com.example.user"), IsSystemApp = false, InstallerPackage = "com.android.vending" },
+                new AndroidPackageSummary { PackageName = AndroidPackageName.Create("com.android.settings"), IsSystemApp = true },
+            ]));
         public Task<Result<AndroidPackageDetails>> GetPackageDetailsAsync(string serial, AndroidPackageName packageName, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
         public Task<(OperationRecord Record, Result<string> Outcome)> InstallApksAsync(string serial, IReadOnlyList<string> localApkPaths, ApkInstallOptions? options = null, CancellationToken cancellationToken = default) =>
@@ -386,6 +449,23 @@ public sealed class CliCommandDispatcherTests : IDisposable
             Task.FromResult<IReadOnlyList<UndoRecord>>([]);
 
         public string ExportReportJson(FleetRunReport report) => JsonSerializer.Serialize(report);
+    }
+
+    private sealed class StubRepairCenter : IRepairCenterService
+    {
+        public IReadOnlyList<MaintenanceWorkflowDescriptor> MaintenanceWorkflows => [];
+        public Task<Result<DeviceHealthReport>> RunHealthReportAsync(string serial, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<IReadOnlyList<DeviceHealthReport>>> GetReportHistoryAsync(int limit = 25, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<LogcatCaptureResult>> CaptureLogcatAsync(string serial, LogcatBuffer buffer, int maxLines, bool applyPrivacyRedaction = true, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<string>> ExecuteMaintenanceWorkflowAsync(string? serial, MaintenanceWorkflowKind kind, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<string>> ExportDiagnosticsBundleAsync(DeviceHealthReport? report, LogcatCaptureResult? logcat, string destinationFolder, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<MemoryDiagnosticsSummary>> GetMemoryDiagnosticsAsync(string serial, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<MemoryDiagnosticsSummary>.Success(new MemoryDiagnosticsSummary(
+                8_388_608L,
+                2_097_152L,
+                6_291_456L,
+                [new MemoryProcessUsage("com.android.systemui", 450_000L)],
+                "Total RAM: 8,388,608K")));
     }
 
     private static OperationRecord MakeCliOp() => new()

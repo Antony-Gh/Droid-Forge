@@ -22,7 +22,8 @@ public sealed class CliCommandDispatcher(
     IFleetExecutionService fleetExecutionService,
     CliConfirmationService confirmationService,
     TextWriter stdout,
-    TextWriter stderr)
+    TextWriter stderr,
+    IRepairCenterService? repairCenterService = null)
 {
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -51,6 +52,9 @@ public sealed class CliCommandDispatcher(
             "devices" => await RunDevicesAsync(rest, cancellationToken).ConfigureAwait(false),
             "info" => await RunInfoAsync(rest, cancellationToken).ConfigureAwait(false),
             "health" => await RunHealthAsync(rest, cancellationToken).ConfigureAwait(false),
+            "packages" => await RunPackagesAsync(rest, cancellationToken).ConfigureAwait(false),
+            "forward" => await RunForwardListAsync(rest, cancellationToken).ConfigureAwait(false),
+            "meminfo" => await RunMeminfoAsync(rest, cancellationToken).ConfigureAwait(false),
             "screenshot" => await RunScreenshotAsync(rest, cancellationToken).ConfigureAwait(false),
             "bugreport" => await RunBugreportAsync(rest, cancellationToken).ConfigureAwait(false),
             "install" => await RunInstallAsync(rest, cancellationToken).ConfigureAwait(false),
@@ -207,6 +211,246 @@ public sealed class CliCommandDispatcher(
         }
 
         return conn.AdbTool.IsAvailable ? 0 : 3;
+    }
+
+    private async Task<int> RunPackagesAsync(string[] args, CancellationToken cancellationToken)
+    {
+        var serial = GetOptionValue(args, "--serial", "-s");
+        var scopeRaw = GetOptionValue(args, "--scope");
+        var jsonMode = HasFlag(args, "--json");
+        if (string.IsNullOrWhiteSpace(serial))
+        {
+            return await EmitCommandErrorAsync(
+                jsonMode,
+                command: "packages",
+                code: "InvalidUsage",
+                message: "Missing required '--serial' argument.",
+                exitCode: 2,
+                plainTextMessage: "Usage: droidforge-cli packages --serial <SERIAL> [--scope user|system|disabled|archived|all] [--json]").ConfigureAwait(false);
+        }
+
+        var scope = PackageListScope.All;
+        if (!string.IsNullOrWhiteSpace(scopeRaw) && !Enum.TryParse<PackageListScope>(scopeRaw.Trim(), ignoreCase: true, out scope))
+        {
+            return await EmitCommandErrorAsync(
+                jsonMode,
+                command: "packages",
+                code: "InvalidUsage",
+                message: $"Invalid '--scope' value '{scopeRaw}'. Expected user, system, disabled, archived, or all.",
+                exitCode: 2,
+                plainTextMessage: $"Invalid '--scope' value '{scopeRaw}'. Expected user, system, disabled, archived, or all.",
+                serial: serial).ConfigureAwait(false);
+        }
+
+        await toolRegistry.DetectAsync(cancellationToken).ConfigureAwait(false);
+        _ = await deviceRegistry.RefreshAsync(cancellationToken).ConfigureAwait(false);
+
+        var res = await appManagerService.ListPackagesAsync(serial, cancellationToken).ConfigureAwait(false);
+        if (!res.IsSuccess)
+        {
+            var exitCode = res.Error.Code is ErrorCode.DeviceNotFound or ErrorCode.DeviceOffline or ErrorCode.ToolNotFound ? 3 : 4;
+            return await EmitCommandErrorAsync(
+                jsonMode,
+                command: "packages",
+                code: res.Error.Code.ToString(),
+                message: res.Error.Message,
+                exitCode: exitCode,
+                plainTextMessage: $"Error: {res.Error.Message}",
+                serial: serial).ConfigureAwait(false);
+        }
+
+        var filtered = res.Value
+            .Where(p => scope switch
+            {
+                PackageListScope.User => !p.IsSystemApp,
+                PackageListScope.System => p.IsSystemApp,
+                PackageListScope.Disabled => p.IsDisabled,
+                PackageListScope.Archived => p.IsArchived,
+                _ => true,
+            })
+            .OrderBy(p => p.PackageName.Value, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        if (jsonMode)
+        {
+            var payload = new
+            {
+                Command = "packages",
+                Serial = serial,
+                Scope = scope.ToString(),
+                Count = filtered.Length,
+                Packages = filtered.Select(p => new
+                {
+                    PackageName = p.PackageName.Value,
+                    p.IsSystemApp,
+                    p.IsDisabled,
+                    p.IsArchived,
+                    p.IsSleeping,
+                    p.InstallerPackage,
+                    p.BaseApkPath,
+                }),
+            };
+            await stdout.WriteLineAsync(JsonSerializer.Serialize(payload, JsonOptions)).ConfigureAwait(false);
+            return 0;
+        }
+
+        if (filtered.Length == 0)
+        {
+            await stdout.WriteLineAsync($"No packages matched scope '{scope}'.").ConfigureAwait(false);
+            return 0;
+        }
+
+        foreach (var p in filtered)
+        {
+            var kind = p.IsSystemApp ? "system" : "user";
+            var state = p.IsArchived ? "archived" : (p.IsDisabled ? "disabled" : (p.IsSleeping ? "sleeping" : "enabled"));
+            await stdout.WriteLineAsync($"{p.PackageName.Value}\t{kind}\t{state}\t{p.InstallerPackage ?? "-"}").ConfigureAwait(false);
+        }
+
+        return 0;
+    }
+
+    private async Task<int> RunForwardListAsync(string[] args, CancellationToken cancellationToken)
+    {
+        var serial = GetOptionValue(args, "--serial", "-s");
+        var jsonMode = HasFlag(args, "--json");
+        if (string.IsNullOrWhiteSpace(serial))
+        {
+            return await EmitCommandErrorAsync(
+                jsonMode,
+                command: "forward",
+                code: "InvalidUsage",
+                message: "Missing required '--serial' argument.",
+                exitCode: 2,
+                plainTextMessage: "Usage: droidforge-cli forward --serial <SERIAL> [--json]").ConfigureAwait(false);
+        }
+
+        await toolRegistry.DetectAsync(cancellationToken).ConfigureAwait(false);
+        _ = await deviceRegistry.RefreshAsync(cancellationToken).ConfigureAwait(false);
+
+        var res = await maintenanceService.ListPortForwardsAsync(serial, cancellationToken).ConfigureAwait(false);
+        if (!res.IsSuccess)
+        {
+            var exitCode = res.Error.Code is ErrorCode.DeviceNotFound or ErrorCode.DeviceOffline or ErrorCode.ToolNotFound ? 3 : 4;
+            return await EmitCommandErrorAsync(
+                jsonMode,
+                command: "forward",
+                code: res.Error.Code.ToString(),
+                message: res.Error.Message,
+                exitCode: exitCode,
+                plainTextMessage: $"Error: {res.Error.Message}",
+                serial: serial).ConfigureAwait(false);
+        }
+
+        var rules = res.Value;
+        if (jsonMode)
+        {
+            var payload = new
+            {
+                Command = "forward",
+                Serial = serial,
+                Count = rules.Count,
+                Rules = rules.Select(r => new
+                {
+                    Direction = r.Direction.ToString(),
+                    r.HostPort,
+                    r.DevicePort,
+                    r.RawLocalSpec,
+                    r.RawRemoteSpec,
+                    r.MappingSummary,
+                }),
+            };
+            await stdout.WriteLineAsync(JsonSerializer.Serialize(payload, JsonOptions)).ConfigureAwait(false);
+            return 0;
+        }
+
+        if (rules.Count == 0)
+        {
+            await stdout.WriteLineAsync("No active ADB forward or reverse tunnels.").ConfigureAwait(false);
+            return 0;
+        }
+
+        foreach (var r in rules)
+        {
+            await stdout.WriteLineAsync($"{r.DirectionLabel}\t{r.MappingSummary}").ConfigureAwait(false);
+        }
+
+        return 0;
+    }
+
+    private async Task<int> RunMeminfoAsync(string[] args, CancellationToken cancellationToken)
+    {
+        var serial = GetOptionValue(args, "--serial", "-s");
+        var jsonMode = HasFlag(args, "--json");
+        if (string.IsNullOrWhiteSpace(serial))
+        {
+            return await EmitCommandErrorAsync(
+                jsonMode,
+                command: "meminfo",
+                code: "InvalidUsage",
+                message: "Missing required '--serial' argument.",
+                exitCode: 2,
+                plainTextMessage: "Usage: droidforge-cli meminfo --serial <SERIAL> [--json]").ConfigureAwait(false);
+        }
+
+        if (repairCenterService is null)
+        {
+            return await EmitCommandErrorAsync(
+                jsonMode,
+                command: "meminfo",
+                code: nameof(ErrorCode.CommandFailed),
+                message: "Memory diagnostics service is unavailable.",
+                exitCode: 4,
+                plainTextMessage: "Error: Memory diagnostics service is unavailable.",
+                serial: serial).ConfigureAwait(false);
+        }
+
+        await toolRegistry.DetectAsync(cancellationToken).ConfigureAwait(false);
+        _ = await deviceRegistry.RefreshAsync(cancellationToken).ConfigureAwait(false);
+
+        var res = await repairCenterService.GetMemoryDiagnosticsAsync(serial, cancellationToken).ConfigureAwait(false);
+        if (!res.IsSuccess)
+        {
+            var exitCode = res.Error.Code is ErrorCode.DeviceNotFound or ErrorCode.DeviceOffline or ErrorCode.ToolNotFound ? 3 : 4;
+            return await EmitCommandErrorAsync(
+                jsonMode,
+                command: "meminfo",
+                code: res.Error.Code.ToString(),
+                message: res.Error.Message,
+                exitCode: exitCode,
+                plainTextMessage: $"Error: {res.Error.Message}",
+                serial: serial).ConfigureAwait(false);
+        }
+
+        var mem = res.Value;
+        if (jsonMode)
+        {
+            var payload = new
+            {
+                Command = "meminfo",
+                Serial = serial,
+                mem.TotalRamKilobytes,
+                mem.FreeRamKilobytes,
+                mem.UsedPssKilobytes,
+                mem.OverviewSummary,
+                TopProcesses = mem.TopProcesses.Select(p => new
+                {
+                    p.ProcessName,
+                    p.TotalPssKilobytes,
+                    p.PssDisplay,
+                }),
+            };
+            await stdout.WriteLineAsync(JsonSerializer.Serialize(payload, JsonOptions)).ConfigureAwait(false);
+            return 0;
+        }
+
+        await stdout.WriteLineAsync(mem.OverviewSummary).ConfigureAwait(false);
+        foreach (var proc in mem.TopProcesses)
+        {
+            await stdout.WriteLineAsync($"  {proc.PssDisplay,10}  {proc.ProcessName}").ConfigureAwait(false);
+        }
+
+        return 0;
     }
 
     private async Task<int> RunScreenshotAsync(string[] args, CancellationToken cancellationToken)
@@ -534,6 +778,9 @@ public sealed class CliCommandDispatcher(
         stdout.WriteLine("  devices [--json]                                  List connected ADB & Fastboot devices");
         stdout.WriteLine("  info --serial <SERIAL> [--json]                   Inspect device hardware, Android & security state");
         stdout.WriteLine("  health [--json]                                   Check ADB/Fastboot/scrcpy readiness & diagnostics");
+        stdout.WriteLine("  packages --serial <SERIAL> [--scope <SCOPE>] [--json]      List installed packages (user/system/disabled/archived/all)");
+        stdout.WriteLine("  forward --serial <SERIAL> [--json]                         List active ADB forward & reverse port rules");
+        stdout.WriteLine("  meminfo --serial <SERIAL> [--json]                         Read device RAM & top process memory usage");
         stdout.WriteLine("  screenshot --serial <SERIAL> --out <PATH.png> [--json]     Capture lossless PNG screenshot");
         stdout.WriteLine("  bugreport --serial <SERIAL> --out <PATH.zip> [--json]      Capture full ADB diagnostic bugreport");
         stdout.WriteLine("  install --serial <SERIAL> --apk <PATH> [--yes] [--json]    Install APK or split APKs cleanly");

@@ -24,7 +24,8 @@ services.AddSingleton<CliCommandDispatcher>(sp => new CliCommandDispatcher(
     sp.GetRequiredService<IFleetExecutionService>(),
     sp.GetRequiredService<CliConfirmationService>(),
     Console.Out,
-    Console.Error));
+    Console.Error,
+    sp.GetRequiredService<IRepairCenterService>()));
 
 await using var provider = services.BuildServiceProvider();
 await provider.GetRequiredService<DatabaseMigrator>().MigrateAsync().ConfigureAwait(false);
