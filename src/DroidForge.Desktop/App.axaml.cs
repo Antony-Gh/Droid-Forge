@@ -8,6 +8,7 @@ using DroidForge.Application.Operations;
 using DroidForge.Application.Services;
 using DroidForge.Core.Enums;
 using DroidForge.Core.Interfaces;
+using DroidForge.Desktop.Localization;
 using DroidForge.Desktop.Navigation;
 using DroidForge.Desktop.ViewModels;
 using DroidForge.Desktop.Views;
@@ -123,6 +124,7 @@ public partial class App : Avalonia.Application
         workspace.MaskSerialNumbers = settingsService.Current.MaskSerialNumbers;
         workspace.IsAdvancedMode = settingsService.Current.StartInAdvancedMode;
         workspace.ThemeMode = settingsService.Current.ThemeMode;
+        Strings.ApplyLanguage(settingsService.Current.UiLanguageCode);
 
         try
         {

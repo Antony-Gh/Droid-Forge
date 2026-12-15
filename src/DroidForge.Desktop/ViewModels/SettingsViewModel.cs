@@ -5,12 +5,18 @@ using DroidForge.Application.UseCases;
 using DroidForge.Core.Enums;
 using DroidForge.Core.Interfaces;
 using DroidForge.Core.Models;
+using DroidForge.Desktop.Localization;
 using DroidForge.Desktop.Navigation;
 using DroidForge.Desktop.Services;
 using DroidForge.Infrastructure.Storage;
 using DroidForge.Platform.Abstractions;
 
 namespace DroidForge.Desktop.ViewModels;
+
+public sealed record UiLanguageOption(string Code, string DisplayName)
+{
+    public override string ToString() => DisplayName;
+}
 
 public sealed partial class SettingsViewModel : ViewModelBase, IDisposable
 {
@@ -52,6 +58,19 @@ public sealed partial class SettingsViewModel : ViewModelBase, IDisposable
     private AppThemeMode _themeMode = AppThemeMode.Dark;
 
     public IReadOnlyList<AppThemeMode> ThemeModes { get; } = Enum.GetValues<AppThemeMode>();
+
+    public IReadOnlyList<UiLanguageOption> AvailableUiLanguages { get; } =
+    [
+        new(string.Empty, "System Default"),
+        new("en", "English (en)"),
+        new("es", "Español (es)"),
+        new("fr", "Français (fr)"),
+        new("de", "Deutsch (de)"),
+        new("ar", "العربية (ar)"),
+    ];
+
+    [ObservableProperty]
+    private UiLanguageOption? _selectedUiLanguage;
 
     [ObservableProperty]
     private decimal? _logRetentionDays = 14;
@@ -237,6 +256,7 @@ public sealed partial class SettingsViewModel : ViewModelBase, IDisposable
             MaskSerialNumbers = MaskSerialNumbers,
             StartInAdvancedMode = StartInAdvancedMode,
             ThemeMode = ThemeMode,
+            UiLanguageCode = SelectedUiLanguage?.Code ?? string.Empty,
             LogRetentionDays = (int)Math.Round(LogRetentionDays ?? 14),
             HistoryRetentionDays = (int)Math.Round(HistoryRetentionDays ?? 90),
             CompanionProfile = companionProfile,
@@ -255,6 +275,7 @@ public sealed partial class SettingsViewModel : ViewModelBase, IDisposable
         HasValidationError = false;
         _workspace.MaskSerialNumbers = _settingsService.Current.MaskSerialNumbers;
         _workspace.ThemeMode = _settingsService.Current.ThemeMode;
+        Strings.ApplyLanguage(_settingsService.Current.UiLanguageCode);
         LoadFromCurrent(_settingsService.Current);
 
         var pathsChanged = !string.Equals(previous.AdbPathOverride, _settingsService.Current.AdbPathOverride, StringComparison.Ordinal)
@@ -442,6 +463,9 @@ public sealed partial class SettingsViewModel : ViewModelBase, IDisposable
         MaskSerialNumbers = settings.MaskSerialNumbers;
         StartInAdvancedMode = settings.StartInAdvancedMode;
         ThemeMode = settings.ThemeMode;
+        SelectedUiLanguage = AvailableUiLanguages.FirstOrDefault(l =>
+            string.Equals(l.Code, settings.UiLanguageCode, StringComparison.OrdinalIgnoreCase))
+            ?? AvailableUiLanguages[0];
         LogRetentionDays = settings.LogRetentionDays;
         HistoryRetentionDays = settings.HistoryRetentionDays;
         CompanionDisplayName = settings.CompanionProfile?.DisplayName ?? string.Empty;

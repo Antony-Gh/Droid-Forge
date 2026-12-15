@@ -7,6 +7,7 @@ using DroidForge.Core.Interfaces;
 using DroidForge.Core.Models;
 using DroidForge.Core.Results;
 using DroidForge.Core.ValueObjects;
+using DroidForge.Desktop.Localization;
 using DroidForge.Desktop.Navigation;
 using DroidForge.Desktop.Services;
 using DroidForge.Desktop.ViewModels;
@@ -142,6 +143,35 @@ public sealed class OptionCManagementUiTests : IDisposable
         Assert.Equal("com.droidforge.companion", settings.Current.CompanionProfile?.PackageName);
         Assert.Equal(sha.ToUpperInvariant(), settings.Current.CompanionProfile?.ExpectedSignerSha256);
         Assert.Equal("Verified", vm.CompanionStatusBadge);
+    }
+
+    [Fact]
+    public async Task LocalizationSatelliteResxPacks_ResolveSpanishFrenchGermanArabic_AndPersistUiLanguage()
+    {
+        var previous = Strings.Culture;
+        try
+        {
+            Assert.Equal("Modo Avanzado", Strings.Get("ModeAdvanced", System.Globalization.CultureInfo.GetCultureInfo("es")));
+            Assert.Equal("Mode Avancé", Strings.Get("ModeAdvanced", System.Globalization.CultureInfo.GetCultureInfo("fr")));
+            Assert.Equal("Erweiterter Modus", Strings.Get("ModeAdvanced", System.Globalization.CultureInfo.GetCultureInfo("de")));
+            Assert.Equal("الوضع المتقدم", Strings.Get("ModeAdvanced", System.Globalization.CultureInfo.GetCultureInfo("ar")));
+
+            var settings = new InMemorySettingsService();
+            using var vm = new SettingsViewModel(
+                settings,
+                new StubMaintenanceService(),
+                new StubPlatformService(_tempDir),
+                new WorkspaceContext());
+
+            vm.SelectedUiLanguage = vm.AvailableUiLanguages.First(l => l.Code == "es");
+            await vm.SaveSettingsCommand.ExecuteAsync(null);
+            Assert.Equal("es", settings.Current.UiLanguageCode);
+            Assert.Equal("es", Strings.Culture?.Name);
+        }
+        finally
+        {
+            Strings.Culture = previous;
+        }
     }
 
     private sealed class ImmediateDispatcher : IUiDispatcher

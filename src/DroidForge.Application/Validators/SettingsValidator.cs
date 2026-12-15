@@ -47,6 +47,14 @@ public static class SettingsValidator
                 "Theme mode must be Dark, Light, or System.");
         }
 
+        var lang = (settings.UiLanguageCode ?? string.Empty).Trim().ToLowerInvariant();
+        if (lang is not ("" or "en" or "es" or "fr" or "de" or "ar"))
+        {
+            return Result.Failure(
+                ErrorCode.ValidationFailed,
+                "UI language code must be system default (empty) or one of: en, es, fr, de, ar.");
+        }
+
         if (!string.IsNullOrWhiteSpace(settings.AdbPathOverride) && !IsAbsolutePath(settings.AdbPathOverride))
         {
             return Result.Failure(
@@ -162,6 +170,7 @@ public static class SettingsValidator
         {
             SchemaVersion = AppSettings.CurrentSchemaVersion,
             ThemeMode = Enum.IsDefined(settings.ThemeMode) ? settings.ThemeMode : AppThemeMode.Dark,
+            UiLanguageCode = (settings.UiLanguageCode ?? string.Empty).Trim().ToLowerInvariant(),
             AdbPathOverride = string.IsNullOrWhiteSpace(settings.AdbPathOverride) ? null : settings.AdbPathOverride.Trim(),
             FastbootPathOverride = string.IsNullOrWhiteSpace(settings.FastbootPathOverride) ? null : settings.FastbootPathOverride.Trim(),
             ScrcpyPathOverride = string.IsNullOrWhiteSpace(settings.ScrcpyPathOverride) ? null : settings.ScrcpyPathOverride.Trim(),

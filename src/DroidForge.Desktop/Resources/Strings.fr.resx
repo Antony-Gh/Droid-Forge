@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="AppTitle" xml:space="preserve"><value>DroidForge</value></data>
+  <data name="AppTagline" xml:space="preserve"><value>Contrôler. Diagnostiquer. Concevoir.</value></data>
+  <data name="ModeNormal" xml:space="preserve"><value>Mode Normal</value></data>
+  <data name="ModeAdvanced" xml:space="preserve"><value>Mode Avancé</value></data>
+  <data name="ActionSave" xml:space="preserve"><value>Enregistrer</value></data>
+  <data name="ActionCancel" xml:space="preserve"><value>Annuler</value></data>
+  <data name="ActionClear" xml:space="preserve"><value>Effacer</value></data>
+  <data name="ActionResetDefaults" xml:space="preserve"><value>Réinitialiser</value></data>
+  <data name="SettingsPlatformToolsTitle" xml:space="preserve"><value>Outils de Plateforme Android</value></data>
+  <data name="SettingsPreferencesTitle" xml:space="preserve"><value>Préférences de Connexion, Confidentialité et Interface</value></data>
+  <data name="SettingsAppearanceTheme" xml:space="preserve"><value>Thème d'apparence</value></data>
+  <data name="SettingsAppearanceThemeHint" xml:space="preserve"><value>Sombre, Clair ou suivre le système</value></data>
+  <data name="SettingsDataRetentionTitle" xml:space="preserve"><value>Rétention des Données</value></data>
+  <data name="SettingsCompanionTitle" xml:space="preserve"><value>Profil Optionnel du Compagnon (Détection Hôte Uniquement)</value></data>
+  <data name="SettingsStorageTitle" xml:space="preserve"><value>Emplacements de Stockage</value></data>
+  <data name="SettingsAboutTitle" xml:space="preserve"><value>À propos de DroidForge</value></data>
+</root>

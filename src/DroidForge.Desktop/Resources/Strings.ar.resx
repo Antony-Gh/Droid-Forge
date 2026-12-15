@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="AppTitle" xml:space="preserve"><value>DroidForge</value></data>
+  <data name="AppTagline" xml:space="preserve"><value>تحكّم. شخص. طوّر.</value></data>
+  <data name="ModeNormal" xml:space="preserve"><value>الوضع العادي</value></data>
+  <data name="ModeAdvanced" xml:space="preserve"><value>الوضع المتقدم</value></data>
+  <data name="ActionSave" xml:space="preserve"><value>حفظ</value></data>
+  <data name="ActionCancel" xml:space="preserve"><value>إلغاء</value></data>
+  <data name="ActionClear" xml:space="preserve"><value>مسح</value></data>
+  <data name="ActionResetDefaults" xml:space="preserve"><value>استعادة الافتراضي</value></data>
+  <data name="SettingsPlatformToolsTitle" xml:space="preserve"><value>أدوات منصة أندرويد</value></data>
+  <data name="SettingsPreferencesTitle" xml:space="preserve"><value>تفضيلات الاتصال والخصوصية والواجهة</value></data>
+  <data name="SettingsAppearanceTheme" xml:space="preserve"><value>مظهر الواجهة</value></data>
+  <data name="SettingsAppearanceThemeHint" xml:space="preserve"><value>داكن أو فاتح أو اتباع إعدادات النظام</value></data>
+  <data name="SettingsDataRetentionTitle" xml:space="preserve"><value>الاحتفاظ بالبيانات</value></data>
+  <data name="SettingsCompanionTitle" xml:space="preserve"><value>ملف التطبيق المساعد الاختياري (اكتشاف من المضيف فقط)</value></data>
+  <data name="SettingsStorageTitle" xml:space="preserve"><value>مسارات التخزين أثناء التشغيل</value></data>
+  <data name="SettingsAboutTitle" xml:space="preserve"><value>حول DroidForge</value></data>
+</root>

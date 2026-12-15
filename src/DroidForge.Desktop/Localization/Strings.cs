@@ -47,6 +47,24 @@ public static class Strings
 
     public static string SettingsAboutTitle => Get(nameof(SettingsAboutTitle));
 
+    public static void ApplyLanguage(string? languageCode)
+    {
+        if (string.IsNullOrWhiteSpace(languageCode))
+        {
+            Culture = null;
+            return;
+        }
+
+        try
+        {
+            Culture = CultureInfo.GetCultureInfo(languageCode.Trim());
+        }
+        catch (CultureNotFoundException)
+        {
+            Culture = null;
+        }
+    }
+
     public static string Get(string key, CultureInfo? culture = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);

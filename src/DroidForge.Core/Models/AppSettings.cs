@@ -30,6 +30,9 @@ public sealed record AppSettings
 
     public AppThemeMode ThemeMode { get; init; } = AppThemeMode.Dark;
 
+    /// <summary>Optional UI language code override (empty = system default; e.g. en, es, fr, de, ar).</summary>
+    public string UiLanguageCode { get; init; } = string.Empty;
+
     public int LogRetentionDays { get; init; } = 14;
 
     public int HistoryRetentionDays { get; init; } = 90;

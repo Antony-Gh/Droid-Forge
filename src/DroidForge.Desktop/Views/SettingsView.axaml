@@ -83,6 +83,15 @@
                       AutomationProperties.Name="Appearance theme" />
             <TextBlock Grid.Column="2" Classes="muted" VerticalAlignment="Center" Text="{loc:Localize SettingsAppearanceThemeHint}" />
           </Grid>
+
+          <Grid ColumnDefinitions="260,180,*" ColumnSpacing="12">
+            <TextBlock VerticalAlignment="Center" Text="UI Language" />
+            <ComboBox Grid.Column="1"
+                      ItemsSource="{Binding AvailableUiLanguages}"
+                      SelectedItem="{Binding SelectedUiLanguage}"
+                      AutomationProperties.Name="UI language selector" />
+            <TextBlock Grid.Column="2" Classes="muted" VerticalAlignment="Center" Text="System default, English, Español, Français, Deutsch, or العربية (applied to newly opened views)" />
+          </Grid>
         </StackPanel>
       </Border>
 
