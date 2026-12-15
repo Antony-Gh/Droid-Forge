@@ -56,6 +56,21 @@ public sealed partial class SettingsViewModel : ViewModelBase, IDisposable
     private decimal? _historyRetentionDays = 90;
 
     [ObservableProperty]
+    private string _companionDisplayName = string.Empty;
+
+    [ObservableProperty]
+    private string _companionPackageName = string.Empty;
+
+    [ObservableProperty]
+    private string _companionExpectedSha256 = string.Empty;
+
+    [ObservableProperty]
+    private string _companionMinVersionCodeText = string.Empty;
+
+    [ObservableProperty]
+    private bool _companionAllowBaseApkPullFallback;
+
+    [ObservableProperty]
     private string? _validationError;
 
     [ObservableProperty]
@@ -140,6 +155,33 @@ public sealed partial class SettingsViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     private async Task SaveSettingsAsync()
     {
+        CompanionHelperProfile? companionProfile = null;
+        if (!string.IsNullOrWhiteSpace(CompanionPackageName))
+        {
+            long? parsedMinVer = null;
+            if (!string.IsNullOrWhiteSpace(CompanionMinVersionCodeText))
+            {
+                if (!long.TryParse(CompanionMinVersionCodeText.Trim(), out var v) || v < 0)
+                {
+                    ValidationError = "Companion minimum versionCode must be a non-negative integer.";
+                    HasValidationError = true;
+                    _workspace.Notify(ValidationError, NotificationTone.Error);
+                    return;
+                }
+
+                parsedMinVer = v;
+            }
+
+            companionProfile = new CompanionHelperProfile
+            {
+                DisplayName = CompanionDisplayName.Trim(),
+                PackageName = CompanionPackageName.Trim(),
+                ExpectedSignerSha256 = string.IsNullOrWhiteSpace(CompanionExpectedSha256) ? null : CompanionExpectedSha256.Trim(),
+                MinVersionCode = parsedMinVer,
+                AllowBaseApkPullFallback = CompanionAllowBaseApkPullFallback,
+            };
+        }
+
         var previous = _settingsService.Current;
         var candidate = new AppSettings
         {
@@ -154,6 +196,7 @@ public sealed partial class SettingsViewModel : ViewModelBase, IDisposable
             ThemeMode = ThemeMode,
             LogRetentionDays = (int)Math.Round(LogRetentionDays ?? 14),
             HistoryRetentionDays = (int)Math.Round(HistoryRetentionDays ?? 90),
+            CompanionProfile = companionProfile,
         };
 
         var result = await _settingsService.UpdateAsync(candidate).ConfigureAwait(true);
@@ -200,6 +243,16 @@ public sealed partial class SettingsViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     private void ClearScrcpyOverride() => ScrcpyPathOverride = string.Empty;
 
+    [RelayCommand]
+    private void ClearCompanionProfile()
+    {
+        CompanionDisplayName = string.Empty;
+        CompanionPackageName = string.Empty;
+        CompanionExpectedSha256 = string.Empty;
+        CompanionMinVersionCodeText = string.Empty;
+        CompanionAllowBaseApkPullFallback = false;
+    }
+
     private void LoadFromCurrent(AppSettings settings)
     {
         AdbPathOverride = settings.AdbPathOverride ?? string.Empty;
@@ -213,5 +266,10 @@ public sealed partial class SettingsViewModel : ViewModelBase, IDisposable
         ThemeMode = settings.ThemeMode;
         LogRetentionDays = settings.LogRetentionDays;
         HistoryRetentionDays = settings.HistoryRetentionDays;
+        CompanionDisplayName = settings.CompanionProfile?.DisplayName ?? string.Empty;
+        CompanionPackageName = settings.CompanionProfile?.PackageName ?? string.Empty;
+        CompanionExpectedSha256 = settings.CompanionProfile?.ExpectedSignerSha256 ?? string.Empty;
+        CompanionMinVersionCodeText = settings.CompanionProfile?.MinVersionCode?.ToString() ?? string.Empty;
+        CompanionAllowBaseApkPullFallback = settings.CompanionProfile?.AllowBaseApkPullFallback ?? false;
     }
 }

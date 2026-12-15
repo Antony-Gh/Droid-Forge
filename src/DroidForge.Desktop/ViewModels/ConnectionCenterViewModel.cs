@@ -46,7 +46,10 @@ public sealed partial class ConnectionCenterViewModel : ViewModelBase, IDisposab
     private readonly IUiDispatcher _dispatcher;
     private readonly IPlatformToolsDownloader? _platformToolsDownloader;
     private readonly IConfirmationService? _confirmationService;
+    private readonly ICompanionVerificationService? _companionService;
+    private readonly ISettingsService? _settingsService;
     private CancellationTokenSource? _qrPairingCts;
+    private string? _lastCompanionInspectionKey;
     private bool _disposed;
 
     [ObservableProperty]
@@ -133,6 +136,27 @@ public sealed partial class ConnectionCenterViewModel : ViewModelBase, IDisposab
     [ObservableProperty]
     private bool _isDownloadingPlatformTools;
 
+    [ObservableProperty]
+    private bool _isCompanionConfigured;
+
+    [ObservableProperty]
+    private string _companionProfileLabel = "Not configured";
+
+    [ObservableProperty]
+    private string _companionStatusBadge = "Not Configured";
+
+    [ObservableProperty]
+    private string _companionSummaryText = "Optional helper detection is unconfigured. All standard ADB and Fastboot features remain fully available.";
+
+    [ObservableProperty]
+    private bool _canInspectCompanion;
+
+    [ObservableProperty]
+    private bool _isCompanionBusy;
+
+    [ObservableProperty]
+    private bool _hasCompanionDetails;
+
     public ConnectionCenterViewModel(
         IDeviceRegistry deviceRegistry,
         IDeviceMaintenanceService maintenanceService,
@@ -142,7 +166,9 @@ public sealed partial class ConnectionCenterViewModel : ViewModelBase, IDisposab
         IUiDispatcher dispatcher,
         IDeviceQuirkAdvisor? quirkAdvisor = null,
         IPlatformToolsDownloader? platformToolsDownloader = null,
-        IConfirmationService? confirmationService = null)
+        IConfirmationService? confirmationService = null,
+        ICompanionVerificationService? companionService = null,
+        ISettingsService? settingsService = null)
     {
         _deviceRegistry = deviceRegistry ?? throw new ArgumentNullException(nameof(deviceRegistry));
         _maintenanceService = maintenanceService ?? throw new ArgumentNullException(nameof(maintenanceService));
@@ -153,6 +179,8 @@ public sealed partial class ConnectionCenterViewModel : ViewModelBase, IDisposab
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         _platformToolsDownloader = platformToolsDownloader;
         _confirmationService = confirmationService;
+        _companionService = companionService;
+        _settingsService = settingsService;
 
         HostOsSummary = $"{_platformService.OperatingSystem} — {_platformService.OperatingSystemDescription}";
         TroubleshootingHints = _platformService.GetConnectionTroubleshootingHints();
@@ -161,6 +189,10 @@ public sealed partial class ConnectionCenterViewModel : ViewModelBase, IDisposab
         _deviceRegistry.StateChanged += OnExternalChanged;
         _workspace.ModeChanged += OnExternalChanged;
         _workspace.PrivacyChanged += OnExternalChanged;
+        if (_settingsService is not null)
+        {
+            _settingsService.SettingsChanged += OnSettingsChanged;
+        }
 
         Synchronize();
     }
@@ -172,6 +204,8 @@ public sealed partial class ConnectionCenterViewModel : ViewModelBase, IDisposab
     public ObservableCollection<DeviceDiagnostic> Diagnostics { get; } = [];
 
     public ObservableCollection<DeviceQuirkHint> QuirkHints { get; } = [];
+
+    public ObservableCollection<string> CompanionDetails { get; } = [];
 
     public ObservableCollection<MdnsServiceItemViewModel> DiscoveredServices { get; } = [];
 
@@ -363,6 +397,75 @@ public sealed partial class ConnectionCenterViewModel : ViewModelBase, IDisposab
     private void OpenSettings() => _workspace.NavigateTo(Modules.NavigationSectionId.Settings);
 
     [RelayCommand]
+    private async Task InspectCompanionAsync()
+    {
+        if (_companionService is null)
+        {
+            return;
+        }
+
+        var profile = _settingsService?.Current.CompanionProfile;
+        if (profile is null || string.IsNullOrWhiteSpace(profile.PackageName))
+        {
+            Synchronize();
+            _workspace.Notify("No optional companion helper profile is configured in Settings.", NotificationTone.Info);
+            return;
+        }
+
+        var target = _deviceRegistry.SelectedDevice
+            ?? _deviceRegistry.Devices.FirstOrDefault(d =>
+                d.Engine == DeviceEngine.Adb && d.Status == DeviceStatus.Online && d.Mode == DeviceMode.System);
+
+        if (target is null || target.Engine != DeviceEngine.Adb || target.Status != DeviceStatus.Online || target.Mode != DeviceMode.System)
+        {
+            _workspace.Notify("Select an online ADB System device to inspect optional companion status.", NotificationTone.Warning);
+            return;
+        }
+
+        IsCompanionBusy = true;
+        CanInspectCompanion = false;
+        try
+        {
+            var result = await _companionService.InspectCompanionAsync(target.Serial, profile).ConfigureAwait(true);
+            CompanionDetails.Clear();
+            _lastCompanionInspectionKey = BuildCompanionInspectionKey(target.Serial, profile);
+
+            if (!result.IsSuccess)
+            {
+                CompanionStatusBadge = "Error";
+                CompanionSummaryText = result.Error.Message;
+                HasCompanionDetails = false;
+                _workspace.Notify(result.Error.Message, NotificationTone.Error);
+                return;
+            }
+
+            var v = result.Value;
+            CompanionStatusBadge = v.State switch
+            {
+                CompanionVerificationState.NotConfigured => "Not Configured",
+                CompanionVerificationState.NotInstalled => "Not Installed",
+                CompanionVerificationState.Verified => "Verified",
+                CompanionVerificationState.PartiallyVerified => "Partially Verified",
+                CompanionVerificationState.Mismatch => "Mismatch",
+                CompanionVerificationState.Unverifiable => "Unverifiable",
+                _ => v.State.ToString(),
+            };
+            CompanionSummaryText = v.Summary;
+            foreach (var detail in v.Details)
+            {
+                CompanionDetails.Add(detail);
+            }
+
+            HasCompanionDetails = CompanionDetails.Count > 0;
+        }
+        finally
+        {
+            IsCompanionBusy = false;
+            Synchronize();
+        }
+    }
+
+    [RelayCommand]
     public void StartQrPairing()
     {
         if (!IsAdbAvailable)
@@ -454,6 +557,10 @@ public sealed partial class ConnectionCenterViewModel : ViewModelBase, IDisposab
         _deviceRegistry.StateChanged -= OnExternalChanged;
         _workspace.ModeChanged -= OnExternalChanged;
         _workspace.PrivacyChanged -= OnExternalChanged;
+        if (_settingsService is not null)
+        {
+            _settingsService.SettingsChanged -= OnSettingsChanged;
+        }
     }
 
     private void StopQrPairingCore()
@@ -503,6 +610,8 @@ public sealed partial class ConnectionCenterViewModel : ViewModelBase, IDisposab
     }
 
     private void OnExternalChanged(object? sender, EventArgs e) => _dispatcher.Post(Synchronize);
+
+    private void OnSettingsChanged(object? sender, AppSettings e) => _dispatcher.Post(Synchronize);
 
     private void Synchronize()
     {
@@ -573,10 +682,47 @@ public sealed partial class ConnectionCenterViewModel : ViewModelBase, IDisposab
 
         HasQuirkHints = QuirkHints.Count > 0;
 
+        SynchronizeCompanionState();
+
         SearchedLocations.Clear();
         foreach (var loc in state.AdbTool.SearchedLocations)
         {
             SearchedLocations.Add(loc);
         }
     }
+
+    private void SynchronizeCompanionState()
+    {
+        var profile = _settingsService?.Current.CompanionProfile;
+        var configured = profile is not null && !string.IsNullOrWhiteSpace(profile.PackageName);
+        IsCompanionConfigured = configured;
+        CompanionProfileLabel = configured
+            ? (string.IsNullOrWhiteSpace(profile!.DisplayName)
+                ? profile.PackageName
+                : $"{profile.DisplayName} ({profile.PackageName})")
+            : "Not configured (optional)";
+
+        var target = _deviceRegistry.SelectedDevice
+            ?? _deviceRegistry.Devices.FirstOrDefault(d =>
+                d.Engine == DeviceEngine.Adb && d.Status == DeviceStatus.Online && d.Mode == DeviceMode.System);
+        var hasOnlineAdb = target is { Engine: DeviceEngine.Adb, Status: DeviceStatus.Online, Mode: DeviceMode.System };
+        CanInspectCompanion = _companionService is not null && configured && hasOnlineAdb && !IsCompanionBusy;
+
+        var currentKey = configured && hasOnlineAdb ? BuildCompanionInspectionKey(target!.Serial, profile!) : null;
+        if (!string.Equals(_lastCompanionInspectionKey, currentKey, StringComparison.Ordinal))
+        {
+            _lastCompanionInspectionKey = null;
+            CompanionDetails.Clear();
+            HasCompanionDetails = false;
+            CompanionStatusBadge = configured ? (hasOnlineAdb ? "Ready to Inspect" : "Awaiting Device") : "Not Configured";
+            CompanionSummaryText = configured
+                ? (hasOnlineAdb
+                    ? "Click 'Inspect Companion' to verify whether the optional helper package is installed and inspect its signer identity."
+                    : "Connect or select an online ADB System device to inspect optional companion status.")
+                : "No optional companion helper profile is configured. All standard ADB and Fastboot features remain available without one.";
+        }
+    }
+
+    private static string BuildCompanionInspectionKey(string serial, CompanionHelperProfile profile) =>
+        $"{serial}|{profile.PackageName}|{profile.ExpectedSignerSha256}|{profile.MinVersionCode}|{profile.AllowBaseApkPullFallback}";
 }

@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text.RegularExpressions;
 using DroidForge.Core.Models;
 using DroidForge.Core.ValueObjects;
@@ -391,6 +393,7 @@ public static partial class AdbPackageParsers
 
         var requestedPerms = new List<string>();
         var grantedPerms = new List<string>();
+        var signingDigests = new List<string>();
         var section = ParseSection.None;
 
         if (!string.IsNullOrWhiteSpace(dumpsysOutput))
@@ -520,7 +523,12 @@ public static partial class AdbPackageParsers
                 {
                     signingVersion = trimmed["apkSigningVersion=".Length..].Trim();
                 }
-                else if (userId is null && trimmed.StartsWith("userId=", StringComparison.Ordinal))
+                else
+                {
+                    ExtractDumpsysSigningDigests(trimmed, signingDigests);
+                }
+
+                if (userId is null && trimmed.StartsWith("userId=", StringComparison.Ordinal))
                 {
                     var uidToken = trimmed["userId=".Length..].Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
                     if (int.TryParse(uidToken, out var uid))
@@ -625,6 +633,7 @@ public static partial class AdbPackageParsers
             NativeLibraryPath = nativeLibPath,
             PrimaryCpuAbi = primaryCpuAbi,
             ApkSigningVersion = signingVersion,
+            SigningCertSha256Digests = signingDigests.Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
             IsSystemApp = isSystem,
             IsDisabled = isDisabled,
             IsSleeping = isSleeping,
@@ -691,6 +700,42 @@ public static partial class AdbPackageParsers
         return entries;
     }
 
+    private static void ExtractDumpsysSigningDigests(string trimmedLine, List<string> digests)
+    {
+        // 1. Explicit SHA-256 certificate digest lines exposed by some Android/OEM dumpsys formats.
+        if (trimmedLine.Contains("sha-256", StringComparison.OrdinalIgnoreCase)
+            || trimmedLine.Contains("sha256", StringComparison.OrdinalIgnoreCase)
+            || trimmedLine.Contains("certDigest", StringComparison.OrdinalIgnoreCase))
+        {
+            foreach (Match m in Sha256HexCandidateRegex().Matches(trimmedLine))
+            {
+                if (CompanionHelperProfile.TryNormalizeSha256Fingerprint(m.Value, out var normalized)
+                    && normalized is not null)
+                {
+                    digests.Add(normalized);
+                }
+            }
+        }
+
+        // 2. Hex-encoded DER X.509 certificates embedded in signatures:[3082...] or indented Signing Details blocks.
+        if (trimmedLine.Contains("3082", StringComparison.Ordinal))
+        {
+            foreach (Match m in DerCertHexRegex().Matches(trimmedLine))
+            {
+                try
+                {
+                    var derBytes = Convert.FromHexString(m.Value);
+                    using var cert = X509CertificateLoader.LoadCertificate(derBytes);
+                    digests.Add(Convert.ToHexString(SHA256.HashData(cert.RawData)));
+                }
+                catch
+                {
+                    // Ignore non-DER tokens or short Java signature hashCodes (never treat hashCodes as crypto digests).
+                }
+            }
+        }
+    }
+
     private static bool IsSystemPartitionPath(string path) =>
         path.StartsWith("/system/", StringComparison.Ordinal)
         || path.StartsWith("/system_ext/", StringComparison.Ordinal)
@@ -713,4 +758,10 @@ public static partial class AdbPackageParsers
 
     [GeneratedRegex(@"targetSdk=(\d+)", RegexOptions.CultureInvariant)]
     private static partial Regex TargetSdkRegex();
+
+    [GeneratedRegex(@"[0-9A-Fa-f]{2}(?:[:\-]?[0-9A-Fa-f]{2}){31}", RegexOptions.CultureInvariant)]
+    private static partial Regex Sha256HexCandidateRegex();
+
+    [GeneratedRegex(@"\b3082(?:[0-9A-Fa-f]{2}){64,}\b", RegexOptions.CultureInvariant)]
+    private static partial Regex DerCertHexRegex();
 }

@@ -33,4 +33,7 @@ public sealed record AppSettings
     public int LogRetentionDays { get; init; } = 14;
 
     public int HistoryRetentionDays { get; init; } = 90;
+
+    /// <summary>Optional, provider-agnostic companion helper detection profile (never required or bundled).</summary>
+    public CompanionHelperProfile? CompanionProfile { get; init; }
 }

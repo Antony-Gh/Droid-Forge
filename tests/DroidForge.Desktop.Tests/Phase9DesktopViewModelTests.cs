@@ -154,6 +154,69 @@ public sealed class Phase9DesktopViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task ConnectionCenterViewModel_And_SettingsViewModel_InspectOptionalCompanionProfile()
+    {
+        var onlineAdb = new AndroidDevice
+        {
+            Serial = "PIX9COMP",
+            Engine = DeviceEngine.Adb,
+            Status = DeviceStatus.Online,
+            Mode = DeviceMode.System,
+            ConnectionType = ConnectionType.Usb,
+            RawState = "device",
+        };
+        var registry = new StubRegistry([onlineAdb]);
+        var maintenance = new StubMaintenanceService();
+        var workspace = new WorkspaceContext();
+        var settingsService = new StubSettingsService();
+        var companionService = new StubCompanionVerificationService();
+
+        using var settingsVm = new SettingsViewModel(
+            settingsService,
+            maintenance,
+            new StubPlatformService(_tempDir),
+            workspace,
+            null,
+            new ImmediateDispatcher());
+
+        settingsVm.CompanionDisplayName = "External Helper";
+        settingsVm.CompanionPackageName = "org.example.helper";
+        settingsVm.CompanionExpectedSha256 = new string('a', 64);
+        settingsVm.CompanionMinVersionCodeText = "10";
+        settingsVm.CompanionAllowBaseApkPullFallback = true;
+        await settingsVm.SaveSettingsCommand.ExecuteAsync(null);
+
+        Assert.False(settingsVm.HasValidationError);
+        Assert.Equal("org.example.helper", settingsService.Current.CompanionProfile?.PackageName);
+
+        using var connVm = new ConnectionCenterViewModel(
+            registry,
+            maintenance,
+            new DiagnosticsService(),
+            new StubPlatformService(_tempDir),
+            workspace,
+            new ImmediateDispatcher(),
+            new DeviceQuirkAdvisor(),
+            new StubPlatformToolsDownloader(_tempDir),
+            new StubConfirmationService { NextApprove = true },
+            companionService,
+            settingsService);
+
+        Assert.True(connVm.IsCompanionConfigured);
+        Assert.True(connVm.CanInspectCompanion);
+        Assert.Equal("Ready to Inspect", connVm.CompanionStatusBadge);
+
+        await connVm.InspectCompanionCommand.ExecuteAsync(null);
+        Assert.Equal("Verified", connVm.CompanionStatusBadge);
+        Assert.True(connVm.HasCompanionDetails);
+
+        settingsVm.ClearCompanionProfileCommand.Execute(null);
+        await settingsVm.SaveSettingsCommand.ExecuteAsync(null);
+        Assert.False(connVm.IsCompanionConfigured);
+        Assert.Equal("Not Configured", connVm.CompanionStatusBadge);
+    }
+
+    [Fact]
     public async Task LogsHistoryViewModel_LoadsDeviceSessionsWithPrivacyMasking()
     {
         var sessions = new[]
@@ -642,5 +705,42 @@ public sealed class Phase9DesktopViewModelTests : IDisposable
             throw new NotSupportedException();
         public Task<Result> DeleteBackupAsync(string backupId, bool deleteFilesOnDisk, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
+    }
+
+    private sealed class StubSettingsService : ISettingsService
+    {
+        public AppSettings Current { get; private set; } = new();
+        public event EventHandler<AppSettings>? SettingsChanged;
+        public Task InitializeAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task<Result> UpdateAsync(AppSettings updated, CancellationToken cancellationToken = default)
+        {
+            var validation = DroidForge.Application.Validators.SettingsValidator.Validate(updated);
+            if (!validation.IsSuccess)
+            {
+                return Task.FromResult(validation);
+            }
+
+            Current = DroidForge.Application.Validators.SettingsValidator.Normalize(updated);
+            SettingsChanged?.Invoke(this, Current);
+            return Task.FromResult(Result.Success());
+        }
+    }
+
+    private sealed class StubCompanionVerificationService : ICompanionVerificationService
+    {
+        public Task<Result<CompanionVerificationResult>> InspectCompanionAsync(
+            string serial,
+            CompanionHelperProfile? profile,
+            CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(Result<CompanionVerificationResult>.Success(new CompanionVerificationResult(
+                CompanionVerificationState.Verified,
+                CompanionVerificationSource.DumpsysSignatures,
+                "External Helper verified cryptographically.",
+                ["Package: org.example.helper", "Observed SHA-256: verified"],
+                InstalledVersionCode: 12,
+                InstalledVersionName: "1.2.0",
+                ObservedSignerSha256: profile?.ExpectedSignerSha256)));
+        }
     }
 }

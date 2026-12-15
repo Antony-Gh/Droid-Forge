@@ -151,6 +151,9 @@ public sealed record AndroidPackageDetails
 
     public string? ApkSigningVersion { get; init; }
 
+    /// <summary>Full X.509 SHA-256 certificate digests explicitly exposed by <c>dumpsys package</c> (uppercase hex).</summary>
+    public IReadOnlyList<string> SigningCertSha256Digests { get; init; } = [];
+
     public long? BaseApkSizeBytes { get; init; }
 
     public bool IsSystemApp { get; init; }

@@ -234,6 +234,37 @@ public sealed class ApplicationEngineAndServicesTests
         Assert.True(SettingsValidator.Validate(new AppSettings { ThemeMode = AppThemeMode.System }).IsSuccess);
         Assert.False(SettingsValidator.Validate(new AppSettings { ThemeMode = (AppThemeMode)999 }).IsSuccess);
         Assert.Equal(AppThemeMode.Dark, SettingsValidator.Normalize(new AppSettings { ThemeMode = (AppThemeMode)999 }).ThemeMode);
+
+        var normalizedCompanion = SettingsValidator.Normalize(new AppSettings
+        {
+            CompanionProfile = new CompanionHelperProfile
+            {
+                DisplayName = "  Optional Helper ",
+                PackageName = " org.example.helper ",
+                ExpectedSignerSha256 = "aa:bb:cc:dd:ee:ff:00:11:22:33:44:55:66:77:88:99:aa:bb:cc:dd:ee:ff:00:11:22:33:44:55:66:77:88:99",
+                MinVersionCode = 5,
+                AllowBaseApkPullFallback = true,
+            },
+        });
+        Assert.NotNull(normalizedCompanion.CompanionProfile);
+        Assert.Equal("Optional Helper", normalizedCompanion.CompanionProfile!.DisplayName);
+        Assert.Equal("org.example.helper", normalizedCompanion.CompanionProfile.PackageName);
+        Assert.Equal(64, normalizedCompanion.CompanionProfile.ExpectedSignerSha256!.Length);
+        Assert.Equal(normalizedCompanion.CompanionProfile.ExpectedSignerSha256, normalizedCompanion.CompanionProfile.ExpectedSignerSha256.ToUpperInvariant());
+        Assert.True(SettingsValidator.Validate(normalizedCompanion).IsSuccess);
+
+        Assert.False(SettingsValidator.Validate(new AppSettings
+        {
+            CompanionProfile = new CompanionHelperProfile { PackageName = "not valid pkg" },
+        }).IsSuccess);
+        Assert.False(SettingsValidator.Validate(new AppSettings
+        {
+            CompanionProfile = new CompanionHelperProfile { PackageName = "org.example.helper", ExpectedSignerSha256 = "1234" },
+        }).IsSuccess);
+        Assert.False(SettingsValidator.Validate(new AppSettings
+        {
+            CompanionProfile = new CompanionHelperProfile { PackageName = "org.example.helper", MinVersionCode = -1 },
+        }).IsSuccess);
     }
 
     private sealed class StubConfirmationService(bool decision) : IConfirmationService

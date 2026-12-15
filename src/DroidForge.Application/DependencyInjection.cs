@@ -24,6 +24,7 @@ public static class DependencyInjection
         services.AddSingleton<ITransferQueueService, TransferQueueService>();
         services.AddSingleton<IAppIconService, AppIconService>();
         services.AddSingleton<ILocalApkInspector, LocalApkInspector>();
+        services.AddSingleton<ICompanionVerificationService, CompanionVerificationService>();
         services.AddSingleton<IScrcpyService, ScrcpyService>();
         services.AddSingleton<IOemCatalogService, OemCatalogService>();
         services.AddSingleton<IDeviceQuirkAdvisor, DeviceQuirkAdvisor>();

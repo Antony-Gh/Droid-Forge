@@ -246,6 +246,43 @@
         </StackPanel>
       </Border>
 
+      <!-- Optional Companion Helper Status (Option B) -->
+      <Border Classes="card">
+        <StackPanel Spacing="10">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+            <StackPanel Spacing="2">
+              <TextBlock Classes="h2" Text="Optional Companion Helper (Host-Only Detection)" />
+              <TextBlock Classes="caption" Text="{Binding CompanionProfileLabel}" />
+            </StackPanel>
+            <Border Grid.Column="1" Classes="chip" VerticalAlignment="Top">
+              <TextBlock Classes="caption" Text="{Binding CompanionStatusBadge}" />
+            </Border>
+          </Grid>
+
+          <TextBlock Classes="muted" Text="{Binding CompanionSummaryText}" TextWrapping="Wrap" />
+
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button Classes="primary"
+                    Content="Inspect Companion"
+                    AutomationProperties.Name="Inspect optional companion helper"
+                    Command="{Binding InspectCompanionCommand}"
+                    IsEnabled="{Binding CanInspectCompanion}" />
+            <Button Classes="secondary"
+                    Content="Configure in Settings"
+                    AutomationProperties.Name="Configure optional companion helper in Settings"
+                    Command="{Binding OpenSettingsCommand}" />
+          </StackPanel>
+
+          <ItemsControl ItemsSource="{Binding CompanionDetails}" IsVisible="{Binding HasCompanionDetails}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <TextBlock Classes="caption" Text="{Binding .}" TextWrapping="Wrap" Margin="0,2" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </Border>
+
       <!-- Structured Diagnostics -->
       <Border Classes="card">
         <StackPanel Spacing="10">

@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using DroidForge.Application.Services;
 using DroidForge.Core.Enums;
 using DroidForge.Core.Interfaces;
@@ -285,6 +287,40 @@ public sealed class AdbPackageParsersTests
         Assert.Equal("com.android.systemui", memRes.Value.TopProcesses[0].ProcessName);
         Assert.Equal(512_000L, memRes.Value.TopProcesses[0].TotalPssKilobytes);
         Assert.Contains(runner.InvokedArgs, a => a.SequenceEqual(["-s", "PIX9TEST", "shell", "dumpsys", "meminfo"]));
+    }
+
+    [Fact]
+    public void ParsePackageDetails_ExtractsDumpsysX509Sha256DigestsAndIgnoresSignatureHashCodes()
+    {
+        using var rsa = RSA.Create(2048);
+        var req = new CertificateRequest("CN=DroidForge Test Helper", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        using var cert = req.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddYears(1));
+        var certHex = Convert.ToHexString(cert.RawData).ToLowerInvariant();
+        var expectedSha256 = Convert.ToHexString(SHA256.HashData(cert.RawData));
+        var explicitSha256 = "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF";
+
+        var dumpsys = $$"""
+            Package [org.example.helper] (123456):
+              codePath=/data/app/org.example.helper
+              versionCode=42 minSdk=26 targetSdk=34
+              versionName=1.4.2
+              apkSigningVersion=3
+              signatures:[Signature{1234abcd}]
+              Signing Details (9876):
+                pastSigningCertificates:
+                  {{certHex}}
+                SHA-256: {{explicitSha256.ToLowerInvariant()}}
+              User 0: ceDataInode=100 installed=true hidden=false stopped=false
+            """;
+
+        var details = AdbPackageParsers.ParsePackageDetails(AndroidPackageName.Create("org.example.helper"), dumpsys, []);
+        Assert.Equal(42, details.VersionCode);
+        Assert.Equal("1.4.2", details.VersionName);
+        Assert.Equal("3", details.ApkSigningVersion);
+        Assert.Contains(expectedSha256, details.SigningCertSha256Digests);
+        Assert.Contains(explicitSha256, details.SigningCertSha256Digests);
+        Assert.Equal(2, details.SigningCertSha256Digests.Count);
+        Assert.DoesNotContain(details.SigningCertSha256Digests, d => d.Contains("1234abcd", StringComparison.OrdinalIgnoreCase));
     }
 
     private sealed class RecordingPackageProcessRunner : IProcessRunner

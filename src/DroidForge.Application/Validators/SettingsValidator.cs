@@ -1,6 +1,7 @@
 using DroidForge.Core.Enums;
 using DroidForge.Core.Models;
 using DroidForge.Core.Results;
+using DroidForge.Core.ValueObjects;
 
 namespace DroidForge.Application.Validators;
 
@@ -67,17 +68,65 @@ public static class SettingsValidator
                 "scrcpy path override must be an absolute path to the scrcpy executable.");
         }
 
+        if (settings.CompanionProfile is { } cp && !string.IsNullOrWhiteSpace(cp.PackageName))
+        {
+            if (!AndroidPackageName.TryCreate(cp.PackageName.Trim(), out _, out var pkgErr))
+            {
+                return Result.Failure(
+                    ErrorCode.ValidationFailed,
+                    pkgErr ?? "Companion helper package ID is invalid.");
+            }
+
+            if (cp.DisplayName.Trim().Length > 120)
+            {
+                return Result.Failure(
+                    ErrorCode.ValidationFailed,
+                    "Companion helper display name must be 120 characters or fewer.");
+            }
+
+            if (!CompanionHelperProfile.TryNormalizeSha256Fingerprint(cp.ExpectedSignerSha256, out _))
+            {
+                return Result.Failure(
+                    ErrorCode.ValidationFailed,
+                    "Companion helper signer SHA-256 must be empty or 64 hexadecimal characters.");
+            }
+
+            if (cp.MinVersionCode is < 0)
+            {
+                return Result.Failure(
+                    ErrorCode.ValidationFailed,
+                    "Companion helper minimum versionCode cannot be negative.");
+            }
+        }
+
         return Result.Success();
     }
 
-    public static AppSettings Normalize(AppSettings settings) => settings with
+    public static AppSettings Normalize(AppSettings settings)
     {
-        SchemaVersion = AppSettings.CurrentSchemaVersion,
-        ThemeMode = Enum.IsDefined(settings.ThemeMode) ? settings.ThemeMode : AppThemeMode.Dark,
-        AdbPathOverride = string.IsNullOrWhiteSpace(settings.AdbPathOverride) ? null : settings.AdbPathOverride.Trim(),
-        FastbootPathOverride = string.IsNullOrWhiteSpace(settings.FastbootPathOverride) ? null : settings.FastbootPathOverride.Trim(),
-        ScrcpyPathOverride = string.IsNullOrWhiteSpace(settings.ScrcpyPathOverride) ? null : settings.ScrcpyPathOverride.Trim(),
-    };
+        CompanionHelperProfile? normalizedCompanion = null;
+        if (settings.CompanionProfile is { } cp && !string.IsNullOrWhiteSpace(cp.PackageName))
+        {
+            CompanionHelperProfile.TryNormalizeSha256Fingerprint(cp.ExpectedSignerSha256, out var fp);
+            var trimmedPkg = cp.PackageName.Trim();
+            normalizedCompanion = cp with
+            {
+                DisplayName = string.IsNullOrWhiteSpace(cp.DisplayName) ? trimmedPkg : cp.DisplayName.Trim(),
+                PackageName = trimmedPkg,
+                ExpectedSignerSha256 = fp,
+            };
+        }
+
+        return settings with
+        {
+            SchemaVersion = AppSettings.CurrentSchemaVersion,
+            ThemeMode = Enum.IsDefined(settings.ThemeMode) ? settings.ThemeMode : AppThemeMode.Dark,
+            AdbPathOverride = string.IsNullOrWhiteSpace(settings.AdbPathOverride) ? null : settings.AdbPathOverride.Trim(),
+            FastbootPathOverride = string.IsNullOrWhiteSpace(settings.FastbootPathOverride) ? null : settings.FastbootPathOverride.Trim(),
+            ScrcpyPathOverride = string.IsNullOrWhiteSpace(settings.ScrcpyPathOverride) ? null : settings.ScrcpyPathOverride.Trim(),
+            CompanionProfile = normalizedCompanion,
+        };
+    }
 
     private static bool IsAbsolutePath(string path) =>
         path.IndexOfAny(Path.GetInvalidPathChars()) < 0 && Path.IsPathFullyQualified(path.Trim());

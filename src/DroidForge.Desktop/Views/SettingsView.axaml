@@ -113,6 +113,46 @@
         </StackPanel>
       </Border>
 
+      <!-- Optional Companion Helper Profile (DF-REQ-08 Option B) -->
+      <Border Classes="card">
+        <StackPanel Spacing="12">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+            <StackPanel Spacing="2">
+              <TextBlock Classes="h2" Text="Optional Companion Helper Profile (Provider-Agnostic)" />
+              <TextBlock Classes="secondary" TextWrapping="Wrap"
+                         Text="Optional metadata for detecting an independently installed Android helper APK. DroidForge never requires or bundles a companion APK." />
+            </StackPanel>
+            <Button Grid.Column="1" Classes="secondary" Content="Clear Profile" Command="{Binding ClearCompanionProfileCommand}" VerticalAlignment="Center" AutomationProperties.Name="Clear optional companion helper profile" />
+          </Grid>
+
+          <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+            <StackPanel Spacing="4">
+              <TextBlock Classes="muted" Text="Display Name (optional)" />
+              <TextBox Watermark="e.g. Custom Helper" Text="{Binding CompanionDisplayName}" AutomationProperties.Name="Companion helper display name" />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Spacing="4">
+              <TextBlock Classes="muted" Text="Android Package ID (leave blank to disable)" />
+              <TextBox Watermark="e.g. org.example.helper" Text="{Binding CompanionPackageName}" AutomationProperties.Name="Companion helper Android package ID" />
+            </StackPanel>
+          </Grid>
+
+          <Grid ColumnDefinitions="*,180" ColumnSpacing="12">
+            <StackPanel Spacing="4">
+              <TextBlock Classes="muted" Text="Expected Signer Certificate SHA-256 (optional 64-hex fingerprint)" />
+              <TextBox Watermark="64 hexadecimal characters (without bundling keys)" Text="{Binding CompanionExpectedSha256}" AutomationProperties.Name="Expected companion signer SHA-256 fingerprint" />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Spacing="4">
+              <TextBlock Classes="muted" Text="Min Version Code" />
+              <TextBox Watermark="Optional integer" Text="{Binding CompanionMinVersionCodeText}" AutomationProperties.Name="Companion minimum version code" />
+            </StackPanel>
+          </Grid>
+
+          <CheckBox IsChecked="{Binding CompanionAllowBaseApkPullFallback}"
+                    AutomationProperties.Name="Allow opt-in base.apk pull fallback for companion signature verification"
+                    Content="Allow opt-in base.apk pull + local X.509 verification when ADB dumpsys omits certificate bytes" />
+        </StackPanel>
+      </Border>
+
       <!-- Storage Locations -->
       <Border Classes="card">
         <StackPanel Spacing="6">
