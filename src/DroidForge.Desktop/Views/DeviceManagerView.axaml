@@ -283,6 +283,17 @@
                       <TextBlock Classes="caption" Text="{Binding EmbeddedMirrorStatusText}" TextWrapping="Wrap" />
                     </StackPanel>
                     <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                      <TextBlock Classes="muted" FontSize="11.5" Text="Codec" VerticalAlignment="Center" IsVisible="{Binding !IsEmbeddedMirrorActive}" />
+                      <ComboBox Width="84"
+                                ItemsSource="{Binding EmbeddedMirrorCodecs}"
+                                SelectedItem="{Binding EmbeddedMirrorCodec, Mode=TwoWay}"
+                                IsVisible="{Binding !IsEmbeddedMirrorActive}"
+                                AutomationProperties.Name="Embedded mirror video codec" />
+                      <TextBlock Classes="muted" FontSize="11.5" Text="Mbps" VerticalAlignment="Center" IsVisible="{Binding !IsEmbeddedMirrorActive}" />
+                      <NumericUpDown Minimum="1" Maximum="50" Increment="2" FormatString="0" Width="76"
+                                     Value="{Binding EmbeddedMirrorBitrateMbps}"
+                                     IsVisible="{Binding !IsEmbeddedMirrorActive}"
+                                     AutomationProperties.Name="Embedded mirror bitrate in megabits per second" />
                       <Button Classes="primary"
                               Content="Start Embedded Mirror"
                               Command="{Binding StartEmbeddedMirrorCommand}"
@@ -313,20 +324,29 @@
                         <Button Classes="secondary" Content="Screen Off" Margin="0,0,6,4" Command="{Binding SetEmbeddedDisplayPowerCommand}" CommandParameter="off" />
                         <Button Classes="secondary" Content="Screen On" Margin="0,0,6,4" Command="{Binding SetEmbeddedDisplayPowerCommand}" CommandParameter="on" />
                         <TextBox Width="150"
-                                 Watermark="Type text to device..."
+                                 Watermark="Type or paste to device..."
                                  Text="{Binding EmbeddedMirrorInputText, Mode=TwoWay}"
                                  Margin="0,0,6,4"
-                                 AutomationProperties.Name="Type text to mirrored Android device" />
-                        <Button Classes="secondary" Content="Send Text" Margin="0,0,0,4" Command="{Binding SendEmbeddedTextCommand}" />
+                                 AutomationProperties.Name="Type or paste text to mirrored Android device" />
+                        <Button Classes="secondary" Content="Send Text" Margin="0,0,6,4" Command="{Binding SendEmbeddedTextCommand}" AutomationProperties.Name="Send text to mirrored device" />
+                        <Button Classes="secondary" Content="Set &amp; Paste" Margin="0,0,0,4" Command="{Binding SendEmbeddedClipboardCommand}" AutomationProperties.Name="Sync clipboard and paste on mirrored device" />
                       </WrapPanel>
-                      <Image x:Name="EmbeddedMirrorImage"
-                             Source="{Binding EmbeddedMirrorBitmap}"
-                             Stretch="Uniform"
-                             MaxHeight="460"
-                             PointerPressed="OnMirrorPointerPressed"
-                             PointerMoved="OnMirrorPointerMoved"
-                             PointerReleased="OnMirrorPointerReleased"
-                             AutomationProperties.Name="Interactive clean-room device mirror viewport" />
+                      <Border x:Name="EmbeddedMirrorViewportFocusHost"
+                              Focusable="True"
+                              Background="Transparent"
+                              KeyDown="OnMirrorKeyDown"
+                              KeyUp="OnMirrorKeyUp"
+                              PointerWheelChanged="OnMirrorPointerWheelChanged"
+                              AutomationProperties.Name="Focusable mirror keyboard and scroll surface">
+                        <Image x:Name="EmbeddedMirrorImage"
+                               Source="{Binding EmbeddedMirrorBitmap}"
+                               Stretch="Uniform"
+                               MaxHeight="460"
+                               PointerPressed="OnMirrorPointerPressed"
+                               PointerMoved="OnMirrorPointerMoved"
+                               PointerReleased="OnMirrorPointerReleased"
+                               AutomationProperties.Name="Interactive clean-room device mirror viewport" />
+                      </Border>
                     </StackPanel>
                   </Border>
                 </StackPanel>

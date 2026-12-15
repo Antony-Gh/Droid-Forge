@@ -1,3 +1,4 @@
+using Avalonia.Headless.XUnit;
 using DroidForge.Application.Operations;
 using DroidForge.Application.Services;
 using DroidForge.Application.UseCases;
@@ -617,7 +618,7 @@ public sealed class Phase9DesktopViewModelTests : IDisposable
         Assert.False(vm.HasCompanionDetails);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task DeviceManagerViewModel_EmbeddedMirrorLifecycle_RendersFramesAndSendsControls()
     {
         var usb = new AndroidDevice
@@ -640,9 +641,13 @@ public sealed class Phase9DesktopViewModelTests : IDisposable
         Assert.True(vm.IsFfmpegAvailable);
         Assert.True(vm.CanStartEmbeddedMirror);
 
+        vm.EmbeddedMirrorCodec = "h265";
+        vm.EmbeddedMirrorBitrateMbps = 12m;
         await vm.StartEmbeddedMirrorCommand.ExecuteAsync(null);
         Assert.True(vm.IsEmbeddedMirrorActive);
         Assert.Equal("PIX9EMB", cleanMirror.ActiveDeviceSerial);
+        Assert.Equal("h265", cleanMirror.LastOptions?.VideoCodec);
+        Assert.Equal(12_000_000, cleanMirror.LastOptions?.VideoBitrateBps);
 
         // Emit synthetic 4x4 BGRA32 frame -> updates WriteableBitmap dimensions & status
         cleanMirror.EmitFrame(new DecodedVideoFrame(4, 4, 16, new byte[4 * 4 * 4]));
@@ -653,7 +658,12 @@ public sealed class Phase9DesktopViewModelTests : IDisposable
 
         await vm.SendEmbeddedPointerAsync(MirrorTouchAction.Down, 0.5, 0.25, 1);
         await vm.SendEmbeddedHardwareKeyCommand.ExecuteAsync("4");
-        Assert.Equal(3, cleanMirror.SentControls.Count); // 1 Touch + Key Down + Key Up
+        vm.EmbeddedMirrorInputText = "hello";
+        await vm.SendEmbeddedClipboardCommand.ExecuteAsync(null);
+        await vm.SendEmbeddedRawKeyAsync(MirrorKeyAction.Down, 66);
+        await vm.SendEmbeddedScrollGestureAsync(0.5, 0.5, 1.0);
+        Assert.Equal(8, cleanMirror.SentControls.Count); // 1 Touch + 2 NavKeys + 1 Clipboard + 1 RawKey + 3 Scroll Touch
+        Assert.Equal(string.Empty, vm.EmbeddedMirrorInputText);
 
         await vm.StopEmbeddedMirrorCommand.ExecuteAsync(null);
         Assert.False(vm.IsEmbeddedMirrorActive);
@@ -663,6 +673,7 @@ public sealed class Phase9DesktopViewModelTests : IDisposable
     {
         public bool IsActive { get; private set; }
         public string? ActiveDeviceSerial { get; private set; }
+        public CleanMirrorStartOptions? LastOptions { get; private set; }
         public List<MirrorControlMessage> SentControls { get; } = [];
         public event EventHandler<CleanMirrorFrameEventArgs>? FrameReceived;
         public event EventHandler<string>? SessionEnded;
@@ -675,6 +686,7 @@ public sealed class Phase9DesktopViewModelTests : IDisposable
         {
             IsActive = true;
             ActiveDeviceSerial = serial;
+            LastOptions = options;
             return Task.FromResult(Result.Success());
         }
 

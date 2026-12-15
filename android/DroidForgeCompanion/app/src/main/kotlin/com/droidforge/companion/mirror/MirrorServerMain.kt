@@ -1,5 +1,6 @@
 package com.droidforge.companion.mirror
 
+import android.content.ClipData
 import android.graphics.Rect
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
@@ -202,9 +203,7 @@ class MirrorServerMain private constructor(
                     CompanionProtocol.CONTROL_KEY -> displayController.injectKey(msg)
                     CompanionProtocol.CONTROL_TEXT -> displayController.injectText(msg.text)
                     CompanionProtocol.CONTROL_SET_DISPLAY_POWER -> displayController.setDisplayPower(msg.powerOn)
-                    CompanionProtocol.CONTROL_SET_CLIPBOARD -> {
-                        // Handled gracefully (clipboard binder integration requires ActivityThread context)
-                    }
+                    CompanionProtocol.CONTROL_SET_CLIPBOARD -> displayController.setClipboard(msg.text, msg.pasteAfterSet)
                 }
             }
         } catch (_: IOException) {
@@ -511,6 +510,45 @@ class MirrorServerMain private constructor(
             val events = kcm.getEvents(text.toCharArray()) ?: return
             for (ev in events) {
                 injectInputEvent(ev)
+            }
+        }
+
+        fun setClipboard(text: String, pasteAfterSet: Boolean) {
+            try {
+                val smClass = Class.forName("android.os.ServiceManager")
+                val binder = smClass.getMethod("getService", String::class.java).invoke(null, "clipboard") ?: return
+                val stubClass = Class.forName("android.content.IClipboard\$Stub")
+                val clipboard = stubClass.getMethod("asInterface", IBinder::class.java).invoke(null, binder) ?: return
+                val clip = ClipData.newPlainText("DroidForge", text)
+                val shellPkg = "com.android.shell"
+
+                val setPrimaryClip = clipboard.javaClass.methods.firstOrNull { method ->
+                    method.name == "setPrimaryClip" &&
+                        method.parameterTypes.isNotEmpty() &&
+                        method.parameterTypes[0] == ClipData::class.java
+                }
+                if (setPrimaryClip != null) {
+                    val params = setPrimaryClip.parameterTypes
+                    when {
+                        params.size == 2 && params[1] == String::class.java ->
+                            setPrimaryClip.invoke(clipboard, clip, shellPkg)
+                        params.size == 3 && params[1] == String::class.java && params[2] == Int::class.javaPrimitiveType ->
+                            setPrimaryClip.invoke(clipboard, clip, shellPkg, 0)
+                        params.size == 4 && params[1] == String::class.java && params[2] == String::class.java && params[3] == Int::class.javaPrimitiveType ->
+                            setPrimaryClip.invoke(clipboard, clip, shellPkg, null, 0)
+                        params.size == 5 && params[1] == String::class.java && params[2] == String::class.java && params[3] == Int::class.javaPrimitiveType && params[4] == Int::class.javaPrimitiveType ->
+                            setPrimaryClip.invoke(clipboard, clip, shellPkg, null, 0, 0)
+                        params.size == 6 && params[1] == String::class.java && params[2] == String::class.java && params[3] == Int::class.javaPrimitiveType && params[4] == Int::class.javaPrimitiveType && params[5] == Boolean::class.javaPrimitiveType ->
+                            setPrimaryClip.invoke(clipboard, clip, shellPkg, null, 0, 0, true)
+                    }
+                }
+
+                if (pasteAfterSet) {
+                    val now = SystemClock.uptimeMillis()
+                    injectInputEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_PASTE, 0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, InputDevice.SOURCE_KEYBOARD))
+                    injectInputEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_PASTE, 0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, InputDevice.SOURCE_KEYBOARD))
+                }
+            } catch (_: Exception) {
             }
         }
 

@@ -48,6 +48,28 @@ class MirrorServerMainTest {
         )
         assertNotNull(powerOff)
         assertFalse(powerOff!!.powerOn)
+
+        val clipBytes = "ClipboardSync".toByteArray(Charsets.UTF_8)
+        val clipBuf = ByteBuffer.allocate(6 + clipBytes.size).order(ByteOrder.BIG_ENDIAN)
+            .put(CompanionProtocol.CONTROL_SET_CLIPBOARD)
+            .put(1.toByte())
+            .putInt(clipBytes.size)
+            .put(clipBytes)
+        val clipMsg = MirrorServerMain.ControlMessage.readNext(ByteArrayInputStream(clipBuf.array()))
+        assertNotNull(clipMsg)
+        assertTrue(clipMsg!!.pasteAfterSet)
+        assertEquals("ClipboardSync", clipMsg.text)
+    }
+
+    @Test
+    fun mirrorOptionsParseClampsBoundsAndSupportsH265() {
+        val opts = MirrorServerMain.MirrorOptions.parse(
+            arrayOf("--max-size=1600", "--fps=90", "--bitrate=14000000", "--codec=H265"),
+        )
+        assertEquals(1600, opts.maxSize)
+        assertEquals(90, opts.maxFps)
+        assertEquals(14_000_000, opts.bitrateBps)
+        assertEquals("h265", opts.codec)
     }
 
     @Test(expected = IOException::class)

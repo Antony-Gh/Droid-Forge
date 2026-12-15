@@ -151,6 +151,14 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
     private string _embeddedMirrorInputText = string.Empty;
 
     [ObservableProperty]
+    private string _embeddedMirrorCodec = "h264";
+
+    [ObservableProperty]
+    private decimal? _embeddedMirrorBitrateMbps = 8;
+
+    public IReadOnlyList<string> EmbeddedMirrorCodecs { get; } = ["h264", "h265"];
+
+    [ObservableProperty]
     private string _activeMirroringLabel = string.Empty;
 
     [ObservableProperty]
@@ -1189,11 +1197,12 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         IsBusyQuickAction = true;
         try
         {
+            var bitrateMbps = Math.Clamp(EmbeddedMirrorBitrateMbps ?? 8m, 1m, 50m);
             var opts = new CleanMirrorStartOptions(
                 MaxSize: ScrcpyMaxSize is > 0 ? (int)ScrcpyMaxSize.Value : 1280,
                 MaxFps: ScrcpyMaxFps is > 0 ? (int)ScrcpyMaxFps.Value : 60,
-                VideoBitrateBps: 8_000_000,
-                VideoCodec: "h264",
+                VideoBitrateBps: (int)(bitrateMbps * 1_000_000m),
+                VideoCodec: string.Equals(EmbeddedMirrorCodec, "h265", StringComparison.OrdinalIgnoreCase) ? "h265" : "h264",
                 IncludeAudio: !ScrcpyDisableAudio);
 
             var res = await _cleanMirrorService.StartAsync(selected.Serial, opts).ConfigureAwait(true);
@@ -1275,6 +1284,56 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         {
             _workspace.Notify(res.Error.Message, NotificationTone.Warning);
         }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanStopEmbeddedMirror))]
+    public async Task SendEmbeddedClipboardAsync()
+    {
+        if (_cleanMirrorService is null || string.IsNullOrEmpty(EmbeddedMirrorInputText))
+        {
+            return;
+        }
+
+        var text = EmbeddedMirrorInputText;
+        var res = await _cleanMirrorService.SendControlAsync(new MirrorSetClipboardControlMessage(PasteAfterSet: true, text)).ConfigureAwait(true);
+        if (res.IsSuccess)
+        {
+            EmbeddedMirrorInputText = string.Empty;
+        }
+        else
+        {
+            _workspace.Notify(res.Error.Message, NotificationTone.Warning);
+        }
+    }
+
+    public Task SendEmbeddedRawKeyAsync(MirrorKeyAction action, int androidKeyCode)
+    {
+        if (_cleanMirrorService is null || !IsEmbeddedMirrorActive || androidKeyCode < 0)
+        {
+            return Task.CompletedTask;
+        }
+
+        return _cleanMirrorService.SendControlAsync(new MirrorKeyControlMessage(action, androidKeyCode, 0, 0, 0));
+    }
+
+    public async Task SendEmbeddedScrollGestureAsync(double normalizedX, double normalizedY, double wheelDeltaY)
+    {
+        if (_cleanMirrorService is null || !IsEmbeddedMirrorActive || Math.Abs(wheelDeltaY) < 0.01)
+        {
+            return;
+        }
+
+        var bmpSize = EmbeddedMirrorBitmap?.PixelSize ?? new PixelSize(1080, 2400);
+        var w = (ushort)Math.Clamp(bmpSize.Width, 1, ushort.MaxValue);
+        var h = (ushort)Math.Clamp(bmpSize.Height, 1, ushort.MaxValue);
+        var nx = (ushort)Math.Clamp(Math.Round(normalizedX * 65535.0), 0, 65535);
+        var startNy = (ushort)Math.Clamp(Math.Round(normalizedY * 65535.0), 0, 65535);
+        var deltaNorm = Math.Clamp(wheelDeltaY * 0.08, -0.25, 0.25);
+        var endNy = (ushort)Math.Clamp(Math.Round((normalizedY + deltaNorm) * 65535.0), 0, 65535);
+
+        await _cleanMirrorService.SendControlAsync(new MirrorTouchControlMessage(MirrorTouchAction.Down, 0L, nx, startNy, w, h, 65535, 1)).ConfigureAwait(false);
+        await _cleanMirrorService.SendControlAsync(new MirrorTouchControlMessage(MirrorTouchAction.Move, 0L, nx, endNy, w, h, 65535, 1)).ConfigureAwait(false);
+        await _cleanMirrorService.SendControlAsync(new MirrorTouchControlMessage(MirrorTouchAction.Up, 0L, nx, endNy, w, h, 0, 0)).ConfigureAwait(false);
     }
 
     public async Task SendEmbeddedPointerAsync(MirrorTouchAction action, double normalizedX, double normalizedY, ushort buttons)
