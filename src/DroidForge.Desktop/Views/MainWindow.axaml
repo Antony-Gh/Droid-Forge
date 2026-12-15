@@ -2,6 +2,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:DroidForge.Desktop.ViewModels"
         xmlns:dialogs="using:DroidForge.Desktop.Dialogs"
+        xmlns:loc="using:DroidForge.Desktop.Localization"
         xmlns:views="using:DroidForge.Desktop.Views"
         x:Class="DroidForge.Desktop.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
@@ -99,14 +100,14 @@
                         ClipToBounds="True"
                         IsVisible="{Binding !IsSidebarCollapsed}">
               <StackPanel Orientation="Horizontal" Spacing="5">
-                <TextBlock Classes="h2" Text="DroidForge" />
+                <TextBlock Classes="h2" Text="{loc:Localize AppTitle}" />
                 <TextBlock Classes="mono muted" VerticalAlignment="Center" FontSize="10" Text="{Binding AppVersion}" />
               </StackPanel>
               <TextBlock Classes="muted"
                          FontSize="10"
-                         Text="Control. Diagnose. Engineer."
+                         Text="{loc:Localize AppTagline}"
                          TextTrimming="CharacterEllipsis"
-                         ToolTip.Tip="Control. Diagnose. Engineer." />
+                         ToolTip.Tip="{loc:Localize AppTagline}" />
             </StackPanel>
 
             <Button Grid.Column="2"

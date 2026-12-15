@@ -1,5 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:loc="using:DroidForge.Desktop.Localization"
              xmlns:vm="using:DroidForge.Desktop.ViewModels"
              x:Class="DroidForge.Desktop.Views.SettingsView"
              x:DataType="vm:SettingsViewModel">
@@ -13,7 +14,7 @@
       <!-- Platform Tool Paths -->
       <Border Classes="card">
         <StackPanel Spacing="12">
-          <TextBlock Classes="h2" Text="Android Platform Tools" />
+          <TextBlock Classes="h2" Text="{loc:Localize SettingsPlatformToolsTitle}" />
           <TextBlock Classes="secondary" TextWrapping="Wrap"
                      Text="Leave blank to let DroidForge discover official ADB and Fastboot binaries automatically across bundled, Android SDK, and PATH directories. When an explicit path is set, only that path is used." />
 
@@ -21,7 +22,7 @@
             <TextBlock Classes="h3" Text="ADB Executable Path Override" />
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
               <TextBox Watermark="Absolute path to adb / adb.exe (optional)" Text="{Binding AdbPathOverride}" AutomationProperties.Name="ADB executable path override" />
-              <Button Grid.Column="1" Classes="secondary" Content="Clear" Command="{Binding ClearAdbOverrideCommand}" AutomationProperties.Name="Clear ADB path override" />
+              <Button Grid.Column="1" Classes="secondary" Content="{loc:Localize ActionClear}" Command="{Binding ClearAdbOverrideCommand}" AutomationProperties.Name="Clear ADB path override" />
             </Grid>
           </StackPanel>
 
@@ -29,7 +30,7 @@
             <TextBlock Classes="h3" Text="Fastboot Executable Path Override" />
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
               <TextBox Watermark="Absolute path to fastboot / fastboot.exe (optional)" Text="{Binding FastbootPathOverride}" AutomationProperties.Name="Fastboot executable path override" />
-              <Button Grid.Column="1" Classes="secondary" Content="Clear" Command="{Binding ClearFastbootOverrideCommand}" AutomationProperties.Name="Clear Fastboot path override" />
+              <Button Grid.Column="1" Classes="secondary" Content="{loc:Localize ActionClear}" Command="{Binding ClearFastbootOverrideCommand}" AutomationProperties.Name="Clear Fastboot path override" />
             </Grid>
           </StackPanel>
 
@@ -37,7 +38,7 @@
             <TextBlock Classes="h3" Text="External scrcpy Path Override (Optional Companion Tool)" />
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
               <TextBox Watermark="Absolute path to scrcpy / scrcpy.exe (optional — never bundled)" Text="{Binding ScrcpyPathOverride}" AutomationProperties.Name="scrcpy executable path override" />
-              <Button Grid.Column="1" Classes="secondary" Content="Clear" Command="{Binding ClearScrcpyOverrideCommand}" AutomationProperties.Name="Clear scrcpy path override" />
+              <Button Grid.Column="1" Classes="secondary" Content="{loc:Localize ActionClear}" Command="{Binding ClearScrcpyOverrideCommand}" AutomationProperties.Name="Clear scrcpy path override" />
             </Grid>
           </StackPanel>
         </StackPanel>
@@ -46,7 +47,7 @@
       <!-- Scanning, Timeouts & Privacy -->
       <Border Classes="card">
         <StackPanel Spacing="14">
-          <TextBlock Classes="h2" Text="Connection, Privacy &amp; Interface Preferences" />
+          <TextBlock Classes="h2" Text="{loc:Localize SettingsPreferencesTitle}" />
 
           <CheckBox IsChecked="{Binding AutoRefreshEnabled}" Content="Enable periodic background ADB device scanning" AutomationProperties.Name="Enable periodic background ADB device scanning" />
 
@@ -75,12 +76,12 @@
                     Content="Start DroidForge in Advanced Mode by default" />
 
           <Grid ColumnDefinitions="260,160,*" ColumnSpacing="12">
-            <TextBlock VerticalAlignment="Center" Text="Appearance theme" />
+            <TextBlock VerticalAlignment="Center" Text="{loc:Localize SettingsAppearanceTheme}" />
             <ComboBox Grid.Column="1"
                       ItemsSource="{Binding ThemeModes}"
                       SelectedItem="{Binding ThemeMode}"
                       AutomationProperties.Name="Appearance theme" />
-            <TextBlock Grid.Column="2" Classes="muted" VerticalAlignment="Center" Text="Dark, Light, or follow OS System setting" />
+            <TextBlock Grid.Column="2" Classes="muted" VerticalAlignment="Center" Text="{loc:Localize SettingsAppearanceThemeHint}" />
           </Grid>
         </StackPanel>
       </Border>

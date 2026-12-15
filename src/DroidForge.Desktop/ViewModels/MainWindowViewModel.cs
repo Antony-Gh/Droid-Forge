@@ -482,7 +482,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     }
 
     private void UpdateModeLabel(bool advanced) =>
-        ModeLabel = advanced ? "Advanced Mode" : "Normal Mode";
+        ModeLabel = advanced ? Localization.Strings.ModeAdvanced : Localization.Strings.ModeNormal;
 
     private void RebuildCommandPaletteItems()
     {

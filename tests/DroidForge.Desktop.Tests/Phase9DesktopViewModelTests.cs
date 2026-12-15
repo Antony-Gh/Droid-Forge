@@ -482,6 +482,25 @@ public sealed class Phase9DesktopViewModelTests : IDisposable
         Assert.Contains("--new-display", vm.ScrcpyCompatibilityHint, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void LocalizationStringsAndMarkupExtension_ResolveEmbeddedResxEntriesAndFallbackCleanly()
+    {
+        Assert.Equal("DroidForge", DroidForge.Desktop.Localization.Strings.AppTitle);
+        Assert.Equal("Control. Diagnose. Engineer.", DroidForge.Desktop.Localization.Strings.AppTagline);
+        Assert.Equal("Normal Mode", DroidForge.Desktop.Localization.Strings.ModeNormal);
+        Assert.Equal("Advanced Mode", DroidForge.Desktop.Localization.Strings.ModeAdvanced);
+        Assert.Equal("Android Platform Tools", DroidForge.Desktop.Localization.Strings.SettingsPlatformToolsTitle);
+        Assert.Equal("UnmappedResourceKey", DroidForge.Desktop.Localization.Strings.Get("UnmappedResourceKey"));
+
+        var ext = new DroidForge.Desktop.Localization.LocalizeExtension("ModeAdvanced");
+        Assert.Equal("Advanced Mode", ext.ProvideValue(new DummyServiceProvider()));
+    }
+
+    private sealed class DummyServiceProvider : IServiceProvider
+    {
+        public object? GetService(Type serviceType) => null;
+    }
+
     private sealed class ImmediateDispatcher : IUiDispatcher
     {
         public bool CheckAccess() => true;
