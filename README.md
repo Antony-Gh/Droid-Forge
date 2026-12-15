@@ -12,7 +12,7 @@ DroidForge is an independent software product designed for everyday Android user
 
 ---
 
-## Implemented Capabilities (`1.1.0-alpha.1` on `dev/v1.1` / `1.0.0-rc.1` on `master`; All 12 Modules Active)
+## Implemented Capabilities (`2.0.0-alpha.1` on `v2.0` / `1.0.0-rc.1` on `master`; All 12 Modules Active)
 
 - **Unified Dual-Mode Workstation, Theme Selection & Global Command Palette (`Ctrl+K`)**:
   - **Normal Mode** (default): Adaptive **Dark**, **Light**, and **System** theme support (`Dark` graphite UI `#090D14` / `#101724` or Light mode in Settings), collapsible sidebar, multi-device cards, guided empty/unauthorized/offline states, auto-dismiss toasts, `Ctrl+K` Global Command Palette, modal `Escape` dismissal + keyboard focus trapping, `AutomationProperties` accessibility labels, cross-platform `.resx` UI localization foundation, and confirmation-gated actions.

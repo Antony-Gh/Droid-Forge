@@ -52,7 +52,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             return raw.Split('+', 2)[0].Trim();
         }
 
-        return typeof(MainWindowViewModel).Assembly.GetName().Version?.ToString() ?? "1.1.0";
+        return typeof(MainWindowViewModel).Assembly.GetName().Version?.ToString() ?? "2.0.0";
     }
 
     [ObservableProperty]

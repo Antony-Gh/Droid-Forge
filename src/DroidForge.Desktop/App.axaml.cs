@@ -93,7 +93,7 @@ public partial class App : Avalonia.Application
         var logger = services.GetRequiredService<ILoggerFactory>().CreateLogger("DroidForge.Startup");
         var version = typeof(App).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
             ?? typeof(App).Assembly.GetName().Version?.ToString()
-            ?? "1.1.0";
+            ?? "2.0.0";
         logger.LogInformation("DroidForge {Version} initializing...", version);
 
         var workspace = services.GetRequiredService<IWorkspaceContext>();

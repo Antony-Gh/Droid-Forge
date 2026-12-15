@@ -2,6 +2,14 @@
 
 All notable changes to **DroidForge** are documented in this file.
 
+## [2.0.0-alpha.1] — 2026-12-15 (Branch `v2.0` — Cross-Platform Companion, Automation & Localization)
+
+- **Version Promotion**: Converted active development branch from `dev/v1.1` to `v2.0` and updated assembly metadata to `2.0.0-alpha.1`.
+- **Host-Only Companion Detection & Layered Signer Verification (`DF-REQ-08` Option B)**: Added provider-agnostic optional `AppSettings.CompanionProfile`, `dumpsys package` DER X.509 certificate extraction + opt-in `base.apk` inspection, and Connection Center / Settings status controls with zero bundled APKs (`ADR-003`).
+- **Android 14+ Legacy Target SDK Bypass (`PROP-04`)**: Added Advanced Mode-gated `--bypass-low-target-sdk-block` APK installation with `RiskLevel.High` disclosure confirmation, `< API 24` local inspector warnings, and `INSTALL_FAILED_DEPRECATED_SDK_VERSION` translation.
+- **Legacy USB-to-Wi-Fi Bridge (`PROP-05`)**: Added `adb tcpip` (`5555` default) + `adb usb` revert workflow with unencrypted-LAN confirmation warnings in Connection Center.
+- **Diagnostics, AppOps, Port Forwarding, scrcpy, CLI & Localization**: Included redacted `meminfo.json` / `meminfo.txt` in Repair Center diagnostic bundles, added AppOps search filtering, persistent/built-in port forwarding presets with Advanced Mode auto-refresh, version-gated external `scrcpy` `--no-audio` & `--new-display` controls, read-only `packages` / `forward` / `meminfo` CLI subcommands with `--json` parity, cross-platform `.resx` localization foundation (`Strings.resx` + `LocalizeExtension`), `.gitattributes` LF checkout enforcement, and `macos-latest` CI runner updates.
+
 ## [1.1.0-alpha.1] — 2026-12-08 (Branch `dev/v1.1` — Usability, Automation & Packaging)
 
 ### Added in Phase 9 (`v1.1.0` Expansion)
@@ -9,7 +17,7 @@ All notable changes to **DroidForge** are documented in this file.
 - **Headless CLI Packaging**: Updated `scripts/package-windows.ps1`, `scripts/package-linux.sh`, and `scripts/package-macos.sh` to publish `droidforge-cli` alongside `DroidForge`, Authenticode-sign `droidforge-cli.exe` on Windows, and symlink `/usr/bin/droidforge-cli` in Debian `.deb` packages.
 - **App Manager Batch Debloat & Profile Export**: Added row selection checkboxes (blocking protected OS components), **Select Safe** OEM catalog shortcut, **Save as Profile...**, and confirmation-gated **Disable Selected...** backed by `IFleetExecutionService` undo records.
 - **USB-Only PIM Exporter (`PimSyncService`)**: Added strict allowlisted `adb shell content query` (`PimContentQueryParser` & `IAdbClient.QueryContentProviderAsync`) for Contacts, SMS, and Call Logs with USB-only enforcement, explicit privacy confirmation, and atomic SHA-256 JSON export in Backup & Restore.
-- **Cross-Platform CI & ViewModel Coverage**: Added `.github/workflows/ci.yml` (`ubuntu-latest`, `windows-latest`, `macos-14`) running full Release builds, tests, and CLI/SQLite v3 smoke checks, plus `Phase9DesktopViewModelTests`.
+- **Cross-Platform CI & ViewModel Coverage**: Added `.github/workflows/ci.yml` (`ubuntu-latest`, `windows-latest`, `macos-latest`) running full Release builds, tests, and CLI/SQLite v3 smoke checks, plus `Phase9DesktopViewModelTests`.
 - **Version Promotion**: Updated shared assembly metadata on `dev/v1.1` to `1.1.0-alpha.1` and resolved startup banner version dynamically from `AssemblyInformationalVersionAttribute`.
 
 ### Added in Phase 8 (`v1.1.0`)
