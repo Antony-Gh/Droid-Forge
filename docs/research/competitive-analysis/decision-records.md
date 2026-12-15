@@ -17,15 +17,17 @@
 
 ---
 
-## ADR-003: Strict Clean-Room Independent Implementation & Zero Copyleft / Bundled Binary Contamination
+## ADR-003: Strict Clean-Room Independent Implementation & First-Party Companion / On-Demand LGPL FFmpeg Policy *(Amended 2026-12-15)*
 
-- **Status:** Accepted
-- **Context:** `ADBKit` is **GPL-3.0**; `QADB` bundles precompiled FFmpeg (LGPL/GPL) and `libusb` (LGPL-2.1) DLLs; `ADB-Explorer` embeds LGPLv3, CC BY-SA 3.0, Icons8, and Vecteezy assets plus forked DLLs; `adb-manager` embeds an unlicensed `acbridge.apk`.
+- **Status:** Accepted (Amended 2026-12-15)
+- **Context:** `ADBKit` is **GPL-3.0**; `QADB` bundles precompiled FFmpeg (LGPL/GPL) and `libusb` (LGPL-2.1) DLLs; `ADB-Explorer` embeds LGPLv3, CC BY-SA 3.0, Icons8, and Vecteezy assets plus forked DLLs; `adb-manager` embeds an unlicensed `acbridge.apk`. Initially DroidForge prohibited all companion APKs and FFmpeg usage. On 2026-12-15 the project authorized a **first-party, clean-room Android Companion & Mirroring APK** and an **embedded C# mirroring viewport** with **on-demand LGPL FFmpeg libraries**.
 - **Decision:**
-  1. Never copy or port source code from any reference repository — especially `ADBKit` (GPL-3.0). Learn concepts and Android OS protocol mechanics only; write 100% original C# code.
+  1. Never copy or port source code from any GPL-3.0 (`ADBKit`), unlicensed (`acbridge.apk`), or asset-encumbered repository. Author 100% original clean-room code inside DroidForge.
   2. Never reuse icons, images, or visual assets from any reference repository.
-  3. Never commit third-party precompiled binaries (`adb`, `fastboot`, `scrcpy`, FFmpeg, `libusb`, companion APKs) into DroidForge's repository.
-- **Consequences:** DroidForge preserves a clean, auditable IP posture compatible with either open-source or commercial distribution pending legal counsel's final license selection.
+  3. Never commit third-party precompiled binaries (`adb`, `fastboot`, upstream `scrcpy`, FFmpeg, `libusb`, or external companion APKs) into DroidForge's repository or default MIT installers.
+  4. **First-Party Android Companion & Server Permitted (2026-12-15 Amendment):** Maintain a first-party, clean-room Android Gradle project under `android/` producing a unified DroidForge Companion APK (signed by DroidForge, verified on-host via `DF-REQ-08` `CompanionVerificationService`). Core ADB/Fastboot features remain 100% usable without installing the companion.
+  5. **On-Demand LGPL-2.1 FFmpeg Permitted (2026-12-15 Amendment):** For embedded C# screen mirroring, DroidForge may download verified **LGPL-2.1+ FFmpeg shared libraries** (compiled strictly without `--enable-gpl` flags) on explicit user request with upstream license disclosure, SHA-256 verification, and `THIRD-PARTY-NOTICES.md` attribution—never committing LGPL/GPL binary blobs to Git or linking GPL code.
+- **Consequences:** DroidForge stays MIT-licensed with zero copyleft contamination in source or default installers while unlocking full first-party Android Contacts/Backup/Companion workflows and native embedded mirroring.
 
 ---
 
@@ -80,12 +82,26 @@
 
 ---
 
-## ADR-008: Exclude Arbitrary Interactive Shell, Bundled `scrcpy`, and Security-Bypass Workflows From Phase 2
+## ADR-008: Exclude Arbitrary Interactive Shell and Security-Bypass Workflows; Permit Embedded Clean-Room Mirroring *(Amended 2026-12-15)*
 
-- **Status:** Accepted
-- **Context:** `ADBKit`, `QADB`, `DroidLink`, and `adb-manager` embed interactive terminals; `QADB` bundles `scrcpy`/FFmpeg/`libusb`; some consumer Android tools advertise lock-screen/FRP bypasses.
+- **Status:** Accepted (Amended 2026-12-15)
+- **Context:** `ADBKit`, `QADB`, `DroidLink`, and `adb-manager` embed interactive terminals; `QADB` bundles upstream `scrcpy`/FFmpeg/`libusb`; some consumer Android tools advertise lock-screen/FRP bypasses.
 - **Decision:**
-  1. Do **not** add an arbitrary interactive shell terminal in Phase 2 (preserves DroidForge's zero-arbitrary-shell-execution guarantee).
-  2. Support `scrcpy` in Phase 2.1 strictly as an **optional externally discovered binary** (`ToolKind.Scrcpy`), never bundled in DroidForge's repository.
-  3. Explicitly reject any Android lock-screen, FRP, Play Protect, or unauthorized security-bypass functionality across all phases.
-- **Consequences:** Keeps DroidForge's security posture, legal surface, and binary footprint clean, professional, and enterprise-trustworthy.
+  1. Do **not** add an arbitrary interactive shell or PTY terminal (preserves DroidForge's allowlisted execution and zero-arbitrary-shell guarantees).
+  2. Support embedded screen mirroring via DroidForge's **custom C# client + clean-room Android mirroring server** (`ADR-009`), while keeping external user-installed `scrcpy` (`ToolKind.Scrcpy`) available as a supported fallback.
+  3. Explicitly reject any Android lock-screen, FRP, MDM, or Play Protect bypass functionality across all phases and in the first-party Android Companion app.
+- **Consequences:** Keeps DroidForge's command-execution surface allowlisted and security-auditable while giving full first-party control over mirroring, contacts, and backups.
+
+---
+
+## ADR-009: Unified First-Party Android Companion & Clean-Room Mirroring Protocol
+
+- **Status:** Accepted (2026-12-15)
+- **Context:** Full-featured Contacts/SMS/Call-Log retrieval, structured SAF/MediaStore backups, and ultra-low-latency embedded mirroring require capabilities beyond static CLI `adb` scraping.
+- **Decision:**
+  1. Package a single unified clean-room Android APK under `android/` with two complementary execution surfaces:
+     - **Companion App Service (`localabstract:droidforge_companion`):** Standard Android app UID using explicit runtime permissions for Contacts, Call Logs, SMS, Storage/Backup streaming, and device telemetry.
+     - **Mirroring Server Entrypoint (`localabstract:droidforge_mirror`):** Clean-room `app_process` entrypoint launched inside the same installed APK (`adb shell CLASSPATH=<apk_path> app_process / com.droidforge.companion.mirror.MirrorServerMain`) for H.264/H.265/AV1 + audio streaming and input injection without per-session MediaProjection prompts.
+  2. Bind sockets exclusively over ADB host-loopback (`adb forward tcp:0 localabstract:...`) after `ICompanionVerificationService` (`DF-REQ-08`) reports `Verified` against the pinned X.509 SHA-256 signer, and authenticate every connection with an ephemeral 256-bit `CompanionToken` challenge-response.
+  3. Enforce strict allowlisted RPC verbs (`CompanionRpcMethod`) and bounded binary framing (`CompanionFrameCodec` / `MirrorBinaryHeader`)—never exposing a generic shell or arbitrary file-write verb.
+- **Consequences:** Zero extra APKs to deploy, clean separation between Android framework data APIs and `app_process` display/input capture, and deterministic host-verified trust.
