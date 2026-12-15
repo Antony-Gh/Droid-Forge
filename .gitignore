@@ -19,6 +19,13 @@ artifacts/
 publish/
 TestResults/
 *.binlog
+.gradle/
+android/**/build/
+android/**/local.properties
+*.apk
+*.aab
+*.jks
+*.keystore
 
 # IDEs
 .vs/
