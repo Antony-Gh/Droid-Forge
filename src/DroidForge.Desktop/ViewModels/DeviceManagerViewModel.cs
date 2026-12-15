@@ -27,11 +27,15 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
     private readonly IScrcpyService? _scrcpyService;
     private readonly IFleetExecutionService? _fleetExecutionService;
     private readonly IOemCatalogService? _oemCatalogService;
+    private readonly ISettingsService? _settingsService;
     private readonly ILogger<DeviceManagerViewModel> _logger;
 
     private IReadOnlyList<DeviceProperty> _allProperties = [];
     private DeviceProfile? _loadedProfile;
     private FleetRunReport? _lastFleetReport;
+    private CancellationTokenSource? _portForwardAutoCts;
+    private string _lastAutoTunnelKey = string.Empty;
+    private bool _disposed;
 
     [ObservableProperty]
     private bool _hasDevices;
@@ -175,7 +179,8 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         IScrcpyService? scrcpyService = null,
         IFleetExecutionService? fleetExecutionService = null,
         IOemCatalogService? oemCatalogService = null,
-        ILogger<DeviceManagerViewModel>? logger = null)
+        ILogger<DeviceManagerViewModel>? logger = null,
+        ISettingsService? settingsService = null)
     {
         _deviceRegistry = deviceRegistry ?? throw new ArgumentNullException(nameof(deviceRegistry));
         _maintenanceService = maintenanceService ?? throw new ArgumentNullException(nameof(maintenanceService));
@@ -187,6 +192,7 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         _scrcpyService = scrcpyService;
         _fleetExecutionService = fleetExecutionService;
         _oemCatalogService = oemCatalogService;
+        _settingsService = settingsService;
         _logger = logger ?? NullLogger<DeviceManagerViewModel>.Instance;
 
         _deviceRegistry.StateChanged += OnExternalChanged;
@@ -196,7 +202,12 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         {
             _scrcpyService.SessionsChanged += OnExternalChanged;
         }
+        if (_settingsService is not null)
+        {
+            _settingsService.SettingsChanged += OnSettingsChanged;
+        }
 
+        ReloadPortForwardPresets();
         Synchronize();
         _ = RefreshUndoJournalAsync();
     }
@@ -211,6 +222,8 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
 
     public ObservableCollection<PortForwardItemViewModel> PortForwardRules { get; } = [];
 
+    public ObservableCollection<PortForwardPresetItemViewModel> PortForwardPresets { get; } = [];
+
     public IReadOnlyList<AdbForwardDirection> ForwardDirections { get; } = Enum.GetValues<AdbForwardDirection>();
 
     [ObservableProperty]
@@ -224,6 +237,11 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
 
     [ObservableProperty]
     private decimal? _forwardDevicePort = 8080;
+
+    [ObservableProperty]
+    private string _forwardPresetLabelInput = string.Empty;
+
+    public bool CanSavePortForwardPreset => IsAdvancedMode && _settingsService is not null;
 
     [ObservableProperty]
     private bool _hasUndoRecords;
@@ -645,6 +663,86 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         }
     }
 
+    [RelayCommand(CanExecute = nameof(CanManagePortForwards))]
+    public async Task ApplyPortForwardPresetAsync(PortForwardPresetItemViewModel? presetItem)
+    {
+        if (presetItem is null)
+        {
+            return;
+        }
+
+        SelectedForwardDirection = presetItem.Preset.Direction;
+        ForwardHostPort = presetItem.Preset.HostPort;
+        ForwardDevicePort = presetItem.Preset.DevicePort;
+        await AddPortForwardAsync().ConfigureAwait(true);
+    }
+
+    [RelayCommand(CanExecute = nameof(CanSavePortForwardPreset))]
+    public async Task SavePortForwardPresetAsync()
+    {
+        if (_settingsService is null || !IsAdvancedMode)
+        {
+            return;
+        }
+
+        var hostPort = (int)Math.Round(ForwardHostPort ?? 0);
+        var devicePort = (int)Math.Round(ForwardDevicePort ?? 0);
+        if (hostPort is < 1 or > 65535 || devicePort is < 1 or > 65535)
+        {
+            _workspace.Notify("Enter valid TCP ports (1–65535) before saving a preset.", NotificationTone.Warning);
+            return;
+        }
+
+        var rawLabel = ForwardPresetLabelInput?.Trim();
+        var label = string.IsNullOrWhiteSpace(rawLabel)
+            ? $"{SelectedForwardDirection} {hostPort}↔{devicePort}"
+            : rawLabel;
+
+        var current = _settingsService.Current;
+        var updatedList = current.PortForwardPresets
+            .Where(p => !(p.Direction == SelectedForwardDirection
+                && p.HostPort == hostPort
+                && p.DevicePort == devicePort
+                && string.Equals(p.Label, label, StringComparison.OrdinalIgnoreCase)))
+            .Append(new SavedPortForwardPreset(label, SelectedForwardDirection, hostPort, devicePort))
+            .ToArray();
+
+        var res = await _settingsService.UpdateAsync(current with { PortForwardPresets = updatedList }).ConfigureAwait(true);
+        if (!res.IsSuccess)
+        {
+            _workspace.Notify(res.Error.Message, NotificationTone.Error);
+            return;
+        }
+
+        ForwardPresetLabelInput = string.Empty;
+        ReloadPortForwardPresets();
+        _workspace.Notify($"Saved port forwarding preset '{label}'.", NotificationTone.Success);
+    }
+
+    [RelayCommand(CanExecute = nameof(CanSavePortForwardPreset))]
+    public async Task DeletePortForwardPresetAsync(PortForwardPresetItemViewModel? presetItem)
+    {
+        if (_settingsService is null || presetItem is null || presetItem.IsBuiltIn)
+        {
+            return;
+        }
+
+        var current = _settingsService.Current;
+        var remaining = current.PortForwardPresets
+            .Where(p => !Equals(p, presetItem.Preset))
+            .ToArray();
+
+        var res = await _settingsService.UpdateAsync(current with { PortForwardPresets = remaining }).ConfigureAwait(true);
+        if (!res.IsSuccess)
+        {
+            _workspace.Notify(res.Error.Message, NotificationTone.Error);
+            return;
+        }
+
+        ReloadPortForwardPresets();
+        _workspace.Notify($"Removed preset '{presetItem.Preset.Label}'.", NotificationTone.Info);
+    }
+
     [RelayCommand]
     public async Task ExportLastFleetReportAsync()
     {
@@ -1043,6 +1141,9 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
 
     public void Dispose()
     {
+        if (_disposed) return;
+        _disposed = true;
+        CancelAutoPortForwardRefresh();
         _deviceRegistry.StateChanged -= OnExternalChanged;
         _workspace.ModeChanged -= OnExternalChanged;
         _workspace.PrivacyChanged -= OnExternalChanged;
@@ -1050,6 +1151,94 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         {
             _scrcpyService.SessionsChanged -= OnExternalChanged;
         }
+        if (_settingsService is not null)
+        {
+            _settingsService.SettingsChanged -= OnSettingsChanged;
+        }
+    }
+
+    private void OnSettingsChanged(object? sender, AppSettings e) => _dispatcher.Post(ReloadPortForwardPresets);
+
+    private void ReloadPortForwardPresets()
+    {
+        PortForwardPresets.Clear();
+        SavedPortForwardPreset[] builtIns =
+        [
+            new("Metro", AdbForwardDirection.Reverse, 8081, 8081),
+            new("Vite", AdbForwardDirection.Reverse, 5173, 5173),
+            new("Localhost", AdbForwardDirection.Forward, 8080, 8080),
+            new("API Dev", AdbForwardDirection.Reverse, 3000, 3000),
+        ];
+
+        foreach (var preset in builtIns)
+        {
+            PortForwardPresets.Add(new PortForwardPresetItemViewModel(
+                preset,
+                isBuiltIn: true,
+                ApplyPortForwardPresetCommand,
+                DeletePortForwardPresetCommand));
+        }
+
+        if (_settingsService is not null)
+        {
+            foreach (var saved in _settingsService.Current.PortForwardPresets)
+            {
+                PortForwardPresets.Add(new PortForwardPresetItemViewModel(
+                    saved,
+                    isBuiltIn: false,
+                    ApplyPortForwardPresetCommand,
+                    DeletePortForwardPresetCommand));
+            }
+        }
+    }
+
+    private void CancelAutoPortForwardRefresh()
+    {
+        var prev = Interlocked.Exchange(ref _portForwardAutoCts, null);
+        if (prev is not null)
+        {
+            try { prev.Cancel(); } catch (ObjectDisposedException) { } finally { prev.Dispose(); }
+        }
+    }
+
+    private void TriggerAutoPortForwardRefresh(string serial)
+    {
+        CancelAutoPortForwardRefresh();
+        var cts = new CancellationTokenSource();
+        _portForwardAutoCts = cts;
+        var token = cts.Token;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var res = await _maintenanceService.ListPortForwardsAsync(serial, token).ConfigureAwait(false);
+                if (token.IsCancellationRequested || _disposed || !res.IsSuccess)
+                {
+                    return;
+                }
+
+                _dispatcher.Post(() =>
+                {
+                    if (_disposed || token.IsCancellationRequested
+                        || !string.Equals(_deviceRegistry.SelectedDevice?.Serial, serial, StringComparison.Ordinal))
+                    {
+                        return;
+                    }
+
+                    PortForwardRules.Clear();
+                    foreach (var rule in res.Value)
+                    {
+                        PortForwardRules.Add(new PortForwardItemViewModel(rule, RemovePortForwardCommand));
+                    }
+
+                    HasPortForwardRules = PortForwardRules.Count > 0;
+                });
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        }, CancellationToken.None);
     }
 
     private async Task ExecuteRebootAsync(RebootMode mode)
@@ -1106,6 +1295,8 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
 
         if (selected is null)
         {
+            CancelAutoPortForwardRefresh();
+            _lastAutoTunnelKey = string.Empty;
             HasSelectedDevice = false;
             IsSelectedFastboot = false;
             SelectedCard = null;
@@ -1203,6 +1394,22 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
             && selected.Status == DeviceStatus.Online
             && selected.Mode == DeviceMode.System;
 
+        var autoTunnelKey = adv && CanRunAdbDeviceActions ? $"{selected.Serial}|1" : string.Empty;
+        if (!string.Equals(_lastAutoTunnelKey, autoTunnelKey, StringComparison.Ordinal))
+        {
+            _lastAutoTunnelKey = autoTunnelKey;
+            if (autoTunnelKey.Length > 0)
+            {
+                TriggerAutoPortForwardRefresh(selected.Serial);
+            }
+            else
+            {
+                CancelAutoPortForwardRefresh();
+                PortForwardRules.Clear();
+                HasPortForwardRules = false;
+            }
+        }
+
         var scrcpyTool = _deviceRegistry.ConnectionState.ScrcpyTool;
         IsScrcpyAvailable = scrcpyTool.IsAvailable;
         ScrcpyStatusText = scrcpyTool.IsAvailable
@@ -1283,6 +1490,7 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(CanStartMirroring));
         OnPropertyChanged(nameof(CanStopMirroring));
         OnPropertyChanged(nameof(CanManagePortForwards));
+        OnPropertyChanged(nameof(CanSavePortForwardPreset));
         CaptureScreenshotCommand.NotifyCanExecuteChanged();
         CollectBugreportCommand.NotifyCanExecuteChanged();
         StartMirroringCommand.NotifyCanExecuteChanged();
@@ -1296,6 +1504,9 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         RefreshPortForwardsCommand.NotifyCanExecuteChanged();
         AddPortForwardCommand.NotifyCanExecuteChanged();
         RemovePortForwardCommand.NotifyCanExecuteChanged();
+        ApplyPortForwardPresetCommand.NotifyCanExecuteChanged();
+        SavePortForwardPresetCommand.NotifyCanExecuteChanged();
+        DeletePortForwardPresetCommand.NotifyCanExecuteChanged();
     }
 
     private static string SanitizeFileToken(string? input)
@@ -1362,4 +1573,23 @@ public sealed class PortForwardItemViewModel(
     public bool CanRemove => Rule.CanRemoveByPort;
 
     public IRelayCommand<PortForwardItemViewModel?> RemoveCommand { get; } = removeCommand;
+}
+
+public sealed class PortForwardPresetItemViewModel(
+    SavedPortForwardPreset preset,
+    bool isBuiltIn,
+    IAsyncRelayCommand<PortForwardPresetItemViewModel?> applyCommand,
+    IAsyncRelayCommand<PortForwardPresetItemViewModel?> deleteCommand)
+{
+    public SavedPortForwardPreset Preset { get; } = preset;
+
+    public bool IsBuiltIn { get; } = isBuiltIn;
+
+    public bool IsSavedCustom => !IsBuiltIn;
+
+    public string DisplayLabel => Preset.DisplayLabel;
+
+    public IAsyncRelayCommand<PortForwardPresetItemViewModel?> ApplyCommand { get; } = applyCommand;
+
+    public IAsyncRelayCommand<PortForwardPresetItemViewModel?> DeleteCommand { get; } = deleteCommand;
 }

@@ -391,6 +391,66 @@ public sealed class Phase9DesktopViewModelTests : IDisposable
         Assert.Empty(vm.PortForwardRules);
     }
 
+    [Fact]
+    public async Task DeviceManagerViewModel_SavesAppliesDeletesPortPresets_AndAutoRefreshesInAdvancedMode()
+    {
+        var usb = new AndroidDevice
+        {
+            Serial = "PIX9PRESET",
+            Engine = DeviceEngine.Adb,
+            Status = DeviceStatus.Online,
+            Mode = DeviceMode.System,
+            ConnectionType = ConnectionType.Usb,
+            RawState = "device",
+            Info = new DeviceInfo { Manufacturer = "Google", Model = "Pixel 9" },
+        };
+
+        var workspace = new WorkspaceContext { IsAdvancedMode = false };
+        var maintenance = new StubMaintenanceService();
+        // Pre-populate an active rule to verify auto-refresh on entering Advanced Mode
+        await maintenance.AddPortForwardAsync("PIX9PRESET", AdbForwardDirection.Forward, 8081, 8081, allowAdvancedOperations: true);
+        var settingsService = new StubSettingsService();
+
+        using var vm = new DeviceManagerViewModel(
+            new StubRegistry([usb]),
+            maintenance,
+            workspace,
+            new ImmediateDispatcher(),
+            settingsService: settingsService);
+
+        Assert.NotEmpty(vm.PortForwardPresets);
+        Assert.False(vm.HasPortForwardRules);
+
+        // Switching to Advanced Mode triggers background auto-refresh of active tunnels
+        workspace.IsAdvancedMode = true;
+        for (var i = 0; i < 40 && !vm.HasPortForwardRules; i++)
+        {
+            await Task.Delay(10);
+        }
+        Assert.True(vm.HasPortForwardRules);
+        Assert.Contains(vm.PortForwardRules, r => r.Rule.HostPort == 8081);
+
+        // Save a custom preset and persist into AppSettings
+        vm.SelectedForwardDirection = AdbForwardDirection.Reverse;
+        vm.ForwardHostPort = 4200;
+        vm.ForwardDevicePort = 4201;
+        vm.ForwardPresetLabelInput = "Angular";
+        await vm.SavePortForwardPresetCommand.ExecuteAsync(null);
+
+        var saved = Assert.Single(settingsService.Current.PortForwardPresets);
+        Assert.Equal("Angular", saved.Label);
+        var customItem = Assert.Single(vm.PortForwardPresets, p => p.IsSavedCustom);
+
+        // Apply custom preset and verify active tunnel added
+        await customItem.ApplyCommand.ExecuteAsync(customItem);
+        Assert.Contains(vm.PortForwardRules, r => r.Rule.Direction == AdbForwardDirection.Reverse && r.Rule.HostPort == 4200 && r.Rule.DevicePort == 4201);
+
+        // Delete custom preset
+        await customItem.DeleteCommand.ExecuteAsync(customItem);
+        Assert.Empty(settingsService.Current.PortForwardPresets);
+        Assert.DoesNotContain(vm.PortForwardPresets, p => p.IsSavedCustom);
+    }
+
     private sealed class ImmediateDispatcher : IUiDispatcher
     {
         public bool CheckAccess() => true;

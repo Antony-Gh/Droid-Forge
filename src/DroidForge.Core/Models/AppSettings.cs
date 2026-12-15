@@ -36,4 +36,19 @@ public sealed record AppSettings
 
     /// <summary>Optional, provider-agnostic companion helper detection profile (never required or bundled).</summary>
     public CompanionHelperProfile? CompanionProfile { get; init; }
+
+    /// <summary>Optional user-saved ADB port-forwarding presets (localhost/device TCP pairs 1–65535).</summary>
+    public IReadOnlyList<SavedPortForwardPreset> PortForwardPresets { get; init; } = [];
+}
+
+/// <summary>Saved reusable ADB forward/reverse rule preset persisted in <see cref="AppSettings"/>.</summary>
+public sealed record SavedPortForwardPreset(
+    string Label,
+    AdbForwardDirection Direction,
+    int HostPort,
+    int DevicePort)
+{
+    public string DisplayLabel => string.IsNullOrWhiteSpace(Label)
+        ? $"{Direction}: {HostPort} ↔ {DevicePort}"
+        : $"{Label} ({Direction} {HostPort}↔{DevicePort})";
 }

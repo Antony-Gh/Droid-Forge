@@ -265,6 +265,19 @@ public sealed class ApplicationEngineAndServicesTests
         {
             CompanionProfile = new CompanionHelperProfile { PackageName = "org.example.helper", MinVersionCode = -1 },
         }).IsSuccess);
+
+        var badPresetPort = new AppSettings
+        {
+            PortForwardPresets = [new SavedPortForwardPreset("Bad", AdbForwardDirection.Forward, 0, 8080)],
+        };
+        Assert.False(SettingsValidator.Validate(badPresetPort).IsSuccess);
+
+        var validPresets = SettingsValidator.Normalize(new AppSettings
+        {
+            PortForwardPresets = [new SavedPortForwardPreset("  Vite Dev  ", AdbForwardDirection.Reverse, 5173, 5173)],
+        });
+        Assert.True(SettingsValidator.Validate(validPresets).IsSuccess);
+        Assert.Equal("Vite Dev", Assert.Single(validPresets.PortForwardPresets).Label);
     }
 
     private sealed class StubConfirmationService(bool decision) : IConfirmationService

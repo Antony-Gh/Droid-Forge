@@ -99,6 +99,35 @@ public static class SettingsValidator
             }
         }
 
+        if (settings.PortForwardPresets is { } presets)
+        {
+            if (presets.Count > 50)
+            {
+                return Result.Failure(
+                    ErrorCode.ValidationFailed,
+                    "At most 50 saved port-forwarding presets may be stored.");
+            }
+
+            foreach (var preset in presets)
+            {
+                if (!Enum.IsDefined(preset.Direction)
+                    || preset.HostPort is < 1 or > 65535
+                    || preset.DevicePort is < 1 or > 65535)
+                {
+                    return Result.Failure(
+                        ErrorCode.ValidationFailed,
+                        "Saved port-forwarding presets must specify a valid direction and TCP ports (1–65535).");
+                }
+
+                if ((preset.Label ?? string.Empty).Trim().Length > 60)
+                {
+                    return Result.Failure(
+                        ErrorCode.ValidationFailed,
+                        "Saved port-forwarding preset labels must be 60 characters or fewer.");
+                }
+            }
+        }
+
         return Result.Success();
     }
 
@@ -117,6 +146,18 @@ public static class SettingsValidator
             };
         }
 
+        var normalizedPresets = (settings.PortForwardPresets ?? [])
+            .Select(p =>
+            {
+                var trimmedLabel = (p.Label ?? string.Empty).Trim();
+                return new SavedPortForwardPreset(
+                    string.IsNullOrWhiteSpace(trimmedLabel) ? $"{p.Direction} {p.HostPort}↔{p.DevicePort}" : trimmedLabel,
+                    p.Direction,
+                    p.HostPort,
+                    p.DevicePort);
+            })
+            .ToArray();
+
         return settings with
         {
             SchemaVersion = AppSettings.CurrentSchemaVersion,
@@ -125,6 +166,7 @@ public static class SettingsValidator
             FastbootPathOverride = string.IsNullOrWhiteSpace(settings.FastbootPathOverride) ? null : settings.FastbootPathOverride.Trim(),
             ScrcpyPathOverride = string.IsNullOrWhiteSpace(settings.ScrcpyPathOverride) ? null : settings.ScrcpyPathOverride.Trim(),
             CompanionProfile = normalizedCompanion,
+            PortForwardPresets = normalizedPresets,
         };
     }
 
