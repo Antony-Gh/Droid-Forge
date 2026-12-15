@@ -213,22 +213,50 @@ public sealed class AppManagerService(
             ? Path.GetFileName(distinctPaths[0])
             : $"{distinctPaths.Length} split APKs";
 
+        var confirmation = effectiveOptions.BypassLowTargetSdkBlock
+            ? new ConfirmationRequest
+            {
+                Title = "Confirm Bypassing Low targetSdk Block",
+                Message = $"Install legacy package '{displayName}' on '{ResolveDeviceDisplay(serial)}' using '--bypass-low-target-sdk-block'?",
+                Risk = RiskLevel.High,
+                DataLossPossible = false,
+                ConfirmButtonText = "Install Legacy APK",
+                DeviceSerial = serial,
+                DeviceName = ResolveDeviceDisplay(serial),
+                Details =
+                [
+                    "Flag: adb install --bypass-low-target-sdk-block (Android 14+ / API 34+)",
+                    "Security risk: Apps with targetSdk < 23/24 skip modern Android runtime permission, cleartext network, background execution, and Intent hardening.",
+                    "Policy note: Organization MDM/device-owner policies or Play Protect may still enforce stricter targetSdk restrictions on OEM/managed devices.",
+                    "Proceed only for trusted internal, enterprise, or archival APKs.",
+                ],
+            }
+            : null;
+
         var definition = new OperationDefinition<string>
         {
             Name = isBundleArchive
                 ? $"Install App Bundle '{displayName}'"
                 : (distinctPaths.Length > 1 ? $"Install Split Bundle ({distinctPaths.Length} APKs)" : $"Install APK '{displayName}'"),
             Category = OperationCategory.Applications,
-            Risk = RiskLevel.Medium,
+            Risk = effectiveOptions.BypassLowTargetSdkBlock ? RiskLevel.High : RiskLevel.Medium,
             DeviceSerial = serial,
             LockMode = DeviceLockMode.Exclusive,
             Timeout = TimeSpan.FromMinutes(6),
+            Confirmation = confirmation,
             ValidateAsync = ct =>
             {
-                var ready = ValidateOnlineSystemDevice(serial, out _, out _);
+                var ready = ValidateOnlineSystemDevice(serial, out _, out var device);
                 if (!ready.IsSuccess)
                 {
                     return Task.FromResult(ready);
+                }
+
+                if (effectiveOptions.BypassLowTargetSdkBlock && device?.Info?.SdkLevel is > 0 and < 34)
+                {
+                    return Task.FromResult(Result.Failure(
+                        ErrorCode.ValidationFailed,
+                        $"'--bypass-low-target-sdk-block' is only supported on Android 14 (API 34) or higher (connected device reports API {device.Info.SdkLevel}). Uncheck this option for Android 13 or older."));
                 }
 
                 if (distinctPaths.Length == 0)

@@ -506,6 +506,11 @@ public sealed class AdbPackageClient(
         {
             args.Add("-t");
         }
+
+        if (options.BypassLowTargetSdkBlock)
+        {
+            args.Add("--bypass-low-target-sdk-block");
+        }
     }
 
     private static Result<string> EvaluateInstallOutput(Result<ProcessResult> exec)

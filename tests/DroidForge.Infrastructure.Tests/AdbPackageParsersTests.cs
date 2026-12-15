@@ -323,6 +323,35 @@ public sealed class AdbPackageParsersTests
         Assert.DoesNotContain(details.SigningCertSha256Digests, d => d.Contains("1234abcd", StringComparison.OrdinalIgnoreCase));
     }
 
+    [Fact]
+    public async Task InstallApkAndSplitApks_PassBypassLowTargetSdkBlock_WhenRequested()
+    {
+        var runner = new RecordingPackageProcessRunner { NextOutput = "Success\n" };
+        var client = new AdbPackageClient(new StubAdbToolRegistry(), runner, new StubSettingsService());
+        var serial = DeviceSerial.Create("PIX9TEST");
+
+        var opts = new ApkInstallOptions
+        {
+            ReplaceExisting = true,
+            BypassLowTargetSdkBlock = true,
+        };
+
+        var singleRes = await client.InstallApkAsync(serial, "legacy.apk", opts);
+        Assert.True(singleRes.IsSuccess);
+        Assert.Contains(runner.InvokedArgs, a =>
+            a.SequenceEqual(["-s", "PIX9TEST", "install", "-r", "--bypass-low-target-sdk-block", "legacy.apk"]));
+
+        var splitRes = await client.InstallSplitApksAsync(serial, ["base.apk", "split.apk"], opts);
+        Assert.True(splitRes.IsSuccess);
+        Assert.Contains(runner.InvokedArgs, a =>
+            a.SequenceEqual(["-s", "PIX9TEST", "install-multiple", "-r", "--bypass-low-target-sdk-block", "base.apk", "split.apk"]));
+
+        runner.NextOutput = "Failure [INSTALL_FAILED_DEPRECATED_SDK_VERSION: App package must target at least SDK version 23]";
+        var blocked = await client.InstallApkAsync(serial, "legacy.apk", new ApkInstallOptions());
+        Assert.False(blocked.IsSuccess);
+        Assert.Contains("Bypass low targetSdk block", blocked.Error.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
     private sealed class RecordingPackageProcessRunner : IProcessRunner
     {
         public List<IReadOnlyList<string>> InvokedArgs { get; } = [];

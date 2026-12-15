@@ -234,6 +234,12 @@ public sealed record ApkInstallOptions
 
     /// <summary>Allow installing test-only APKs (<c>-t</c>).</summary>
     public bool AllowTestPackages { get; init; }
+
+    /// <summary>
+    /// Bypass Android 14+ low targetSdkVersion (&lt; API 23/24) installation block
+    /// (<c>--bypass-low-target-sdk-block</c>). Gated in Advanced Mode with explicit risk confirmation.
+    /// </summary>
+    public bool BypassLowTargetSdkBlock { get; init; }
 }
 
 /// <summary>Translates Android <c>INSTALL_FAILED_*</c> failure tokens into clear, actionable messages.</summary>
@@ -256,6 +262,8 @@ public static class ApkInstallErrorTranslator
         ("INSTALL_FAILED_CONFLICTING_PROVIDER", "Another installed app already defines the same Android ContentProvider authority."),
         ("INSTALL_FAILED_DUPLICATE_PERMISSION", "Another installed app already declares the same custom permission."),
         ("INSTALL_FAILED_VERIFICATION_FAILURE", "Google Play Protect or the device's package verifier blocked installation."),
+        ("INSTALL_FAILED_DEPRECATED_SDK_VERSION", "Android 14+ blocked this APK because its targetSdkVersion is below the supported minimum (< API 23/24). Switch to Advanced Mode and enable 'Bypass low targetSdk block' only if you trust this legacy package."),
+        ("Unknown option: --bypass-low-target-sdk-block", "Connected device or ADB version does not recognize '--bypass-low-target-sdk-block' (requires Android 14+ / Platform-Tools 34+)."),
     ];
 
     public static string Translate(string? rawOutput)

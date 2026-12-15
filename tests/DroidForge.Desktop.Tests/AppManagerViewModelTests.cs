@@ -358,6 +358,48 @@ public sealed class AppManagerViewModelTests
         Assert.Contains(logger.Entries, e => e.Level == LogLevel.Warning && e.Message.Contains("package details", StringComparison.OrdinalIgnoreCase));
     }
 
+    [Fact]
+    public async Task AppManagerViewModel_GatesBypassLowTargetSdkBlock_BehindAdvancedMode()
+    {
+        var tempApk = Path.Combine(Path.GetTempPath(), $"prop04-{Guid.NewGuid():N}.apk");
+        await File.WriteAllBytesAsync(tempApk, "PK-PROP04"u8.ToArray());
+        try
+        {
+            var service = new FakeAppManagerService();
+            var workspace = new WorkspaceContext { IsAdvancedMode = false };
+            var picker = new ApkTestPicker { NextApks = [tempApk] };
+            using var vm = new AppManagerViewModel(
+                service,
+                new OnlineRegistry(),
+                workspace,
+                picker,
+                new ImmediateDispatcher());
+
+            // Even if toggled programmatically in Normal Mode, option is gated off
+            vm.BypassLowTargetSdkBlockOnInstall = true;
+            await vm.InstallApkCommand.ExecuteAsync(null);
+            Assert.NotNull(service.LastInstallOptions);
+            Assert.False(service.LastInstallOptions!.BypassLowTargetSdkBlock);
+
+            // In Advanced Mode, flag propagates cleanly
+            workspace.IsAdvancedMode = true;
+            vm.BypassLowTargetSdkBlockOnInstall = true;
+            await vm.InstallApkCommand.ExecuteAsync(null);
+            Assert.True(service.LastInstallOptions!.BypassLowTargetSdkBlock);
+
+            // Leaving Advanced Mode automatically resets BypassLowTargetSdkBlockOnInstall
+            workspace.IsAdvancedMode = false;
+            Assert.False(vm.BypassLowTargetSdkBlockOnInstall);
+        }
+        finally
+        {
+            if (File.Exists(tempApk))
+            {
+                File.Delete(tempApk);
+            }
+        }
+    }
+
     private sealed class BatchConfirmationStub : IConfirmationService
     {
         public bool Approve { get; set; }
@@ -468,6 +510,7 @@ public sealed class AppManagerViewModelTests
     private sealed class FakeAppManagerService : IAppManagerService
     {
         public List<IReadOnlyList<string>> InstalledBundles { get; } = [];
+        public ApkInstallOptions? LastInstallOptions { get; private set; }
         public List<string> ExportedPackages { get; } = [];
         public List<string> ForceStopped { get; } = [];
         public List<string> Launched { get; } = [];
@@ -517,6 +560,7 @@ public sealed class AppManagerViewModelTests
 
         public Task<(OperationRecord Record, Result<string> Outcome)> InstallApksAsync(string serial, IReadOnlyList<string> localApkPaths, ApkInstallOptions? options = null, CancellationToken cancellationToken = default)
         {
+            LastInstallOptions = options;
             InstalledBundles.Add(localApkPaths);
             return Task.FromResult((MakeOp(), Result<string>.Success("Success")));
         }

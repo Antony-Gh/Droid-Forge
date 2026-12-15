@@ -867,6 +867,11 @@ public sealed class LocalApkInspector : ILocalApkInspector
             warnings.Add("APK is marked android:debuggable=\"true\".");
         }
 
+        if (manifest.TargetSdk is > 0 and < 24)
+        {
+            warnings.Add($"APK targets legacy API {manifest.TargetSdk} (< 24). Android 14/15+ blocks low-targetSdk installs by default unless '--bypass-low-target-sdk-block' is explicitly enabled in Advanced Mode.");
+        }
+
         if (splitCount > 1 && detectedAbis.Count > 1 && !string.IsNullOrWhiteSpace(targetDeviceAbi))
         {
             if (detectedAbis.Any(a => MatchesTargetAbi(a, targetDeviceAbi)))

@@ -313,6 +313,9 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
     private bool _allowTestApksOnInstall;
 
     [ObservableProperty]
+    private bool _bypassLowTargetSdkBlockOnInstall;
+
+    [ObservableProperty]
     private bool _keepDataOnUninstall;
 
     [ObservableProperty]
@@ -746,7 +749,15 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
 
     partial void OnIsDeviceAvailableChanged(bool value) => NotifyActionStatesChanged();
 
-    partial void OnIsAdvancedModeChanged(bool value) => NotifyActionStatesChanged();
+    partial void OnIsAdvancedModeChanged(bool value)
+    {
+        if (!value)
+        {
+            BypassLowTargetSdkBlockOnInstall = false;
+        }
+
+        NotifyActionStatesChanged();
+    }
 
     partial void OnErrorMessageChanged(string value) => OnPropertyChanged(nameof(HasError));
 
@@ -1204,14 +1215,21 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
         var options = new ApkInstallOptions
         {
             ReplaceExisting = ReplaceExistingOnInstall,
-            AllowDowngrade = AllowDowngradeOnInstall,
+            AllowDowngrade = IsAdvancedMode && AllowDowngradeOnInstall,
             GrantRuntimePermissions = GrantPermissionsOnInstall,
-            AllowTestPackages = AllowTestApksOnInstall,
+            AllowTestPackages = IsAdvancedMode && AllowTestApksOnInstall,
+            BypassLowTargetSdkBlock = IsAdvancedMode && BypassLowTargetSdkBlockOnInstall,
         };
 
         var (_, outcome) = await _appManagerService.InstallApksAsync(serial, picked, options).ConfigureAwait(true);
         if (!outcome.IsSuccess)
         {
+            if (outcome.Error.Code == ErrorCode.ConfirmationDeclined)
+            {
+                SetFeedback("APK installation cancelled — legacy targetSdk bypass was declined.", success: false, warning: false, error: false);
+                return;
+            }
+
             SetFeedback(outcome.Error.Message, success: false, warning: false, error: true);
             return;
         }

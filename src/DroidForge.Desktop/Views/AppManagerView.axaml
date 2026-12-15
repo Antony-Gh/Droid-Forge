@@ -102,6 +102,13 @@
             <CheckBox IsChecked="{Binding KeepDataOnUninstall, Mode=TwoWay}" Content="Keep data on uninstall (-k)" FontSize="11.5" Margin="0,0,14,0" AutomationProperties.Name="Keep app data on uninstall" />
             <CheckBox IsChecked="{Binding AllowDowngradeOnInstall, Mode=TwoWay}" Content="Allow downgrade (-d)" FontSize="11.5" Margin="0,0,14,0" IsVisible="{Binding IsAdvancedMode}" AutomationProperties.Name="Allow version downgrade on install" />
             <CheckBox IsChecked="{Binding AllowTestApksOnInstall, Mode=TwoWay}" Content="Allow test APKs (-t)" FontSize="11.5" Margin="0,0,14,0" IsVisible="{Binding IsAdvancedMode}" AutomationProperties.Name="Allow test APKs on install" />
+            <CheckBox IsChecked="{Binding BypassLowTargetSdkBlockOnInstall, Mode=TwoWay}"
+                      Content="Bypass low targetSdk block (Android 14+)"
+                      FontSize="11.5"
+                      Margin="0,0,14,0"
+                      IsVisible="{Binding IsAdvancedMode}"
+                      AutomationProperties.Name="Bypass low targetSdk block on Android 14 or newer"
+                      ToolTip.Tip="Passes --bypass-low-target-sdk-block for trusted legacy APKs (&lt; API 23/24) on Android 14+; requires confirmation." />
             <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding IsAdvancedMode}" Margin="0,2,0,0">
               <TextBox Width="220"
                        FontSize="11.5"

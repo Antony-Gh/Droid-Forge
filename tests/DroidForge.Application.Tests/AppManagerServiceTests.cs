@@ -71,6 +71,48 @@ public sealed class AppManagerServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task InstallApksAsync_BypassLowTargetSdkBlock_RequiresConfirmationChecksSdkAndWarnsOnInspection()
+    {
+        var legacyApk = Path.Combine(_tempDir, "legacy22.apk");
+        CreateMinimalApkArchive(legacyApk, "com.example.legacy", "1.0.0", 1, 21, 22, [], isTestOnly: false);
+
+        var inspector = new LocalApkInspector();
+        var inspect = await inspector.InspectAsync([legacyApk], "arm64-v8a");
+        Assert.True(inspect.IsSuccess);
+        Assert.Contains(inspect.Value.Warnings, w => w.Contains("--bypass-low-target-sdk-block", StringComparison.Ordinal));
+
+        var opts = new ApkInstallOptions { ReplaceExisting = true, BypassLowTargetSdkBlock = true };
+
+        // 1. Declining confirmation cancels install safely
+        var (declinedService, declinedClient, _, declinedConfirm) = BuildHarness(confirmOutcome: false, sdkLevel: 34);
+        var (_, declined) = await declinedService.InstallApksAsync("DEV001", [legacyApk], opts);
+        Assert.False(declined.IsSuccess);
+        Assert.Equal(ErrorCode.ConfirmationDeclined, declined.Error.Code);
+        Assert.Equal(1, declinedConfirm.CallCount);
+        Assert.Equal(RiskLevel.High, declinedConfirm.LastRequest?.Risk);
+        Assert.Empty(declinedClient.SingleInstalls);
+
+        // 2. Android 13 (SDK 33) or older rejects the Android 14+ flag clearly
+        var (oldSdkService, oldSdkClient, _, _) = BuildHarness(confirmOutcome: true, sdkLevel: 33);
+        var (_, oldSdkRes) = await oldSdkService.InstallApksAsync("DEV001", [legacyApk], opts);
+        Assert.False(oldSdkRes.IsSuccess);
+        Assert.Equal(ErrorCode.ValidationFailed, oldSdkRes.Error.Code);
+        Assert.Empty(oldSdkClient.SingleInstalls);
+
+        // 3. Android 14+ (SDK 34) and unknown SDK (null) permit install after confirmation
+        var (android14Service, android14Client, _, android14Confirm) = BuildHarness(confirmOutcome: true, sdkLevel: 34);
+        var (_, ok14) = await android14Service.InstallApksAsync("DEV001", [legacyApk], opts);
+        Assert.True(ok14.IsSuccess);
+        Assert.Equal(1, android14Confirm.CallCount);
+        Assert.Single(android14Client.SingleInstalls);
+
+        var (unknownSdkService, unknownClient, _, _) = BuildHarness(confirmOutcome: true, sdkLevel: null);
+        var (_, okUnknown) = await unknownSdkService.InstallApksAsync("DEV001", [legacyApk], opts);
+        Assert.True(okUnknown.IsSuccess);
+        Assert.Single(unknownClient.SingleInstalls);
+    }
+
+    [Fact]
     public async Task UninstallAndDisable_ProtectCriticalSystemPackages_GateSystemChangesAndRequireConfirmation()
     {
         var (service, pkgClient, _, confirm) = BuildHarness(confirmOutcome: true);
@@ -493,13 +535,15 @@ public sealed class AppManagerServiceTests : IDisposable
         return doc;
     }
 
-    private static (AppManagerService Service, FakePackageClient PkgClient, FakeExportSyncClient Sync, ToggleConfirm Confirm) BuildHarness(bool confirmOutcome)
+    private static (AppManagerService Service, FakePackageClient PkgClient, FakeExportSyncClient Sync, ToggleConfirm Confirm) BuildHarness(
+        bool confirmOutcome,
+        int? sdkLevel = null)
     {
         var pkgClient = new FakePackageClient();
         var sync = new FakeExportSyncClient();
         var confirm = new ToggleConfirm { ShouldConfirm = confirmOutcome };
         var engine = new OperationEngine(new InMemoryOpRepo(), confirm, new DeviceLockManager(), NullLogger<OperationEngine>.Instance);
-        var registry = new StaticAdbRegistry();
+        var registry = new StaticAdbRegistry(sdkLevel);
         var service = new AppManagerService(pkgClient, sync, registry, engine);
         return (service, pkgClient, sync, confirm);
     }
@@ -508,9 +552,11 @@ public sealed class AppManagerServiceTests : IDisposable
     {
         public bool ShouldConfirm { get; set; } = true;
         public int CallCount { get; private set; }
+        public ConfirmationRequest? LastRequest { get; private set; }
         public Task<bool> ConfirmAsync(ConfirmationRequest request, CancellationToken cancellationToken = default)
         {
             CallCount++;
+            LastRequest = request;
             return Task.FromResult(ShouldConfirm);
         }
     }
@@ -538,7 +584,7 @@ public sealed class AppManagerServiceTests : IDisposable
         public Task<UndoRecord?> GetAsync(Guid id, CancellationToken cancellationToken = default) => Task.FromResult<UndoRecord?>(null);
     }
 
-    private sealed class StaticAdbRegistry : IDeviceRegistry
+    private sealed class StaticAdbRegistry(int? sdkLevel = null) : IDeviceRegistry
     {
         public IReadOnlyList<AndroidDevice> Devices { get; } =
         [
@@ -549,7 +595,7 @@ public sealed class AppManagerServiceTests : IDisposable
                 Status = DeviceStatus.Online,
                 Mode = DeviceMode.System,
                 ConnectionType = ConnectionType.Usb,
-                Info = new DeviceInfo { CpuAbi = "arm64-v8a" },
+                Info = new DeviceInfo { CpuAbi = "arm64-v8a", SdkLevel = sdkLevel },
             },
         ];
         public AndroidDevice? SelectedDevice => Devices[0];
