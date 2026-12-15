@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.Input;
 using DroidForge.Application.Services;
 using DroidForge.Application.UseCases;
 using DroidForge.Core.Enums;
+using DroidForge.Core.Interfaces;
 using DroidForge.Core.Models;
 using DroidForge.Desktop.Navigation;
 using DroidForge.Desktop.Services;
@@ -19,6 +20,9 @@ public sealed partial class SettingsViewModel : ViewModelBase, IDisposable
     private readonly IWorkspaceContext _workspace;
     private readonly IRuntimeStoragePaths? _runtimeStoragePaths;
     private readonly IUiDispatcher? _dispatcher;
+    private readonly IFfmpegToolManager? _ffmpegToolManager;
+    private readonly ILocalApkInspector? _localApkInspector;
+    private readonly IHostFilePicker? _filePicker;
 
     [ObservableProperty]
     private string _adbPathOverride = string.Empty;
@@ -91,13 +95,48 @@ public sealed partial class SettingsViewModel : ViewModelBase, IDisposable
     [ObservableProperty]
     private bool _usingLegacyStorageFallback;
 
+    [ObservableProperty]
+    private bool _isFfmpegInstalled;
+
+    [ObservableProperty]
+    private string _ffmpegStatusText = "Not checked (optional on-demand LGPL-2.1 binary)";
+
+    [ObservableProperty]
+    private string _ffmpegInstallDirectory = string.Empty;
+
+    [ObservableProperty]
+    private string _ffmpegReleaseVersion = "7.1-lgpl";
+
+    [ObservableProperty]
+    private string _ffmpegDownloadUrl = string.Empty;
+
+    [ObservableProperty]
+    private string _ffmpegSha256Hex = string.Empty;
+
+    [ObservableProperty]
+    private bool _ffmpegLgplAccepted;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanInstallFfmpeg))]
+    private bool _isInstallingFfmpeg;
+
+    [ObservableProperty]
+    private string _ffmpegInstallProgressText = string.Empty;
+
+    public bool CanInstallFfmpeg => _ffmpegToolManager is not null && !IsInstallingFfmpeg;
+
+    public bool CanPinCompanionFromApk => _localApkInspector is not null && _filePicker is not null;
+
     public SettingsViewModel(
         ISettingsService settingsService,
         IDeviceMaintenanceService maintenanceService,
         IPlatformService platformService,
         IWorkspaceContext workspace,
         IRuntimeStoragePaths? runtimeStoragePaths = null,
-        IUiDispatcher? dispatcher = null)
+        IUiDispatcher? dispatcher = null,
+        IFfmpegToolManager? ffmpegToolManager = null,
+        ILocalApkInspector? localApkInspector = null,
+        IHostFilePicker? filePicker = null)
     {
         _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
         _maintenanceService = maintenanceService ?? throw new ArgumentNullException(nameof(maintenanceService));
@@ -105,8 +144,12 @@ public sealed partial class SettingsViewModel : ViewModelBase, IDisposable
         _workspace = workspace ?? throw new ArgumentNullException(nameof(workspace));
         _runtimeStoragePaths = runtimeStoragePaths;
         _dispatcher = dispatcher;
+        _ffmpegToolManager = ffmpegToolManager;
+        _localApkInspector = localApkInspector;
+        _filePicker = filePicker;
 
         RefreshStoragePaths();
+        RefreshFfmpegStatus();
         if (_runtimeStoragePaths is not null)
         {
             _runtimeStoragePaths.PathsChanged += OnRuntimePathsChanged;
@@ -251,6 +294,141 @@ public sealed partial class SettingsViewModel : ViewModelBase, IDisposable
         CompanionExpectedSha256 = string.Empty;
         CompanionMinVersionCodeText = string.Empty;
         CompanionAllowBaseApkPullFallback = false;
+    }
+
+    [RelayCommand]
+    private void UseDroidForgeCompanionPreset()
+    {
+        CompanionDisplayName = "DroidForge Companion";
+        CompanionPackageName = Core.Protocols.CompanionProtocolConstants.DefaultCompanionPackageId;
+        CompanionAllowBaseApkPullFallback = true;
+        _workspace.Notify(
+            "Filled DroidForge Companion package ID. Inspect MainActivity or select your APK to pin its SHA-256 signer fingerprint.",
+            NotificationTone.Info);
+    }
+
+    [RelayCommand(CanExecute = nameof(CanPinCompanionFromApk))]
+    private async Task PinCompanionFromApkAsync()
+    {
+        if (_filePicker is null)
+        {
+            return;
+        }
+
+        var path = await _filePicker.PickFileForUploadAsync("Select Companion APK to Pin Signer").ConfigureAwait(true);
+        if (!string.IsNullOrWhiteSpace(path))
+        {
+            await PinCompanionFromApkPathAsync(path).ConfigureAwait(true);
+        }
+    }
+
+    public async Task PinCompanionFromApkPathAsync(string apkPath)
+    {
+        if (_localApkInspector is null)
+        {
+            return;
+        }
+
+        var inspectRes = await _localApkInspector.InspectAsync([apkPath]).ConfigureAwait(true);
+        if (!inspectRes.IsSuccess)
+        {
+            ValidationError = inspectRes.Error.Message;
+            HasValidationError = true;
+            _workspace.Notify(inspectRes.Error.Message, NotificationTone.Error);
+            return;
+        }
+
+        var info = inspectRes.Value;
+        CompanionDisplayName = string.IsNullOrWhiteSpace(info.DisplayTitle) ? "DroidForge Companion" : info.DisplayTitle;
+        if (!string.IsNullOrWhiteSpace(info.PackageName))
+        {
+            CompanionPackageName = info.PackageName;
+        }
+
+        CompanionExpectedSha256 = info.Signing?.Sha256Fingerprint ?? string.Empty;
+        CompanionMinVersionCodeText = info.VersionCode?.ToString() ?? string.Empty;
+        CompanionAllowBaseApkPullFallback = true;
+        ValidationError = null;
+        HasValidationError = false;
+        _workspace.Notify(
+            $"Loaded '{CompanionPackageName}' signer metadata from APK. Click 'Save & Apply Settings' to persist.",
+            NotificationTone.Success);
+    }
+
+    [RelayCommand]
+    private void RefreshFfmpegStatus()
+    {
+        if (_ffmpegToolManager is null)
+        {
+            IsFfmpegInstalled = false;
+            FfmpegStatusText = "FFmpeg manager unavailable.";
+            FfmpegInstallDirectory = string.Empty;
+            return;
+        }
+
+        var status = _ffmpegToolManager.DetectInstalled();
+        IsFfmpegInstalled = status.IsAvailable;
+        FfmpegInstallDirectory = _ffmpegToolManager.InstallDirectory;
+        FfmpegStatusText = status.IsAvailable && !string.IsNullOrWhiteSpace(status.ExecutablePath)
+            ? $"{status.SourceDescription}: {status.ExecutablePath}"
+            : status.SourceDescription;
+    }
+
+    [RelayCommand(CanExecute = nameof(CanInstallFfmpeg))]
+    private async Task InstallFfmpegAsync()
+    {
+        if (_ffmpegToolManager is null)
+        {
+            return;
+        }
+
+        IsInstallingFfmpeg = true;
+        FfmpegInstallProgressText = "Starting verified LGPL-2.1 FFmpeg download...";
+        try
+        {
+            var progress = new Progress<string>(msg =>
+            {
+                if (_dispatcher is not null && !_dispatcher.CheckAccess())
+                {
+                    _dispatcher.Post(() => FfmpegInstallProgressText = msg);
+                }
+                else
+                {
+                    FfmpegInstallProgressText = msg;
+                }
+            });
+
+            var descriptor = new FfmpegReleaseDescriptor(
+                Version: string.IsNullOrWhiteSpace(FfmpegReleaseVersion) ? "custom" : FfmpegReleaseVersion.Trim(),
+                DownloadUrl: FfmpegDownloadUrl.Trim(),
+                Sha256Hex: FfmpegSha256Hex.Trim(),
+                LicenseSummary: "LGPL-2.1");
+
+            var res = await _ffmpegToolManager.DownloadAndInstallAsync(
+                FfmpegLgplAccepted,
+                descriptor,
+                progress).ConfigureAwait(true);
+
+            if (res.IsSuccess)
+            {
+                ValidationError = null;
+                HasValidationError = false;
+                FfmpegInstallProgressText = $"Installed verified FFmpeg at: {res.Value.ExecutablePath}";
+                RefreshFfmpegStatus();
+                _workspace.Notify("Verified LGPL-2.1 FFmpeg installed cleanly.", NotificationTone.Success);
+            }
+            else
+            {
+                ValidationError = res.Error.Message;
+                HasValidationError = true;
+                FfmpegInstallProgressText = res.Error.Message;
+                _workspace.Notify(res.Error.Message, NotificationTone.Error);
+            }
+        }
+        finally
+        {
+            IsInstallingFfmpeg = false;
+        }
     }
 
     private void LoadFromCurrent(AppSettings settings)

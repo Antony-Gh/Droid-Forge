@@ -123,7 +123,11 @@
               <TextBlock Classes="secondary" TextWrapping="Wrap"
                          Text="Optional metadata for detecting an independently installed Android helper APK. DroidForge never requires or bundles a companion APK." />
             </StackPanel>
-            <Button Grid.Column="1" Classes="secondary" Content="Clear Profile" Command="{Binding ClearCompanionProfileCommand}" VerticalAlignment="Center" AutomationProperties.Name="Clear optional companion helper profile" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+              <Button Classes="secondary" Content="Use DroidForge ID" Command="{Binding UseDroidForgeCompanionPresetCommand}" AutomationProperties.Name="Fill DroidForge Companion package ID" />
+              <Button Classes="secondary" Content="Pin from APK..." Command="{Binding PinCompanionFromApkCommand}" IsEnabled="{Binding CanPinCompanionFromApk}" AutomationProperties.Name="Extract and pin companion signer SHA-256 from local APK" />
+              <Button Classes="secondary" Content="Clear Profile" Command="{Binding ClearCompanionProfileCommand}" AutomationProperties.Name="Clear optional companion helper profile" />
+            </StackPanel>
           </Grid>
 
           <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
@@ -151,6 +155,54 @@
           <CheckBox IsChecked="{Binding CompanionAllowBaseApkPullFallback}"
                     AutomationProperties.Name="Allow opt-in base.apk pull fallback for companion signature verification"
                     Content="Allow opt-in base.apk pull + local X.509 verification when ADB dumpsys omits certificate bytes" />
+        </StackPanel>
+      </Border>
+
+      <!-- On-Demand LGPL-2.1 FFmpeg Decoder (ADR-003 / ADR-009) -->
+      <Border Classes="card">
+        <StackPanel Spacing="12">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+            <StackPanel Spacing="2">
+              <TextBlock Classes="h2" Text="Clean-Room Mirror Decoder (On-Demand LGPL-2.1 FFmpeg)" />
+              <TextBlock Classes="secondary" TextWrapping="Wrap"
+                         Text="DroidForge never bundles FFmpeg. Embedded mirroring uses FFmpeg on PATH or downloads a user-verified LGPL-2.1 archive by HTTPS + 64-hex SHA-256." />
+            </StackPanel>
+            <Button Grid.Column="1" Classes="secondary" Content="Re-check FFmpeg"
+                    Command="{Binding RefreshFfmpegStatusCommand}"
+                    VerticalAlignment="Center"
+                    AutomationProperties.Name="Re-check installed FFmpeg binary" />
+          </Grid>
+
+          <SelectableTextBlock Classes="mono" Text="{Binding FfmpegStatusText}" TextWrapping="Wrap" />
+          <SelectableTextBlock Classes="caption mono" Text="{Binding FfmpegInstallDirectory, StringFormat='Managed Tool Directory: {0}'}" TextWrapping="Wrap" />
+
+          <Grid ColumnDefinitions="140,*" ColumnSpacing="12">
+            <StackPanel Spacing="4">
+              <TextBlock Classes="muted" Text="Version Label" />
+              <TextBox Watermark="7.1-lgpl" Text="{Binding FfmpegReleaseVersion}" AutomationProperties.Name="FFmpeg release version label" />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Spacing="4">
+              <TextBlock Classes="muted" Text="LGPL-2.1 Zip Archive HTTPS URL" />
+              <TextBox Watermark="https://.../ffmpeg-lgpl.zip" Text="{Binding FfmpegDownloadUrl}" AutomationProperties.Name="HTTPS download URL for LGPL FFmpeg archive" />
+            </StackPanel>
+          </Grid>
+
+          <StackPanel Spacing="4">
+            <TextBlock Classes="muted" Text="Expected Archive SHA-256 (64 hex chars — mandatory)" />
+            <TextBox Watermark="64 hexadecimal SHA-256 characters" Text="{Binding FfmpegSha256Hex}" AutomationProperties.Name="Expected 64-hex SHA-256 checksum for FFmpeg archive" />
+          </StackPanel>
+
+          <CheckBox IsChecked="{Binding FfmpegLgplAccepted}"
+                    AutomationProperties.Name="Accept FFmpeg LGPL-2.1 license terms before downloading"
+                    Content="I explicitly acknowledge the FFmpeg LGPL-2.1 license notice and request downloading into DroidForge's managed tools directory." />
+
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <Button Classes="primary" Content="Download &amp; Verify LGPL FFmpeg"
+                    Command="{Binding InstallFfmpegCommand}"
+                    IsEnabled="{Binding CanInstallFfmpeg}"
+                    AutomationProperties.Name="Download, SHA-256 verify, and install LGPL FFmpeg" />
+            <TextBlock Classes="caption" VerticalAlignment="Center" Text="{Binding FfmpegInstallProgressText}" TextWrapping="Wrap" />
+          </StackPanel>
         </StackPanel>
       </Border>
 

@@ -304,6 +304,11 @@
                     Command="{Binding InspectCompanionCommand}"
                     IsEnabled="{Binding CanInspectCompanion}" />
             <Button Classes="secondary"
+                    Content="Install Companion APK..."
+                    AutomationProperties.Name="Select, install, and pin an optional companion APK"
+                    Command="{Binding InstallCompanionApkCommand}"
+                    IsEnabled="{Binding CanInstallCompanionApk}" />
+            <Button Classes="secondary"
                     Content="Configure in Settings"
                     AutomationProperties.Name="Configure optional companion helper in Settings"
                     Command="{Binding OpenSettingsCommand}" />

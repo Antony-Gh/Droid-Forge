@@ -48,6 +48,9 @@ public sealed partial class ConnectionCenterViewModel : ViewModelBase, IDisposab
     private readonly IConfirmationService? _confirmationService;
     private readonly ICompanionVerificationService? _companionService;
     private readonly ISettingsService? _settingsService;
+    private readonly IAppManagerService? _appManagerService;
+    private readonly ILocalApkInspector? _localApkInspector;
+    private readonly IHostFilePicker? _filePicker;
     private CancellationTokenSource? _qrPairingCts;
     private string? _lastCompanionInspectionKey;
     private bool _disposed;
@@ -152,6 +155,9 @@ public sealed partial class ConnectionCenterViewModel : ViewModelBase, IDisposab
     private bool _canInspectCompanion;
 
     [ObservableProperty]
+    private bool _canInstallCompanionApk;
+
+    [ObservableProperty]
     private bool _isCompanionBusy;
 
     [ObservableProperty]
@@ -186,7 +192,10 @@ public sealed partial class ConnectionCenterViewModel : ViewModelBase, IDisposab
         IPlatformToolsDownloader? platformToolsDownloader = null,
         IConfirmationService? confirmationService = null,
         ICompanionVerificationService? companionService = null,
-        ISettingsService? settingsService = null)
+        ISettingsService? settingsService = null,
+        IAppManagerService? appManagerService = null,
+        ILocalApkInspector? localApkInspector = null,
+        IHostFilePicker? filePicker = null)
     {
         _deviceRegistry = deviceRegistry ?? throw new ArgumentNullException(nameof(deviceRegistry));
         _maintenanceService = maintenanceService ?? throw new ArgumentNullException(nameof(maintenanceService));
@@ -199,6 +208,9 @@ public sealed partial class ConnectionCenterViewModel : ViewModelBase, IDisposab
         _confirmationService = confirmationService;
         _companionService = companionService;
         _settingsService = settingsService;
+        _appManagerService = appManagerService;
+        _localApkInspector = localApkInspector;
+        _filePicker = filePicker;
 
         HostOsSummary = $"{_platformService.OperatingSystem} — {_platformService.OperatingSystemDescription}";
         TroubleshootingHints = _platformService.GetConnectionTroubleshootingHints();
@@ -483,6 +495,112 @@ public sealed partial class ConnectionCenterViewModel : ViewModelBase, IDisposab
 
     [RelayCommand]
     private void OpenSettings() => _workspace.NavigateTo(Modules.NavigationSectionId.Settings);
+
+    [RelayCommand]
+    private async Task InstallCompanionApkAsync()
+    {
+        if (_filePicker is null)
+        {
+            return;
+        }
+
+        var path = await _filePicker.PickFileForUploadAsync("Select Android Companion APK to Install").ConfigureAwait(true);
+        if (!string.IsNullOrWhiteSpace(path))
+        {
+            await InstallCompanionApkFromPathAsync(path).ConfigureAwait(true);
+        }
+    }
+
+    public async Task InstallCompanionApkFromPathAsync(string apkPath)
+    {
+        if (_appManagerService is null || string.IsNullOrWhiteSpace(apkPath))
+        {
+            return;
+        }
+
+        var target = _deviceRegistry.SelectedDevice
+            ?? _deviceRegistry.Devices.FirstOrDefault(d =>
+                d.Engine == DeviceEngine.Adb && d.Status == DeviceStatus.Online && d.Mode == DeviceMode.System);
+
+        if (target is null || target.Engine != DeviceEngine.Adb || target.Status != DeviceStatus.Online || target.Mode != DeviceMode.System)
+        {
+            _workspace.Notify("Select an online ADB System device before installing a companion APK.", NotificationTone.Warning);
+            return;
+        }
+
+        IsCompanionBusy = true;
+        Synchronize();
+        try
+        {
+            LocalApkInspection? inspection = null;
+            if (_localApkInspector is not null)
+            {
+                var inspectRes = await _localApkInspector.InspectAsync([apkPath]).ConfigureAwait(true);
+                if (!inspectRes.IsSuccess)
+                {
+                    _workspace.Notify(inspectRes.Error.Message, NotificationTone.Error);
+                    return;
+                }
+
+                inspection = inspectRes.Value;
+            }
+
+            var (_, outcome) = await _appManagerService.InstallApksAsync(target.Serial, [apkPath]).ConfigureAwait(true);
+            if (!outcome.IsSuccess)
+            {
+                _workspace.Notify(outcome.Error.Message, NotificationTone.Error);
+                return;
+            }
+
+            _workspace.Notify("Installed companion APK onto device.", NotificationTone.Success);
+
+            if (_settingsService is not null && inspection is not null && !string.IsNullOrWhiteSpace(inspection.PackageName))
+            {
+                var pinConfirmed = _confirmationService is null || await _confirmationService.ConfirmAsync(new ConfirmationRequest
+                {
+                    Title = "Pin Installed Companion Identity?",
+                    Message = $"Pin '{inspection.PackageName}' and its X.509 signer SHA-256 fingerprint in DroidForge Settings for device '{target.DisplayName}'?",
+                    Risk = RiskLevel.Low,
+                    DataLossPossible = false,
+                    ConfirmButtonText = "Pin Companion Profile",
+                    Details =
+                    [
+                        $"Package: {inspection.PackageName}",
+                        string.IsNullOrWhiteSpace(inspection.Signing?.Sha256Fingerprint)
+                            ? "Signer SHA-256: Not extracted locally (package ID only)."
+                            : $"Signer SHA-256: {inspection.Signing.Sha256Fingerprint}",
+                    ],
+                }).ConfigureAwait(true);
+
+                if (pinConfirmed)
+                {
+                    var current = _settingsService.Current;
+                    var updated = current with
+                    {
+                        CompanionProfile = new CompanionHelperProfile
+                        {
+                            DisplayName = string.IsNullOrWhiteSpace(inspection.DisplayTitle) ? "DroidForge Companion" : inspection.DisplayTitle,
+                            PackageName = inspection.PackageName,
+                            ExpectedSignerSha256 = inspection.Signing?.Sha256Fingerprint,
+                            MinVersionCode = inspection.VersionCode,
+                            AllowBaseApkPullFallback = true,
+                        },
+                    };
+                    await _settingsService.UpdateAsync(updated).ConfigureAwait(true);
+                }
+            }
+        }
+        finally
+        {
+            IsCompanionBusy = false;
+            Synchronize();
+        }
+
+        if (_companionService is not null && _settingsService?.Current.CompanionProfile is { PackageName.Length: > 0 })
+        {
+            await InspectCompanionAsync().ConfigureAwait(true);
+        }
+    }
 
     [RelayCommand]
     private async Task InspectCompanionAsync()
@@ -796,6 +914,7 @@ public sealed partial class ConnectionCenterViewModel : ViewModelBase, IDisposab
                 d.Engine == DeviceEngine.Adb && d.Status == DeviceStatus.Online && d.Mode == DeviceMode.System);
         var hasOnlineAdb = target is { Engine: DeviceEngine.Adb, Status: DeviceStatus.Online, Mode: DeviceMode.System };
         CanInspectCompanion = _companionService is not null && configured && hasOnlineAdb && !IsCompanionBusy;
+        CanInstallCompanionApk = _appManagerService is not null && _filePicker is not null && hasOnlineAdb && !IsCompanionBusy;
 
         var currentKey = configured && hasOnlineAdb ? BuildCompanionInspectionKey(target!.Serial, profile!) : null;
         if (!string.Equals(_lastCompanionInspectionKey, currentKey, StringComparison.Ordinal))
