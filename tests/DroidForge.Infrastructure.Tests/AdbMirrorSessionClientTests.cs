@@ -1,0 +1,276 @@
+using System.Buffers.Binary;
+using System.Net;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text.Json;
+using DroidForge.Core.Enums;
+using DroidForge.Core.Interfaces;
+using DroidForge.Core.Models;
+using DroidForge.Core.Protocols;
+using DroidForge.Core.Results;
+using DroidForge.Core.ValueObjects;
+using DroidForge.Infrastructure.Mirror;
+using Microsoft.Extensions.Logging.Abstractions;
+using Xunit;
+
+namespace DroidForge.Infrastructure.Tests;
+
+public sealed class AdbMirrorSessionClientTests
+{
+    [Fact]
+    public async Task OpenSessionAsync_ValidatesApkPathAndCodecBeforeLaunchingAppProcess()
+    {
+        var runner = new FakeMirrorProcessRunner();
+        var client = new AdbMirrorSessionClient(new MirrorForwardAdbStub(55500), new MirrorToolRegistry(), runner, NullLogger<AdbMirrorSessionClient>.Instance);
+        var token = CompanionToken.Generate();
+
+        var badPath = await client.OpenSessionAsync(DeviceSerial.Create("PIX9USB01"), "relative/base.apk", token);
+        Assert.False(badPath.IsSuccess);
+        Assert.Equal(ErrorCode.ValidationFailed, badPath.Error.Code);
+
+        var badCodec = await client.OpenSessionAsync(
+            DeviceSerial.Create("PIX9USB01"),
+            "/data/app/com.droidforge.companion/base.apk",
+            token,
+            new CleanMirrorStartOptions(VideoCodec: "vp9"));
+        Assert.False(badCodec.IsSuccess);
+        Assert.Equal(ErrorCode.ValidationFailed, badCodec.Error.Code);
+        Assert.Null(runner.LastRequest);
+    }
+
+    [Fact]
+    public async Task OpenSessionAsync_FeedsTokenViaStdin_AuthenticatesStreamsMediaAndSendsControls()
+    {
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+
+        try
+        {
+            var token = CompanionToken.Generate();
+            var serverTask = RunMockMirrorServerAsync(listener, token);
+
+            var adbStub = new MirrorForwardAdbStub(port);
+            var runner = new FakeMirrorProcessRunner();
+            var client = new AdbMirrorSessionClient(adbStub, new MirrorToolRegistry(), runner, NullLogger<AdbMirrorSessionClient>.Instance);
+
+            var openRes = await client.OpenSessionAsync(
+                DeviceSerial.Create("PIX9USB01"),
+                "/data/app/com.droidforge.companion/base.apk",
+                token,
+                new CleanMirrorStartOptions(MaxSize: 1280, MaxFps: 60, VideoBitrateBps: 8_000_000, VideoCodec: "h264"));
+
+            Assert.True(openRes.IsSuccess, openRes.IsSuccess ? "" : openRes.Error.Message);
+            Assert.NotNull(runner.LastRequest);
+            Assert.Equal($"{token.ExposeSecret()}\n", runner.LastRequest!.StandardInputText);
+            Assert.DoesNotContain(token.ExposeSecret(), string.Join(' ', runner.LastRequest.Arguments), StringComparison.Ordinal);
+            Assert.DoesNotContain(token.ExposeSecret(), runner.LastRequest.LogDescription ?? string.Empty, StringComparison.Ordinal);
+
+            await using (var session = openRes.Value)
+            {
+                var packets = new List<(MirrorMediaKind Kind, MirrorMediaFlags Flags, long Pts, byte[] Bytes)>();
+                using var readCts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                var readRes = await session.ReadMediaPacketsAsync((pkt, _) =>
+                {
+                    packets.Add((pkt.Kind, pkt.Flags, pkt.PtsMicroseconds, pkt.Payload.ToArray()));
+                    if (packets.Count == 2)
+                    {
+                        readCts.Cancel();
+                    }
+
+                    return ValueTask.CompletedTask;
+                }, readCts.Token);
+
+                Assert.True(readRes.IsSuccess);
+                Assert.Equal(2, packets.Count);
+                Assert.Equal(MirrorMediaFlags.ConfigPacket, packets[0].Flags);
+                Assert.Equal(MirrorMediaFlags.KeyFrame, packets[1].Flags);
+                Assert.Equal([0x00, 0x00, 0x00, 0x01, 0x67], packets[0].Bytes);
+                Assert.Equal([0x00, 0x00, 0x00, 0x01, 0x65], packets[1].Bytes);
+
+                Assert.True((await session.SendControlAsync(new MirrorTouchControlMessage(MirrorTouchAction.Down, 0, 1000, 2000, 1080, 2400, 65535, 1))).IsSuccess);
+                Assert.True((await session.SendControlAsync(new MirrorDisplayPowerControlMessage(false))).IsSuccess);
+            }
+
+            var receivedControls = await serverTask;
+            Assert.Equal(2, receivedControls.Count);
+            Assert.IsType<MirrorTouchControlMessage>(receivedControls[0]);
+            Assert.IsType<MirrorDisplayPowerControlMessage>(receivedControls[1]);
+            Assert.True(adbStub.RemoveForwardCalled);
+        }
+        finally
+        {
+            listener.Stop();
+        }
+    }
+
+    private static async Task<List<MirrorControlMessage>> RunMockMirrorServerAsync(TcpListener listener, CompanionToken token)
+    {
+        using var client = await listener.AcceptTcpClientAsync();
+        await using var stream = client.GetStream();
+
+        var serverNonce = RandomNumberGenerator.GetBytes(32);
+        var challenge = JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            version = CompanionProtocolConstants.ProtocolVersion,
+            serverNonce = Convert.ToBase64String(serverNonce),
+        });
+        await WriteControlFrameAsync(stream, CompanionFrameType.HelloChallenge, challenge);
+
+        var proofFrame = await ReadControlFrameAsync(stream);
+        using var proofDoc = JsonDocument.Parse(proofFrame.Payload);
+        var clientNonce = Convert.FromBase64String(proofDoc.RootElement.GetProperty("clientNonce").GetString()!);
+        var clientProof = Convert.FromBase64String(proofDoc.RootElement.GetProperty("proof").GetString()!);
+        Assert.True(token.VerifyAuthProof(serverNonce, clientNonce, "mirror", clientProof));
+
+        var serverProof = token.ComputeAuthProof(serverNonce, clientNonce, "mirror-ack");
+        await WriteControlFrameAsync(stream, CompanionFrameType.AuthAck, JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            authenticated = true,
+            serverProof = Convert.ToBase64String(serverProof),
+        }));
+
+        // Emit 2 H.264 access units framed with 16-byte MirrorMediaHeader
+        await WriteMediaPacketAsync(stream, MirrorMediaKind.Video, MirrorMediaFlags.ConfigPacket, 0L, [0x00, 0x00, 0x00, 0x01, 0x67]);
+        await WriteMediaPacketAsync(stream, MirrorMediaKind.Video, MirrorMediaFlags.KeyFrame, 16_666L, [0x00, 0x00, 0x00, 0x01, 0x65]);
+
+        // Read binary control messages until client closes
+        var controls = new List<MirrorControlMessage>();
+        var buffer = new byte[1024];
+        var filled = 0;
+        while (true)
+        {
+            var n = await stream.ReadAsync(buffer.AsMemory(filled));
+            if (n == 0)
+            {
+                break;
+            }
+
+            filled += n;
+            var offset = 0;
+            while (offset < filled)
+            {
+                var decoded = MirrorControlCodec.Decode(buffer.AsSpan(offset, filled - offset), out var consumed);
+                if (!decoded.IsSuccess)
+                {
+                    break;
+                }
+
+                controls.Add(decoded.Value);
+                offset += consumed;
+            }
+
+            if (offset > 0 && offset < filled)
+            {
+                Buffer.BlockCopy(buffer, offset, buffer, 0, filled - offset);
+            }
+
+            filled -= offset;
+        }
+
+        return controls;
+    }
+
+    private static async Task WriteMediaPacketAsync(Stream stream, MirrorMediaKind kind, MirrorMediaFlags flags, long pts, byte[] payload)
+    {
+        var hdr = MirrorMediaHeader.Encode(new MirrorMediaHeader(kind, flags, pts, (uint)payload.Length));
+        await stream.WriteAsync(hdr.Value);
+        await stream.WriteAsync(payload);
+        await stream.FlushAsync();
+    }
+
+    private static async Task WriteControlFrameAsync(Stream stream, CompanionFrameType type, byte[] payload)
+    {
+        var encoded = CompanionFrameCodec.Encode(new CompanionFrame(type, payload));
+        await stream.WriteAsync(encoded.Value);
+        await stream.FlushAsync();
+    }
+
+    private static async Task<CompanionFrame> ReadControlFrameAsync(Stream stream)
+    {
+        var header = new byte[5];
+        var read = 0;
+        while (read < header.Length)
+        {
+            var n = await stream.ReadAsync(header.AsMemory(read));
+            Assert.True(n > 0);
+            read += n;
+        }
+
+        var len = BinaryPrimitives.ReadInt32BigEndian(header.AsSpan(0, 4));
+        var payload = new byte[len - 1];
+        read = 0;
+        while (read < payload.Length)
+        {
+            var n = await stream.ReadAsync(payload.AsMemory(read));
+            Assert.True(n > 0);
+            read += n;
+        }
+
+        return new CompanionFrame((CompanionFrameType)header[4], payload);
+    }
+
+    private sealed class FakeMirrorProcessRunner : IProcessRunner
+    {
+        public ProcessRequest? LastRequest { get; private set; }
+
+        public Task<ProcessResult> RunAsync(ProcessRequest request, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new ProcessResult { ExitCode = 0 });
+
+        public async Task<ProcessResult> RunStreamingAsync(
+            ProcessRequest request,
+            ProcessStreamHandlers handlers,
+            CancellationToken cancellationToken = default)
+        {
+            LastRequest = request;
+            try
+            {
+                await Task.Delay(Timeout.Infinite, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+            }
+
+            return new ProcessResult { Cancelled = true };
+        }
+    }
+
+    private sealed class MirrorToolRegistry : IToolRegistry
+    {
+        public ToolInfo Adb { get; } = new() { Kind = ToolKind.Adb, Status = ToolStatus.Available, Path = OperatingSystem.IsWindows() ? @"C:\Sdk\adb.exe" : "/usr/bin/adb", Version = "35.0.2" };
+        public event EventHandler? ToolsChanged { add { } remove { } }
+        public ToolInfo Get(ToolKind kind) => kind == ToolKind.Adb ? Adb : ToolInfo.NotChecked(kind);
+        public Task<IReadOnlyList<ToolInfo>> DetectAsync(CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<ToolInfo>>([Adb]);
+    }
+
+    private sealed class MirrorForwardAdbStub(int port) : IAdbClient
+    {
+        public bool RemoveForwardCalled { get; private set; }
+
+        public Task<Result<int>> ForwardLocalAbstractAsync(DeviceSerial serial, string abstractSocketName, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<int>.Success(port));
+
+        public Task<Result> RemovePortForwardAsync(DeviceSerial serial, AdbPortForwardRule rule, CancellationToken cancellationToken = default)
+        {
+            RemoveForwardCalled = true;
+            return Task.FromResult(Result.Success());
+        }
+
+        public Task<Result<IReadOnlyList<DeviceListEntry>>> ListDevicesAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<IReadOnlyList<DeviceProperty>>> GetPropertiesAsync(DeviceSerial serial, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<BatteryInfo>> GetBatteryAsync(DeviceSerial serial, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<StorageInfo>> GetStorageAsync(DeviceSerial serial, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<StorageInfo>> GetSharedStorageAsync(DeviceSerial serial, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<string?>> GetUserDeviceNameAsync(DeviceSerial serial, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<string?>> GetKernelVersionAsync(DeviceSerial serial, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<TimeSpan>> GetUptimeAsync(DeviceSerial serial, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result> RebootAsync(DeviceSerial serial, RebootMode mode, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<string>> CheckMdnsAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<IReadOnlyList<MdnsWirelessService>>> ListMdnsServicesAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<string>> PairWirelessAsync(NetworkEndpoint endpoint, PairingCode code, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<string>> ConnectWirelessAsync(NetworkEndpoint endpoint, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<string>> DisconnectWirelessAsync(NetworkEndpoint endpoint, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result> StartServerAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result> KillServerAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    }
+}
