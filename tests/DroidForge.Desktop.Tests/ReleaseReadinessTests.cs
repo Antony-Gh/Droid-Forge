@@ -142,6 +142,11 @@ public sealed class ReleaseReadinessTests
 
         var gradle = File.ReadAllText(Path.Combine(repoRoot!, "android", "DroidForgeCompanion", "app", "build.gradle.kts"));
         Assert.Contains("versionName = \"3.0.0\"", gradle, StringComparison.Ordinal);
+
+        var releaseWorkflow = File.ReadAllText(Path.Combine(repoRoot!, ".github", "workflows", "release.yml"));
+        Assert.Contains("package-android-companion:", releaseWorkflow, StringComparison.Ordinal);
+        Assert.Contains("testReleaseUnitTest assembleRelease", releaseWorkflow, StringComparison.Ordinal);
+        Assert.Contains("DROIDFORGE_ANDROID_KEYSTORE_BASE64", releaseWorkflow, StringComparison.Ordinal);
     }
 
     private static string? FindRepoRoot()
