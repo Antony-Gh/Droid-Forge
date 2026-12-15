@@ -148,4 +148,29 @@ public interface IAdbClient
         Task.FromResult(Result<string>.Failure(
             Enums.ErrorCode.CommandFailed,
             "SwitchToUsbModeAsync is not implemented by this ADB client."));
+
+    /// <summary>
+    /// Runs <c>adb -s SERIAL forward tcp:0 localabstract:SOCKET</c> and returns the OS-assigned loopback host port.
+    /// </summary>
+    Task<Result<int>> ForwardLocalAbstractAsync(
+        DeviceSerial serial,
+        string abstractSocketName,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result<int>.Failure(
+            Enums.ErrorCode.CommandFailed,
+            "ForwardLocalAbstractAsync is not implemented by this ADB client."));
+
+    /// <summary>
+    /// Launches the first-party companion foreground service with an ephemeral <see cref="CompanionToken"/>
+    /// whose secret value is omitted from logs.
+    /// </summary>
+    Task<Result> LaunchCompanionServiceAsync(
+        DeviceSerial serial,
+        AndroidPackageName packageName,
+        string serviceClassName,
+        CompanionToken sessionToken,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result.Failure(
+            Enums.ErrorCode.CommandFailed,
+            "LaunchCompanionServiceAsync is not implemented by this ADB client."));
 }

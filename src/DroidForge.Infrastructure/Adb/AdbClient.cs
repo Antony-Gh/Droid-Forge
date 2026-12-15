@@ -629,6 +629,103 @@ public sealed class AdbClient(
         CancellationToken cancellationToken = default) =>
         SwitchToUsbModeCoreAsync(serial, cancellationToken);
 
+    public async Task<Result<int>> ForwardLocalAbstractAsync(
+        DeviceSerial serial,
+        string abstractSocketName,
+        CancellationToken cancellationToken = default)
+    {
+        if (!IsSafeIdentifier(abstractSocketName))
+        {
+            return Result<int>.Failure(
+                ErrorCode.ValidationFailed,
+                "Abstract socket name may contain only ASCII letters, digits, '_', '-', and '.'.");
+        }
+
+        var exec = await ExecuteDeviceAdbAsync(
+            serial,
+            ["forward", "tcp:0", $"localabstract:{abstractSocketName}"],
+            $"adb forward tcp:0 localabstract:{abstractSocketName}",
+            cancellationToken).ConfigureAwait(false);
+
+        if (!exec.IsSuccess)
+        {
+            return Result<int>.Failure(exec.Error);
+        }
+
+        var portText = exec.Value.StandardOutput.Trim();
+        if (!int.TryParse(portText, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var assignedPort)
+            || assignedPort is < 1 or > 65535)
+        {
+            return Result<int>.Failure(
+                ErrorCode.MalformedOutput,
+                $"ADB forward did not return a valid loopback TCP port (received '{portText}').");
+        }
+
+        return Result<int>.Success(assignedPort);
+    }
+
+    public async Task<Result> LaunchCompanionServiceAsync(
+        DeviceSerial serial,
+        AndroidPackageName packageName,
+        string serviceClassName,
+        CompanionToken sessionToken,
+        CancellationToken cancellationToken = default)
+    {
+        if (!IsSafeIdentifier(serviceClassName))
+        {
+            return Result.Failure(
+                ErrorCode.ValidationFailed,
+                "Invalid companion service component name.");
+        }
+
+        var secret = sessionToken.ExposeSecret();
+        if (string.IsNullOrEmpty(secret))
+        {
+            return Result.Failure(ErrorCode.ValidationFailed, "Companion session token cannot be empty.");
+        }
+
+        var component = $"{packageName.Value}/{serviceClassName}";
+        var exec = await ExecuteDeviceAdbAsync(
+            serial,
+            ["shell", "am", "start-foreground-service", "-n", component, "--es", "df_token", secret],
+            $"adb shell am start-foreground-service -n {component} (token redacted)",
+            cancellationToken).ConfigureAwait(false);
+
+        if (!exec.IsSuccess)
+        {
+            return Result.Failure(exec.Error);
+        }
+
+        var combined = CombineStreams(exec.Value);
+        if (combined.Contains("Error:", StringComparison.OrdinalIgnoreCase)
+            || combined.Contains("Exception", StringComparison.OrdinalIgnoreCase))
+        {
+            return Result.Failure(ErrorCode.CommandFailed, combined.Trim());
+        }
+
+        return Result.Success();
+    }
+
+    private static bool IsSafeIdentifier(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value) || value.Length > 160 || value[0] == '-')
+        {
+            return false;
+        }
+
+        foreach (var ch in value)
+        {
+            if (char.IsAsciiLetterOrDigit(ch) || ch is '_' or '.' or '-')
+            {
+                continue;
+            }
+
+            return false;
+        }
+
+        return true;
+    }
+
     private async Task<Result<string>> SwitchToUsbModeCoreAsync(
         DeviceSerial serial,
         CancellationToken cancellationToken)

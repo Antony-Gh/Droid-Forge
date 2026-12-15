@@ -41,7 +41,8 @@ public sealed class PimSyncService(
     IAdbClient adbClient,
     IDeviceRegistry deviceRegistry,
     IConfirmationService confirmationService,
-    TimeProvider? timeProvider = null) : IPimSyncService
+    TimeProvider? timeProvider = null,
+    ICompanionSessionService? companionSessionService = null) : IPimSyncService
 {
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -197,7 +198,54 @@ public sealed class PimSyncService(
         IReadOnlyList<PimSmsEntry> sms = [];
         IReadOnlyList<PimCallLogEntry> callLogs = [];
 
-        if (includeContacts)
+        var contactsSatisfiedByCompanion = false;
+        var smsSatisfiedByCompanion = false;
+        var callLogsSatisfiedByCompanion = false;
+
+        if (companionSessionService is not null)
+        {
+            var sessionRes = await companionSessionService.OpenVerifiedSessionAsync(validatedSerial.Value, cancellationToken: cancellationToken)
+                .ConfigureAwait(false);
+            if (sessionRes.IsSuccess)
+            {
+                await using var session = sessionRes.Value;
+                var capsRes = await session.GetCapabilitiesAsync(cancellationToken).ConfigureAwait(false);
+                if (capsRes.IsSuccess)
+                {
+                    if (includeContacts && capsRes.Value.ContactsGranted)
+                    {
+                        var companionContacts = await session.ExportContactsAsync(cancellationToken).ConfigureAwait(false);
+                        if (companionContacts.IsSuccess)
+                        {
+                            contacts = companionContacts.Value;
+                            contactsSatisfiedByCompanion = true;
+                        }
+                    }
+
+                    if (includeSms && capsRes.Value.SmsGranted)
+                    {
+                        var companionSms = await session.ExportSmsAsync(cancellationToken).ConfigureAwait(false);
+                        if (companionSms.IsSuccess)
+                        {
+                            sms = companionSms.Value;
+                            smsSatisfiedByCompanion = true;
+                        }
+                    }
+
+                    if (includeCallLogs && capsRes.Value.CallLogGranted)
+                    {
+                        var companionCalls = await session.ExportCallLogsAsync(cancellationToken).ConfigureAwait(false);
+                        if (companionCalls.IsSuccess)
+                        {
+                            callLogs = companionCalls.Value;
+                            callLogsSatisfiedByCompanion = true;
+                        }
+                    }
+                }
+            }
+        }
+
+        if (includeContacts && !contactsSatisfiedByCompanion)
         {
             var res = await adbClient.QueryContentProviderAsync(validatedSerial, PimDataKind.Contacts, cancellationToken).ConfigureAwait(false);
             if (!res.IsSuccess)
@@ -208,7 +256,7 @@ public sealed class PimSyncService(
             contacts = PimContentQueryParser.ParseContacts(res.Value);
         }
 
-        if (includeSms)
+        if (includeSms && !smsSatisfiedByCompanion)
         {
             var res = await adbClient.QueryContentProviderAsync(validatedSerial, PimDataKind.SmsMessages, cancellationToken).ConfigureAwait(false);
             if (!res.IsSuccess)
@@ -219,7 +267,7 @@ public sealed class PimSyncService(
             sms = PimContentQueryParser.ParseSmsMessages(res.Value);
         }
 
-        if (includeCallLogs)
+        if (includeCallLogs && !callLogsSatisfiedByCompanion)
         {
             var res = await adbClient.QueryContentProviderAsync(validatedSerial, PimDataKind.CallLogs, cancellationToken).ConfigureAwait(false);
             if (!res.IsSuccess)
