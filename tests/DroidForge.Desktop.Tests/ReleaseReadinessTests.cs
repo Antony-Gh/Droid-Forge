@@ -127,6 +127,23 @@ public sealed class ReleaseReadinessTests
         Assert.False(File.ReadAllBytes(macScriptPath).Contains((byte)'\r'), "package-macos.sh must use LF line endings.");
     }
 
+    [Fact]
+    public void SolutionVersionMetadataAndChangelog_MatchVersion300()
+    {
+        var repoRoot = FindRepoRoot();
+        Assert.NotNull(repoRoot);
+
+        var props = File.ReadAllText(Path.Combine(repoRoot!, "Directory.Build.props"));
+        Assert.Contains("<Version>3.0.0</Version>", props, StringComparison.Ordinal);
+        Assert.Contains("<InformationalVersion>3.0.0</InformationalVersion>", props, StringComparison.Ordinal);
+
+        var changelog = File.ReadAllText(Path.Combine(repoRoot!, "CHANGELOG.md"));
+        Assert.Contains("## [3.0.0]", changelog, StringComparison.Ordinal);
+
+        var gradle = File.ReadAllText(Path.Combine(repoRoot!, "android", "DroidForgeCompanion", "app", "build.gradle.kts"));
+        Assert.Contains("versionName = \"3.0.0\"", gradle, StringComparison.Ordinal);
+    }
+
     private static string? FindRepoRoot()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);

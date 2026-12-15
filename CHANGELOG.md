@@ -2,6 +2,19 @@
 
 All notable changes to **DroidForge** are documented in this file.
 
+## [3.0.0] — 2026-12-15 (Clean-Room Android Companion, Embedded Mirroring & v3.0.0 Release)
+
+- **Version Promotion to `3.0.0`**: Promoted shared workstation version metadata (`Directory.Build.props`, `DroidForgeCompanion` `versionCode = 2` / `versionName = 3.0.0`, packaging scripts, and `release.yml`) from `2.0.0-alpha.1` to `3.0.0`.
+- **Clean-Room Companion & Mirroring Protocol (`DFCP/1`, Amended `ADR-003` / `ADR-008` & New `ADR-009`)**:
+  - Defined mutual HMAC-SHA256 `localabstract` framing (`CompanionProtocol`, `CompanionToken`), host RPC transport (`DfcpSessionAuthenticator`, `AdbCompanionRpcClient`, `CompanionSessionService`), and mirror session transport (`AdbMirrorSessionClient`, `CleanMirrorService`).
+  - Integrated verified DFCP/1 acceleration into `PimSyncService` (Contacts/SMS/Call-Logs) and `BackupService` (`backup.roots` + SHA-256 `backup.stream`), preserving standard ADB (`content query` / `IAdbSyncClient`) as the automatic zero-dependency fallback.
+- **Kotlin, AndroidX & Release-Only R8 Companion APK (`android/DroidForgeCompanion`)**:
+  - Built and migrated `DroidForgeCompanion` to Kotlin (`2.0.21`) + AndroidX (`core-ktx`, `appcompat`, `activity-ktx`) with `ActivityResultContracts` permission flows, `MainActivity` X.509 SHA-256 display, `CompanionForegroundService`, and `CompanionDataExporter`.
+  - Enabled R8 code and resource shrinking for `release` builds only (`623.6 KB` release APK vs `3.4 MB` debug APK) with explicit `proguard-rules.pro` keep rules for `MirrorServerMain.main`, validated by `build-android-companion` CI across Debug + R8 Release.
+- **Embedded Clean-Room Screen Mirroring & On-Demand LGPL-2.1 FFmpeg**:
+  - Implemented `MirrorServerMain` (`app_process` `SurfaceControl`/`MediaCodec` H.264/H.265 encoder + compact binary touch, keyboard, navigation, display power, and `IClipboard` binder paste injection) paired with `FfmpegPipeVideoDecoder` (`BGRA32` pipe) and `FfmpegToolManager` (opt-in HTTPS + 64-hex SHA-256 verified LGPL-2.1 binary installer).
+  - Added embedded Avalonia mirror viewport controls in Device Manager (H.264/H.265 codec selector, bitrate slider, direct keyboard forwarding, right-click Back, mouse-wheel scroll gestures, and Set & Paste clipboard sync), plus on-demand LGPL FFmpeg download UI in Settings and one-click Companion APK inspect/install/pin workflows in Settings & Connection Center.
+
 ## [2.0.0-alpha.1] — 2026-12-15 (Branch `v2.0` — Cross-Platform Companion, Automation & Localization)
 
 - **Version Promotion**: Converted active development branch from `dev/v1.1` to `v2.0` and updated assembly metadata to `2.0.0-alpha.1`.
