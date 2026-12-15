@@ -58,5 +58,5 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
-      - name: Test & Assemble Clean-Room Companion APK
-        run: gradle -p android/DroidForgeCompanion testDebugUnitTest assembleDebug --no-daemon
+      - name: Test & Assemble Clean-Room Companion APK (Debug + R8 Release)
+        run: gradle -p android/DroidForgeCompanion testDebugUnitTest testReleaseUnitTest assembleDebug assembleRelease --no-daemon
