@@ -27,6 +27,8 @@ public sealed class ScrcpyAndCaptureTests
             NullLogger<ScrcpyProcessLauncher>.Instance);
 
         var serial = DeviceSerial.Create("ABC12345");
+        var demoRecordPath = Path.Combine(Path.GetTempPath(), "demo.mp4");
+        var badVideoPath = Path.Combine(Path.GetTempPath(), "video.exe");
         var ok = launcher.BuildArguments(serial, "Pixel 8\nTest", new ScrcpyLaunchOptions
         {
             MaxSize = 1280,
@@ -39,7 +41,7 @@ public sealed class ScrcpyAndCaptureTests
             DisableAudio = true,
             UseVirtualDisplay = true,
             VirtualDisplaySpec = "1920x1080/240",
-            RecordFilePath = @"C:\Captures\demo.mp4",
+            RecordFilePath = demoRecordPath,
         });
 
         Assert.True(ok.IsSuccess);
@@ -56,7 +58,7 @@ public sealed class ScrcpyAndCaptureTests
         Assert.Contains("--always-on-top", ok.Value);
         Assert.Contains("--no-audio", ok.Value);
         Assert.Contains("--new-display=1920x1080/240", ok.Value);
-        Assert.Contains("--record=C:\\Captures\\demo.mp4", ok.Value);
+        Assert.Contains($"--record={demoRecordPath}", ok.Value);
         Assert.Contains("--window-title=Pixel 8 Test", ok.Value);
 
         var bareDisplay = launcher.BuildArguments(serial, null, new ScrcpyLaunchOptions { UseVirtualDisplay = true });
@@ -80,7 +82,7 @@ public sealed class ScrcpyAndCaptureTests
 
         var badExt = launcher.BuildArguments(serial, "Test", new ScrcpyLaunchOptions
         {
-            RecordFilePath = @"C:\Captures\video.exe",
+            RecordFilePath = badVideoPath,
         });
         Assert.False(badExt.IsSuccess);
     }
@@ -159,7 +161,9 @@ public sealed class ScrcpyAndCaptureTests
         {
             Kind = kind,
             Status = ToolStatus.Available,
-            Path = kind == ToolKind.Scrcpy ? @"C:\Tools\scrcpy.exe" : @"C:\Tools\adb.exe",
+            Path = kind == ToolKind.Scrcpy
+                ? Path.Combine(Path.GetTempPath(), OperatingSystem.IsWindows() ? "scrcpy.exe" : "scrcpy")
+                : Path.Combine(Path.GetTempPath(), OperatingSystem.IsWindows() ? "adb.exe" : "adb"),
             Version = kind == ToolKind.Scrcpy ? ScrcpyVersion : "35.0.2",
         };
         public Task<IReadOnlyList<ToolInfo>> DetectAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<ToolInfo>>([]);

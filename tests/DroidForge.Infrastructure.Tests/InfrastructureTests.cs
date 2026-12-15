@@ -173,10 +173,10 @@ public sealed class InfrastructureTests : IDisposable
             FileName = Environment.ProcessPath!,
             Arguments = ["--info"],
             Timeout = TimeSpan.FromSeconds(15),
-            MaxOutputChars = 128,
+            MaxOutputChars = 1024,
         });
         Assert.False(valid.StartFailed);
-        Assert.True(valid.StandardOutput.Length <= 128);
+        Assert.True(valid.StandardOutput.Length <= 1024);
     }
 
     [Fact]

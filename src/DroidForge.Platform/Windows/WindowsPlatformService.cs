@@ -13,17 +13,17 @@ public sealed class WindowsPlatformService(IPlatformEnvironment environment) : P
     protected override StringComparer PathComparer => StringComparer.OrdinalIgnoreCase;
 
     protected override string GetDefaultDataDirectory() =>
-        Path.Combine(Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData), "DroidForge");
+        CombineWindowsPath(Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData), "DroidForge");
 
     protected override string GetLegacyDefaultDataDirectory() =>
-        Path.Combine(Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData), "DroidLab");
+        CombineWindowsPath(Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData), "DroidLab");
 
     protected override IEnumerable<string> GetDefaultSdkPlatformToolsDirectories()
     {
         var localAppData = Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData);
         if (IsUsableAbsolutePath(localAppData))
         {
-            yield return Path.Combine(localAppData, "Android", "Sdk", "platform-tools");
+            yield return CombineWindowsPath(localAppData, "Android", "Sdk", "platform-tools");
         }
     }
 
@@ -33,26 +33,32 @@ public sealed class WindowsPlatformService(IPlatformEnvironment environment) : P
         if (IsUsableAbsolutePath(localAppData))
         {
             // winget (Google.PlatformTools / Genymobile.scrcpy) exposes command shims here.
-            yield return Path.Combine(localAppData, "Microsoft", "WinGet", "Links");
+            yield return CombineWindowsPath(localAppData, "Microsoft", "WinGet", "Links");
         }
 
         if (IsUsableAbsolutePath(Home))
         {
-            yield return Path.Combine(Home, "scoop", "shims");
+            yield return CombineWindowsPath(Home, "scoop", "shims");
         }
 
         var programData = Environment.GetFolderPath(System.Environment.SpecialFolder.CommonApplicationData);
         if (IsUsableAbsolutePath(programData))
         {
-            yield return Path.Combine(programData, "chocolatey", "bin");
+            yield return CombineWindowsPath(programData, "chocolatey", "bin");
         }
 
         var programFilesX86 = Environment.GetFolderPath(System.Environment.SpecialFolder.ProgramFilesX86);
         if (IsUsableAbsolutePath(programFilesX86))
         {
             // Legacy Visual Studio / Xamarin Android SDK location.
-            yield return Path.Combine(programFilesX86, "Android", "android-sdk", "platform-tools");
+            yield return CombineWindowsPath(programFilesX86, "Android", "android-sdk", "platform-tools");
         }
+    }
+
+    private static string CombineWindowsPath(string root, params string[] segments)
+    {
+        var trimmed = root.TrimEnd('\\', '/');
+        return trimmed + "\\" + string.Join('\\', segments);
     }
 
     public override IReadOnlyList<string> GetConnectionTroubleshootingHints() =>

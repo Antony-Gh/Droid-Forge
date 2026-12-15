@@ -238,6 +238,11 @@ public sealed class ReleaseCandidateSecurityTests : IDisposable
         Assert.DoesNotContain("R5CT1234567", redacted);
         Assert.DoesNotContain("sec@droidforge.dev", redacted);
 
+        // Explicitly verify Windows CRLF multiline headers are also redacted identically on POSIX hosts.
+        var (crlfRedacted, _) = LogcatPrivacyRedactor.Redact(adversarialLog.Replace("\r\n", "\n").Replace("\n", "\r\n"), "R5CT1234567");
+        Assert.DoesNotContain("SECRET_COOKIE_VAL_42", crlfRedacted);
+        Assert.DoesNotContain("sk-prod-1122334455", crlfRedacted);
+
         // Even if an unredacted LogcatCaptureResult is passed to ExportDiagnosticsBundleAsync, the file on disk MUST be redacted!
         var rawUnredacted = new LogcatCaptureResult("R5CT1234567", LogcatBuffer.Main, 6, PrivacyRedacted: false, RedactedMatches: 0, DateTimeOffset.UtcNow, adversarialLog);
         var repairSvc = new RepairCenterService(

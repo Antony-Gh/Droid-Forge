@@ -18,7 +18,7 @@ public static partial class LogcatPrivacyRedactor
     private static partial Regex UrlQuerySecretRegex();
 
     // Matches sensitive headers AND optional indented/logcat-wrapped continuation lines right after `Bearer` / `Basic` / `:`
-    [GeneratedRegex(@"(?im)^([^\r\n]*\b(?:Authorization|Proxy-Authorization|Cookie|Set-Cookie|X-Api-Key|X-Auth-Token|X-Session-Token)\s*:\s*)(?:(?:Bearer|Basic)\s*\r?\n[^\r\n]*|[^\r\n]+)$", RegexOptions.Compiled)]
+    [GeneratedRegex(@"(?im)^([^\r\n]*\b(?:Authorization|Proxy-Authorization|Cookie|Set-Cookie|X-Api-Key|X-Auth-Token|X-Session-Token)\s*:\s*)(?:(?:Bearer|Basic)\s*\r?\n[^\r\n]*|[^\r\n]+)\r?$", RegexOptions.Compiled)]
     private static partial Regex SensitiveHeaderRegex();
 
     [GeneratedRegex(@"(?i)(\\?""(?:access_token|refresh_token|id_token|auth_token|password|passwd|secret|client_secret|api_key|apiKey|private_key|session_token|cookie|authorization)\\?""\s*:\s*\\?"")([^""\\\r\n]+)(\\?"")", RegexOptions.Compiled)]

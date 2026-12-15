@@ -118,10 +118,11 @@ public sealed class ScreenshotBugreportScrcpyTests : IDisposable
         Assert.Null(service.GetActiveSession("DEV001"));
         Assert.Contains(started.Value.ProcessId, launcher.StoppedPids);
 
-        // SettingsValidator handles ScrcpyPathOverride
+        // SettingsValidator handles ScrcpyPathOverride across Windows/Linux/macOS
         var bad = new AppSettings { ScrcpyPathOverride = "relative/scrcpy" };
         Assert.False(SettingsValidator.Validate(bad).IsSuccess);
-        var good = new AppSettings { ScrcpyPathOverride = @"C:\Tools\scrcpy\scrcpy.exe" };
+        var qualifiedScrcpy = Path.Combine(Path.GetTempPath(), "scrcpy", OperatingSystem.IsWindows() ? "scrcpy.exe" : "scrcpy");
+        var good = new AppSettings { ScrcpyPathOverride = qualifiedScrcpy };
         Assert.True(SettingsValidator.Validate(good).IsSuccess);
     }
 
