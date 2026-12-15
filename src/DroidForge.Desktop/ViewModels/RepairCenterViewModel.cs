@@ -68,6 +68,8 @@ public sealed partial class RepairCenterViewModel : ViewModelBase, IDisposable
     [ObservableProperty]
     private bool _hasMemoryDiagnostics;
 
+    private MemoryDiagnosticsSummary? _lastMemoryDiagnostics;
+
     [ObservableProperty]
     private bool _isDeviceAvailable;
 
@@ -122,7 +124,7 @@ public sealed partial class RepairCenterViewModel : ViewModelBase, IDisposable
     public bool HasFeedback => !string.IsNullOrWhiteSpace(FeedbackMessage);
     public bool CanRunDeviceChecks => IsDeviceAvailable && !IsBusy;
     public bool CanToggleLiveStream => IsDeviceAvailable || IsStreamingLogcat;
-    public bool CanExport => (CurrentReport is not null || LastLogcat is not null || _liveBuffer.Count > 0) && !IsBusy;
+    public bool CanExport => (CurrentReport is not null || LastLogcat is not null || _lastMemoryDiagnostics is not null || _liveBuffer.Count > 0) && !IsBusy;
     public bool IsBufferCrash => SelectedBuffer == LogcatBuffer.Crash;
     public bool IsBufferMain => SelectedBuffer == LogcatBuffer.Main;
     public bool IsBufferSystem => SelectedBuffer == LogcatBuffer.System;
@@ -294,6 +296,7 @@ public sealed partial class RepairCenterViewModel : ViewModelBase, IDisposable
             {
                 if (res.IsSuccess)
                 {
+                    _lastMemoryDiagnostics = res.Value;
                     MemorySummaryText = res.Value.OverviewSummary;
                     TopMemoryProcesses.Clear();
                     foreach (var proc in res.Value.TopProcesses)
@@ -304,6 +307,7 @@ public sealed partial class RepairCenterViewModel : ViewModelBase, IDisposable
                     HasMemoryDiagnostics = true;
                     FeedbackMessage = res.Value.OverviewSummary;
                     _workspace.Notify("Loaded read-only RAM & process memory diagnostics.", NotificationTone.Info);
+                    NotifyCommandStates();
                 }
                 else
                 {
@@ -422,7 +426,7 @@ public sealed partial class RepairCenterViewModel : ViewModelBase, IDisposable
                 Content: text);
         }
 
-        var res = await _repairService.ExportDiagnosticsBundleAsync(CurrentReport, exportLogcat, folder).ConfigureAwait(false);
+        var res = await _repairService.ExportDiagnosticsBundleAsync(CurrentReport, exportLogcat, _lastMemoryDiagnostics, folder).ConfigureAwait(false);
         await DispatchAsync(() =>
         {
             FeedbackMessage = res.IsSuccess ? $"Exported diagnostics to {res.Value}" : res.Error.Message;
@@ -641,12 +645,17 @@ public sealed partial class RepairCenterViewModel : ViewModelBase, IDisposable
         if (!string.Equals(_activeSerial, nextSerial, StringComparison.Ordinal))
         {
             StopLiveStream();
+            _lastMemoryDiagnostics = null;
+            TopMemoryProcesses.Clear();
+            HasMemoryDiagnostics = false;
+            MemorySummaryText = "Click 'Memory Info' to inspect RAM & top processes (dumpsys meminfo).";
         }
 
         _activeSerial = nextSerial;
         IsDeviceAvailable = ok;
         if (!ok)
         {
+            _lastMemoryDiagnostics = null;
             TopMemoryProcesses.Clear();
             HasMemoryDiagnostics = false;
             MemorySummaryText = "Click 'Memory Info' to inspect RAM & top processes (dumpsys meminfo).";

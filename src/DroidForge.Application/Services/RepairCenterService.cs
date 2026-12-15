@@ -36,6 +36,14 @@ public interface IRepairCenterService
         string destinationFolder,
         CancellationToken cancellationToken = default);
 
+    Task<Result<string>> ExportDiagnosticsBundleAsync(
+        DeviceHealthReport? report,
+        LogcatCaptureResult? logcat,
+        MemoryDiagnosticsSummary? memory,
+        string destinationFolder,
+        CancellationToken cancellationToken = default) =>
+        ExportDiagnosticsBundleAsync(report, logcat, destinationFolder, cancellationToken);
+
     Task<Result> StreamLogcatAsync(
         string serial,
         LogcatBuffer buffer,
@@ -414,15 +422,23 @@ public sealed class RepairCenterService(
         return outcome;
     }
 
-    public async Task<Result<string>> ExportDiagnosticsBundleAsync(
+    public Task<Result<string>> ExportDiagnosticsBundleAsync(
         DeviceHealthReport? report,
         LogcatCaptureResult? logcat,
         string destinationFolder,
+        CancellationToken cancellationToken = default) =>
+        ExportDiagnosticsBundleAsync(report, logcat, null, destinationFolder, cancellationToken);
+
+    public async Task<Result<string>> ExportDiagnosticsBundleAsync(
+        DeviceHealthReport? report,
+        LogcatCaptureResult? logcat,
+        MemoryDiagnosticsSummary? memory,
+        string destinationFolder,
         CancellationToken cancellationToken = default)
     {
-        if (report is null && logcat is null)
+        if (report is null && logcat is null && memory is null)
         {
-            return Result<string>.Failure(ErrorCode.ValidationFailed, "Run a health check or capture logcat before exporting.");
+            return Result<string>.Failure(ErrorCode.ValidationFailed, "Run a health check, memory inspection, or capture logcat before exporting.");
         }
 
         if (string.IsNullOrWhiteSpace(destinationFolder))
@@ -451,6 +467,37 @@ public sealed class RepairCenterService(
                 var totalRedacted = logcat.RedactedMatches + extraRedactions;
                 var header = $"# DroidForge Authorized Logcat Capture ({logcat.Buffer}, ExportPrivacyRedacted=True, RedactedMatches={totalRedacted})\n";
                 await File.WriteAllTextAsync(Path.Combine(outDir, $"logcat-{logcat.Buffer.ToString().ToLowerInvariant()}.txt"), header + safeContent, Encoding.UTF8, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (memory is not null)
+            {
+                var serialHint = report?.DeviceSerial ?? logcat?.DeviceSerial;
+                var (safeExcerpt, _) = LogcatPrivacyRedactor.Redact(memory.RawExcerpt, serialHint);
+                var safeMemory = memory with { RawExcerpt = safeExcerpt };
+                var memJson = JsonSerializer.Serialize(safeMemory, ExportJsonOptions);
+                await File.WriteAllTextAsync(Path.Combine(outDir, "meminfo.json"), memJson, Encoding.UTF8, cancellationToken).ConfigureAwait(false);
+
+                var txtBuilder = new StringBuilder();
+                txtBuilder.AppendLine("# DroidForge Memory Diagnostics Snapshot (dumpsys meminfo)");
+                txtBuilder.AppendLine(safeMemory.OverviewSummary);
+                if (safeMemory.TopProcesses.Count > 0)
+                {
+                    txtBuilder.AppendLine();
+                    txtBuilder.AppendLine("Top Processes (PSS):");
+                    foreach (var proc in safeMemory.TopProcesses)
+                    {
+                        txtBuilder.AppendLine($"  {proc.PssDisplay,10}  {proc.ProcessName}");
+                    }
+                }
+
+                if (!string.IsNullOrWhiteSpace(safeExcerpt))
+                {
+                    txtBuilder.AppendLine();
+                    txtBuilder.AppendLine("Excerpt:");
+                    txtBuilder.AppendLine(safeExcerpt);
+                }
+
+                await File.WriteAllTextAsync(Path.Combine(outDir, "meminfo.txt"), txtBuilder.ToString(), Encoding.UTF8, cancellationToken).ConfigureAwait(false);
             }
 
             return Result<string>.Success(outDir);

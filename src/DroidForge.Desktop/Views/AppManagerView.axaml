@@ -609,6 +609,12 @@
                     <TextBlock Grid.Column="0" Classes="muted" FontSize="10" Text="APP OPS (READ-ONLY)" VerticalAlignment="Center" />
                     <TextBlock Grid.Column="1" Classes="mono muted" FontSize="10.5" Text="{Binding DetailsAppOpsSummary}" />
                   </Grid>
+                  <TextBox Text="{Binding AppOpsSearchQuery, Mode=TwoWay}"
+                           Watermark="Filter app ops or mode (allow/ignore)..."
+                           FontSize="11"
+                           Padding="7,4"
+                           IsVisible="{Binding HasAnySelectedAppOps}"
+                           AutomationProperties.Name="Filter package app operations" />
                   <ItemsControl ItemsSource="{Binding SelectedAppOps}" IsVisible="{Binding HasSelectedAppOps}">
                     <ItemsControl.ItemTemplate>
                       <DataTemplate x:DataType="models:PackageAppOpEntry">

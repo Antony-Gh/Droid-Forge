@@ -104,6 +104,44 @@ public sealed class RepairCenterServiceTests
         Assert.False(offline.IsSuccess);
     }
 
+    [Fact]
+    public async Task ExportDiagnosticsBundleAsync_WritesMeminfoJsonAndTxtWithRedaction()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"droidforge-diag-mem-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var service = CreateService(new FakeRepairAdbClient(), new FakeDiagnosticsClient(), new InMemoryReportRepo(), confirmAll: true);
+            var mem = new MemoryDiagnosticsSummary(
+                8_388_608L,
+                2_097_152L,
+                6_291_456L,
+                [new MemoryProcessUsage("com.android.systemui", 450_000L)],
+                "user=alice@example.com Total RAM: 8,388,608K");
+
+            var exportRes = await service.ExportDiagnosticsBundleAsync(null, null, mem, tempDir);
+            Assert.True(exportRes.IsSuccess);
+
+            var memJsonPath = Path.Combine(exportRes.Value, "meminfo.json");
+            var memTxtPath = Path.Combine(exportRes.Value, "meminfo.txt");
+            Assert.True(File.Exists(memJsonPath));
+            Assert.True(File.Exists(memTxtPath));
+
+            var jsonText = await File.ReadAllTextAsync(memJsonPath);
+            var txtText = await File.ReadAllTextAsync(memTxtPath);
+            Assert.DoesNotContain("alice@example.com", jsonText, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("alice@example.com", txtText, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("com.android.systemui", txtText, StringComparison.Ordinal);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
     private static RepairCenterService CreateService(
         IAdbClient adb,
         IAdbDiagnosticsClient diagClient,

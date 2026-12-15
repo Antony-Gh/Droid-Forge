@@ -33,13 +33,14 @@ public sealed class LiveLogcatQrAndPaletteTests
     public async Task RepairCenterViewModel_StreamsBatchesFiltersPausesAndClearsLiveLogcat()
     {
         var repairService = new StreamingFakeRepairService();
+        var picker = new NullPicker();
         var registry = new OnlineRegistry();
         var workspace = new WorkspaceContext();
         using var vm = new RepairCenterViewModel(
             repairService,
             registry,
             workspace,
-            new NullPicker(),
+            picker,
             new NullClipboard(),
             new ImmediateDispatcher());
 
@@ -93,6 +94,13 @@ public sealed class LiveLogcatQrAndPaletteTests
         Assert.True(vm.HasMemoryDiagnostics);
         Assert.Contains("Total RAM:", vm.MemorySummaryText, StringComparison.Ordinal);
         Assert.Equal("com.android.systemui", Assert.Single(vm.TopMemoryProcesses).ProcessName);
+
+        // Exporting bundle forwards captured memory snapshot
+        Assert.True(vm.CanExport);
+        picker.NextFolder = Path.GetTempPath();
+        await vm.ExportDiagnosticsCommand.ExecuteAsync(null);
+        Assert.NotNull(repairService.LastExportedMemory);
+        Assert.Equal(8_388_608L, repairService.LastExportedMemory!.TotalRamKilobytes);
     }
 
     [AvaloniaFact]
@@ -214,8 +222,9 @@ public sealed class LiveLogcatQrAndPaletteTests
 
     private sealed class NullPicker : IHostFilePicker
     {
+        public string? NextFolder { get; set; }
         public Task<string?> PickFileForUploadAsync(string t, CancellationToken ct = default) => Task.FromResult<string?>(null);
-        public Task<string?> PickDestinationFolderAsync(string t, CancellationToken ct = default) => Task.FromResult<string?>(null);
+        public Task<string?> PickDestinationFolderAsync(string t, CancellationToken ct = default) => Task.FromResult(NextFolder);
     }
 
     private sealed class NullClipboard : IClipboardService
@@ -247,12 +256,18 @@ public sealed class LiveLogcatQrAndPaletteTests
     private sealed class StreamingFakeRepairService : IRepairCenterService
     {
         public Action<string>? EmitLine { get; private set; }
+        public MemoryDiagnosticsSummary? LastExportedMemory { get; private set; }
         public IReadOnlyList<MaintenanceWorkflowDescriptor> MaintenanceWorkflows => [];
         public Task<Result<DeviceHealthReport>> RunHealthReportAsync(string s, CancellationToken ct = default) => Task.FromResult(Result<DeviceHealthReport>.Failure(ErrorCode.CommandFailed, "unused"));
         public Task<Result<IReadOnlyList<DeviceHealthReport>>> GetReportHistoryAsync(int l = 25, CancellationToken ct = default) => Task.FromResult(Result<IReadOnlyList<DeviceHealthReport>>.Success([]));
         public Task<Result<LogcatCaptureResult>> CaptureLogcatAsync(string s, LogcatBuffer b, int m, bool r = true, CancellationToken ct = default) => Task.FromResult(Result<LogcatCaptureResult>.Failure(ErrorCode.CommandFailed, "unused"));
         public Task<Result<string>> ExecuteMaintenanceWorkflowAsync(string? s, MaintenanceWorkflowKind k, CancellationToken ct = default) => Task.FromResult(Result<string>.Success("ok"));
         public Task<Result<string>> ExportDiagnosticsBundleAsync(DeviceHealthReport? r, LogcatCaptureResult? l, string f, CancellationToken ct = default) => Task.FromResult(Result<string>.Success(f));
+        public Task<Result<string>> ExportDiagnosticsBundleAsync(DeviceHealthReport? r, LogcatCaptureResult? l, MemoryDiagnosticsSummary? m, string f, CancellationToken ct = default)
+        {
+            LastExportedMemory = m;
+            return Task.FromResult(Result<string>.Success(f));
+        }
 
         public Task<Result<MemoryDiagnosticsSummary>> GetMemoryDiagnosticsAsync(string serial, CancellationToken cancellationToken = default) =>
             Task.FromResult(Result<MemoryDiagnosticsSummary>.Success(new MemoryDiagnosticsSummary(

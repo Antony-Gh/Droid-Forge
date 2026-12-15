@@ -276,6 +276,9 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
     private string _permissionSearchQuery = string.Empty;
 
     [ObservableProperty]
+    private string _appOpsSearchQuery = string.Empty;
+
+    [ObservableProperty]
     private PackageItemViewModel? _selectedPackage;
 
     [ObservableProperty]
@@ -418,6 +421,8 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
 
     public ObservableCollection<PackageAppOpEntry> SelectedAppOps { get; } = [];
 
+    private readonly List<PackageAppOpEntry> _allSelectedAppOps = [];
+
     public ObservableCollection<LocalApkSplitEntry> PendingInstallSplits { get; } = [];
 
     public ObservableCollection<string> PendingInstallPermissions { get; } = [];
@@ -439,6 +444,8 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
     public bool HasSelectedPermissions => SelectedPermissions.Count > 0;
 
     public bool HasSelectedAppOps => SelectedAppOps.Count > 0;
+
+    public bool HasAnySelectedAppOps => _allSelectedAppOps.Count > 0;
 
     public bool HasError => !string.IsNullOrWhiteSpace(ErrorMessage);
 
@@ -547,9 +554,20 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
         ? $"{d.GrantedPermissions.Count} granted / {d.RequestedPermissions.Count} requested"
         : "Unavailable";
 
-    public string DetailsAppOpsSummary => SelectedAppOps.Count > 0
-        ? $"{SelectedAppOps.Count} operation(s)"
-        : "None recorded";
+    public string DetailsAppOpsSummary
+    {
+        get
+        {
+            if (_allSelectedAppOps.Count == 0)
+            {
+                return "None recorded";
+            }
+
+            return string.IsNullOrWhiteSpace(AppOpsSearchQuery)
+                ? $"{_allSelectedAppOps.Count} operation(s)"
+                : $"{SelectedAppOps.Count} / {_allSelectedAppOps.Count} operation(s)";
+        }
+    }
 
     public bool IsSelectedStopped => SelectedDetails?.IsStopped == true;
 
@@ -649,6 +667,8 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
 
     partial void OnPermissionSearchQueryChanged(string value) => RebuildPermissionsList();
 
+    partial void OnAppOpsSearchQueryChanged(string value) => RebuildAppOpsList();
+
     partial void OnPendingInspectorPermissionFilterChanged(string value) => RebuildPendingPermissionsList();
 
     partial void OnPendingInstallIconChanged(IImage? oldValue, IImage? newValue)
@@ -711,7 +731,9 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
         SelectedApkPaths.Clear();
         SelectedPermissions.Clear();
         SelectedPermissionItems.Clear();
+        _allSelectedAppOps.Clear();
         SelectedAppOps.Clear();
+        OnPropertyChanged(nameof(HasAnySelectedAppOps));
         NotifyActionStatesChanged();
 
         if (value is not null && IsDeviceAvailable && !string.IsNullOrWhiteSpace(_activeSerial))
@@ -1684,17 +1706,13 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
                 }
 
                 IsLoadingDetails = false;
-                SelectedAppOps.Clear();
+                _allSelectedAppOps.Clear();
                 if (appOpsRes.IsSuccess)
                 {
-                    foreach (var op in appOpsRes.Value)
-                    {
-                        SelectedAppOps.Add(op);
-                    }
+                    _allSelectedAppOps.AddRange(appOpsRes.Value);
                 }
 
-                OnPropertyChanged(nameof(HasSelectedAppOps));
-                OnPropertyChanged(nameof(DetailsAppOpsSummary));
+                RebuildAppOpsList();
 
                 if (res.IsSuccess)
                 {
@@ -1893,6 +1911,27 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
         }
 
         OnPropertyChanged(nameof(HasSelectedPermissions));
+    }
+
+    private void RebuildAppOpsList()
+    {
+        SelectedAppOps.Clear();
+        var filter = AppOpsSearchQuery.Trim();
+        var items = string.IsNullOrEmpty(filter)
+            ? _allSelectedAppOps
+            : _allSelectedAppOps.Where(op =>
+                op.Operation.Contains(filter, StringComparison.OrdinalIgnoreCase)
+                || op.Mode.Contains(filter, StringComparison.OrdinalIgnoreCase)
+                || (!string.IsNullOrWhiteSpace(op.Detail) && op.Detail.Contains(filter, StringComparison.OrdinalIgnoreCase)));
+
+        foreach (var op in items)
+        {
+            SelectedAppOps.Add(op);
+        }
+
+        OnPropertyChanged(nameof(HasAnySelectedAppOps));
+        OnPropertyChanged(nameof(HasSelectedAppOps));
+        OnPropertyChanged(nameof(DetailsAppOpsSummary));
     }
 
     private void RebuildPendingPermissionsList()

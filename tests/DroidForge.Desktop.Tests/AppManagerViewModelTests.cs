@@ -83,6 +83,18 @@ public sealed class AppManagerViewModelTests
         vm.PermissionSearchQuery = string.Empty;
         Assert.Single(vm.SelectedPermissions);
 
+        // AppOps filter narrows by operation name or mode while preserving HasAnySelectedAppOps
+        Assert.True(vm.HasAnySelectedAppOps);
+        vm.AppOpsSearchQuery = "CAMERA";
+        Assert.Empty(vm.SelectedAppOps);
+        Assert.False(vm.HasSelectedAppOps);
+        Assert.True(vm.HasAnySelectedAppOps);
+        Assert.Equal("0 / 1 operation(s)", vm.DetailsAppOpsSummary);
+        vm.AppOpsSearchQuery = "allow";
+        Assert.Single(vm.SelectedAppOps);
+        vm.AppOpsSearchQuery = string.Empty;
+        Assert.Equal("1 operation(s)", vm.DetailsAppOpsSummary);
+
         // Copy package name & full app info
         await vm.CopyPackageNameCommand.ExecuteAsync(null);
         Assert.Equal("com.example.reader", clipboard.Text);
