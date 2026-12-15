@@ -5,6 +5,7 @@ using DroidForge.Core.Entities;
 using DroidForge.Core.Enums;
 using DroidForge.Core.Interfaces;
 using DroidForge.Core.Models;
+using DroidForge.Core.Protocols;
 using DroidForge.Core.Results;
 using DroidForge.Core.ValueObjects;
 using DroidForge.Desktop.Navigation;
@@ -614,6 +615,90 @@ public sealed class Phase9DesktopViewModelTests : IDisposable
         await vm.InspectCompanionCommand.ExecuteAsync(null);
         Assert.Equal("Error", vm.CompanionStatusBadge);
         Assert.False(vm.HasCompanionDetails);
+    }
+
+    [Fact]
+    public async Task DeviceManagerViewModel_EmbeddedMirrorLifecycle_RendersFramesAndSendsControls()
+    {
+        var usb = new AndroidDevice
+        {
+            Serial = "PIX9EMB",
+            Engine = DeviceEngine.Adb,
+            Status = DeviceStatus.Online,
+            Mode = DeviceMode.System,
+            ConnectionType = ConnectionType.Usb,
+        };
+        var cleanMirror = new StubCleanMirrorService();
+        var workspace = new WorkspaceContext();
+        using var vm = new DeviceManagerViewModel(
+            new StubRegistry([usb]),
+            new StubMaintenanceService(),
+            workspace,
+            new ImmediateDispatcher(),
+            cleanMirrorService: cleanMirror);
+
+        Assert.True(vm.IsFfmpegAvailable);
+        Assert.True(vm.CanStartEmbeddedMirror);
+
+        await vm.StartEmbeddedMirrorCommand.ExecuteAsync(null);
+        Assert.True(vm.IsEmbeddedMirrorActive);
+        Assert.Equal("PIX9EMB", cleanMirror.ActiveDeviceSerial);
+
+        // Emit synthetic 4x4 BGRA32 frame -> updates WriteableBitmap dimensions & status
+        cleanMirror.EmitFrame(new DecodedVideoFrame(4, 4, 16, new byte[4 * 4 * 4]));
+        Assert.NotNull(vm.EmbeddedMirrorBitmap);
+        Assert.Equal(4, vm.EmbeddedMirrorBitmap!.PixelSize.Width);
+        Assert.Equal(4, vm.EmbeddedMirrorBitmap.PixelSize.Height);
+        Assert.Contains("4×4", vm.EmbeddedMirrorStatusText);
+
+        await vm.SendEmbeddedPointerAsync(MirrorTouchAction.Down, 0.5, 0.25, 1);
+        await vm.SendEmbeddedHardwareKeyCommand.ExecuteAsync("4");
+        Assert.Equal(3, cleanMirror.SentControls.Count); // 1 Touch + Key Down + Key Up
+
+        await vm.StopEmbeddedMirrorCommand.ExecuteAsync(null);
+        Assert.False(vm.IsEmbeddedMirrorActive);
+    }
+
+    private sealed class StubCleanMirrorService : ICleanMirrorService
+    {
+        public bool IsActive { get; private set; }
+        public string? ActiveDeviceSerial { get; private set; }
+        public List<MirrorControlMessage> SentControls { get; } = [];
+        public event EventHandler<CleanMirrorFrameEventArgs>? FrameReceived;
+        public event EventHandler<string>? SessionEnded;
+
+        public FfmpegStatusInfo GetFfmpegStatus() => new(true, "/usr/bin/ffmpeg", "Stub FFmpeg");
+        public Task<Result<FfmpegStatusInfo>> InstallFfmpegAsync(bool lgplLicenseAccepted, FfmpegReleaseDescriptor release, IProgress<string>? progress = null, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<FfmpegStatusInfo>.Success(GetFfmpegStatus()));
+
+        public Task<Result> StartAsync(string serial, CleanMirrorStartOptions? options = null, CompanionHelperProfile? profileOverride = null, CancellationToken cancellationToken = default)
+        {
+            IsActive = true;
+            ActiveDeviceSerial = serial;
+            return Task.FromResult(Result.Success());
+        }
+
+        public void EmitFrame(DecodedVideoFrame frame) =>
+            FrameReceived?.Invoke(this, new CleanMirrorFrameEventArgs(ActiveDeviceSerial ?? "PIX9EMB", frame, 1));
+
+        public Task<Result> SendControlAsync(MirrorControlMessage message, CancellationToken cancellationToken = default)
+        {
+            SentControls.Add(message);
+            return Task.FromResult(Result.Success());
+        }
+
+        public Task StopAsync()
+        {
+            IsActive = false;
+            var prev = ActiveDeviceSerial;
+            ActiveDeviceSerial = null;
+            if (prev is not null) SessionEnded?.Invoke(this, "Stopped");
+            return Task.CompletedTask;
+        }
+
+        public void Dispose() { }
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
     private sealed class DummyServiceProvider : IServiceProvider

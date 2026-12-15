@@ -273,6 +273,64 @@
                          AutomationProperties.Name="Optional virtual display resolution and DPI" />
               </WrapPanel>
               <TextBlock Classes="caption" Text="{Binding ScrcpyCompatibilityHint}" TextWrapping="Wrap" />
+
+              <!-- Clean-Room Embedded Mirroring (DroidForge Companion + LGPL FFmpeg) -->
+              <Border Classes="elevated-card" Padding="10" Margin="0,6,0,0">
+                <StackPanel Spacing="8">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel Spacing="2">
+                      <TextBlock FontWeight="SemiBold" FontSize="12.5" Text="Embedded Clean-Room Mirroring (DroidForge Companion)" />
+                      <TextBlock Classes="caption" Text="{Binding EmbeddedMirrorStatusText}" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                      <Button Classes="primary"
+                              Content="Start Embedded Mirror"
+                              Command="{Binding StartEmbeddedMirrorCommand}"
+                              IsEnabled="{Binding CanStartEmbeddedMirror}"
+                              IsVisible="{Binding !IsEmbeddedMirrorActive}"
+                              AutomationProperties.Name="Start clean-room embedded mirroring" />
+                      <Button Classes="danger"
+                              Content="Stop Embedded"
+                              Command="{Binding StopEmbeddedMirrorCommand}"
+                              IsEnabled="{Binding CanStopEmbeddedMirror}"
+                              IsVisible="{Binding IsEmbeddedMirrorActive}"
+                              AutomationProperties.Name="Stop clean-room embedded mirroring" />
+                    </StackPanel>
+                  </Grid>
+
+                  <Border IsVisible="{Binding IsEmbeddedMirrorActive}"
+                          CornerRadius="8"
+                          Background="#05080F"
+                          BorderThickness="1"
+                          Padding="6"
+                          MaxHeight="540">
+                    <StackPanel Spacing="8">
+                      <WrapPanel Orientation="Horizontal">
+                        <Button Classes="secondary" Content="Back" Margin="0,0,6,4" Command="{Binding SendEmbeddedHardwareKeyCommand}" CommandParameter="4" />
+                        <Button Classes="secondary" Content="Home" Margin="0,0,6,4" Command="{Binding SendEmbeddedHardwareKeyCommand}" CommandParameter="3" />
+                        <Button Classes="secondary" Content="Recents" Margin="0,0,6,4" Command="{Binding SendEmbeddedHardwareKeyCommand}" CommandParameter="187" />
+                        <Button Classes="secondary" Content="Power" Margin="0,0,6,4" Command="{Binding SendEmbeddedHardwareKeyCommand}" CommandParameter="26" />
+                        <Button Classes="secondary" Content="Screen Off" Margin="0,0,6,4" Command="{Binding SetEmbeddedDisplayPowerCommand}" CommandParameter="off" />
+                        <Button Classes="secondary" Content="Screen On" Margin="0,0,6,4" Command="{Binding SetEmbeddedDisplayPowerCommand}" CommandParameter="on" />
+                        <TextBox Width="150"
+                                 Watermark="Type text to device..."
+                                 Text="{Binding EmbeddedMirrorInputText, Mode=TwoWay}"
+                                 Margin="0,0,6,4"
+                                 AutomationProperties.Name="Type text to mirrored Android device" />
+                        <Button Classes="secondary" Content="Send Text" Margin="0,0,0,4" Command="{Binding SendEmbeddedTextCommand}" />
+                      </WrapPanel>
+                      <Image x:Name="EmbeddedMirrorImage"
+                             Source="{Binding EmbeddedMirrorBitmap}"
+                             Stretch="Uniform"
+                             MaxHeight="460"
+                             PointerPressed="OnMirrorPointerPressed"
+                             PointerMoved="OnMirrorPointerMoved"
+                             PointerReleased="OnMirrorPointerReleased"
+                             AutomationProperties.Name="Interactive clean-room device mirror viewport" />
+                    </StackPanel>
+                  </Border>
+                </StackPanel>
+              </Border>
             </StackPanel>
           </Border>
 

@@ -1,11 +1,17 @@
 using System.Collections.ObjectModel;
+using System.Runtime.InteropServices;
+using Avalonia;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DroidForge.Application.Services;
 using DroidForge.Application.UseCases;
 using DroidForge.Core.Entities;
 using DroidForge.Core.Enums;
+using DroidForge.Core.Interfaces;
 using DroidForge.Core.Models;
+using DroidForge.Core.Protocols;
 using DroidForge.Core.ValueObjects;
 using DroidForge.Desktop.Converters;
 using DroidForge.Desktop.Navigation;
@@ -25,6 +31,7 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
     private readonly IHostFilePicker? _filePicker;
     private readonly IHostFileOpener? _fileOpener;
     private readonly IScrcpyService? _scrcpyService;
+    private readonly ICleanMirrorService? _cleanMirrorService;
     private readonly IFleetExecutionService? _fleetExecutionService;
     private readonly IOemCatalogService? _oemCatalogService;
     private readonly ISettingsService? _settingsService;
@@ -34,6 +41,7 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
     private DeviceProfile? _loadedProfile;
     private FleetRunReport? _lastFleetReport;
     private CancellationTokenSource? _portForwardAutoCts;
+    private readonly Lock _portForwardListLock = new();
     private string _lastAutoTunnelKey = string.Empty;
     private bool _disposed;
 
@@ -128,6 +136,21 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
     private bool _isMirroringActive;
 
     [ObservableProperty]
+    private bool _isEmbeddedMirrorActive;
+
+    [ObservableProperty]
+    private bool _isFfmpegAvailable;
+
+    [ObservableProperty]
+    private string _embeddedMirrorStatusText = "Clean-room mirroring idle (DroidForge Companion + LGPL FFmpeg).";
+
+    [ObservableProperty]
+    private WriteableBitmap? _embeddedMirrorBitmap;
+
+    [ObservableProperty]
+    private string _embeddedMirrorInputText = string.Empty;
+
+    [ObservableProperty]
     private string _activeMirroringLabel = string.Empty;
 
     [ObservableProperty]
@@ -198,7 +221,8 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         IFleetExecutionService? fleetExecutionService = null,
         IOemCatalogService? oemCatalogService = null,
         ILogger<DeviceManagerViewModel>? logger = null,
-        ISettingsService? settingsService = null)
+        ISettingsService? settingsService = null,
+        ICleanMirrorService? cleanMirrorService = null)
     {
         _deviceRegistry = deviceRegistry ?? throw new ArgumentNullException(nameof(deviceRegistry));
         _maintenanceService = maintenanceService ?? throw new ArgumentNullException(nameof(maintenanceService));
@@ -208,6 +232,7 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         _filePicker = filePicker;
         _fileOpener = fileOpener;
         _scrcpyService = scrcpyService;
+        _cleanMirrorService = cleanMirrorService;
         _fleetExecutionService = fleetExecutionService;
         _oemCatalogService = oemCatalogService;
         _settingsService = settingsService;
@@ -219,6 +244,11 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         if (_scrcpyService is not null)
         {
             _scrcpyService.SessionsChanged += OnExternalChanged;
+        }
+        if (_cleanMirrorService is not null)
+        {
+            _cleanMirrorService.FrameReceived += OnCleanMirrorFrameReceived;
+            _cleanMirrorService.SessionEnded += OnCleanMirrorSessionEnded;
         }
         if (_settingsService is not null)
         {
@@ -299,11 +329,19 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
 
     partial void OnIsMirroringActiveChanged(bool value) => NotifyQuickActionCommands();
 
+    partial void OnIsEmbeddedMirrorActiveChanged(bool value) => NotifyQuickActionCommands();
+
+    public event EventHandler? EmbeddedMirrorFrameRendered;
+
     public bool CanExecuteQuickAction => CanRunAdbDeviceActions && !IsBusyQuickAction;
 
     public bool CanStartMirroring => CanExecuteQuickAction && !IsMirroringActive && _scrcpyService is not null;
 
     public bool CanStopMirroring => HasSelectedDevice && IsMirroringActive && _scrcpyService is not null;
+
+    public bool CanStartEmbeddedMirror => CanExecuteQuickAction && !IsEmbeddedMirrorActive && _cleanMirrorService is not null;
+
+    public bool CanStopEmbeddedMirror => IsEmbeddedMirrorActive && _cleanMirrorService is not null;
 
     public bool CanManagePortForwards => CanExecuteQuickAction && IsAdvancedMode;
 
@@ -585,6 +623,7 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
             return;
         }
 
+        CancelAutoPortForwardRefresh();
         IsBusyQuickAction = true;
         try
         {
@@ -595,13 +634,7 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
                 return;
             }
 
-            PortForwardRules.Clear();
-            foreach (var rule in res.Value)
-            {
-                PortForwardRules.Add(new PortForwardItemViewModel(rule, RemovePortForwardCommand));
-            }
-
-            HasPortForwardRules = PortForwardRules.Count > 0;
+            ApplyPortForwardRules(res.Value);
         }
         finally
         {
@@ -1144,6 +1177,188 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         }
     }
 
+    [RelayCommand(CanExecute = nameof(CanStartEmbeddedMirror))]
+    public async Task StartEmbeddedMirrorAsync()
+    {
+        var selected = _deviceRegistry.SelectedDevice;
+        if (!CanStartEmbeddedMirror || selected is null || _cleanMirrorService is null)
+        {
+            return;
+        }
+
+        IsBusyQuickAction = true;
+        try
+        {
+            var opts = new CleanMirrorStartOptions(
+                MaxSize: ScrcpyMaxSize is > 0 ? (int)ScrcpyMaxSize.Value : 1280,
+                MaxFps: ScrcpyMaxFps is > 0 ? (int)ScrcpyMaxFps.Value : 60,
+                VideoBitrateBps: 8_000_000,
+                VideoCodec: "h264",
+                IncludeAudio: !ScrcpyDisableAudio);
+
+            var res = await _cleanMirrorService.StartAsync(selected.Serial, opts).ConfigureAwait(true);
+            if (res.IsSuccess)
+            {
+                IsEmbeddedMirrorActive = true;
+                EmbeddedMirrorStatusText = $"Clean-room mirroring active for {selected.DisplayName} (awaiting first keyframe...)";
+                _workspace.Notify($"Started clean-room embedded mirroring for {selected.DisplayName}.", NotificationTone.Success);
+            }
+            else
+            {
+                _workspace.Notify(res.Error.Message, NotificationTone.Error);
+            }
+
+            Synchronize();
+        }
+        finally
+        {
+            IsBusyQuickAction = false;
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanStopEmbeddedMirror))]
+    public async Task StopEmbeddedMirrorAsync()
+    {
+        if (_cleanMirrorService is null)
+        {
+            return;
+        }
+
+        await _cleanMirrorService.StopAsync().ConfigureAwait(true);
+        IsEmbeddedMirrorActive = false;
+        Synchronize();
+    }
+
+    [RelayCommand(CanExecute = nameof(CanStopEmbeddedMirror))]
+    public async Task SendEmbeddedHardwareKeyAsync(string? keyCodeText)
+    {
+        if (_cleanMirrorService is null || !int.TryParse(keyCodeText, out var keyCode) || keyCode < 0)
+        {
+            return;
+        }
+
+        await _cleanMirrorService.SendControlAsync(new MirrorKeyControlMessage(MirrorKeyAction.Down, keyCode, 0, 0, 0)).ConfigureAwait(false);
+        await _cleanMirrorService.SendControlAsync(new MirrorKeyControlMessage(MirrorKeyAction.Up, keyCode, 0, 0, 0)).ConfigureAwait(false);
+    }
+
+    [RelayCommand(CanExecute = nameof(CanStopEmbeddedMirror))]
+    public async Task SetEmbeddedDisplayPowerAsync(string? stateText)
+    {
+        if (_cleanMirrorService is null)
+        {
+            return;
+        }
+
+        var powerOn = string.Equals(stateText, "on", StringComparison.OrdinalIgnoreCase);
+        var res = await _cleanMirrorService.SendControlAsync(new MirrorDisplayPowerControlMessage(powerOn)).ConfigureAwait(false);
+        if (!res.IsSuccess)
+        {
+            _workspace.Notify(res.Error.Message, NotificationTone.Warning);
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanStopEmbeddedMirror))]
+    public async Task SendEmbeddedTextAsync()
+    {
+        if (_cleanMirrorService is null || string.IsNullOrEmpty(EmbeddedMirrorInputText))
+        {
+            return;
+        }
+
+        var text = EmbeddedMirrorInputText;
+        var res = await _cleanMirrorService.SendControlAsync(new MirrorTextControlMessage(text)).ConfigureAwait(true);
+        if (res.IsSuccess)
+        {
+            EmbeddedMirrorInputText = string.Empty;
+        }
+        else
+        {
+            _workspace.Notify(res.Error.Message, NotificationTone.Warning);
+        }
+    }
+
+    public async Task SendEmbeddedPointerAsync(MirrorTouchAction action, double normalizedX, double normalizedY, ushort buttons)
+    {
+        if (_cleanMirrorService is null || !IsEmbeddedMirrorActive)
+        {
+            return;
+        }
+
+        var bmpSize = EmbeddedMirrorBitmap?.PixelSize ?? new PixelSize(1080, 2400);
+        var nx = (ushort)Math.Clamp(Math.Round(normalizedX * 65535.0), 0, 65535);
+        var ny = (ushort)Math.Clamp(Math.Round(normalizedY * 65535.0), 0, 65535);
+        var w = (ushort)Math.Clamp(bmpSize.Width, 1, ushort.MaxValue);
+        var h = (ushort)Math.Clamp(bmpSize.Height, 1, ushort.MaxValue);
+        var pressure = action == MirrorTouchAction.Up ? (ushort)0 : (ushort)65535;
+
+        await _cleanMirrorService.SendControlAsync(
+            new MirrorTouchControlMessage(action, PointerId: 0L, nx, ny, w, h, pressure, buttons)).ConfigureAwait(false);
+    }
+
+    private void OnCleanMirrorFrameReceived(object? sender, CleanMirrorFrameEventArgs e)
+    {
+        _dispatcher.Post(() =>
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            var frame = e.Frame;
+            if (frame.Width <= 0 || frame.Height <= 0)
+            {
+                return;
+            }
+
+            if (EmbeddedMirrorBitmap is null
+                || EmbeddedMirrorBitmap.PixelSize.Width != frame.Width
+                || EmbeddedMirrorBitmap.PixelSize.Height != frame.Height)
+            {
+                EmbeddedMirrorBitmap?.Dispose();
+                EmbeddedMirrorBitmap = new WriteableBitmap(
+                    new PixelSize(frame.Width, frame.Height),
+                    new Vector(96, 96),
+                    PixelFormat.Bgra8888,
+                    AlphaFormat.Premul);
+            }
+
+            using (var fb = EmbeddedMirrorBitmap.Lock())
+            {
+                var src = frame.BgraPixels.ToArray();
+                if (fb.RowBytes == frame.StrideBytes)
+                {
+                    Marshal.Copy(src, 0, fb.Address, Math.Min(src.Length, fb.RowBytes * frame.Height));
+                }
+                else
+                {
+                    var rowCopy = Math.Min(fb.RowBytes, frame.StrideBytes);
+                    for (var y = 0; y < frame.Height; y++)
+                    {
+                        Marshal.Copy(src, y * frame.StrideBytes, IntPtr.Add(fb.Address, y * fb.RowBytes), rowCopy);
+                    }
+                }
+            }
+
+            EmbeddedMirrorStatusText = $"Clean-room stream: {frame.Width}×{frame.Height} (frame #{e.FrameSequence})";
+            EmbeddedMirrorFrameRendered?.Invoke(this, EventArgs.Empty);
+        });
+    }
+
+    private void OnCleanMirrorSessionEnded(object? sender, string reason)
+    {
+        _dispatcher.Post(() =>
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            IsEmbeddedMirrorActive = false;
+            EmbeddedMirrorStatusText = reason;
+            Synchronize();
+        });
+    }
+
     [RelayCommand]
     private async Task OpenLastCapturedArtifactAsync()
     {
@@ -1169,6 +1384,13 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         {
             _scrcpyService.SessionsChanged -= OnExternalChanged;
         }
+        if (_cleanMirrorService is not null)
+        {
+            _cleanMirrorService.FrameReceived -= OnCleanMirrorFrameReceived;
+            _cleanMirrorService.SessionEnded -= OnCleanMirrorSessionEnded;
+        }
+        EmbeddedMirrorBitmap?.Dispose();
+        EmbeddedMirrorBitmap = null;
         if (_settingsService is not null)
         {
             _settingsService.SettingsChanged -= OnSettingsChanged;
@@ -1244,19 +1466,27 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
                         return;
                     }
 
-                    PortForwardRules.Clear();
-                    foreach (var rule in res.Value)
-                    {
-                        PortForwardRules.Add(new PortForwardItemViewModel(rule, RemovePortForwardCommand));
-                    }
-
-                    HasPortForwardRules = PortForwardRules.Count > 0;
+                    ApplyPortForwardRules(res.Value);
                 });
             }
             catch (OperationCanceledException)
             {
             }
         }, CancellationToken.None);
+    }
+
+    private void ApplyPortForwardRules(IReadOnlyList<AdbPortForwardRule> rules)
+    {
+        lock (_portForwardListLock)
+        {
+            PortForwardRules.Clear();
+            foreach (var rule in rules)
+            {
+                PortForwardRules.Add(new PortForwardItemViewModel(rule, RemovePortForwardCommand));
+            }
+
+            HasPortForwardRules = PortForwardRules.Count > 0;
+        }
     }
 
     private async Task ExecuteRebootAsync(RebootMode mode)
@@ -1463,6 +1693,19 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
                 ? $"Mirroring & recording (PID {activeSession.ProcessId})"
                 : $"Mirroring active (PID {activeSession.ProcessId})");
 
+        if (_cleanMirrorService is not null)
+        {
+            IsEmbeddedMirrorActive = _cleanMirrorService.IsActive;
+            if (!IsEmbeddedMirrorActive)
+            {
+                var ff = _cleanMirrorService.GetFfmpegStatus();
+                IsFfmpegAvailable = ff.IsAvailable;
+                EmbeddedMirrorStatusText = ff.IsAvailable
+                    ? $"Embedded clean-room mirroring ready ({ff.SourceDescription})."
+                    : "Embedded clean-room mirroring requires LGPL FFmpeg (configure or install to tools/ffmpeg).";
+            }
+        }
+
         NotifyQuickActionCommands();
         RebootHint = CanReboot
             ? selected.Engine == DeviceEngine.Fastboot
@@ -1531,6 +1774,8 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(CanExecuteQuickAction));
         OnPropertyChanged(nameof(CanStartMirroring));
         OnPropertyChanged(nameof(CanStopMirroring));
+        OnPropertyChanged(nameof(CanStartEmbeddedMirror));
+        OnPropertyChanged(nameof(CanStopEmbeddedMirror));
         OnPropertyChanged(nameof(CanManagePortForwards));
         OnPropertyChanged(nameof(CanSavePortForwardPreset));
         CaptureScreenshotCommand.NotifyCanExecuteChanged();
@@ -1538,6 +1783,11 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         StartMirroringCommand.NotifyCanExecuteChanged();
         RecordMirroringCommand.NotifyCanExecuteChanged();
         StopMirroringCommand.NotifyCanExecuteChanged();
+        StartEmbeddedMirrorCommand.NotifyCanExecuteChanged();
+        StopEmbeddedMirrorCommand.NotifyCanExecuteChanged();
+        SendEmbeddedHardwareKeyCommand.NotifyCanExecuteChanged();
+        SetEmbeddedDisplayPowerCommand.NotifyCanExecuteChanged();
+        SendEmbeddedTextCommand.NotifyCanExecuteChanged();
         RefreshDeveloperQuickStateCommand.NotifyCanExecuteChanged();
         SetStayAwakeCommand.NotifyCanExecuteChanged();
         SetAnimationScaleCommand.NotifyCanExecuteChanged();
