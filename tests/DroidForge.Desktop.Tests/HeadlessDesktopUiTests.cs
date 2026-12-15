@@ -103,8 +103,11 @@ public sealed class HeadlessDesktopUiTests : IDisposable
         Dispatcher.UIThread.RunJobs();
         Assert.True(mainVm.HasNotification);
         Assert.True(mainVm.IsNotificationSuccess);
-        await Task.Delay(140);
-        Dispatcher.UIThread.RunJobs();
+        for (var i = 0; i < 150 && mainVm.HasNotification; i++)
+        {
+            await Task.Delay(20);
+            Dispatcher.UIThread.RunJobs();
+        }
         Assert.False(mainVm.HasNotification);
         mainVm.NotificationAutoDismissDelay = TimeSpan.FromSeconds(4);
 

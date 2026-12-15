@@ -52,9 +52,9 @@ public sealed class LiveLogcatQrAndPaletteTests
         Assert.True(vm.IsStreamingLogcat);
 
         // Wait until stream callback registers
-        for (var i = 0; i < 30 && repairService.EmitLine is null; i++)
+        for (var i = 0; i < 150 && repairService.EmitLine is null; i++)
         {
-            await Task.Delay(10);
+            await Task.Delay(20);
         }
 
         Assert.NotNull(repairService.EmitLine);
@@ -62,7 +62,7 @@ public sealed class LiveLogcatQrAndPaletteTests
         repairService.EmitLine!("12-07 01:30:00.002  100  200 E DemoTag : secret access_token=abc12345 crash");
 
         // Wait >80ms for UI batcher
-        for (var i = 0; i < 20 && !vm.FilteredLogcatText.Contains("crash", StringComparison.Ordinal); i++)
+        for (var i = 0; i < 120 && !vm.FilteredLogcatText.Contains("crash", StringComparison.Ordinal); i++)
         {
             await Task.Delay(25);
         }

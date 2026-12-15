@@ -23,4 +23,4 @@ jobs:
       - name: Build
         run: dotnet build DroidForge.sln --configuration Release --no-restore
       - name: Test
-        run: dotnet test DroidForge.sln --configuration Release --no-build --verbosity normal
+        run: dotnet test DroidForge.sln --configuration Release --no-build --verbosity minimal

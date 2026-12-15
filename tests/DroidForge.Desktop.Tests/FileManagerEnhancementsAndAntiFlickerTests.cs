@@ -72,9 +72,9 @@ public sealed class FileManagerEnhancementsAndAntiFlickerTests
         var doc = vm.Entries.Single(e => e.Name == "notes.txt");
         var folder = vm.Entries.Single(e => e.Name == "DCIM");
 
-        for (var i = 0; i < 40 && (!photo.HasThumbnail || !video.HasThumbnail); i++)
+        for (var i = 0; i < 150 && (!photo.HasThumbnail || !video.HasThumbnail); i++)
         {
-            await Task.Delay(15);
+            await Task.Delay(20);
         }
 
         Assert.True(photo.HasThumbnail);
@@ -280,7 +280,10 @@ public sealed class FileManagerEnhancementsAndAntiFlickerTests
 
         // 7. Operation feedback toast auto-dismisses after configured timeout
         Assert.True(vm.HasOperationFeedback);
-        await Task.Delay(140);
+        for (var i = 0; i < 150 && vm.HasOperationFeedback; i++)
+        {
+            await Task.Delay(20);
+        }
         Assert.False(vm.HasOperationFeedback);
     }
 

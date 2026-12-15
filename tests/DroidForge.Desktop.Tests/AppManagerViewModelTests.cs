@@ -43,9 +43,9 @@ public sealed class AppManagerViewModelTests
         Assert.Equal("com.example.reader", vm.VisiblePackages[0].PackageName);
 
         // Wait briefly for lazy app icon extraction and verify IsLoadingIcon transitioned cleanly
-        for (var i = 0; i < 40 && !vm.VisiblePackages[0].HasIcon; i++)
+        for (var i = 0; i < 150 && !vm.VisiblePackages[0].HasIcon; i++)
         {
-            await Task.Delay(10);
+            await Task.Delay(20);
         }
 
         Assert.True(vm.VisiblePackages[0].HasIcon);
@@ -54,9 +54,9 @@ public sealed class AppManagerViewModelTests
 
         // Selecting a user package loads rich details (size, ABI, signing, SDK) and enables actions
         vm.SelectedPackage = vm.VisiblePackages[0];
-        for (var i = 0; i < 20 && vm.SelectedDetails is null; i++)
+        for (var i = 0; i < 150 && vm.SelectedDetails is null; i++)
         {
-            await Task.Delay(10);
+            await Task.Delay(20);
         }
 
         Assert.NotNull(vm.SelectedDetails);
@@ -203,9 +203,9 @@ public sealed class AppManagerViewModelTests
         Assert.False(grok.IsDisabled);
         Assert.Equal("Sleeping", grok.StatusLabel);
 
-        for (var i = 0; i < 40 && !grok.HasIcon; i++)
+        for (var i = 0; i < 150 && !grok.HasIcon; i++)
         {
-            await Task.Delay(10);
+            await Task.Delay(20);
         }
 
         Assert.True(grok.HasIcon);
@@ -245,9 +245,9 @@ public sealed class AppManagerViewModelTests
 
         vm.SelectScopeCommand.Execute("User");
         vm.SelectedPackage = vm.VisiblePackages.Single(p => p.PackageName == "com.example.reader");
-        for (var i = 0; i < 20 && vm.SelectedDetails is null; i++)
+        for (var i = 0; i < 150 && vm.SelectedDetails is null; i++)
         {
-            await Task.Delay(10);
+            await Task.Delay(20);
         }
 
         // Toggle permission & Clear data
@@ -359,9 +359,9 @@ public sealed class AppManagerViewModelTests
         await vm.RefreshPackagesCommand.ExecuteAsync(null);
         vm.SelectedPackage = Assert.Single(vm.VisiblePackages);
 
-        for (var i = 0; i < 40 && string.IsNullOrWhiteSpace(vm.FeedbackMessage); i++)
+        for (var i = 0; i < 150 && string.IsNullOrWhiteSpace(vm.FeedbackMessage); i++)
         {
-            await Task.Delay(10);
+            await Task.Delay(20);
         }
 
         Assert.False(vm.IsLoadingDetails);

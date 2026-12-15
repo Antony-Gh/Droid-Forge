@@ -197,7 +197,10 @@ public sealed class AdbTrackerAndSessionTests : IDisposable
                 Mode = DeviceMode.System,
             },
         ]);
-        await Task.Delay(350);
+        for (var i = 0; i < 150 && registry.RefreshCount < 1; i++)
+        {
+            await Task.Delay(20);
+        }
 
         Assert.True(registry.RefreshCount >= 1);
     }

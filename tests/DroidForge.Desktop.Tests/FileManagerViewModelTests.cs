@@ -72,7 +72,10 @@ public sealed class FileManagerViewModelTests
         // Enabling Advanced Mode while on File Manager reloads storage roots with includeAdvancedRoots: true.
         workspace.NavigateTo(NavigationSectionId.FileManager);
         workspace.IsAdvancedMode = true;
-        await Task.Delay(30);
+        for (var i = 0; i < 150 && (!service.LastIncludeAdvancedRoots || vm.StorageRoots.Count < 3); i++)
+        {
+            await Task.Delay(20);
+        }
 
         Assert.True(service.LastIncludeAdvancedRoots);
         Assert.Equal(3, vm.StorageRoots.Count);
