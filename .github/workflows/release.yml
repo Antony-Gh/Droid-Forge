@@ -66,7 +66,7 @@ jobs:
 
   package-macos:
     needs: verify
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4

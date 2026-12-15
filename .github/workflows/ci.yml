@@ -4,11 +4,11 @@ on:
   push:
     branches:
       - master
-      - dev/v1.1
+      - v2.0
   pull_request:
     branches:
       - master
-      - dev/v1.1
+      - v2.0
   workflow_dispatch:
 
 jobs:
@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-14]
+        os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
