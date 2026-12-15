@@ -16,20 +16,20 @@ public sealed class LinuxPlatformService(IPlatformEnvironment environment) : Pla
     protected override string GetDefaultDataDirectory()
     {
         var xdgDataHome = Environment.GetEnvironmentVariable("XDG_DATA_HOME");
-        var root = IsUsableAbsolutePath(xdgDataHome) ? xdgDataHome! : Path.Combine(Home, ".local", "share");
-        return Path.Combine(root, "droidforge");
+        var root = IsUsableAbsolutePath(xdgDataHome) ? xdgDataHome! : CombinePlatformPath(Home, ".local", "share");
+        return CombinePlatformPath(root, "droidforge");
     }
 
     protected override string GetLegacyDefaultDataDirectory()
     {
         var xdgDataHome = Environment.GetEnvironmentVariable("XDG_DATA_HOME");
-        var root = IsUsableAbsolutePath(xdgDataHome) ? xdgDataHome! : Path.Combine(Home, ".local", "share");
-        return Path.Combine(root, "droidlab");
+        var root = IsUsableAbsolutePath(xdgDataHome) ? xdgDataHome! : CombinePlatformPath(Home, ".local", "share");
+        return CombinePlatformPath(root, "droidlab");
     }
 
     protected override IEnumerable<string> GetDefaultSdkPlatformToolsDirectories()
     {
-        yield return Path.Combine(Home, "Android", "Sdk", "platform-tools");
+        yield return CombinePlatformPath(Home, "Android", "Sdk", "platform-tools");
     }
 
     protected override IEnumerable<string> GetWellKnownToolDirectories()

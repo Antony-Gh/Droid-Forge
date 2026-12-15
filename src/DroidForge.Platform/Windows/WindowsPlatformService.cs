@@ -6,24 +6,28 @@ namespace DroidForge.Platform.Windows;
 /// <summary>Windows 10/11 platform implementation.</summary>
 public sealed class WindowsPlatformService(IPlatformEnvironment environment) : PlatformServiceBase(environment)
 {
+    private static readonly char[] InvalidWindowsPathChars = ['\0', '<', '>', '"', '|', '?', '*'];
+
     public override OperatingSystemKind OperatingSystem => OperatingSystemKind.Windows;
 
     public override string GetExecutableFileName(string baseName) => baseName + ".exe";
 
     protected override StringComparer PathComparer => StringComparer.OrdinalIgnoreCase;
 
+    protected override char DirectorySeparatorChar => '\\';
+
     protected override string GetDefaultDataDirectory() =>
-        CombineWindowsPath(Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData), "DroidForge");
+        CombinePlatformPath(Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData), "DroidForge");
 
     protected override string GetLegacyDefaultDataDirectory() =>
-        CombineWindowsPath(Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData), "DroidLab");
+        CombinePlatformPath(Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData), "DroidLab");
 
     protected override IEnumerable<string> GetDefaultSdkPlatformToolsDirectories()
     {
         var localAppData = Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData);
         if (IsUsableAbsolutePath(localAppData))
         {
-            yield return CombineWindowsPath(localAppData, "Android", "Sdk", "platform-tools");
+            yield return CombinePlatformPath(localAppData, "Android", "Sdk", "platform-tools");
         }
     }
 
@@ -33,32 +37,107 @@ public sealed class WindowsPlatformService(IPlatformEnvironment environment) : P
         if (IsUsableAbsolutePath(localAppData))
         {
             // winget (Google.PlatformTools / Genymobile.scrcpy) exposes command shims here.
-            yield return CombineWindowsPath(localAppData, "Microsoft", "WinGet", "Links");
+            yield return CombinePlatformPath(localAppData, "Microsoft", "WinGet", "Links");
         }
 
         if (IsUsableAbsolutePath(Home))
         {
-            yield return CombineWindowsPath(Home, "scoop", "shims");
+            yield return CombinePlatformPath(Home, "scoop", "shims");
         }
 
         var programData = Environment.GetFolderPath(System.Environment.SpecialFolder.CommonApplicationData);
         if (IsUsableAbsolutePath(programData))
         {
-            yield return CombineWindowsPath(programData, "chocolatey", "bin");
+            yield return CombinePlatformPath(programData, "chocolatey", "bin");
         }
 
         var programFilesX86 = Environment.GetFolderPath(System.Environment.SpecialFolder.ProgramFilesX86);
         if (IsUsableAbsolutePath(programFilesX86))
         {
             // Legacy Visual Studio / Xamarin Android SDK location.
-            yield return CombineWindowsPath(programFilesX86, "Android", "android-sdk", "platform-tools");
+            yield return CombinePlatformPath(programFilesX86, "Android", "android-sdk", "platform-tools");
         }
     }
 
-    private static string CombineWindowsPath(string root, params string[] segments)
+    protected override bool IsUsableAbsolutePath(string? path)
     {
-        var trimmed = root.TrimEnd('\\', '/');
-        return trimmed + "\\" + string.Join('\\', segments);
+        if (string.IsNullOrWhiteSpace(path)
+            || path.IndexOfAny(InvalidWindowsPathChars) >= 0
+            || path.Any(static ch => ch < 32))
+        {
+            return false;
+        }
+
+        // Drive-qualified path: e.g. C:\Tools or C:/Tools
+        if (path.Length >= 3
+            && char.IsAsciiLetter(path[0])
+            && path[1] == ':'
+            && (path[2] == '\\' || path[2] == '/'))
+        {
+            return path.IndexOf(':', 2) < 0;
+        }
+
+        // UNC path: e.g. \\server\share
+        return path.Length >= 5
+            && path.StartsWith(@"\\", StringComparison.Ordinal)
+            && !char.IsWhiteSpace(path[2])
+            && path.IndexOf(':', 2) < 0;
+    }
+
+    protected override string? NormalizeLocationPath(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path)
+            || path.IndexOfAny(InvalidWindowsPathChars) >= 0
+            || path.Any(static ch => ch < 32))
+        {
+            return null;
+        }
+
+        var slashNormalized = path.Replace('/', '\\');
+
+        if (slashNormalized.Length >= 3
+            && char.IsAsciiLetter(slashNormalized[0])
+            && slashNormalized[1] == ':'
+            && slashNormalized[2] == '\\')
+        {
+            var root = slashNormalized[..3];
+            var rest = NormalizeBackslashSegments(slashNormalized[3..]);
+            return rest.Length == 0 ? root : root + rest;
+        }
+
+        if (slashNormalized.StartsWith(@"\\", StringComparison.Ordinal))
+        {
+            var rest = NormalizeBackslashSegments(slashNormalized[2..]);
+            return rest.Length == 0 ? null : @"\\" + rest;
+        }
+
+        return base.NormalizeLocationPath(path);
+    }
+
+    private static string NormalizeBackslashSegments(string remainder)
+    {
+        var stack = new List<string>();
+        foreach (var part in remainder.Split('\\', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (part == ".")
+            {
+                continue;
+            }
+
+            if (part == "..")
+            {
+                if (stack.Count > 0)
+                {
+                    stack.RemoveAt(stack.Count - 1);
+                }
+
+                continue;
+            }
+
+            stack.Add(part);
+        }
+
+        return string.Join('\\', stack);
     }
 
     public override IReadOnlyList<string> GetConnectionTroubleshootingHints() =>

@@ -14,14 +14,14 @@ public sealed class MacOSPlatformService(IPlatformEnvironment environment) : Pla
         && path.StartsWith('/');
 
     protected override string GetDefaultDataDirectory() =>
-        Path.Combine(Home, "Library", "Application Support", "DroidForge");
+        CombinePlatformPath(Home, "Library", "Application Support", "DroidForge");
 
     protected override string GetLegacyDefaultDataDirectory() =>
-        Path.Combine(Home, "Library", "Application Support", "DroidLab");
+        CombinePlatformPath(Home, "Library", "Application Support", "DroidLab");
 
     protected override IEnumerable<string> GetDefaultSdkPlatformToolsDirectories()
     {
-        yield return Path.Combine(Home, "Library", "Android", "sdk", "platform-tools");
+        yield return CombinePlatformPath(Home, "Library", "Android", "sdk", "platform-tools");
     }
 
     protected override IEnumerable<string> GetWellKnownToolDirectories()

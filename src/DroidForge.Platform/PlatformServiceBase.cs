@@ -39,25 +39,25 @@ public abstract class PlatformServiceBase : IPlatformService
 
     public bool UsingLegacyEnvironmentOverride => _dataDirectoryInfo.Value.FromLegacyEnv;
 
-    public string LogDirectory => Path.Combine(ApplicationDataDirectory, "logs");
+    public string LogDirectory => CombinePlatformPath(ApplicationDataDirectory, "logs");
 
     public string DatabasePath
     {
         get
         {
-            var primary = Path.Combine(ApplicationDataDirectory, PrimaryDatabaseFileName);
+            var primary = CombinePlatformPath(ApplicationDataDirectory, PrimaryDatabaseFileName);
             if (File.Exists(primary))
             {
                 return primary;
             }
 
             // If an explicit/existing directory already holds droidlab.db and no droidforge.db, reuse it to avoid duplicates.
-            var legacyInSameDir = Path.Combine(ApplicationDataDirectory, LegacyDatabaseFileName);
+            var legacyInSameDir = CombinePlatformPath(ApplicationDataDirectory, LegacyDatabaseFileName);
             return File.Exists(legacyInSameDir) ? legacyInSameDir : primary;
         }
     }
 
-    public string SettingsPath => Path.Combine(ApplicationDataDirectory, "settings.json");
+    public string SettingsPath => CombinePlatformPath(ApplicationDataDirectory, "settings.json");
 
     public virtual string GetExecutableFileName(string baseName) => baseName;
 
@@ -72,11 +72,11 @@ public abstract class PlatformServiceBase : IPlatformService
 
             // 1. Tools bundled next to the application.
             var baseDir = Environment.ApplicationBaseDirectory;
-            locations.Add(new(Path.Combine(baseDir, "tools", toolFolder), ToolSource.Bundled));
-            locations.Add(new(Path.Combine(baseDir, "tools", "platform-tools"), ToolSource.Bundled));
+            locations.Add(new(CombinePlatformPath(baseDir, "tools", toolFolder), ToolSource.Bundled));
+            locations.Add(new(CombinePlatformPath(baseDir, "tools", "platform-tools"), ToolSource.Bundled));
 
             // 1b. Guided per-user downloaded platform-tools directory.
-            locations.Add(new(Path.Combine(ApplicationDataDirectory, "tools", "platform-tools"), ToolSource.DefaultSdkLocation));
+            locations.Add(new(CombinePlatformPath(ApplicationDataDirectory, "tools", "platform-tools"), ToolSource.DefaultSdkLocation));
 
             // 2. Android SDK environment variables.
             foreach (var variable in new[] { "ANDROID_HOME", "ANDROID_SDK_ROOT" })
@@ -84,7 +84,7 @@ public abstract class PlatformServiceBase : IPlatformService
                 var sdk = Environment.GetEnvironmentVariable(variable);
                 if (IsUsableAbsolutePath(sdk))
                 {
-                    locations.Add(new(Path.Combine(sdk!, "platform-tools"), ToolSource.AndroidSdkEnvironment));
+                    locations.Add(new(CombinePlatformPath(sdk!, "platform-tools"), ToolSource.AndroidSdkEnvironment));
                 }
             }
         }
@@ -130,6 +130,8 @@ public abstract class PlatformServiceBase : IPlatformService
 
     protected virtual StringComparer PathComparer => StringComparer.Ordinal;
 
+    protected virtual char DirectorySeparatorChar => '/';
+
     protected string Home => Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile);
 
     protected static IReadOnlyList<string> CommonHints { get; } =
@@ -164,18 +166,89 @@ public abstract class PlatformServiceBase : IPlatformService
         && path.IndexOfAny(Path.GetInvalidPathChars()) < 0
         && Path.IsPathFullyQualified(path);
 
+    protected string CombinePlatformPath(string root, params string[] segments)
+    {
+        if (string.IsNullOrEmpty(root))
+        {
+            return string.Join(DirectorySeparatorChar, segments.Where(s => !string.IsNullOrEmpty(s)));
+        }
+
+        var trimmedRoot = root == "/"
+            ? "/"
+            : root.TrimEnd('\\', '/');
+
+        var cleanedSegments = segments
+            .Where(s => !string.IsNullOrWhiteSpace(s))
+            .Select(s => s.Trim('\\', '/'))
+            .Where(s => s.Length > 0);
+
+        var joined = string.Join(DirectorySeparatorChar, cleanedSegments);
+        if (joined.Length == 0)
+        {
+            return root;
+        }
+
+        return trimmedRoot == "/"
+            ? "/" + joined
+            : trimmedRoot + DirectorySeparatorChar + joined;
+    }
+
+    protected virtual string? NormalizeLocationPath(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || path.Contains('\0', StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        if (path.StartsWith('/'))
+        {
+            return NormalizePosixPath(path);
+        }
+
+        try
+        {
+            return Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return null;
+        }
+    }
+
+    private static string NormalizePosixPath(string path)
+    {
+        var stack = new List<string>();
+        foreach (var part in path.Split('/', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (part == ".")
+            {
+                continue;
+            }
+
+            if (part == "..")
+            {
+                if (stack.Count > 0)
+                {
+                    stack.RemoveAt(stack.Count - 1);
+                }
+
+                continue;
+            }
+
+            stack.Add(part);
+        }
+
+        return stack.Count == 0 ? "/" : "/" + string.Join('/', stack);
+    }
+
     private IReadOnlyList<ToolSearchLocation> Deduplicate(List<ToolSearchLocation> locations)
     {
         var seen = new HashSet<string>(PathComparer);
         var result = new List<ToolSearchLocation>(locations.Count);
         foreach (var location in locations)
         {
-            string normalized;
-            try
-            {
-                normalized = Path.TrimEndingDirectorySeparator(Path.GetFullPath(location.Directory));
-            }
-            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+            var normalized = NormalizeLocationPath(location.Directory);
+            if (normalized is null)
             {
                 continue;
             }

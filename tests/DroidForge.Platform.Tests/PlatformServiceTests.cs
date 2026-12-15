@@ -36,13 +36,14 @@ public sealed class PlatformServiceTests
         Assert.Equal("adb.exe", service.GetExecutableFileName("adb"));
         Assert.Equal(@"C:\Users\Test\AppData\Local\DroidForge", service.ApplicationDataDirectory);
         Assert.Equal(@"C:\Users\Test\AppData\Local\DroidLab", service.LegacyApplicationDataDirectory);
-        Assert.EndsWith("droidforge.db", service.DatabasePath, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(@"C:\Users\Test\AppData\Local\DroidForge\logs", service.LogDirectory);
+        Assert.Equal(@"C:\Users\Test\AppData\Local\DroidForge\droidforge.db", service.DatabasePath);
 
         var locations = service.GetToolSearchLocations(ToolKind.Adb);
         Assert.DoesNotContain(locations, l => l.Directory.Contains("relative", StringComparison.OrdinalIgnoreCase));
         Assert.DoesNotContain(locations, l => l.Directory.Contains("unsafe", StringComparison.OrdinalIgnoreCase));
         Assert.Equal(1, locations.Count(l => string.Equals(l.Directory, @"C:\Tools\PlatformTools", StringComparison.OrdinalIgnoreCase)));
-        Assert.Contains(locations, l => l.Source == ToolSource.AndroidSdkEnvironment);
+        Assert.Contains(locations, l => l.Source == ToolSource.AndroidSdkEnvironment && l.Directory == @"C:\Android\Sdk\platform-tools");
     }
 
     [Fact]
@@ -141,6 +142,26 @@ public sealed class PlatformServiceTests
         Assert.False(linux.UsingLegacyEnvironmentOverride);
         Assert.EndsWith("droidforge", linux.ApplicationDataDirectory, StringComparison.Ordinal);
         Assert.NotNull(linux.LegacyApplicationDataDirectory);
+
+        var winMixedEnv = new FakePlatformEnvironment
+        {
+            ApplicationBaseDirectory = @"C:\App\DroidForge",
+            PathListSeparator = ';',
+            Variables =
+            {
+                ["PATH"] = @"C:\Tools\PlatformTools;C:/Tools/PlatformTools/;\\buildbox\tools\platform-tools;/posix/only",
+            },
+            SpecialFolders =
+            {
+                [Environment.SpecialFolder.LocalApplicationData] = @"C:\Users\Test\AppData\Local",
+            },
+        };
+
+        var winMixed = new WindowsPlatformService(winMixedEnv);
+        var mixedLocations = winMixed.GetToolSearchLocations(ToolKind.Adb);
+        Assert.Equal(1, mixedLocations.Count(l => string.Equals(l.Directory, @"C:\Tools\PlatformTools", StringComparison.OrdinalIgnoreCase)));
+        Assert.Contains(mixedLocations, l => string.Equals(l.Directory, @"\\buildbox\tools\platform-tools", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(mixedLocations, l => string.Equals(l.Directory, "/posix/only", StringComparison.OrdinalIgnoreCase));
     }
 
     private sealed class FakePlatformEnvironment : IPlatformEnvironment
