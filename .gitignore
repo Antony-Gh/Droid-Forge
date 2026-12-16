@@ -49,22 +49,3 @@ tools/fastboot/*
 *.db
 *.db-shm
 *.db-wal
-
-# GSD State Files
-.gsd/ARCHITECTURE.md
-.gsd/DECISIONS.md
-.gsd/JOURNAL.md
-.gsd/ROADMAP.md
-.gsd/SPEC.md
-.gsd/STACK.md
-.gsd/STATE.md
-.gsd/TODO.md
-.gsd/STATE.md
-.gsd/JOURNAL.md
-.gsd/TODO.md
-.gsd/*snapshot*
-.gsd/tmp/
-
-# OS generated
-Thumbs.db
-.DS_Store
