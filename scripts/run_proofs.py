@@ -10,6 +10,7 @@ Executes reproducible micro-experiments for:
 """
 import io, os, re, shutil, subprocess, sys, time, zipfile
 from collections import deque
+from pathlib import Path
 
 print("=== PROOF 1: ADB File Listing & POSIX Single-Quote Escaping ===")
 LS_RE = re.compile(
@@ -197,7 +198,32 @@ print(f"  Parsed 25,000 lines in {dt_ms:.2f} ms ({25000/(dt_ms/1000):,.0f} lines
 print("\n=== PROOF 6: External Tool Presence (adb, fastboot, scrcpy) ===")
 for name in ("adb", "fastboot", "scrcpy"):
     print(f"  PATH {name}: {shutil.which(name)}")
-sdk_pt = r"C:\Users\anthonygaius\AppData\Local\Android\Sdk\platform-tools"
-for exe in ("adb.exe", "fastboot.exe"):
-    p = os.path.join(sdk_pt, exe)
-    print(f"  SDK {exe}: exists={os.path.isfile(p)} ({p})")
+
+sdk_roots = []
+for env_name in ("ANDROID_HOME", "ANDROID_SDK_ROOT"):
+    val = os.environ.get(env_name, "").strip()
+    if val:
+        sdk_roots.append(Path(val))
+if sys.platform.startswith("win"):
+    local_app_data = os.environ.get("LOCALAPPDATA", "").strip()
+    if local_app_data:
+        sdk_roots.append(Path(local_app_data) / "Android" / "Sdk")
+    sdk_roots.append(Path.home() / "AppData" / "Local" / "Android" / "Sdk")
+elif sys.platform == "darwin":
+    sdk_roots.append(Path.home() / "Library" / "Android" / "sdk")
+else:
+    sdk_roots.append(Path.home() / "Android" / "Sdk")
+
+seen_dirs = set()
+platform_tools_dirs = []
+for root in sdk_roots:
+    pt = root / "platform-tools"
+    if pt not in seen_dirs:
+        seen_dirs.add(pt)
+        platform_tools_dirs.append(pt)
+
+tool_names = ("adb.exe", "fastboot.exe") if sys.platform.startswith("win") else ("adb", "fastboot")
+for exe in tool_names:
+    matches = [pt / exe for pt in platform_tools_dirs if (pt / exe).is_file()]
+    resolved = str(matches[0]) if matches else str(platform_tools_dirs[0] / exe)
+    print(f"  SDK {exe}: exists={bool(matches)} ({resolved})")
