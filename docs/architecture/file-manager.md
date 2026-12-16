@@ -17,7 +17,7 @@ ViewModels (FileManagerViewModel, TransferQueueViewModel, FileManagerItems)
 Application Services (IFileManagerService, ITransferQueueService, IDeviceRegistry, IOperationEngine)
        │  (enforces AndroidStoragePolicy, DeviceLockManager, ModalConfirmationService)
        ▼
-Infrastructure (AdbSyncClient, AdbSyncProtocol, AdbFileMutationClient, SqliteTransferJobRepository, DatabaseMigrator v2)
+Infrastructure (AdbSyncClient, AdbSyncProtocol, AdbFileMutationClient, SqliteTransferJobRepository, DatabaseMigrator v3)
 ```
 
 - **Strict UI separation:** Views and ViewModels contain zero `Process.Start`, ADB/Fastboot invocations, raw shell strings, sockets, SQLite queries, or direct host filesystem writes.
@@ -45,7 +45,7 @@ Infrastructure (AdbSyncClient, AdbSyncProtocol, AdbFileMutationClient, SqliteTra
 - **Instant Filtering & Sorting:** Zero-ADB client-side search filter for the current directory plus clickable sortable columns (`Name`, `Type`, `Size`, `Modified`) that preserve still-visible selections.
 
 ### Persistent Per-Device Transfer Queue
-- **Durable SQLite state (schema v2):** Survives application restarts in `transfer_jobs`. On startup, jobs left `Running` from a prior crash are transitioned to `Interrupted` (never silently resumed or marked `Completed`), orphaned `.droidforge.part` files owned by interrupted downloads are safely removed, and `Queued` jobs are preserved for explicit `Start Queued` dispatch.
+- **Durable SQLite state (schema v2+, DatabaseMigrator v3):** Survives application restarts in `transfer_jobs`. On startup, jobs left `Running` from a prior crash are transitioned to `Interrupted` (never silently resumed or marked `Completed`), orphaned `.droidforge.part` files owned by interrupted downloads are safely removed, and `Queued` jobs are preserved for explicit `Start Queued` dispatch.
 - **Per-device FIFO & multi-device concurrency:** Each device serial owns a single `Lazy<DeviceQueueWorker>` channel worker (`ExecutionAndPublication`), isolating failures on Device A from Device B.
 - **Six distinct visual states:** `Queued`, `Running`, `Completed`, `Failed`, `Cancelled`, `Interrupted` — never conflated.
 - **Honest progress & speed:** While `Running`, progress is capped at `≤ 99%` (`Verifying (99%)` once all bytes arrive) so `100%` is never displayed prior to verified `Completed`. Speed is calculated only from observed progress deltas (`≥ 250 ms`).

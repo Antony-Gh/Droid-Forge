@@ -55,7 +55,7 @@ public sealed class DiagnosticsService(TimeProvider? timeProvider = null) : IDia
             });
         }
 
-        // 2. Fastboot host engine check (active in Phase 1.5)
+        // 2. Fastboot host engine check
         if (connectionState.FastbootTool.IsAvailable)
         {
             findings.Add(new DeviceDiagnostic

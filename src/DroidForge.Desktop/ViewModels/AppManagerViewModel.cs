@@ -204,7 +204,7 @@ public sealed partial class PackageItemViewModel : ViewModelBase
 }
 
 /// <summary>
-/// Presentation-layer ViewModel for Milestone 2C — Application Manager.
+/// Presentation-layer ViewModel for the Application Manager module.
 /// Manages package discovery, scope/search/sort filtering, lazy APK launcher icon extraction,
 /// on-demand <c>dumpsys package</c> inspection, single &amp; split APK installation,
 /// confirmation-gated uninstall/disable, force-stop, copyable app report, and APK export.

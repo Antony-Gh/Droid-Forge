@@ -4,7 +4,7 @@ using Microsoft.Extensions.Logging;
 
 namespace DroidForge.Infrastructure.Usb;
 
-/// <summary>Honest no-op USB monitor for platforms where native hot-plug bindings are not yet active (macOS IOKit planned).</summary>
+/// <summary>No-op fallback USB monitor for unsupported host platforms without a registered native hot-plug monitor (Windows, Linux, and macOS IOKit monitors are registered in <see cref="UsbMonitorFactory"/>).</summary>
 public sealed class PollingFallbackUsbMonitor(string reason = "Periodic Polling") : IUsbMonitor
 {
     public bool IsNativeMonitoringActive => false;

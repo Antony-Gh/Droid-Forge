@@ -4,7 +4,7 @@
 
 - **Official Product Name**: `DroidForge`
 - **Tagline**: `Control. Diagnose. Engineer.`
-- **Version**: `1.0.0`
+- **Version**: `3.0.0` (defined in `Directory.Build.props`; release tag-driven via `release.yml`)
 - **Provisional Application Identifier**: `io.droidforge.workstation.provisional`
   - *Note*: This identifier is explicitly marked **provisional** because no public reverse-domain name has been registered yet. Replace it with an officially owned reverse-domain identifier before notarizing macOS releases or publishing to OS app stores.
 
@@ -21,13 +21,15 @@ DroidForge's `DroidForge.Desktop` project is packaged across all three desktop o
 
 ---
 
-## Completed Roadmap Milestones (Phases 1–7)
+## Completed Roadmap Milestones (Phases 1–9 & `v3.0.0`)
 
 - **Phase 1 — Foundation & Working MVP**: Layered .NET 10 solution, Avalonia dark workstation, central `OperationEngine`, SQLite + Dapper migrations, Serilog logging, and core ADB enumeration.
-- **Phase 1.5 — Connection Engine**: Fastboot enumeration & `getvar` inspection, native Windows/Linux USB hot-plug monitoring, unified ADB/Fastboot mode classification, and Android 11+ Wireless Debugging.
+- **Phase 1.5 — Connection Engine**: Fastboot enumeration & `getvar` inspection, native Windows/Linux/macOS (`MacOsIokitUsbMonitor`) USB hot-plug monitoring, unified ADB/Fastboot mode classification, and Android 11+ Wireless Debugging.
 - **Phase 2 — Device Management**: File Manager (Explorer parity, Transfer Queue with recovery & SHA-256 verification, image/video thumbnails) and Application Manager (AXML/ARSC icon & real label extraction, split APK support, Open App launch, install/export/manage).
 - **Phase 3 — Backup & Restore Center**: Selective shared-storage backups with per-file SHA-256 manifests, archive verification, incomplete-archive detection, restore preview, and selective restore.
 - **Phase 4 — Diagnostics & Repair Center**: Multi-point device health reports, privacy-filtered `logcat` & crash-buffer capture, diagnostics export, and documented non-destructive maintenance workflows.
 - **Phase 5 — Firmware Center**: Local firmware library, SHA-256 verification, partition/OTA inspection, 11-point pre-flash compatibility validator, and audited Fastboot flashing.
 - **Phase 6 — Recovery & Bootloader Unlock Centers**: OTA validation + audited `adb sideload`, recovery log inspection, OEM entry guides, Fastboot lock/`get_unlock_ability` inspection, and multi-step audited `fastboot flashing unlock`.
 - **Phase 7 — Cross-Platform Packaging & Release Automation**: Windows, macOS, and Linux packaging scripts, installer/entitlement templates, and tag-triggered GitHub release workflow.
+- **Phases 8–9 — Companion Automation, CLI & Localization Foundations (`1.1.0` / `2.0.0-alpha.1`)**: Local APK/bundle inspector, live streaming Logcat, Wireless QR pairing, `Ctrl+K` Global Command Palette, event-driven `host:track-devices-l` tracking, SQLite `DatabaseMigrator` v3 (`undo_records` + fleet profiles), USB-only `PimSyncService`, `DroidForge.Cli` (`droidforge-cli`) bundled in Windows/Linux/macOS packages, and `.resx` localization packs.
+- **`v3.0.0` — Clean-Room Android Companion (`DroidForgeCompanion`), `DFCP/1` & Embedded Mirroring**: Kotlin/AndroidX `DroidForgeCompanion` APK (`versionCode = 2`, `versionName = "3.0.0"`, Debug + R8 Release APK artifacts via `package-android-companion` in `.github/workflows/release.yml`), mutual HMAC-SHA256 `DFCP/1` transport, `MirrorServerMain` H.264/H.265 embedded mirroring, and on-demand LGPL-2.1 FFmpeg decoder integration.

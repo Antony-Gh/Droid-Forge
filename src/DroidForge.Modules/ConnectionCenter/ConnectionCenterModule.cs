@@ -10,13 +10,14 @@ public static class ConnectionCenterModule
         Subtitle = "ADB & Fastboot engines, USB hot-plug monitor, Android 11+ Wireless Debugging pairing, and diagnostics.",
         Group = NavigationGroup.Overview,
         Availability = ModuleAvailability.Available,
-        RoadmapPhase = "Phase 1.5 (Active)",
+        RoadmapPhase = "Active (USB, Wireless & Companion)",
         IconKey = "Connection",
         ActiveCapabilities =
         [
             "ADB and Fastboot executable discovery, version verification, and server lifecycle controls",
-            "Native USB hot-plug event monitoring (Windows WM_DEVICECHANGE, Linux /dev/bus/usb inotify) with debounced refresh",
+            "Native USB hot-plug event monitoring (Windows WM_DEVICECHANGE, Linux AF_NETLINK / inotify, macOS IOKit) with debounced refresh",
             "Android 11+ Wireless Debugging pairing code workflow (adb pair), TCP/TLS connect & disconnect, and mDNS service discovery",
+            "DFCP/1 Android Companion detection, X.509 signer pinning, and Wireless QR pairing",
             "Comprehensive host and per-device connection diagnostics with OS-specific driver/udev guidance",
         ],
         SafetyAndPlatformNotes =
