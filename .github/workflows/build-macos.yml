@@ -2,8 +2,9 @@ name: Build macOS
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ master ]
   pull_request:
+    branches: [ master ]
   workflow_dispatch:
 
 jobs:
@@ -20,5 +21,6 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: droidforge-osx-arm64
+          name: ci-publish-osx-arm64
           path: publish/osx-arm64
+          if-no-files-found: error
