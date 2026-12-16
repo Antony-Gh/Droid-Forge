@@ -2,8 +2,8 @@
 
 | ID | Requirement | Source | Priority | Status |
 |----|-------------|--------|----------|--------|
-| `REQ-01` | Remove stale `2.0.0` version fallbacks in `App.axaml.cs` and `MainWindowViewModel.cs` and update `docs/architecture/overview.md` and `PollingFallbackUsbMonitor` docstrings to match `v4.0.0` / DB v3 / `MacOsIokitUsbMonitor` reality. | SPEC Goal 1 | High | Pending |
-| `REQ-02` | Align `android/DroidForgeCompanion/gradle/wrapper/gradle-wrapper.properties` with CI (`8.10.2`) and audit `build-*.yml`, `test.yml`, and repo helper scripts for drift. | SPEC Goal 1 | High | Pending |
+| `REQ-01` | Remove stale `2.0.0` version fallbacks in `App.axaml.cs` and `MainWindowViewModel.cs` and update `docs/architecture/overview.md` and `PollingFallbackUsbMonitor` docstrings to match `v4.0.0` / DB v3 / `MacOsIokitUsbMonitor` reality. | SPEC Goal 1 | High | Complete (Plans 1.1, 1.2, 1.4) |
+| `REQ-02` | Align `android/DroidForgeCompanion/gradle/wrapper/gradle-wrapper.properties` with CI (`8.10.2`) and audit `build-*.yml`, `test.yml`, and repo helper scripts for drift. | SPEC Goal 1 | High | Complete (Plans 1.3, 1.4) |
 | `REQ-03` | Implement opt-in Android 10+ encoded audio capture (Opus/AAC) + `MEDIA_KIND_AUDIO` DFCP/1 packetization in `DroidForgeCompanion` with clean permission/OEM failure isolation. | SPEC Goal 2 | High | Pending |
 | `REQ-04` | Extend `AdbMirrorSessionClient`, `IMirrorAudioDecoder` / `FfmpegPipeVideoDecoder` companion audio decoder, and cross-platform `IMirrorAudioSink` playback under `CleanMirrorService` without bundling native libraries (`ADR-003`). | SPEC Goal 2 | High | Pending |
 | `REQ-05` | Upgrade Avalonia UI/UX across navigation, Device Manager embedded media/mirroring controls (audio toggle + volume/mute), and module card consistency while preserving Normal/Advanced safety boundaries. | SPEC Goal 3 | Medium | Pending |

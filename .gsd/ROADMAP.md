@@ -1,10 +1,10 @@
 # ROADMAP.md — DroidForge `v4.0.0`
 
-> **Current Phase**: Phase 1 (Ready to plan)
+> **Current Phase**: Phase 2 (Ready to plan)
 > **Milestone**: v4.0.0
 
 ## Must-Haves (from SPEC)
-- [ ] Zero stale `2.0.0` fallbacks, outdated architecture docs, or Gradle wrapper/CI mismatches (`REQ-01`, `REQ-02`)
+- [x] Zero stale `2.0.0` fallbacks, outdated architecture docs, or Gradle wrapper/CI mismatches (`REQ-01`, `REQ-02`)
 - [ ] Opt-in DFCP/1 `MEDIA_KIND_AUDIO` forwarding + FFmpeg PCM decode + cross-platform host playback + UI controls (`REQ-03`, `REQ-04`)
 - [ ] Live reactive `.resx` UI localization (including Arabic RTL) and v4.0.0 UI/UX polish across views (`REQ-05`, `REQ-06`)
 - [ ] Full passing `.NET 10`, Kotlin Debug + R8 Release, packaging, and release metadata verification for `v4.0.0` (`REQ-07`, `REQ-08`)
@@ -12,7 +12,7 @@
 ## Phases
 
 ### Phase 1: Foundation, Technical Debt & Toolchain Alignment
-**Status**: ⬜ Not Started
+**Status**: ✅ Complete
 **Objective**: Resolve all mapped technical debt (`2.0.0` version fallbacks, outdated `overview.md` and `UsbMonitorFactory.cs` docs, Gradle wrapper `8.10.2` parity with CI, stale `TestResults` crash dump cleanup, and secondary CI/script audit) so `v4.0.0` builds on a clean baseline.
 **Requirements**: `REQ-01`, `REQ-02`
 
