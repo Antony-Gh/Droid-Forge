@@ -1,5 +1,4 @@
 using System.Collections.ObjectModel;
-using System.Reflection;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DroidForge.Application.Operations;
@@ -43,17 +42,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     public string WindowTitle => $"DroidForge {AppVersion} — Control. Diagnose. Engineer.";
 
-    internal static string ResolveAppVersion()
-    {
-        var raw = typeof(MainWindowViewModel).Assembly
-            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
-        if (!string.IsNullOrWhiteSpace(raw))
-        {
-            return raw.Split('+', 2)[0].Trim();
-        }
-
-        return typeof(MainWindowViewModel).Assembly.GetName().Version?.ToString() ?? "2.0.0";
-    }
+    internal static string ResolveAppVersion() =>
+        AppVersionResolver.Resolve(typeof(MainWindowViewModel).Assembly);
 
     [ObservableProperty]
     private ViewModelBase _currentPage;

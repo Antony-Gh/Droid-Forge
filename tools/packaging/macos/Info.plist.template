@@ -10,9 +10,9 @@
   <key>CFBundleIdentifier</key>
   <string>io.droidforge.workstation.provisional</string>
   <key>CFBundleVersion</key>
-  <string>0.1.0</string>
+  <string>__VERSION__</string>
   <key>CFBundleShortVersionString</key>
-  <string>0.1.0</string>
+  <string>__VERSION__</string>
   <key>CFBundleExecutable</key>
   <string>DroidForge</string>
   <key>CFBundlePackageType</key>

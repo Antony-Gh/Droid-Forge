@@ -1,4 +1,3 @@
-using System.Reflection;
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
@@ -92,9 +91,7 @@ public partial class App : Avalonia.Application
     public static async Task InitializeRuntimeAsync(IServiceProvider services, bool startAutoRefresh = true)
     {
         var logger = services.GetRequiredService<ILoggerFactory>().CreateLogger("DroidForge.Startup");
-        var version = typeof(App).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
-            ?? typeof(App).Assembly.GetName().Version?.ToString()
-            ?? "2.0.0";
+        var version = AppVersionResolver.Resolve(typeof(App).Assembly);
         logger.LogInformation("DroidForge {Version} initializing...", version);
 
         var workspace = services.GetRequiredService<IWorkspaceContext>();

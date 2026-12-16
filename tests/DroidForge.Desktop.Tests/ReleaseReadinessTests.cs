@@ -1,4 +1,7 @@
+using System.Xml;
 using System.Xml.Linq;
+using DroidForge.Desktop;
+using DroidForge.Desktop.ViewModels;
 using DroidForge.Modules;
 using Xunit;
 
@@ -147,6 +150,72 @@ public sealed class ReleaseReadinessTests
         Assert.Contains("package-android-companion:", releaseWorkflow, StringComparison.Ordinal);
         Assert.Contains("testReleaseUnitTest assembleRelease", releaseWorkflow, StringComparison.Ordinal);
         Assert.Contains("DROIDFORGE_ANDROID_KEYSTORE_BASE64", releaseWorkflow, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AppVersionResolver_ResolvesCurrentVersionStripsMetadataAndAvoidsStaleFallback()
+    {
+        Assert.Equal("3.0.0", AppVersionResolver.Resolve(typeof(App).Assembly));
+        Assert.Equal("3.0.0", MainWindowViewModel.ResolveAppVersion());
+        Assert.Equal("3.0.0", AppVersionResolver.ResolveFromMetadata("3.0.0+abc123", new Version(1, 0, 0, 0)));
+        Assert.Equal("3.0.0.0", AppVersionResolver.ResolveFromMetadata("  ", new Version(3, 0, 0, 0)));
+
+        var fallback = AppVersionResolver.ResolveFromMetadata(null, null);
+        Assert.Equal("3.0.0", fallback);
+        Assert.NotEqual("2.0.0", fallback);
+    }
+
+    [Fact]
+    public void DesktopManifestAndMacOsPlistTemplate_ExposeValidCurrentOrTemplatedVersions()
+    {
+        var repoRoot = FindRepoRoot();
+        Assert.NotNull(repoRoot);
+
+        var manifestPath = Path.Combine(repoRoot!, "src", "DroidForge.Desktop", "app.manifest");
+        var manifestDoc = XDocument.Load(manifestPath);
+        XNamespace asmNamespace = "urn:schemas-microsoft-com:asm.v1";
+        var manifestVersion = manifestDoc.Root?
+            .Element(asmNamespace + "assemblyIdentity")?
+            .Attribute("version")?.Value;
+        Assert.Equal("3.0.0.0", manifestVersion);
+        Assert.NotEqual("0.1.0.0", manifestVersion);
+
+        var plistPath = Path.Combine(repoRoot!, "tools", "packaging", "macos", "Info.plist.template");
+        Assert.False(File.ReadAllBytes(plistPath).Contains((byte)'\r'), "Info.plist.template must use LF line endings.");
+        var plistRaw = File.ReadAllText(plistPath);
+        Assert.DoesNotContain("<string>0.1.0</string>", plistRaw, StringComparison.Ordinal);
+
+        var readerSettings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Ignore };
+        using (var templateReader = XmlReader.Create(new StringReader(plistRaw), readerSettings))
+        {
+            var templateDoc = XDocument.Load(templateReader);
+            var templateDict = templateDoc.Root?.Element("dict");
+            Assert.NotNull(templateDict);
+            Assert.Equal("__VERSION__", GetPlistStringValue(templateDict!, "CFBundleVersion"));
+            Assert.Equal("__VERSION__", GetPlistStringValue(templateDict!, "CFBundleShortVersionString"));
+        }
+
+        var substitutedPlist = plistRaw.Replace("__VERSION__", "3.0.0", StringComparison.Ordinal);
+        using (var substitutedReader = XmlReader.Create(new StringReader(substitutedPlist), readerSettings))
+        {
+            var substitutedDoc = XDocument.Load(substitutedReader);
+            var substitutedDict = substitutedDoc.Root?.Element("dict");
+            Assert.NotNull(substitutedDict);
+            Assert.Equal("3.0.0", GetPlistStringValue(substitutedDict!, "CFBundleVersion"));
+            Assert.Equal("3.0.0", GetPlistStringValue(substitutedDict!, "CFBundleShortVersionString"));
+        }
+
+        var packagingReadmePath = Path.Combine(repoRoot!, "tools", "packaging", "README.md");
+        var packagingReadme = File.ReadAllText(packagingReadmePath);
+        Assert.DoesNotContain("1.0.0", packagingReadme, StringComparison.Ordinal);
+    }
+
+    private static string? GetPlistStringValue(XElement dict, string keyName)
+    {
+        var keyElement = dict.Elements("key")
+            .SingleOrDefault(e => string.Equals(e.Value, keyName, StringComparison.Ordinal));
+        var valueElement = keyElement?.ElementsAfterSelf().FirstOrDefault();
+        return valueElement?.Name == "string" ? valueElement.Value : null;
     }
 
     private static string? FindRepoRoot()
