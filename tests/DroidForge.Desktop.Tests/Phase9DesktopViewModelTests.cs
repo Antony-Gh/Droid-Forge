@@ -565,7 +565,24 @@ public sealed class Phase9DesktopViewModelTests : IDisposable
             Assert.Equal("UnmappedResourceKey", DroidForge.Desktop.Localization.Strings.Get("UnmappedResourceKey"));
 
             var ext = new DroidForge.Desktop.Localization.LocalizeExtension("ModeAdvanced");
-            Assert.Equal("Advanced Mode", ext.ProvideValue(new DummyServiceProvider()));
+            var binding = Assert.IsAssignableFrom<Avalonia.Data.IBinding>(ext.ProvideValue(new DummyServiceProvider()));
+            Assert.NotNull(binding);
+            Assert.Equal("Advanced Mode", DroidForge.Desktop.Localization.LocalizationService.Instance["ModeAdvanced"]);
+            Assert.Equal(
+                Avalonia.Media.FlowDirection.LeftToRight,
+                DroidForge.Desktop.Localization.LocalizationService.Instance.CurrentFlowDirection);
+
+            DroidForge.Desktop.Localization.Strings.ApplyLanguage("ar");
+            Assert.True(DroidForge.Desktop.Localization.LocalizationService.Instance.IsRightToLeft);
+            Assert.Equal(
+                Avalonia.Media.FlowDirection.RightToLeft,
+                DroidForge.Desktop.Localization.LocalizationService.Instance.CurrentFlowDirection);
+            Assert.Equal("الوضع المتقدم", DroidForge.Desktop.Localization.LocalizationService.Instance["ModeAdvanced"]);
+
+            DroidForge.Desktop.Localization.Strings.ApplyLanguage(null);
+            Assert.Equal(
+                Avalonia.Media.FlowDirection.LeftToRight,
+                DroidForge.Desktop.Localization.LocalizationService.Instance.CurrentFlowDirection);
         }
         finally
         {
