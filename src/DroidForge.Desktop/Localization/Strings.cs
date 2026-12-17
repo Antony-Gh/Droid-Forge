@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Resources;
+using DroidForge.Modules;
 
 namespace DroidForge.Desktop.Localization;
 
@@ -9,11 +10,24 @@ namespace DroidForge.Desktop.Localization;
 /// </summary>
 public static class Strings
 {
+    private static CultureInfo? _culture;
+
     public static ResourceManager ResourceManager { get; } =
         new("DroidForge.Desktop.Resources.Strings", typeof(Strings).Assembly);
 
     /// <summary>Optional explicit UI culture override; null uses <see cref="CultureInfo.CurrentUICulture"/>.</summary>
-    public static CultureInfo? Culture { get; set; }
+    public static CultureInfo? Culture
+    {
+        get => _culture;
+        set
+        {
+            if (!Equals(_culture, value))
+            {
+                _culture = value;
+                LocalizationService.Instance.NotifyCultureChanged();
+            }
+        }
+    }
 
     public static string AppTitle => Get(nameof(AppTitle));
 
@@ -47,6 +61,131 @@ public static class Strings
 
     public static string SettingsAboutTitle => Get(nameof(SettingsAboutTitle));
 
+    public static string NavGroupOverview => GetOrDefault(nameof(NavGroupOverview), "WORKSPACE");
+
+    public static string NavGroupManagement => GetOrDefault(nameof(NavGroupManagement), "DEVICE MANAGEMENT");
+
+    public static string NavGroupServicing => GetOrDefault(nameof(NavGroupServicing), "SERVICING & FIRMWARE");
+
+    public static string NavGroupSystem => GetOrDefault(nameof(NavGroupSystem), "SYSTEM");
+
+    public static string NavGroupModules => GetOrDefault(nameof(NavGroupModules), "MODULES");
+
+    public static string BadgePlanned => GetOrDefault(nameof(BadgePlanned), "Planned");
+
+    public static string BadgeCore => GetOrDefault(nameof(BadgeCore), "Core");
+
+    public static string SidebarExpandToolTip => GetOrDefault(nameof(SidebarExpandToolTip), "Expand navigation sidebar");
+
+    public static string SidebarCollapseToolTip => GetOrDefault(nameof(SidebarCollapseToolTip), "Minimize navigation sidebar");
+
+    public static string ActiveDeviceNone => GetOrDefault(nameof(ActiveDeviceNone), "No active device");
+
+    public static string StatusAdbChecking => GetOrDefault(nameof(StatusAdbChecking), "ADB: Checking...");
+
+    public static string StatusAdbVersionFormat => GetOrDefault(nameof(StatusAdbVersionFormat), "ADB {0}");
+
+    public static string StatusAdbStatusFormat => GetOrDefault(nameof(StatusAdbStatusFormat), "ADB: {0}");
+
+    public static string StatusDevicesConnectedFormat => GetOrDefault(nameof(StatusDevicesConnectedFormat), "{0} connected ({1} authorized)");
+
+    public static string StatusOpIdle => GetOrDefault(nameof(StatusOpIdle), "Idle");
+
+    public static string StatusOpRunningFormat => GetOrDefault(nameof(StatusOpRunningFormat), "Running: {0} ({1})");
+
+    public static string StatusOpLastFormat => GetOrDefault(nameof(StatusOpLastFormat), "Last op: {0} ({1})");
+
+    public static string PaletteCategoryNavigate => GetOrDefault(nameof(PaletteCategoryNavigate), "Navigate");
+
+    public static string PaletteCategoryActions => GetOrDefault(nameof(PaletteCategoryActions), "Actions");
+
+    public static string PaletteCategoryWireless => GetOrDefault(nameof(PaletteCategoryWireless), "Wireless");
+
+    public static string PaletteCategoryDevice => GetOrDefault(nameof(PaletteCategoryDevice), "Device");
+
+    public static string PaletteCategoryDiagnostics => GetOrDefault(nameof(PaletteCategoryDiagnostics), "Diagnostics");
+
+    public static string PaletteCategoryApplications => GetOrDefault(nameof(PaletteCategoryApplications), "Applications");
+
+    public static string PaletteCategorySwitchDevice => GetOrDefault(nameof(PaletteCategorySwitchDevice), "Switch Device");
+
+    public static string PaletteGoToFormat => GetOrDefault(nameof(PaletteGoToFormat), "Go to {0}");
+
+    public static string PaletteSelectDeviceFormat => GetOrDefault(nameof(PaletteSelectDeviceFormat), "Select Device: {0}");
+
+    public static string PaletteActionScanTitle => GetOrDefault(nameof(PaletteActionScanTitle), "Scan Connected Devices");
+
+    public static string PaletteActionScanSubtitle => GetOrDefault(nameof(PaletteActionScanSubtitle), "Refresh ADB & Fastboot device inventory");
+
+    public static string PaletteActionModeNormalTitle => GetOrDefault(nameof(PaletteActionModeNormalTitle), "Switch to Normal Mode");
+
+    public static string PaletteActionModeAdvancedTitle => GetOrDefault(nameof(PaletteActionModeAdvancedTitle), "Switch to Advanced Mode");
+
+    public static string PaletteActionModeSubtitle => GetOrDefault(nameof(PaletteActionModeSubtitle), "Toggle guarded system/bootloader engineering controls");
+
+    public static string PaletteActionSidebarExpandTitle => GetOrDefault(nameof(PaletteActionSidebarExpandTitle), "Expand Navigation Sidebar");
+
+    public static string PaletteActionSidebarCollapseTitle => GetOrDefault(nameof(PaletteActionSidebarCollapseTitle), "Collapse Navigation Sidebar");
+
+    public static string PaletteActionSidebarSubtitle => GetOrDefault(nameof(PaletteActionSidebarSubtitle), "Toggle compact navigation rail");
+
+    public static string PaletteActionQrTitle => GetOrDefault(nameof(PaletteActionQrTitle), "Pair Wireless Device via QR Code");
+
+    public static string PaletteActionQrSubtitle => GetOrDefault(nameof(PaletteActionQrSubtitle), "Generate ephemeral Android 11+ ADB Wi-Fi pairing QR code");
+
+    public static string PaletteActionScreenshotTitle => GetOrDefault(nameof(PaletteActionScreenshotTitle), "Capture Device Screenshot (.png)");
+
+    public static string PaletteActionScreenshotSubtitle => GetOrDefault(nameof(PaletteActionScreenshotSubtitle), "Save lossless display PNG via adb exec-out screencap -p");
+
+    public static string PaletteActionScrcpyTitle => GetOrDefault(nameof(PaletteActionScrcpyTitle), "Mirror Device Screen (scrcpy)");
+
+    public static string PaletteActionScrcpySubtitle => GetOrDefault(nameof(PaletteActionScrcpySubtitle), "Launch external scrcpy screen mirroring window");
+
+    public static string PaletteActionLogcatTitle => GetOrDefault(nameof(PaletteActionLogcatTitle), "Toggle Live Streaming Logcat");
+
+    public static string PaletteActionLogcatSubtitle => GetOrDefault(nameof(PaletteActionLogcatSubtitle), "Open Repair Center and stream real-time device logs");
+
+    public static string PaletteActionHealthTitle => GetOrDefault(nameof(PaletteActionHealthTitle), "Run Device Health Check");
+
+    public static string PaletteActionHealthSubtitle => GetOrDefault(nameof(PaletteActionHealthSubtitle), "Execute multi-point Android storage, battery, PM, and security diagnostics");
+
+    public static string PaletteActionInstallApkTitle => GetOrDefault(nameof(PaletteActionInstallApkTitle), "Inspect & Install APK or App Bundle (.apk/.apks/.xapk)");
+
+    public static string PaletteActionInstallApkSubtitle => GetOrDefault(nameof(PaletteActionInstallApkSubtitle), "Open Application Manager package installer & analyzer");
+
+    public static string PaletteHintGlobal => GetOrDefault(nameof(PaletteHintGlobal), "Global");
+
+    public static string PaletteHintMode => GetOrDefault(nameof(PaletteHintMode), "Mode");
+
+    public static string PaletteHintView => GetOrDefault(nameof(PaletteHintView), "View");
+
+    public static string PaletteHintConnection => GetOrDefault(nameof(PaletteHintConnection), "Connection");
+
+    public static string PaletteHintDevice => GetOrDefault(nameof(PaletteHintDevice), "Device");
+
+    public static string PaletteHintRepair => GetOrDefault(nameof(PaletteHintRepair), "Repair");
+
+    public static string PaletteHintApps => GetOrDefault(nameof(PaletteHintApps), "Apps");
+
+    public static string SettingsLanguageSystemDefault => GetOrDefault(nameof(SettingsLanguageSystemDefault), "System Default");
+
+    public static string SettingsSavedNotification => GetOrDefault(nameof(SettingsSavedNotification), "Settings saved and applied.");
+
+    public static string SettingsFfmpegNotChecked => GetOrDefault(nameof(SettingsFfmpegNotChecked), "Not checked (optional on-demand LGPL-2.1 binary)");
+
+    public static string SettingsFfmpegUnavailable => GetOrDefault(nameof(SettingsFfmpegUnavailable), "FFmpeg manager unavailable.");
+
+    public static string ConfirmationRiskFormat => GetOrDefault(nameof(ConfirmationRiskFormat), "Risk: {0}");
+
+    public static string GetModuleTitle(NavigationSectionId id, string fallback) =>
+        GetOrDefault($"ModuleTitle{id}", fallback);
+
+    public static string GetModuleShortTitle(NavigationSectionId id, string fallback) =>
+        GetOrDefault($"ModuleShortTitle{id}", fallback);
+
+    public static string GetModuleSubtitle(NavigationSectionId id, string fallback) =>
+        GetOrDefault($"ModuleSubtitle{id}", fallback);
+
     public static void ApplyLanguage(string? languageCode)
     {
         if (string.IsNullOrWhiteSpace(languageCode))
@@ -69,5 +208,11 @@ public static class Strings
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
         return ResourceManager.GetString(key, culture ?? Culture ?? CultureInfo.CurrentUICulture) ?? key;
+    }
+
+    public static string GetOrDefault(string key, string fallback, CultureInfo? culture = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(key);
+        return ResourceManager.GetString(key, culture ?? Culture ?? CultureInfo.CurrentUICulture) ?? fallback;
     }
 }

@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DroidForge.Application.Services;
@@ -59,9 +60,9 @@ public sealed partial class SettingsViewModel : ViewModelBase, IDisposable
 
     public IReadOnlyList<AppThemeMode> ThemeModes { get; } = Enum.GetValues<AppThemeMode>();
 
-    public IReadOnlyList<UiLanguageOption> AvailableUiLanguages { get; } =
+    public ObservableCollection<UiLanguageOption> AvailableUiLanguages { get; } =
     [
-        new(string.Empty, "System Default"),
+        new(string.Empty, Strings.SettingsLanguageSystemDefault),
         new("en", "English (en)"),
         new("es", "Español (es)"),
         new("fr", "Français (fr)"),
@@ -118,7 +119,7 @@ public sealed partial class SettingsViewModel : ViewModelBase, IDisposable
     private bool _isFfmpegInstalled;
 
     [ObservableProperty]
-    private string _ffmpegStatusText = "Not checked (optional on-demand LGPL-2.1 binary)";
+    private string _ffmpegStatusText = Strings.SettingsFfmpegNotChecked;
 
     [ObservableProperty]
     private string _ffmpegInstallDirectory = string.Empty;
@@ -174,14 +175,50 @@ public sealed partial class SettingsViewModel : ViewModelBase, IDisposable
             _runtimeStoragePaths.PathsChanged += OnRuntimePathsChanged;
         }
 
+        LocalizationService.Instance.LanguageChanged += OnLocalizationChanged;
         LoadFromCurrent(_settingsService.Current);
     }
 
     public void Dispose()
     {
+        LocalizationService.Instance.LanguageChanged -= OnLocalizationChanged;
         if (_runtimeStoragePaths is not null)
         {
             _runtimeStoragePaths.PathsChanged -= OnRuntimePathsChanged;
+        }
+    }
+
+    private void OnLocalizationChanged(object? sender, EventArgs e)
+    {
+        if (_dispatcher is not null && !_dispatcher.CheckAccess())
+        {
+            _dispatcher.Post(RefreshLocalization);
+            return;
+        }
+
+        RefreshLocalization();
+    }
+
+    private void RefreshLocalization()
+    {
+        var selectedCode = SelectedUiLanguage?.Code;
+        var systemDefaultLabel = Strings.SettingsLanguageSystemDefault;
+        if (!string.Equals(AvailableUiLanguages[0].DisplayName, systemDefaultLabel, StringComparison.Ordinal))
+        {
+            AvailableUiLanguages[0] = new UiLanguageOption(string.Empty, systemDefaultLabel);
+        }
+
+        if (selectedCode is not null)
+        {
+            SelectedUiLanguage = AvailableUiLanguages.FirstOrDefault(l =>
+                string.Equals(l.Code, selectedCode, StringComparison.OrdinalIgnoreCase))
+                ?? AvailableUiLanguages[0];
+        }
+
+        OnPropertyChanged(nameof(ProductTagline));
+        if (_ffmpegToolManager is null)
+        {
+            FfmpegStatusText = Strings.SettingsFfmpegUnavailable;
         }
     }
 
@@ -207,7 +244,7 @@ public sealed partial class SettingsViewModel : ViewModelBase, IDisposable
 
     public string ProductVersion => $"DroidForge {MainWindowViewModel.ResolveAppVersion()}";
 
-    public string ProductTagline => "Control. Diagnose. Engineer.";
+    public string ProductTagline => Strings.AppTagline;
 
     public string ProductDescription =>
         "DroidForge is a cross-platform Android device management, diagnostics, maintenance, and engineering workstation.";
@@ -275,6 +312,7 @@ public sealed partial class SettingsViewModel : ViewModelBase, IDisposable
         HasValidationError = false;
         _workspace.MaskSerialNumbers = _settingsService.Current.MaskSerialNumbers;
         _workspace.ThemeMode = _settingsService.Current.ThemeMode;
+        _workspace.UiLanguageCode = _settingsService.Current.UiLanguageCode;
         Strings.ApplyLanguage(_settingsService.Current.UiLanguageCode);
         LoadFromCurrent(_settingsService.Current);
 
@@ -287,7 +325,7 @@ public sealed partial class SettingsViewModel : ViewModelBase, IDisposable
             await _maintenanceService.RedetectToolsAsync().ConfigureAwait(true);
         }
 
-        _workspace.Notify("Settings saved and applied.", NotificationTone.Success);
+        _workspace.Notify(Strings.SettingsSavedNotification, NotificationTone.Success);
     }
 
     [RelayCommand]
@@ -382,7 +420,7 @@ public sealed partial class SettingsViewModel : ViewModelBase, IDisposable
         if (_ffmpegToolManager is null)
         {
             IsFfmpegInstalled = false;
-            FfmpegStatusText = "FFmpeg manager unavailable.";
+            FfmpegStatusText = Strings.SettingsFfmpegUnavailable;
             FfmpegInstallDirectory = string.Empty;
             return;
         }

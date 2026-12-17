@@ -40,6 +40,13 @@
       <SolidColorBrush x:Key="TextSecondaryBrush" Color="{StaticResource TextSecondaryColor}" />
       <SolidColorBrush x:Key="TextMutedBrush" Color="{StaticResource TextMutedColor}" />
       <SolidColorBrush x:Key="ModalBackdropBrush" Color="#B805080E" />
+      <SolidColorBrush x:Key="MirrorViewportBgBrush" Color="#05080F" />
+      <SolidColorBrush x:Key="BrandMedallionBgBrush" Color="#0E1624" />
+      <SolidColorBrush x:Key="BrandMedallionBorderBrush" Color="#23344E" />
+      <SolidColorBrush x:Key="IllustrationSurfaceBrush" Color="#1B273A" />
+      <SolidColorBrush x:Key="IllustrationScreenBrush" Color="#101826" />
+      <SolidColorBrush x:Key="IllustrationFolderFillBrush" Color="#1D2E47" />
+      <SolidColorBrush x:Key="IllustrationStrokeBrush" Color="#475569" />
     </ResourceDictionary>
 
     <ResourceDictionary x:Key="Light">
@@ -65,6 +72,13 @@
       <SolidColorBrush x:Key="TextSecondaryBrush" Color="#475569" />
       <SolidColorBrush x:Key="TextMutedBrush" Color="#64748B" />
       <SolidColorBrush x:Key="ModalBackdropBrush" Color="#88090D14" />
+      <SolidColorBrush x:Key="MirrorViewportBgBrush" Color="#0B1220" />
+      <SolidColorBrush x:Key="BrandMedallionBgBrush" Color="#121C2D" />
+      <SolidColorBrush x:Key="BrandMedallionBorderBrush" Color="#2B4162" />
+      <SolidColorBrush x:Key="IllustrationSurfaceBrush" Color="#E2E8F0" />
+      <SolidColorBrush x:Key="IllustrationScreenBrush" Color="#F8FAFC" />
+      <SolidColorBrush x:Key="IllustrationFolderFillBrush" Color="#DBEAFE" />
+      <SolidColorBrush x:Key="IllustrationStrokeBrush" Color="#94A3B8" />
     </ResourceDictionary>
   </ResourceDictionary.ThemeDictionaries>
 

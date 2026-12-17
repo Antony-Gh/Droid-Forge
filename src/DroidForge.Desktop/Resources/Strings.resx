@@ -106,4 +106,2077 @@
   <data name="SettingsAboutTitle" xml:space="preserve">
     <value>About DroidForge</value>
   </data>
+  <data name="NavGroupOverview" xml:space="preserve">
+    <value>WORKSPACE</value>
+  </data>
+  <data name="NavGroupManagement" xml:space="preserve">
+    <value>DEVICE MANAGEMENT</value>
+  </data>
+  <data name="NavGroupServicing" xml:space="preserve">
+    <value>SERVICING &amp; FIRMWARE</value>
+  </data>
+  <data name="NavGroupSystem" xml:space="preserve">
+    <value>SYSTEM</value>
+  </data>
+  <data name="NavGroupModules" xml:space="preserve">
+    <value>MODULES</value>
+  </data>
+  <data name="BadgePlanned" xml:space="preserve">
+    <value>Planned</value>
+  </data>
+  <data name="BadgeCore" xml:space="preserve">
+    <value>Core</value>
+  </data>
+  <data name="ModuleTitleDashboard" xml:space="preserve">
+    <value>Dashboard</value>
+  </data>
+  <data name="ModuleShortTitleDashboard" xml:space="preserve">
+    <value>Dashboard</value>
+  </data>
+  <data name="ModuleSubtitleDashboard" xml:space="preserve">
+    <value>Live overview of connected Android devices, platform tool health, and recent operations.</value>
+  </data>
+  <data name="ModuleTitleDeviceManager" xml:space="preserve">
+    <value>Device Manager</value>
+  </data>
+  <data name="ModuleShortTitleDeviceManager" xml:space="preserve">
+    <value>Device Manager</value>
+  </data>
+  <data name="ModuleSubtitleDeviceManager" xml:space="preserve">
+    <value>Unified ADB &amp; Fastboot device inventory, bootloader variables, hardware identity, and mode transitions.</value>
+  </data>
+  <data name="ModuleTitleConnectionCenter" xml:space="preserve">
+    <value>Connection Center</value>
+  </data>
+  <data name="ModuleShortTitleConnectionCenter" xml:space="preserve">
+    <value>Connections</value>
+  </data>
+  <data name="ModuleSubtitleConnectionCenter" xml:space="preserve">
+    <value>ADB &amp; Fastboot engines, USB hot-plug monitor, Android 11+ Wireless Debugging pairing, and diagnostics.</value>
+  </data>
+  <data name="ModuleTitleFileManager" xml:space="preserve">
+    <value>File Manager</value>
+  </data>
+  <data name="ModuleShortTitleFileManager" xml:space="preserve">
+    <value>File Manager</value>
+  </data>
+  <data name="ModuleSubtitleFileManager" xml:space="preserve">
+    <value>Browse accessible Android shared storage and manage queued file transfers.</value>
+  </data>
+  <data name="ModuleTitleAppManager" xml:space="preserve">
+    <value>Application Manager</value>
+  </data>
+  <data name="ModuleShortTitleAppManager" xml:space="preserve">
+    <value>App Manager</value>
+  </data>
+  <data name="ModuleSubtitleAppManager" xml:space="preserve">
+    <value>Inspect user and system packages, install single or split APKs, and export packages.</value>
+  </data>
+  <data name="ModuleTitleBackupRestore" xml:space="preserve">
+    <value>Backup &amp; Restore Center</value>
+  </data>
+  <data name="ModuleShortTitleBackupRestore" xml:space="preserve">
+    <value>Backup &amp; Restore</value>
+  </data>
+  <data name="ModuleSubtitleBackupRestore" xml:space="preserve">
+    <value>Selective file backups with SHA-256 manifests, integrity verification, and restore previews.</value>
+  </data>
+  <data name="ModuleTitleRepairCenter" xml:space="preserve">
+    <value>Diagnostics &amp; Repair Center</value>
+  </data>
+  <data name="ModuleShortTitleRepairCenter" xml:space="preserve">
+    <value>Repair Center</value>
+  </data>
+  <data name="ModuleSubtitleRepairCenter" xml:space="preserve">
+    <value>Structured health diagnostics, log collection, and documented maintenance workflows.</value>
+  </data>
+  <data name="ModuleTitleFirmwareCenter" xml:space="preserve">
+    <value>Firmware Center</value>
+  </data>
+  <data name="ModuleShortTitleFirmwareCenter" xml:space="preserve">
+    <value>Firmware Center</value>
+  </data>
+  <data name="ModuleSubtitleFirmwareCenter" xml:space="preserve">
+    <value>Local firmware library, archive inspection, SHA-256 verification, and strict compatibility checks.</value>
+  </data>
+  <data name="ModuleTitleRecoveryCenter" xml:space="preserve">
+    <value>Recovery Center</value>
+  </data>
+  <data name="ModuleShortTitleRecoveryCenter" xml:space="preserve">
+    <value>Recovery Center</value>
+  </data>
+  <data name="ModuleSubtitleRecoveryCenter" xml:space="preserve">
+    <value>Recovery and ADB sideload state detection, OTA package validation, and guided recovery workflows.</value>
+  </data>
+  <data name="ModuleTitleUnlockCenter" xml:space="preserve">
+    <value>Bootloader Unlock Center</value>
+  </data>
+  <data name="ModuleShortTitleUnlockCenter" xml:space="preserve">
+    <value>Unlock Center</value>
+  </data>
+  <data name="ModuleSubtitleUnlockCenter" xml:space="preserve">
+    <value>Bootloader lock state inspection and official OEM unlocking requirement guidance.</value>
+  </data>
+  <data name="ModuleTitleLogsAndHistory" xml:space="preserve">
+    <value>Logs &amp; Operation History</value>
+  </data>
+  <data name="ModuleShortTitleLogsAndHistory" xml:space="preserve">
+    <value>Logs &amp; History</value>
+  </data>
+  <data name="ModuleSubtitleLogsAndHistory" xml:space="preserve">
+    <value>Persisted operation audit history, per-operation logs, and diagnostic log export.</value>
+  </data>
+  <data name="ModuleTitleSettings" xml:space="preserve">
+    <value>Settings</value>
+  </data>
+  <data name="ModuleShortTitleSettings" xml:space="preserve">
+    <value>Settings</value>
+  </data>
+  <data name="ModuleSubtitleSettings" xml:space="preserve">
+    <value>Configure platform tool paths, polling intervals, privacy masking, Modes, and data retention.</value>
+  </data>
+  <data name="SidebarExpandToolTip" xml:space="preserve">
+    <value>Expand navigation sidebar</value>
+  </data>
+  <data name="SidebarCollapseToolTip" xml:space="preserve">
+    <value>Minimize navigation sidebar</value>
+  </data>
+  <data name="ActiveDeviceNone" xml:space="preserve">
+    <value>No active device</value>
+  </data>
+  <data name="StatusAdbChecking" xml:space="preserve">
+    <value>ADB: Checking...</value>
+  </data>
+  <data name="StatusAdbVersionFormat" xml:space="preserve">
+    <value>ADB {0}</value>
+  </data>
+  <data name="StatusAdbStatusFormat" xml:space="preserve">
+    <value>ADB: {0}</value>
+  </data>
+  <data name="StatusDevicesConnectedFormat" xml:space="preserve">
+    <value>{0} connected ({1} authorized)</value>
+  </data>
+  <data name="StatusOpIdle" xml:space="preserve">
+    <value>Idle</value>
+  </data>
+  <data name="StatusOpRunningFormat" xml:space="preserve">
+    <value>Running: {0} ({1})</value>
+  </data>
+  <data name="StatusOpLastFormat" xml:space="preserve">
+    <value>Last op: {0} ({1})</value>
+  </data>
+  <data name="PaletteCategoryNavigate" xml:space="preserve">
+    <value>Navigate</value>
+  </data>
+  <data name="PaletteCategoryActions" xml:space="preserve">
+    <value>Actions</value>
+  </data>
+  <data name="PaletteCategoryWireless" xml:space="preserve">
+    <value>Wireless</value>
+  </data>
+  <data name="PaletteCategoryDevice" xml:space="preserve">
+    <value>Device</value>
+  </data>
+  <data name="PaletteCategoryDiagnostics" xml:space="preserve">
+    <value>Diagnostics</value>
+  </data>
+  <data name="PaletteCategoryApplications" xml:space="preserve">
+    <value>Applications</value>
+  </data>
+  <data name="PaletteCategorySwitchDevice" xml:space="preserve">
+    <value>Switch Device</value>
+  </data>
+  <data name="PaletteGoToFormat" xml:space="preserve">
+    <value>Go to {0}</value>
+  </data>
+  <data name="PaletteSelectDeviceFormat" xml:space="preserve">
+    <value>Select Device: {0}</value>
+  </data>
+  <data name="PaletteActionScanTitle" xml:space="preserve">
+    <value>Scan Connected Devices</value>
+  </data>
+  <data name="PaletteActionScanSubtitle" xml:space="preserve">
+    <value>Refresh ADB &amp; Fastboot device inventory</value>
+  </data>
+  <data name="PaletteActionModeNormalTitle" xml:space="preserve">
+    <value>Switch to Normal Mode</value>
+  </data>
+  <data name="PaletteActionModeAdvancedTitle" xml:space="preserve">
+    <value>Switch to Advanced Mode</value>
+  </data>
+  <data name="PaletteActionModeSubtitle" xml:space="preserve">
+    <value>Toggle guarded system/bootloader engineering controls</value>
+  </data>
+  <data name="PaletteActionSidebarExpandTitle" xml:space="preserve">
+    <value>Expand Navigation Sidebar</value>
+  </data>
+  <data name="PaletteActionSidebarCollapseTitle" xml:space="preserve">
+    <value>Collapse Navigation Sidebar</value>
+  </data>
+  <data name="PaletteActionSidebarSubtitle" xml:space="preserve">
+    <value>Toggle compact navigation rail</value>
+  </data>
+  <data name="PaletteActionQrTitle" xml:space="preserve">
+    <value>Pair Wireless Device via QR Code</value>
+  </data>
+  <data name="PaletteActionQrSubtitle" xml:space="preserve">
+    <value>Generate ephemeral Android 11+ ADB Wi-Fi pairing QR code</value>
+  </data>
+  <data name="PaletteActionScreenshotTitle" xml:space="preserve">
+    <value>Capture Device Screenshot (.png)</value>
+  </data>
+  <data name="PaletteActionScreenshotSubtitle" xml:space="preserve">
+    <value>Save lossless display PNG via adb exec-out screencap -p</value>
+  </data>
+  <data name="PaletteActionScrcpyTitle" xml:space="preserve">
+    <value>Mirror Device Screen (scrcpy)</value>
+  </data>
+  <data name="PaletteActionScrcpySubtitle" xml:space="preserve">
+    <value>Launch external scrcpy screen mirroring window</value>
+  </data>
+  <data name="PaletteActionLogcatTitle" xml:space="preserve">
+    <value>Toggle Live Streaming Logcat</value>
+  </data>
+  <data name="PaletteActionLogcatSubtitle" xml:space="preserve">
+    <value>Open Repair Center and stream real-time device logs</value>
+  </data>
+  <data name="PaletteActionHealthTitle" xml:space="preserve">
+    <value>Run Device Health Check</value>
+  </data>
+  <data name="PaletteActionHealthSubtitle" xml:space="preserve">
+    <value>Execute multi-point Android storage, battery, PM, and security diagnostics</value>
+  </data>
+  <data name="PaletteActionInstallApkTitle" xml:space="preserve">
+    <value>Inspect &amp; Install APK or App Bundle (.apk/.apks/.xapk)</value>
+  </data>
+  <data name="PaletteActionInstallApkSubtitle" xml:space="preserve">
+    <value>Open Application Manager package installer &amp; analyzer</value>
+  </data>
+  <data name="PaletteHintGlobal" xml:space="preserve">
+    <value>Global</value>
+  </data>
+  <data name="PaletteHintMode" xml:space="preserve">
+    <value>Mode</value>
+  </data>
+  <data name="PaletteHintView" xml:space="preserve">
+    <value>View</value>
+  </data>
+  <data name="PaletteHintConnection" xml:space="preserve">
+    <value>Connection</value>
+  </data>
+  <data name="PaletteHintDevice" xml:space="preserve">
+    <value>Device</value>
+  </data>
+  <data name="PaletteHintRepair" xml:space="preserve">
+    <value>Repair</value>
+  </data>
+  <data name="PaletteHintApps" xml:space="preserve">
+    <value>Apps</value>
+  </data>
+  <data name="SettingsLanguageSystemDefault" xml:space="preserve">
+    <value>System Default</value>
+  </data>
+  <data name="SettingsSavedNotification" xml:space="preserve">
+    <value>Settings saved and applied.</value>
+  </data>
+  <data name="SettingsFfmpegNotChecked" xml:space="preserve">
+    <value>Not checked (optional on-demand LGPL-2.1 binary)</value>
+  </data>
+  <data name="SettingsFfmpegUnavailable" xml:space="preserve">
+    <value>FFmpeg manager unavailable.</value>
+  </data>
+  <data name="ConfirmationRiskFormat" xml:space="preserve">
+    <value>Risk: {0}</value>
+  </data>
+  <data name="ActionBrowse" xml:space="preserve">
+    <value>Browse...</value>
+  </data>
+  <data name="ActionDismiss" xml:space="preserve">
+    <value>Dismiss</value>
+  </data>
+  <data name="ActionCopy" xml:space="preserve">
+    <value>Copy</value>
+  </data>
+  <data name="ActionRemove" xml:space="preserve">
+    <value>Remove</value>
+  </data>
+  <data name="ActionClose" xml:space="preserve">
+    <value>Close</value>
+  </data>
+  <data name="ActionRefresh" xml:space="preserve">
+    <value>Refresh</value>
+  </data>
+  <data name="ActionRetry" xml:space="preserve">
+    <value>Retry</value>
+  </data>
+  <data name="ActionApply" xml:space="preserve">
+    <value>Apply</value>
+  </data>
+  <data name="ActionDone" xml:space="preserve">
+    <value>Done</value>
+  </data>
+  <data name="ActionRun" xml:space="preserve">
+    <value>Run</value>
+  </data>
+  <data name="ActionScan" xml:space="preserve">
+    <value>Scan</value>
+  </data>
+  <data name="ActionDisconnect" xml:space="preserve">
+    <value>Disconnect</value>
+  </data>
+  <data name="ShellToggleSidebarAutoName" xml:space="preserve">
+    <value>Toggle navigation sidebar</value>
+  </data>
+  <data name="ShellInterfaceModeHeader" xml:space="preserve">
+    <value>INTERFACE MODE</value>
+  </data>
+  <data name="ShellCommandPaletteAutoName" xml:space="preserve">
+    <value>Open Command Palette</value>
+  </data>
+  <data name="ShellCommandPaletteToolTip" xml:space="preserve">
+    <value>Quickly jump to modules, actions, or devices (Ctrl+K)</value>
+  </data>
+  <data name="ShellCommandPaletteShortcut" xml:space="preserve">
+    <value>Ctrl+K</value>
+  </data>
+  <data name="ShellTargetLabel" xml:space="preserve">
+    <value>Target:</value>
+  </data>
+  <data name="ShellScanDevices" xml:space="preserve">
+    <value>Scan Devices</value>
+  </data>
+  <data name="ConfirmOverlayAutoName" xml:space="preserve">
+    <value>Operation confirmation dialog</value>
+  </data>
+  <data name="ConfirmTargetDeviceLabel" xml:space="preserve">
+    <value>Target Device</value>
+  </data>
+  <data name="ConfirmDataLossWarning" xml:space="preserve">
+    <value>Warning: This operation may modify or erase user data on the target device.</value>
+  </data>
+  <data name="ConfirmCancelAutoName" xml:space="preserve">
+    <value>Cancel confirmation</value>
+  </data>
+  <data name="PaletteSearchWatermark" xml:space="preserve">
+    <value>Jump to module, run action, or switch device...</value>
+  </data>
+  <data name="PaletteEscButton" xml:space="preserve">
+    <value>Esc</value>
+  </data>
+  <data name="PaletteNavigationHint" xml:space="preserve">
+    <value>↑↓ select • Enter execute • Esc close</value>
+  </data>
+  <data name="SettingsPlatformToolsDescription" xml:space="preserve">
+    <value>Leave blank to let DroidForge discover official ADB and Fastboot binaries automatically across bundled, Android SDK, and PATH directories. When an explicit path is set, only that path is used.</value>
+  </data>
+  <data name="SettingsAdbOverrideLabel" xml:space="preserve">
+    <value>ADB Executable Path Override</value>
+  </data>
+  <data name="SettingsAdbOverrideWatermark" xml:space="preserve">
+    <value>Absolute path to adb / adb.exe (optional)</value>
+  </data>
+  <data name="SettingsAdbOverrideAutoName" xml:space="preserve">
+    <value>ADB executable path override</value>
+  </data>
+  <data name="SettingsClearAdbOverrideAutoName" xml:space="preserve">
+    <value>Clear ADB path override</value>
+  </data>
+  <data name="SettingsFastbootOverrideLabel" xml:space="preserve">
+    <value>Fastboot Executable Path Override</value>
+  </data>
+  <data name="SettingsFastbootOverrideWatermark" xml:space="preserve">
+    <value>Absolute path to fastboot / fastboot.exe (optional)</value>
+  </data>
+  <data name="SettingsFastbootOverrideAutoName" xml:space="preserve">
+    <value>Fastboot executable path override</value>
+  </data>
+  <data name="SettingsClearFastbootOverrideAutoName" xml:space="preserve">
+    <value>Clear Fastboot path override</value>
+  </data>
+  <data name="SettingsScrcpyOverrideLabel" xml:space="preserve">
+    <value>External scrcpy Path Override (Optional Companion Tool)</value>
+  </data>
+  <data name="SettingsScrcpyOverrideWatermark" xml:space="preserve">
+    <value>Absolute path to scrcpy / scrcpy.exe (optional — never bundled)</value>
+  </data>
+  <data name="SettingsScrcpyOverrideAutoName" xml:space="preserve">
+    <value>scrcpy executable path override</value>
+  </data>
+  <data name="SettingsClearScrcpyOverrideAutoName" xml:space="preserve">
+    <value>Clear scrcpy path override</value>
+  </data>
+  <data name="SettingsAutoRefreshCheck" xml:space="preserve">
+    <value>Enable periodic background ADB device scanning</value>
+  </data>
+  <data name="SettingsAutoRefreshIntervalLabel" xml:space="preserve">
+    <value>Auto-refresh interval (seconds)</value>
+  </data>
+  <data name="SettingsAutoRefreshIntervalAutoName" xml:space="preserve">
+    <value>Auto-refresh interval in seconds</value>
+  </data>
+  <data name="SettingsAutoRefreshIntervalHint" xml:space="preserve">
+    <value>2–300 seconds</value>
+  </data>
+  <data name="SettingsCommandTimeoutLabel" xml:space="preserve">
+    <value>ADB command timeout (seconds)</value>
+  </data>
+  <data name="SettingsCommandTimeoutAutoName" xml:space="preserve">
+    <value>ADB command timeout in seconds</value>
+  </data>
+  <data name="SettingsCommandTimeoutHint" xml:space="preserve">
+    <value>3–300 seconds</value>
+  </data>
+  <data name="SettingsMaskSerialsCheck" xml:space="preserve">
+    <value>Mask device serial numbers in UI cards and headers (recommended for screen sharing)</value>
+  </data>
+  <data name="SettingsStartAdvancedCheck" xml:space="preserve">
+    <value>Start DroidForge in Advanced Mode by default</value>
+  </data>
+  <data name="SettingsLanguageLabel" xml:space="preserve">
+    <value>UI Language</value>
+  </data>
+  <data name="SettingsLanguageAutoName" xml:space="preserve">
+    <value>UI language selector</value>
+  </data>
+  <data name="SettingsLanguageHint" xml:space="preserve">
+    <value>System default, English, Español, Français, Deutsch, or العربية (updates live across all views; Arabic enables RTL)</value>
+  </data>
+  <data name="SettingsRetentionPolicyTitle" xml:space="preserve">
+    <value>Local Retention Policy</value>
+  </data>
+  <data name="SettingsLogRetentionLabel" xml:space="preserve">
+    <value>Log file retention (days)</value>
+  </data>
+  <data name="SettingsLogRetentionAutoName" xml:space="preserve">
+    <value>Log file retention days</value>
+  </data>
+  <data name="SettingsLogRetentionHint" xml:space="preserve">
+    <value>1–365 days</value>
+  </data>
+  <data name="SettingsHistoryRetentionLabel" xml:space="preserve">
+    <value>Operation history retention (days)</value>
+  </data>
+  <data name="SettingsHistoryRetentionAutoName" xml:space="preserve">
+    <value>Operation history retention days</value>
+  </data>
+  <data name="SettingsHistoryRetentionHint" xml:space="preserve">
+    <value>1–3650 days</value>
+  </data>
+  <data name="SettingsSaveAndApply" xml:space="preserve">
+    <value>Save &amp; Apply Settings</value>
+  </data>
+  <data name="SettingsSaveAndApplyAutoName" xml:space="preserve">
+    <value>Save and apply settings</value>
+  </data>
+  <data name="SettingsResetForm" xml:space="preserve">
+    <value>Reset Form to Defaults</value>
+  </data>
+  <data name="SettingsResetFormAutoName" xml:space="preserve">
+    <value>Reset settings form to defaults</value>
+  </data>
+  <data name="SettingsCompanionCardTitle" xml:space="preserve">
+    <value>Optional Companion Helper Profile (Provider-Agnostic)</value>
+  </data>
+  <data name="SettingsCompanionCardDescription" xml:space="preserve">
+    <value>Optional metadata for detecting an independently installed Android helper APK. DroidForge never requires or bundles a companion APK.</value>
+  </data>
+  <data name="SettingsCompanionUsePreset" xml:space="preserve">
+    <value>Use DroidForge ID</value>
+  </data>
+  <data name="SettingsCompanionUsePresetAutoName" xml:space="preserve">
+    <value>Fill DroidForge Companion package ID</value>
+  </data>
+  <data name="SettingsCompanionPinApk" xml:space="preserve">
+    <value>Pin from APK...</value>
+  </data>
+  <data name="SettingsCompanionPinApkAutoName" xml:space="preserve">
+    <value>Extract and pin companion signer SHA-256 from local APK</value>
+  </data>
+  <data name="SettingsCompanionClearProfile" xml:space="preserve">
+    <value>Clear Profile</value>
+  </data>
+  <data name="SettingsCompanionClearProfileAutoName" xml:space="preserve">
+    <value>Clear optional companion helper profile</value>
+  </data>
+  <data name="SettingsCompanionDisplayNameLabel" xml:space="preserve">
+    <value>Display Name (optional)</value>
+  </data>
+  <data name="SettingsCompanionDisplayNameWatermark" xml:space="preserve">
+    <value>e.g. Custom Helper</value>
+  </data>
+  <data name="SettingsCompanionDisplayNameAutoName" xml:space="preserve">
+    <value>Companion helper display name</value>
+  </data>
+  <data name="SettingsCompanionPackageIdLabel" xml:space="preserve">
+    <value>Android Package ID (leave blank to disable)</value>
+  </data>
+  <data name="SettingsCompanionPackageIdWatermark" xml:space="preserve">
+    <value>e.g. org.example.helper</value>
+  </data>
+  <data name="SettingsCompanionPackageIdAutoName" xml:space="preserve">
+    <value>Companion helper Android package ID</value>
+  </data>
+  <data name="SettingsCompanionSha256Label" xml:space="preserve">
+    <value>Expected Signer Certificate SHA-256 (optional 64-hex fingerprint)</value>
+  </data>
+  <data name="SettingsCompanionSha256Watermark" xml:space="preserve">
+    <value>64 hexadecimal characters (without bundling keys)</value>
+  </data>
+  <data name="SettingsCompanionSha256AutoName" xml:space="preserve">
+    <value>Expected companion signer SHA-256 fingerprint</value>
+  </data>
+  <data name="SettingsCompanionMinVersionLabel" xml:space="preserve">
+    <value>Min Version Code</value>
+  </data>
+  <data name="SettingsCompanionMinVersionWatermark" xml:space="preserve">
+    <value>Optional integer</value>
+  </data>
+  <data name="SettingsCompanionMinVersionAutoName" xml:space="preserve">
+    <value>Companion minimum version code</value>
+  </data>
+  <data name="SettingsCompanionPullFallbackCheck" xml:space="preserve">
+    <value>Allow opt-in base.apk pull + local X.509 verification when ADB dumpsys omits certificate bytes</value>
+  </data>
+  <data name="SettingsFfmpegTitle" xml:space="preserve">
+    <value>Clean-Room Mirror Decoder (On-Demand LGPL-2.1 FFmpeg)</value>
+  </data>
+  <data name="SettingsFfmpegDescription" xml:space="preserve">
+    <value>DroidForge never bundles FFmpeg. Embedded mirroring uses FFmpeg on PATH or downloads a user-verified LGPL-2.1 archive by HTTPS + 64-hex SHA-256.</value>
+  </data>
+  <data name="SettingsFfmpegRecheck" xml:space="preserve">
+    <value>Re-check FFmpeg</value>
+  </data>
+  <data name="SettingsFfmpegRecheckAutoName" xml:space="preserve">
+    <value>Re-check installed FFmpeg binary</value>
+  </data>
+  <data name="SettingsFfmpegManagedDirLabel" xml:space="preserve">
+    <value>Managed Tool Directory:</value>
+  </data>
+  <data name="SettingsFfmpegVersionLabel" xml:space="preserve">
+    <value>Version Label</value>
+  </data>
+  <data name="SettingsFfmpegVersionWatermark" xml:space="preserve">
+    <value>7.1-lgpl</value>
+  </data>
+  <data name="SettingsFfmpegVersionAutoName" xml:space="preserve">
+    <value>FFmpeg release version label</value>
+  </data>
+  <data name="SettingsFfmpegUrlLabel" xml:space="preserve">
+    <value>LGPL-2.1 Zip Archive HTTPS URL</value>
+  </data>
+  <data name="SettingsFfmpegUrlWatermark" xml:space="preserve">
+    <value>https://.../ffmpeg-lgpl.zip</value>
+  </data>
+  <data name="SettingsFfmpegUrlAutoName" xml:space="preserve">
+    <value>HTTPS download URL for LGPL FFmpeg archive</value>
+  </data>
+  <data name="SettingsFfmpegSha256Label" xml:space="preserve">
+    <value>Expected Archive SHA-256 (64 hex chars — mandatory)</value>
+  </data>
+  <data name="SettingsFfmpegSha256Watermark" xml:space="preserve">
+    <value>64 hexadecimal SHA-256 characters</value>
+  </data>
+  <data name="SettingsFfmpegSha256AutoName" xml:space="preserve">
+    <value>Expected 64-hex SHA-256 checksum for FFmpeg archive</value>
+  </data>
+  <data name="SettingsFfmpegLgplCheck" xml:space="preserve">
+    <value>I explicitly acknowledge the FFmpeg LGPL-2.1 license notice and request downloading into DroidForge's managed tools directory.</value>
+  </data>
+  <data name="SettingsFfmpegDownload" xml:space="preserve">
+    <value>Download &amp; Verify LGPL FFmpeg</value>
+  </data>
+  <data name="SettingsFfmpegDownloadAutoName" xml:space="preserve">
+    <value>Download, SHA-256 verify, and install LGPL FFmpeg</value>
+  </data>
+  <data name="SettingsLocalDataLocationsTitle" xml:space="preserve">
+    <value>Local Data Locations</value>
+  </data>
+  <data name="SettingsLegacyStorageBanner" xml:space="preserve">
+    <value>Running in legacy compatibility mode: DroidForge is safely using existing DroidLab data in place.</value>
+  </data>
+  <data name="SettingsAppDataDirLabel" xml:space="preserve">
+    <value>Application Data Directory</value>
+  </data>
+  <data name="SettingsSqliteDbLabel" xml:space="preserve">
+    <value>SQLite Database</value>
+  </data>
+  <data name="SettingsSettingsFileLabel" xml:space="preserve">
+    <value>Settings File</value>
+  </data>
+  <data name="SettingsDiagnosticLogsLabel" xml:space="preserve">
+    <value>Diagnostic Logs</value>
+  </data>
+  <data name="SettingsApplicationIdLabel" xml:space="preserve">
+    <value>Application ID:</value>
+  </data>
+  <data name="SettingsAboutLicense" xml:space="preserve">
+    <value>License: MIT — Built with .NET 10, Avalonia UI, SQLite, and official Android Platform-Tools.</value>
+  </data>
+  <data name="DashRedetectTools" xml:space="preserve">
+    <value>Re-detect Tools</value>
+  </data>
+  <data name="DashConfigureInSettings" xml:space="preserve">
+    <value>Configure in Settings</value>
+  </data>
+  <data name="DashAdbEnumerationError" xml:space="preserve">
+    <value>ADB Enumeration Error</value>
+  </data>
+  <data name="DashConnectionCenter" xml:space="preserve">
+    <value>Connection Center</value>
+  </data>
+  <data name="DashDeviceAttentionRequired" xml:space="preserve">
+    <value>Device Attention Required</value>
+  </data>
+  <data name="DashTroubleshooting" xml:space="preserve">
+    <value>Troubleshooting</value>
+  </data>
+  <data name="DashKpiConnectedDevices" xml:space="preserve">
+    <value>CONNECTED DEVICES</value>
+  </data>
+  <data name="DashKpiAuthorizedReady" xml:space="preserve">
+    <value>AUTHORIZED / READY</value>
+  </data>
+  <data name="DashKpiUsbDebuggingVerified" xml:space="preserve">
+    <value>USB debugging verified</value>
+  </data>
+  <data name="DashKpiUnauthorizedOffline" xml:space="preserve">
+    <value>UNAUTHORIZED / OFFLINE</value>
+  </data>
+  <data name="DashKpiUnauthorizedOfflineHint" xml:space="preserve">
+    <value>Unauthorized / Offline count</value>
+  </data>
+  <data name="DashKpiWorkstationHealth" xml:space="preserve">
+    <value>WORKSTATION HEALTH</value>
+  </data>
+  <data name="DashEngineAdb" xml:space="preserve">
+    <value>ADB ENGINE</value>
+  </data>
+  <data name="DashEngineFastboot" xml:space="preserve">
+    <value>FASTBOOT ENGINE</value>
+  </data>
+  <data name="DashConnectedDevicesTitle" xml:space="preserve">
+    <value>Connected Android Devices</value>
+  </data>
+  <data name="DashConnectedDevicesHint" xml:space="preserve">
+    <value>Select a device card to set the active servicing target.</value>
+  </data>
+  <data name="DashScanningMessage" xml:space="preserve">
+    <value>Scanning ADB transports and querying authorized device properties...</value>
+  </data>
+  <data name="DashEmptyTitle" xml:space="preserve">
+    <value>No Android Devices Detected</value>
+  </data>
+  <data name="DashEmptyDescription" xml:space="preserve">
+    <value>Connect an Android phone or tablet via USB with Developer options and USB debugging enabled, then accept the RSA authorization prompt on the device screen.</value>
+  </data>
+  <data name="DashScanNow" xml:space="preserve">
+    <value>Scan Now</value>
+  </data>
+  <data name="DashConnectionTroubleshooting" xml:space="preserve">
+    <value>Connection Troubleshooting</value>
+  </data>
+  <data name="DashBadgeSelected" xml:space="preserve">
+    <value>Selected</value>
+  </data>
+  <data name="DashFieldModel" xml:space="preserve">
+    <value>Model</value>
+  </data>
+  <data name="DashFieldAndroid" xml:space="preserve">
+    <value>Android</value>
+  </data>
+  <data name="DashFieldSerial" xml:space="preserve">
+    <value>Serial</value>
+  </data>
+  <data name="DashFieldTransport" xml:space="preserve">
+    <value>Transport</value>
+  </data>
+  <data name="DashFieldMode" xml:space="preserve">
+    <value>Mode</value>
+  </data>
+  <data name="DashFieldBattery" xml:space="preserve">
+    <value>Battery</value>
+  </data>
+  <data name="DashLastSeenPrefix" xml:space="preserve">
+    <value>Last seen:</value>
+  </data>
+  <data name="DashSelectedDeviceContext" xml:space="preserve">
+    <value>Selected Device Context</value>
+  </data>
+  <data name="DashNoSelectedDevice" xml:space="preserve">
+    <value>No device is currently selected. Once an Android device is detected, its live hardware and software profile appears here.</value>
+  </data>
+  <data name="DashFieldManufacturer" xml:space="preserve">
+    <value>Manufacturer</value>
+  </data>
+  <data name="DashFieldConnection" xml:space="preserve">
+    <value>Connection</value>
+  </data>
+  <data name="DashFieldDataStorage" xml:space="preserve">
+    <value>Data Storage</value>
+  </data>
+  <data name="DashFieldUptime" xml:space="preserve">
+    <value>Uptime</value>
+  </data>
+  <data name="DashQuickActionsHeader" xml:space="preserve">
+    <value>QUICK ACTIONS</value>
+  </data>
+  <data name="DashInspectDevice" xml:space="preserve">
+    <value>Inspect Device</value>
+  </data>
+  <data name="DashConnectionDiagnostics" xml:space="preserve">
+    <value>Connection Diagnostics</value>
+  </data>
+  <data name="DashRebootDevice" xml:space="preserve">
+    <value>Reboot Device</value>
+  </data>
+  <data name="DashRecentOperations" xml:space="preserve">
+    <value>Recent Operations</value>
+  </data>
+  <data name="DashViewAll" xml:space="preserve">
+    <value>View All</value>
+  </data>
+  <data name="DashNoRecentOperations" xml:space="preserve">
+    <value>No operations recorded yet in this session.</value>
+  </data>
+  <data name="DashRecentErrorsHeader" xml:space="preserve">
+    <value>RECENT ERRORS</value>
+  </data>
+  <data name="DashAdvancedTelemetryBadge" xml:space="preserve">
+    <value>ADVANCED WORKSTATION TELEMETRY</value>
+  </data>
+  <data name="DashResolvedAdbBinary" xml:space="preserve">
+    <value>Resolved ADB Binary</value>
+  </data>
+  <data name="DashAdbProtocolVersion" xml:space="preserve">
+    <value>ADB Protocol Version</value>
+  </data>
+  <data name="DashUsbHotPlugMonitor" xml:space="preserve">
+    <value>USB Hot-Plug Monitor</value>
+  </data>
+  <data name="DashSelectedBuildFingerprint" xml:space="preserve">
+    <value>Selected Build Fingerprint</value>
+  </data>
+  <data name="DashLiveLogStreamHeader" xml:space="preserve">
+    <value>LIVE STRUCTURED LOG STREAM</value>
+  </data>
+  <data name="DevMgrDetectedDevices" xml:space="preserve">
+    <value>Detected Devices</value>
+  </data>
+  <data name="DevMgrNoConnectedDevices" xml:space="preserve">
+    <value>No connected devices. Connect a device via USB (ADB or Fastboot) or Wireless Debugging and click Scan.</value>
+  </data>
+  <data name="DevMgrNoSelectedDevice" xml:space="preserve">
+    <value>Select a connected ADB or Fastboot device to inspect its hardware identity, bootloader state, battery, storage, and properties.</value>
+  </data>
+  <data name="DevMgrFirstRecordedPrefix" xml:space="preserve">
+    <value>First recorded:</value>
+  </data>
+  <data name="DevMgrCopyDeviceInfo" xml:space="preserve">
+    <value>Copy Device Info</value>
+  </data>
+  <data name="DevMgrCopyDeviceInfoTip" xml:space="preserve">
+    <value>Copy selected device hardware, build, battery, and storage summary to clipboard</value>
+  </data>
+  <data name="DevMgrFieldMarketName" xml:space="preserve">
+    <value>Market Name</value>
+  </data>
+  <data name="DevMgrFieldUserDeviceName" xml:space="preserve">
+    <value>User Device Name</value>
+  </data>
+  <data name="DevMgrFieldCodename" xml:space="preserve">
+    <value>Codename / Product</value>
+  </data>
+  <data name="DevMgrFieldVariant" xml:space="preserve">
+    <value>Variant / Product Name</value>
+  </data>
+  <data name="DevMgrFieldBootloaderLock" xml:space="preserve">
+    <value>Bootloader Lock State</value>
+  </data>
+  <data name="DevMgrFieldActiveSlot" xml:space="preserve">
+    <value>Active A/B Slot</value>
+  </data>
+  <data name="DevMgrFieldCpuAbi" xml:space="preserve">
+    <value>CPU ABI</value>
+  </data>
+  <data name="DevMgrFieldHardwarePlatform" xml:space="preserve">
+    <value>Hardware Platform</value>
+  </data>
+  <data name="DevMgrFieldBaseband" xml:space="preserve">
+    <value>Baseband / Radio</value>
+  </data>
+  <data name="DevMgrFieldBuildId" xml:space="preserve">
+    <value>Build ID</value>
+  </data>
+  <data name="DevMgrFieldKernelBootloader" xml:space="preserve">
+    <value>Kernel / Bootloader</value>
+  </data>
+  <data name="DevMgrFieldSecurityPatch" xml:space="preserve">
+    <value>Security Patch</value>
+  </data>
+  <data name="DevMgrFieldBatteryTemp" xml:space="preserve">
+    <value>Battery Temp</value>
+  </data>
+  <data name="DevMgrFieldBatteryVoltage" xml:space="preserve">
+    <value>Battery Voltage</value>
+  </data>
+  <data name="DevMgrFieldBatteryChemistry" xml:space="preserve">
+    <value>Battery Chemistry</value>
+  </data>
+  <data name="DevMgrFieldInternalData" xml:space="preserve">
+    <value>Internal User Data Partition (/data)</value>
+  </data>
+  <data name="DevMgrFieldSharedMedia" xml:space="preserve">
+    <value>Shared Media Storage (/storage/emulated)</value>
+  </data>
+  <data name="DevMgrFieldBuildFingerprint" xml:space="preserve">
+    <value>Build Fingerprint</value>
+  </data>
+  <data name="DevMgrMirrorSectionTitle" xml:space="preserve">
+    <value>Screen Mirroring, Screenshot &amp; Bugreport</value>
+  </data>
+  <data name="DevMgrSaveScreenshot" xml:space="preserve">
+    <value>Save Screenshot (.png)...</value>
+  </data>
+  <data name="DevMgrSaveScreenshotTip" xml:space="preserve">
+    <value>Capture a lossless PNG screenshot via adb exec-out screencap -p</value>
+  </data>
+  <data name="DevMgrCollectBugreport" xml:space="preserve">
+    <value>Collect Bugreport (.zip)...</value>
+  </data>
+  <data name="DevMgrCollectBugreportTip" xml:space="preserve">
+    <value>Run adb bugreport into a diagnostic .zip archive</value>
+  </data>
+  <data name="DevMgrMirrorScreen" xml:space="preserve">
+    <value>Mirror Screen (scrcpy)</value>
+  </data>
+  <data name="DevMgrMirrorScreenTip" xml:space="preserve">
+    <value>Launch external scrcpy window bound to this device serial</value>
+  </data>
+  <data name="DevMgrMirrorRecord" xml:space="preserve">
+    <value>Mirror &amp; Record (.mp4)...</value>
+  </data>
+  <data name="DevMgrMirrorRecordTip" xml:space="preserve">
+    <value>Mirror display and record screen video locally via external scrcpy</value>
+  </data>
+  <data name="DevMgrStopMirroring" xml:space="preserve">
+    <value>Stop Mirroring</value>
+  </data>
+  <data name="DevMgrOpenLastCapture" xml:space="preserve">
+    <value>Open Last Capture</value>
+  </data>
+  <data name="DevMgrOptMaxSize" xml:space="preserve">
+    <value>Max Size</value>
+  </data>
+  <data name="DevMgrOptMaxFps" xml:space="preserve">
+    <value>Max FPS</value>
+  </data>
+  <data name="DevMgrOptStayAwake" xml:space="preserve">
+    <value>Stay Awake</value>
+  </data>
+  <data name="DevMgrOptScreenOff" xml:space="preserve">
+    <value>Screen Off</value>
+  </data>
+  <data name="DevMgrOptViewOnly" xml:space="preserve">
+    <value>View Only (--no-control)</value>
+  </data>
+  <data name="DevMgrOptAlwaysOnTop" xml:space="preserve">
+    <value>Always on Top</value>
+  </data>
+  <data name="DevMgrOptMuteAudio" xml:space="preserve">
+    <value>Mute Audio (--no-audio)</value>
+  </data>
+  <data name="DevMgrOptMuteAudioTip" xml:space="preserve">
+    <value>Requires scrcpy 2.0+</value>
+  </data>
+  <data name="DevMgrOptVirtualDisplay" xml:space="preserve">
+    <value>Virtual Display (--new-display)</value>
+  </data>
+  <data name="DevMgrOptVirtualDisplayTip" xml:space="preserve">
+    <value>Requires scrcpy 3.0+</value>
+  </data>
+  <data name="DevMgrOptVirtualDisplayWatermark" xml:space="preserve">
+    <value>1920x1080 (auto)</value>
+  </data>
+  <data name="DevMgrEmbeddedTitle" xml:space="preserve">
+    <value>Embedded Clean-Room Mirroring (DroidForge Companion)</value>
+  </data>
+  <data name="DevMgrEmbeddedCodec" xml:space="preserve">
+    <value>Codec</value>
+  </data>
+  <data name="DevMgrEmbeddedMbps" xml:space="preserve">
+    <value>Mbps</value>
+  </data>
+  <data name="DevMgrStartEmbedded" xml:space="preserve">
+    <value>Start Embedded Mirror</value>
+  </data>
+  <data name="DevMgrStopEmbedded" xml:space="preserve">
+    <value>Stop Embedded</value>
+  </data>
+  <data name="DevMgrKeyBack" xml:space="preserve">
+    <value>Back</value>
+  </data>
+  <data name="DevMgrKeyHome" xml:space="preserve">
+    <value>Home</value>
+  </data>
+  <data name="DevMgrKeyRecents" xml:space="preserve">
+    <value>Recents</value>
+  </data>
+  <data name="DevMgrKeyPower" xml:space="preserve">
+    <value>Power</value>
+  </data>
+  <data name="DevMgrScreenOff" xml:space="preserve">
+    <value>Screen Off</value>
+  </data>
+  <data name="DevMgrScreenOn" xml:space="preserve">
+    <value>Screen On</value>
+  </data>
+  <data name="DevMgrEmbeddedInputWatermark" xml:space="preserve">
+    <value>Type or paste to device...</value>
+  </data>
+  <data name="DevMgrSendText" xml:space="preserve">
+    <value>Send Text</value>
+  </data>
+  <data name="DevMgrSetAndPaste" xml:space="preserve">
+    <value>Set &amp; Paste</value>
+  </data>
+  <data name="DevMgrAudioMute" xml:space="preserve">
+    <value>Mute</value>
+  </data>
+  <data name="DevMgrAudioUnmute" xml:space="preserve">
+    <value>Unmute</value>
+  </data>
+  <data name="DevMgrAudioMuteTip" xml:space="preserve">
+    <value>Mute or unmute embedded mirror audio playback</value>
+  </data>
+  <data name="DevMgrAudioVolumeLabel" xml:space="preserve">
+    <value>Embedded mirror audio volume</value>
+  </data>
+  <data name="DevMgrDevTogglesTitle" xml:space="preserve">
+    <value>Developer Quick Toggles &amp; Window Inspector</value>
+  </data>
+  <data name="DevMgrInspectActiveWindow" xml:space="preserve">
+    <value>Inspect Active Window</value>
+  </data>
+  <data name="DevMgrDisplayPrefix" xml:space="preserve">
+    <value>Display:</value>
+  </data>
+  <data name="DevMgrTopActivityPrefix" xml:space="preserve">
+    <value>Top Activity:</value>
+  </data>
+  <data name="DevMgrStayAwakeOn" xml:space="preserve">
+    <value>Stay Awake ON</value>
+  </data>
+  <data name="DevMgrStayAwakeOff" xml:space="preserve">
+    <value>Stay Awake OFF</value>
+  </data>
+  <data name="DevMgrAnimations0x" xml:space="preserve">
+    <value>Animations 0x</value>
+  </data>
+  <data name="DevMgrAnimations05x" xml:space="preserve">
+    <value>Animations 0.5x</value>
+  </data>
+  <data name="DevMgrAnimations1x" xml:space="preserve">
+    <value>Animations 1x</value>
+  </data>
+  <data name="DevMgrLayoutBoundsOn" xml:space="preserve">
+    <value>Layout Bounds ON</value>
+  </data>
+  <data name="DevMgrLayoutBoundsOff" xml:space="preserve">
+    <value>Layout Bounds OFF</value>
+  </data>
+  <data name="DevMgrResetWmOverrides" xml:space="preserve">
+    <value>Reset wm size / density</value>
+  </data>
+  <data name="DevMgrRebootTitle" xml:space="preserve">
+    <value>Authorized Power &amp; Mode Transitions</value>
+  </data>
+  <data name="DevMgrRebootSystem" xml:space="preserve">
+    <value>Reboot System</value>
+  </data>
+  <data name="DevMgrRebootBootloader" xml:space="preserve">
+    <value>Reboot to Bootloader</value>
+  </data>
+  <data name="DevMgrRebootRecovery" xml:space="preserve">
+    <value>Reboot to Recovery</value>
+  </data>
+  <data name="DevMgrRebootSideload" xml:space="preserve">
+    <value>Reboot to Sideload</value>
+  </data>
+  <data name="DevMgrFleetTitle" xml:space="preserve">
+    <value>Profiles, Fleet Batch Runner &amp; Undo Journal</value>
+  </data>
+  <data name="DevMgrRefreshJournal" xml:space="preserve">
+    <value>Refresh Journal</value>
+  </data>
+  <data name="DevMgrExportProfile" xml:space="preserve">
+    <value>Export Conservative Template...</value>
+  </data>
+  <data name="DevMgrImportProfile" xml:space="preserve">
+    <value>Import Profile (.json)...</value>
+  </data>
+  <data name="DevMgrRunFleet" xml:space="preserve">
+    <value>Run on Connected Fleet</value>
+  </data>
+  <data name="DevMgrExportFleetJson" xml:space="preserve">
+    <value>Export Fleet Report (.json)...</value>
+  </data>
+  <data name="DevMgrExportFleetCsv" xml:space="preserve">
+    <value>Export Fleet CSV...</value>
+  </data>
+  <data name="DevMgrUndo" xml:space="preserve">
+    <value>Undo</value>
+  </data>
+  <data name="DevMgrPortForwardTitle" xml:space="preserve">
+    <value>ADB Port Forwarding (Advanced Mode)</value>
+  </data>
+  <data name="DevMgrPortForwardHint" xml:space="preserve">
+    <value>Allowlisted numeric TCP port tunnels via adb forward / adb reverse (1–65535).</value>
+  </data>
+  <data name="DevMgrRefreshTunnels" xml:space="preserve">
+    <value>Refresh Tunnels</value>
+  </data>
+  <data name="DevMgrForwardMode" xml:space="preserve">
+    <value>Mode</value>
+  </data>
+  <data name="DevMgrForwardHostPort" xml:space="preserve">
+    <value>Host Port</value>
+  </data>
+  <data name="DevMgrForwardDevicePort" xml:space="preserve">
+    <value>Device Port</value>
+  </data>
+  <data name="DevMgrAddTunnel" xml:space="preserve">
+    <value>Add Tunnel</value>
+  </data>
+  <data name="DevMgrPresetWatermark" xml:space="preserve">
+    <value>Preset label...</value>
+  </data>
+  <data name="DevMgrSavePreset" xml:space="preserve">
+    <value>Save Preset</value>
+  </data>
+  <data name="DevMgrPresetsHint" xml:space="preserve">
+    <value>Quick Presets &amp; Saved Rules (click to apply)</value>
+  </data>
+  <data name="DevMgrNoPortForwardRules" xml:space="preserve">
+    <value>No active ADB forward or reverse TCP rules queried yet.</value>
+  </data>
+  <data name="DevMgrDeletePresetAutoName" xml:space="preserve">
+    <value>Delete saved port forwarding preset</value>
+  </data>
+  <data name="DevMgrPropEntriesPrefix" xml:space="preserve">
+    <value>Total entries retrieved:</value>
+  </data>
+  <data name="DevMgrPropEntriesSuffix" xml:space="preserve">
+    <value>(showing up to 400 matching rows)</value>
+  </data>
+  <data name="DevMgrPropFilterWatermark" xml:space="preserve">
+    <value>Filter key or value...</value>
+  </data>
+  <data name="ConnAdbTitle" xml:space="preserve">
+    <value>Android Debug Bridge (ADB)</value>
+  </data>
+  <data name="ConnFastbootTitle" xml:space="preserve">
+    <value>Fastboot Engine</value>
+  </data>
+  <data name="ConnVersionLabel" xml:space="preserve">
+    <value>Version</value>
+  </data>
+  <data name="ConnDiscoverySourceLabel" xml:space="preserve">
+    <value>Discovery Source</value>
+  </data>
+  <data name="ConnExecutablePathLabel" xml:space="preserve">
+    <value>Executable Path</value>
+  </data>
+  <data name="ConnStartServer" xml:space="preserve">
+    <value>Start Server</value>
+  </data>
+  <data name="ConnRestartServer" xml:space="preserve">
+    <value>Restart Server</value>
+  </data>
+  <data name="ConnConfigurePath" xml:space="preserve">
+    <value>Configure Path</value>
+  </data>
+  <data name="ConnInstallPlatformTools" xml:space="preserve">
+    <value>Install Official Platform-Tools...</value>
+  </data>
+  <data name="ConnInstallPlatformToolsTip" xml:space="preserve">
+    <value>Fetch Google's official Android SDK Platform-Tools over HTTPS, verify checksum, and extract atomically after license acceptance</value>
+  </data>
+  <data name="ConnUsbMonitorLabel" xml:space="preserve">
+    <value>USB Hot-Plug Monitor</value>
+  </data>
+  <data name="ConnMdnsEngineLabel" xml:space="preserve">
+    <value>Wireless mDNS Engine</value>
+  </data>
+  <data name="ConnExternalScrcpyLabel" xml:space="preserve">
+    <value>External scrcpy</value>
+  </data>
+  <data name="ConnWirelessTitle" xml:space="preserve">
+    <value>Wireless Debugging &amp; Network ADB</value>
+  </data>
+  <data name="ConnWirelessDescription" xml:space="preserve">
+    <value>Pair Android 11+ devices using a one-time pairing code (Settings &gt; Developer options &gt; Wireless debugging &gt; Pair device with pairing code), or connect to an already paired host:port endpoint. Pairing codes are never stored.</value>
+  </data>
+  <data name="ConnPairViaQr" xml:space="preserve">
+    <value>Pair via QR Code</value>
+  </data>
+  <data name="ConnScanLanMdns" xml:space="preserve">
+    <value>Scan LAN (mDNS)</value>
+  </data>
+  <data name="ConnQrScanTitle" xml:space="preserve">
+    <value>Scan with Android Wireless Debugging</value>
+  </data>
+  <data name="ConnQrServiceIdPrefix" xml:space="preserve">
+    <value>Service ID:</value>
+  </data>
+  <data name="ConnQrSecurityHint" xml:space="preserve">
+    <value>Ephemeral QR password is never written to disk or logs and auto-expires after 3 minutes.</value>
+  </data>
+  <data name="ConnRegenerateQr" xml:space="preserve">
+    <value>Regenerate QR</value>
+  </data>
+  <data name="ConnStopQr" xml:space="preserve">
+    <value>Stop QR</value>
+  </data>
+  <data name="ConnPairStep1Title" xml:space="preserve">
+    <value>1. Pair New Device (Android 11+)</value>
+  </data>
+  <data name="ConnPairingEndpointLabel" xml:space="preserve">
+    <value>Pairing IP:Port (from phone pairing dialog)</value>
+  </data>
+  <data name="ConnPairingEndpointWatermark" xml:space="preserve">
+    <value>e.g. 192.168.1.42:37123</value>
+  </data>
+  <data name="ConnPairingCodeLabel" xml:space="preserve">
+    <value>6-Digit Pairing Code (ephemeral)</value>
+  </data>
+  <data name="ConnPairingCodeWatermark" xml:space="preserve">
+    <value>e.g. 482910</value>
+  </data>
+  <data name="ConnPairWirelessButton" xml:space="preserve">
+    <value>Pair Wireless Device</value>
+  </data>
+  <data name="ConnPairStep2Title" xml:space="preserve">
+    <value>2. Connect or Disconnect Endpoint</value>
+  </data>
+  <data name="ConnConnectEndpointLabel" xml:space="preserve">
+    <value>Connection IP:Port (from main Wireless debugging screen)</value>
+  </data>
+  <data name="ConnConnectEndpointWatermark" xml:space="preserve">
+    <value>e.g. 192.168.1.42:41555</value>
+  </data>
+  <data name="ConnConnectEndpointButton" xml:space="preserve">
+    <value>Connect Endpoint</value>
+  </data>
+  <data name="ConnDisconnectEndpointButton" xml:space="preserve">
+    <value>Disconnect Endpoint</value>
+  </data>
+  <data name="ConnLanRequirementHint" xml:space="preserve">
+    <value>Requirement: Host and phone must be on the same trusted Wi-Fi/LAN without AP client isolation.</value>
+  </data>
+  <data name="ConnLegacyBridgeTitle" xml:space="preserve">
+    <value>3. Legacy USB-to-Wi-Fi Bridge (Android 8–10 · adb tcpip)</value>
+  </data>
+  <data name="ConnLegacyBridgeChip" xml:space="preserve">
+    <value>Unencrypted LAN · Trusted Wi-Fi Only</value>
+  </data>
+  <data name="ConnLegacyBridgeHint" xml:space="preserve">
+    <value>For older Android 8–10 devices without Wireless Debugging mDNS pairing: enable TCP/IP mode over USB, connect via &lt;phone-ip&gt;:5555 above, and revert to USB ('adb usb') or reboot when finished.</value>
+  </data>
+  <data name="ConnPortLabel" xml:space="preserve">
+    <value>Port:</value>
+  </data>
+  <data name="ConnEnableTcpIp" xml:space="preserve">
+    <value>Enable TCP/IP Mode...</value>
+  </data>
+  <data name="ConnRevertToUsb" xml:space="preserve">
+    <value>Revert to USB (adb usb)</value>
+  </data>
+  <data name="ConnMdnsHeader" xml:space="preserve">
+    <value>DISCOVERED MDNS WIRELESS SERVICES</value>
+  </data>
+  <data name="ConnUseEndpoint" xml:space="preserve">
+    <value>Use Endpoint</value>
+  </data>
+  <data name="ConnActiveWirelessHeader" xml:space="preserve">
+    <value>ACTIVE WIRELESS CONNECTIONS</value>
+  </data>
+  <data name="ConnQuirkHintsTitle" xml:space="preserve">
+    <value>OEM &amp; Transport Quirk Hints</value>
+  </data>
+  <data name="ConnCompanionTitle" xml:space="preserve">
+    <value>Optional Companion Helper (Host-Only Detection)</value>
+  </data>
+  <data name="ConnInspectCompanion" xml:space="preserve">
+    <value>Inspect Companion</value>
+  </data>
+  <data name="ConnInstallCompanionApk" xml:space="preserve">
+    <value>Install Companion APK...</value>
+  </data>
+  <data name="ConnLiveDiagnosticsTitle" xml:space="preserve">
+    <value>Live Connection Diagnostics</value>
+  </data>
+  <data name="ConnUsbTroubleshootingTitle" xml:space="preserve">
+    <value>USB &amp; Driver Troubleshooting</value>
+  </data>
+  <data name="ConnPlatformNotesTitle" xml:space="preserve">
+    <value>Platform Notes &amp; Limitations</value>
+  </data>
+  <data name="ConnSearchedLocationsTitle" xml:space="preserve">
+    <value>Evaluated Tool Search Directories (Priority Order)</value>
+  </data>
+  <data name="FileMgrNavBackTip" xml:space="preserve">
+    <value>Back (Alt+Left)</value>
+  </data>
+  <data name="FileMgrNavForwardTip" xml:space="preserve">
+    <value>Forward (Alt+Right)</value>
+  </data>
+  <data name="FileMgrNavUpTip" xml:space="preserve">
+    <value>Up one level (Alt+Up)</value>
+  </data>
+  <data name="FileMgrNavRefreshTip" xml:space="preserve">
+    <value>Refresh (F5)</value>
+  </data>
+  <data name="FileMgrNoDirLoaded" xml:space="preserve">
+    <value>No directory loaded</value>
+  </data>
+  <data name="FileMgrEditAddressTip" xml:space="preserve">
+    <value>Type Android path directly (Ctrl+L)</value>
+  </data>
+  <data name="FileMgrGoButton" xml:space="preserve">
+    <value>Go</value>
+  </data>
+  <data name="FileMgrSearchWatermark" xml:space="preserve">
+    <value>Search folder (Ctrl+F)...</value>
+  </data>
+  <data name="FileMgrSearchTip" xml:space="preserve">
+    <value>Instantly filter files and folders in the current directory (Ctrl+F)</value>
+  </data>
+  <data name="FileMgrTogglePropertiesTip" xml:space="preserve">
+    <value>Toggle Properties / Details inspector pane (Alt+Enter)</value>
+  </data>
+  <data name="FileMgrOpenSelectedTip" xml:space="preserve">
+    <value>Open selected folder or open file with host viewer (Double-click / Enter)</value>
+  </data>
+  <data name="FileMgrUploadButton" xml:space="preserve">
+    <value>Upload...</value>
+  </data>
+  <data name="FileMgrUploadTip" xml:space="preserve">
+    <value>Queue one or more local files for upload (or drag files from Windows Explorer)</value>
+  </data>
+  <data name="FileMgrDownloadTip" xml:space="preserve">
+    <value>Queue selected remote file(s) for atomic download to a local folder</value>
+  </data>
+  <data name="FileMgrNewFolder" xml:space="preserve">
+    <value>New Folder</value>
+  </data>
+  <data name="FileMgrNewFolderTip" xml:space="preserve">
+    <value>Create a new subdirectory in the current path</value>
+  </data>
+  <data name="FileMgrNewFile" xml:space="preserve">
+    <value>New File</value>
+  </data>
+  <data name="FileMgrNewFileTip" xml:space="preserve">
+    <value>Create a new empty file in the current path</value>
+  </data>
+  <data name="FileMgrCutTip" xml:space="preserve">
+    <value>Cut selected file(s) or folder(s) (Ctrl+X)</value>
+  </data>
+  <data name="FileMgrCopyTip" xml:space="preserve">
+    <value>Copy selected file(s) or folder(s) (Ctrl+C)</value>
+  </data>
+  <data name="FileMgrPaste" xml:space="preserve">
+    <value>Paste</value>
+  </data>
+  <data name="FileMgrPasteTip" xml:space="preserve">
+    <value>Paste cut or copied items here (Ctrl+V)</value>
+  </data>
+  <data name="FileMgrRename" xml:space="preserve">
+    <value>Rename</value>
+  </data>
+  <data name="FileMgrRenameTip" xml:space="preserve">
+    <value>Rename selected item (F2)</value>
+  </data>
+  <data name="FileMgrSelect" xml:space="preserve">
+    <value>Select</value>
+  </data>
+  <data name="FileMgrSelectTip" xml:space="preserve">
+    <value>Show or hide selection checkboxes (or long-click any file or folder)</value>
+  </data>
+  <data name="FileMgrDeleteTip" xml:space="preserve">
+    <value>Permanently delete selected remote file(s) or folder(s) (requires confirmation)</value>
+  </data>
+  <data name="FileMgrConflictLabel" xml:space="preserve">
+    <value>Conflict:</value>
+  </data>
+  <data name="FileMgrConflictTip" xml:space="preserve">
+    <value>Explicit conflict handling for uploads, downloads, moves, and copies.</value>
+  </data>
+  <data name="FileMgrAccessAccessibleTip" xml:space="preserve">
+    <value>Directory is verified accessible.</value>
+  </data>
+  <data name="FileMgrAccessReadOnlyTip" xml:space="preserve">
+    <value>Read-only mount or system partition.</value>
+  </data>
+  <data name="FileMgrAccessRestrictedTip" xml:space="preserve">
+    <value>Access restricted by Android permissions or scoped storage.</value>
+  </data>
+  <data name="FileMgrAccessUnverifiedTip" xml:space="preserve">
+    <value>Mount capabilities could not be verified.</value>
+  </data>
+  <data name="FileMgrCut" xml:space="preserve">
+    <value>Cut</value>
+  </data>
+  <data name="FileMgrSelectAll" xml:space="preserve">
+    <value>Select All</value>
+  </data>
+  <data name="FileMgrDoneTip" xml:space="preserve">
+    <value>Exit selection mode and clear selection (Esc)</value>
+  </data>
+  <data name="FileMgrPasteHereShortcut" xml:space="preserve">
+    <value>Paste Here (Ctrl+V)</value>
+  </data>
+  <data name="FileMgrInlineNameWatermark" xml:space="preserve">
+    <value>Enter valid Android file or folder name</value>
+  </data>
+  <data name="FileMgrPartialUploadNotice" xml:space="preserve">
+    <value>Remote Partial-Upload Notice</value>
+  </data>
+  <data name="FileMgrRestrictionNotice" xml:space="preserve">
+    <value>Access &amp; Storage Notice</value>
+  </data>
+  <data name="FileMgrStorageRootsHeader" xml:space="preserve">
+    <value>STORAGE ROOTS</value>
+  </data>
+  <data name="FileMgrReloadRootsTip" xml:space="preserve">
+    <value>Reload storage roots</value>
+  </data>
+  <data name="FileMgrDiscoveringRoots" xml:space="preserve">
+    <value>Discovering storage roots...</value>
+  </data>
+  <data name="FileMgrNoStorageRoots" xml:space="preserve">
+    <value>No storage roots loaded. Select an online ADB device to browse available Android storage.</value>
+  </data>
+  <data name="FileMgrRootsDropHint" xml:space="preserve">
+    <value>Drop items onto any storage root or folder to copy/move. Toggle Advanced Mode for system roots.</value>
+  </data>
+  <data name="FileMgrSelectAllTip" xml:space="preserve">
+    <value>Select or deselect all visible items (Ctrl+A)</value>
+  </data>
+  <data name="FileMgrColName" xml:space="preserve">
+    <value>NAME</value>
+  </data>
+  <data name="FileMgrColType" xml:space="preserve">
+    <value>TYPE</value>
+  </data>
+  <data name="FileMgrColSize" xml:space="preserve">
+    <value>SIZE</value>
+  </data>
+  <data name="FileMgrColModified" xml:space="preserve">
+    <value>MODIFIED</value>
+  </data>
+  <data name="FileMgrEmptyDirTitle" xml:space="preserve">
+    <value>This directory is empty</value>
+  </data>
+  <data name="FileMgrEmptyDirHint" xml:space="preserve">
+    <value>Drop files from Windows Explorer here or create a new folder or file.</value>
+  </data>
+  <data name="FileMgrUploadFiles" xml:space="preserve">
+    <value>Upload Files...</value>
+  </data>
+  <data name="FileMgrNoMatchTitle" xml:space="preserve">
+    <value>No matching items</value>
+  </data>
+  <data name="FileMgrNoMatchHint" xml:space="preserve">
+    <value>No files or folders in this directory match your current filter.</value>
+  </data>
+  <data name="FileMgrClearFilter" xml:space="preserve">
+    <value>Clear Filter</value>
+  </data>
+  <data name="FileMgrRestrictedTitle" xml:space="preserve">
+    <value>Directory access restricted</value>
+  </data>
+  <data name="FileMgrRestrictedHint" xml:space="preserve">
+    <value>Android denied access to this directory under scoped-storage, app-sandbox, or SELinux rules.</value>
+  </data>
+  <data name="FileMgrCtxUploadHere" xml:space="preserve">
+    <value>Upload Files Here...</value>
+  </data>
+  <data name="FileMgrCtxCut" xml:space="preserve">
+    <value>Cut (Ctrl+X)</value>
+  </data>
+  <data name="FileMgrCtxCopy" xml:space="preserve">
+    <value>Copy (Ctrl+C)</value>
+  </data>
+  <data name="FileMgrCtxPasteHere" xml:space="preserve">
+    <value>Paste Here (Ctrl+V)</value>
+  </data>
+  <data name="FileMgrCtxCopyPath" xml:space="preserve">
+    <value>Copy Path (Ctrl+Shift+C)</value>
+  </data>
+  <data name="FileMgrCtxNewFolder" xml:space="preserve">
+    <value>New Folder...</value>
+  </data>
+  <data name="FileMgrCtxNewFile" xml:space="preserve">
+    <value>New File...</value>
+  </data>
+  <data name="FileMgrCtxRename" xml:space="preserve">
+    <value>Rename... (F2)</value>
+  </data>
+  <data name="FileMgrCtxSelectItems" xml:space="preserve">
+    <value>Select Items...</value>
+  </data>
+  <data name="FileMgrCtxSelectAll" xml:space="preserve">
+    <value>Select All (Ctrl+A)</value>
+  </data>
+  <data name="FileMgrCtxExitSelection" xml:space="preserve">
+    <value>Exit Selection Mode</value>
+  </data>
+  <data name="FileMgrCtxProperties" xml:space="preserve">
+    <value>Properties (Alt+Enter)</value>
+  </data>
+  <data name="FileMgrCtxRefresh" xml:space="preserve">
+    <value>Refresh (F5)</value>
+  </data>
+  <data name="FileMgrSelectPrefix" xml:space="preserve">
+    <value>Select</value>
+  </data>
+  <data name="FileMgrPropertiesHeader" xml:space="preserve">
+    <value>PROPERTIES</value>
+  </data>
+  <data name="FileMgrClosePropertiesTip" xml:space="preserve">
+    <value>Close Properties pane</value>
+  </data>
+  <data name="FileMgrPosixPermissions" xml:space="preserve">
+    <value>POSIX PERMISSIONS</value>
+  </data>
+  <data name="FileMgrAndroidPath" xml:space="preserve">
+    <value>ANDROID PATH</value>
+  </data>
+  <data name="FileMgrDirectorySummary" xml:space="preserve">
+    <value>DIRECTORY SUMMARY</value>
+  </data>
+  <data name="FileMgrItemsInDirectorySuffix" xml:space="preserve">
+    <value>items in directory</value>
+  </data>
+  <data name="FileMgrCopyRemotePath" xml:space="preserve">
+    <value>Copy Remote Path</value>
+  </data>
+  <data name="FileMgrFooterHints" xml:space="preserve">
+    <value>Double-click to open • Long-click to select • Drag onto folder to Copy/Move</value>
+  </data>
+  <data name="FileMgrDropItemsHeader" xml:space="preserve">
+    <value>ITEMS</value>
+  </data>
+  <data name="FileMgrDropDestinationHeader" xml:space="preserve">
+    <value>DESTINATION FOLDER</value>
+  </data>
+  <data name="FileMgrCopyHere" xml:space="preserve">
+    <value>Copy Here</value>
+  </data>
+  <data name="FileMgrMoveHere" xml:space="preserve">
+    <value>Move Here</value>
+  </data>
+  <data name="AppMgrScopeUserPrefix" xml:space="preserve">
+    <value>User</value>
+  </data>
+  <data name="AppMgrScopeSystemPrefix" xml:space="preserve">
+    <value>System</value>
+  </data>
+  <data name="AppMgrScopeDisabledPrefix" xml:space="preserve">
+    <value>Disabled</value>
+  </data>
+  <data name="AppMgrScopeArchivedPrefix" xml:space="preserve">
+    <value>Archived</value>
+  </data>
+  <data name="AppMgrScopeAllPrefix" xml:space="preserve">
+    <value>All</value>
+  </data>
+  <data name="AppMgrScopeCatalogPrefix" xml:space="preserve">
+    <value>Catalog</value>
+  </data>
+  <data name="AppMgrScopeArchivedTip" xml:space="preserve">
+    <value>Android 15+ archived apps (data kept on device, APK offloaded)</value>
+  </data>
+  <data name="AppMgrScopeCatalogTip" xml:space="preserve">
+    <value>Filter to packages recognized in DroidForge's conservative OEM Debloater Catalog</value>
+  </data>
+  <data name="AppMgrSelectSafe" xml:space="preserve">
+    <value>Select Safe</value>
+  </data>
+  <data name="AppMgrSelectSafeTip" xml:space="preserve">
+    <value>Check all enabled Safe-tier OEM catalog packages for batch debloat or profile export</value>
+  </data>
+  <data name="AppMgrSearchWatermark" xml:space="preserve">
+    <value>Search app name, package ID, or installer...</value>
+  </data>
+  <data name="AppMgrInstallApk" xml:space="preserve">
+    <value>Install APK / Bundle...</value>
+  </data>
+  <data name="AppMgrInstallApkTip" xml:space="preserve">
+    <value>Inspect and install .apk, split .apk sets, or .apks / .xapk / .apkm bundles</value>
+  </data>
+  <data name="AppMgrRefreshTip" xml:space="preserve">
+    <value>Reload installed packages</value>
+  </data>
+  <data name="AppMgrFlagReplaceExisting" xml:space="preserve">
+    <value>Replace existing (-r)</value>
+  </data>
+  <data name="AppMgrFlagGrantPermissions" xml:space="preserve">
+    <value>Grant permissions (-g)</value>
+  </data>
+  <data name="AppMgrFlagKeepData" xml:space="preserve">
+    <value>Keep data on uninstall (-k)</value>
+  </data>
+  <data name="AppMgrFlagAllowDowngrade" xml:space="preserve">
+    <value>Allow downgrade (-d)</value>
+  </data>
+  <data name="AppMgrFlagAllowTestApks" xml:space="preserve">
+    <value>Allow test APKs (-t)</value>
+  </data>
+  <data name="AppMgrBypassLowTargetSdk" xml:space="preserve">
+    <value>Bypass low targetSdk block (Android 14+)</value>
+  </data>
+  <data name="AppMgrBypassLowTargetSdkTip" xml:space="preserve">
+    <value>Passes --bypass-low-target-sdk-block for trusted legacy APKs (&lt; API 23/24) on Android 14+; requires confirmation.</value>
+  </data>
+  <data name="AppMgrRestorePkgWatermark" xml:space="preserve">
+    <value>System pkg ID to restore...</value>
+  </data>
+  <data name="AppMgrRestoreSystemApp" xml:space="preserve">
+    <value>Restore System App</value>
+  </data>
+  <data name="AppMgrRestoreSystemAppTip" xml:space="preserve">
+    <value>Re-install a system package removed for user 0 (adb shell cmd package install-existing)</value>
+  </data>
+  <data name="AppMgrAdbDeviceRequired" xml:space="preserve">
+    <value>ADB Device Required</value>
+  </data>
+  <data name="AppMgrBatchSelectedSuffix" xml:space="preserve">
+    <value>package(s) selected for batch debloat / profile export</value>
+  </data>
+  <data name="AppMgrDisableSelected" xml:space="preserve">
+    <value>Disable Selected...</value>
+  </data>
+  <data name="AppMgrSaveAsProfile" xml:space="preserve">
+    <value>Save as Profile...</value>
+  </data>
+  <data name="AppMgrColApplication" xml:space="preserve">
+    <value>APPLICATION</value>
+  </data>
+  <data name="AppMgrColInstaller" xml:space="preserve">
+    <value>INSTALLER</value>
+  </data>
+  <data name="AppMgrColType" xml:space="preserve">
+    <value>TYPE</value>
+  </data>
+  <data name="AppMgrColState" xml:space="preserve">
+    <value>STATE</value>
+  </data>
+  <data name="AppMgrLoadingPackages" xml:space="preserve">
+    <value>Loading installed packages...</value>
+  </data>
+  <data name="AppMgrNoMatchingPackages" xml:space="preserve">
+    <value>No matching packages</value>
+  </data>
+  <data name="AppMgrNoMatchingHint" xml:space="preserve">
+    <value>Try clearing the search query or switching to All packages.</value>
+  </data>
+  <data name="AppMgrClearSearch" xml:space="preserve">
+    <value>Clear Search</value>
+  </data>
+  <data name="AppMgrProtectedOsTip" xml:space="preserve">
+    <value>Protected Android OS component</value>
+  </data>
+  <data name="AppMgrTypeUser" xml:space="preserve">
+    <value>User</value>
+  </data>
+  <data name="AppMgrTypeSystem" xml:space="preserve">
+    <value>System</value>
+  </data>
+  <data name="AppMgrStateEnabled" xml:space="preserve">
+    <value>Enabled</value>
+  </data>
+  <data name="AppMgrStateArchived" xml:space="preserve">
+    <value>Archived</value>
+  </data>
+  <data name="AppMgrStateArchivedTip" xml:space="preserve">
+    <value>Android 15+ Archived — APK offloaded while user data remains</value>
+  </data>
+  <data name="AppMgrStateSleeping" xml:space="preserve">
+    <value>Sleeping</value>
+  </data>
+  <data name="AppMgrStateSleepingTip" xml:space="preserve">
+    <value>Deep Sleeping / Disabled-Until-Used — launches and wakes automatically when opened</value>
+  </data>
+  <data name="AppMgrStateDisabled" xml:space="preserve">
+    <value>Disabled</value>
+  </data>
+  <data name="AppMgrInspectorEmptyTitle" xml:space="preserve">
+    <value>Package Inspector</value>
+  </data>
+  <data name="AppMgrInspectorEmptyHint" xml:space="preserve">
+    <value>Select any installed application on the left to inspect its icon, APK size, SDK targets, CPU ABI, signing version, paths, permissions, export its APK, or manage its lifecycle.</value>
+  </data>
+  <data name="AppMgrLoadingIcon" xml:space="preserve">
+    <value>Loading icon...</value>
+  </data>
+  <data name="AppMgrBadgeStopped" xml:space="preserve">
+    <value>Stopped</value>
+  </data>
+  <data name="AppMgrBadgeDebuggable" xml:space="preserve">
+    <value>Debuggable</value>
+  </data>
+  <data name="AppMgrBadgeSuspended" xml:space="preserve">
+    <value>Suspended</value>
+  </data>
+  <data name="AppMgrBadgeProtectedOs" xml:space="preserve">
+    <value>Protected OS</value>
+  </data>
+  <data name="AppMgrCopyPackageIdTip" xml:space="preserve">
+    <value>Copy package ID</value>
+  </data>
+  <data name="AppMgrCopyAppInfoTip" xml:space="preserve">
+    <value>Copy full app diagnostic info</value>
+  </data>
+  <data name="AppMgrOpenApp" xml:space="preserve">
+    <value>Open App</value>
+  </data>
+  <data name="AppMgrOpenAppTip" xml:space="preserve">
+    <value>Launch the selected application on the connected Android device</value>
+  </data>
+  <data name="AppMgrExportApk" xml:space="preserve">
+    <value>Export APK</value>
+  </data>
+  <data name="AppMgrForceStop" xml:space="preserve">
+    <value>Force Stop</value>
+  </data>
+  <data name="AppMgrClearData" xml:space="preserve">
+    <value>Clear Data</value>
+  </data>
+  <data name="AppMgrClearDataTip" xml:space="preserve">
+    <value>Wipe all local app storage and cache (adb shell pm clear)</value>
+  </data>
+  <data name="AppMgrMetaVersion" xml:space="preserve">
+    <value>VERSION</value>
+  </data>
+  <data name="AppMgrMetaCpuAbiUid" xml:space="preserve">
+    <value>CPU ABI / UID</value>
+  </data>
+  <data name="AppMgrMetaSdkTargets" xml:space="preserve">
+    <value>ANDROID SDK TARGETS</value>
+  </data>
+  <data name="AppMgrMetaSigning" xml:space="preserve">
+    <value>SIGNING</value>
+  </data>
+  <data name="AppMgrMetaPackageLayout" xml:space="preserve">
+    <value>PACKAGE LAYOUT</value>
+  </data>
+  <data name="AppMgrMetaInstallerSource" xml:space="preserve">
+    <value>INSTALLER SOURCE</value>
+  </data>
+  <data name="AppMgrMetaFirstLastUpdated" xml:space="preserve">
+    <value>FIRST INSTALLED / LAST UPDATED</value>
+  </data>
+  <data name="AppMgrMetaCodePath" xml:space="preserve">
+    <value>CODE PATH</value>
+  </data>
+  <data name="AppMgrMetaDataDir" xml:space="preserve">
+    <value>DATA DIRECTORY</value>
+  </data>
+  <data name="AppMgrMetaNativeLibs" xml:space="preserve">
+    <value>NATIVE LIBRARIES</value>
+  </data>
+  <data name="AppMgrMetaApkPaths" xml:space="preserve">
+    <value>APK PATHS (BASE &amp; SPLITS)</value>
+  </data>
+  <data name="AppMgrMetaPermissions" xml:space="preserve">
+    <value>PERMISSIONS</value>
+  </data>
+  <data name="AppMgrFilterPermissionsWatermark" xml:space="preserve">
+    <value>Filter permissions (e.g. CAMERA, STORAGE)...</value>
+  </data>
+  <data name="AppMgrPermGranted" xml:space="preserve">
+    <value>Granted</value>
+  </data>
+  <data name="AppMgrPermDenied" xml:space="preserve">
+    <value>Denied</value>
+  </data>
+  <data name="AppMgrPermToggleTip" xml:space="preserve">
+    <value>Toggle runtime permission via adb shell pm grant/revoke</value>
+  </data>
+  <data name="AppMgrMetaAppOps" xml:space="preserve">
+    <value>APP OPS (READ-ONLY)</value>
+  </data>
+  <data name="AppMgrFilterAppOpsWatermark" xml:space="preserve">
+    <value>Filter app ops or mode (allow/ignore)...</value>
+  </data>
+  <data name="AppMgrFooterPolicy" xml:space="preserve">
+    <value>Critical Android OS packages are protected • System changes require Advanced Mode</value>
+  </data>
+  <data name="AppMgrModalPayloadSize" xml:space="preserve">
+    <value>PAYLOAD SIZE</value>
+  </data>
+  <data name="AppMgrModalNativeAbis" xml:space="preserve">
+    <value>NATIVE ABIS</value>
+  </data>
+  <data name="AppMgrModalSigningCert" xml:space="preserve">
+    <value>SIGNING CERTIFICATE</value>
+  </data>
+  <data name="AppMgrModalIncludedSplits" xml:space="preserve">
+    <value>INCLUDED APK COMPONENTS</value>
+  </data>
+  <data name="AppMgrModalRequestedPermissions" xml:space="preserve">
+    <value>REQUESTED PERMISSIONS</value>
+  </data>
+  <data name="AppMgrModalFilterRequestedWatermark" xml:space="preserve">
+    <value>Filter requested permissions...</value>
+  </data>
+  <data name="AppMgrModalInstallNow" xml:space="preserve">
+    <value>Install Now</value>
+  </data>
+  <data name="TransferQueueHeader" xml:space="preserve">
+    <value>TRANSFER QUEUE</value>
+  </data>
+  <data name="TransferRunningSuffix" xml:space="preserve">
+    <value>running</value>
+  </data>
+  <data name="TransferAttentionSuffix" xml:space="preserve">
+    <value>attention</value>
+  </data>
+  <data name="TransferDoneSuffix" xml:space="preserve">
+    <value>done</value>
+  </data>
+  <data name="TransferSelectedDeviceOnly" xml:space="preserve">
+    <value>Selected device only</value>
+  </data>
+  <data name="TransferStartQueued" xml:space="preserve">
+    <value>Start Queued</value>
+  </data>
+  <data name="TransferStartQueuedTip" xml:space="preserve">
+    <value>Dispatch persisted queued transfers for execution</value>
+  </data>
+  <data name="TransferClearFinished" xml:space="preserve">
+    <value>Clear Finished</value>
+  </data>
+  <data name="TransferClearFinishedTip" xml:space="preserve">
+    <value>Remove completed, failed, cancelled, and interrupted jobs from transfer history</value>
+  </data>
+  <data name="TransferCreatedPrefix" xml:space="preserve">
+    <value>Created:</value>
+  </data>
+  <data name="TransferEndedPrefix" xml:space="preserve">
+    <value>Ended:</value>
+  </data>
+  <data name="BackupPolicyNote" xml:space="preserve">
+    <value>Modern Android isolates private app data. DroidForge performs verified selective shared-storage backups with per-file SHA-256 manifests and never silently overwrites existing backup archives.</value>
+  </data>
+  <data name="BackupExportUsbPim" xml:space="preserve">
+    <value>Export USB PIM...</value>
+  </data>
+  <data name="BackupExportUsbPimTip" xml:space="preserve">
+    <value>Consent-gated USB-only export of Contacts, SMS, and Call Logs via adb shell content query</value>
+  </data>
+  <data name="BackupImportArchive" xml:space="preserve">
+    <value>Import Archive...</value>
+  </data>
+  <data name="BackupSha256Prefix" xml:space="preserve">
+    <value>SHA-256:</value>
+  </data>
+  <data name="BackupCreateSelectiveTitle" xml:space="preserve">
+    <value>Create Selective Backup</value>
+  </data>
+  <data name="BackupCustomPathWatermark" xml:space="preserve">
+    <value>Optional extra path (e.g. /sdcard/Notes)</value>
+  </data>
+  <data name="BackupDestinationWatermark" xml:space="preserve">
+    <value>Local backup folder</value>
+  </data>
+  <data name="BackupFolderButton" xml:space="preserve">
+    <value>Folder...</value>
+  </data>
+  <data name="BackupStartVerified" xml:space="preserve">
+    <value>Start SHA-256 Verified Backup</value>
+  </data>
+  <data name="BackupArchivesTitle" xml:space="preserve">
+    <value>Backup Archives</value>
+  </data>
+  <data name="BackupInspectorTitle" xml:space="preserve">
+    <value>Archive Inspector &amp; Selective Restore</value>
+  </data>
+  <data name="BackupVerifyIntegrity" xml:space="preserve">
+    <value>Verify Integrity</value>
+  </data>
+  <data name="BackupPreviewRestore" xml:space="preserve">
+    <value>Preview Restore</value>
+  </data>
+  <data name="BackupOpenFolderTip" xml:space="preserve">
+    <value>Open archive folder</value>
+  </data>
+  <data name="BackupDeleteDiskTip" xml:space="preserve">
+    <value>Delete archive from disk</value>
+  </data>
+  <data name="BackupSelectNewOnly" xml:space="preserve">
+    <value>Select New Only</value>
+  </data>
+  <data name="BackupOverwriteCheck" xml:space="preserve">
+    <value>Overwrite files that already exist on device (otherwise skip existing)</value>
+  </data>
+  <data name="BackupRestoreSelected" xml:space="preserve">
+    <value>Restore Selected Files</value>
+  </data>
+  <data name="RepairPolicyNote" xml:space="preserve">
+    <value>Structured Android health diagnostics, privacy-filtered logcat capture, and documented non-destructive maintenance workflows. Diagnostics are transparent and never claim guaranteed hardware repair.</value>
+  </data>
+  <data name="RepairRunHealthCheck" xml:space="preserve">
+    <value>Run Health Check</value>
+  </data>
+  <data name="RepairMemoryInfo" xml:space="preserve">
+    <value>Memory Info</value>
+  </data>
+  <data name="RepairScreenshot" xml:space="preserve">
+    <value>Screenshot...</value>
+  </data>
+  <data name="RepairBugreport" xml:space="preserve">
+    <value>Bugreport...</value>
+  </data>
+  <data name="RepairExportReport" xml:space="preserve">
+    <value>Export Report...</value>
+  </data>
+  <data name="RepairHealthReportTitle" xml:space="preserve">
+    <value>Device Health Report</value>
+  </data>
+  <data name="RepairOverallStatusPrefix" xml:space="preserve">
+    <value>Overall Status:</value>
+  </data>
+  <data name="RepairRamProcessesTitle" xml:space="preserve">
+    <value>RAM &amp; Top Processes (dumpsys meminfo)</value>
+  </data>
+  <data name="RepairWorkflowsTitle" xml:space="preserve">
+    <value>Documented Maintenance Workflows</value>
+  </data>
+  <data name="RepairLogcatTitle" xml:space="preserve">
+    <value>Authorized Logcat &amp; Crash Buffer</value>
+  </data>
+  <data name="RepairSnapshot" xml:space="preserve">
+    <value>Snapshot</value>
+  </data>
+  <data name="RepairBufferCrash" xml:space="preserve">
+    <value>Crash</value>
+  </data>
+  <data name="RepairBufferMain" xml:space="preserve">
+    <value>Main</value>
+  </data>
+  <data name="RepairBufferSystem" xml:space="preserve">
+    <value>System</value>
+  </data>
+  <data name="RepairBufferAll" xml:space="preserve">
+    <value>All</value>
+  </data>
+  <data name="RepairLevelVerbose" xml:space="preserve">
+    <value>V+</value>
+  </data>
+  <data name="RepairLevelVerboseTip" xml:space="preserve">
+    <value>Verbose and above</value>
+  </data>
+  <data name="RepairLevelDebug" xml:space="preserve">
+    <value>D+</value>
+  </data>
+  <data name="RepairLevelDebugTip" xml:space="preserve">
+    <value>Debug and above</value>
+  </data>
+  <data name="RepairLevelInfo" xml:space="preserve">
+    <value>I+</value>
+  </data>
+  <data name="RepairLevelInfoTip" xml:space="preserve">
+    <value>Info and above</value>
+  </data>
+  <data name="RepairLevelWarning" xml:space="preserve">
+    <value>W+</value>
+  </data>
+  <data name="RepairLevelWarningTip" xml:space="preserve">
+    <value>Warnings and errors</value>
+  </data>
+  <data name="RepairLevelError" xml:space="preserve">
+    <value>E+</value>
+  </data>
+  <data name="RepairLevelErrorTip" xml:space="preserve">
+    <value>Errors and fatal only</value>
+  </data>
+  <data name="RepairPrivacyRedaction" xml:space="preserve">
+    <value>Privacy Redaction</value>
+  </data>
+  <data name="RepairPrivacyRedactionTip" xml:space="preserve">
+    <value>Mask emails, IPs, tokens, and device serials</value>
+  </data>
+  <data name="RepairLogcatFilterWatermark" xml:space="preserve">
+    <value>Filter captured lines by tag, severity (E/, W/), or keyword...</value>
+  </data>
+  <data name="FirmwarePolicyNote" xml:space="preserve">
+    <value>Local firmware library with SHA-256 verification and 11-point pre-flash compatibility checks. DroidForge never downloads untrusted firmware and never bypasses OEM signatures, Secure Boot, or anti-rollback protections.</value>
+  </data>
+  <data name="FirmwareImportTitle" xml:space="preserve">
+    <value>Import Local Firmware</value>
+  </data>
+  <data name="FirmwarePathWatermark" xml:space="preserve">
+    <value>Local .zip or .img path...</value>
+  </data>
+  <data name="FirmwareManufacturerWatermark" xml:space="preserve">
+    <value>Manufacturer (e.g. Google)</value>
+  </data>
+  <data name="FirmwareModelWatermark" xml:space="preserve">
+    <value>Model / Board (e.g. shiba)</value>
+  </data>
+  <data name="FirmwareVariantWatermark" xml:space="preserve">
+    <value>Variant (optional)</value>
+  </data>
+  <data name="FirmwareRegionWatermark" xml:space="preserve">
+    <value>Region / SKU (optional)</value>
+  </data>
+  <data name="FirmwareBuildWatermark" xml:space="preserve">
+    <value>Build Number (auto-detected if blank)</value>
+  </data>
+  <data name="FirmwareSha256Watermark" xml:space="preserve">
+    <value>Expected SHA-256 checksum (optional strict check)</value>
+  </data>
+  <data name="FirmwareImportVerifyButton" xml:space="preserve">
+    <value>Import &amp; Verify SHA-256</value>
+  </data>
+  <data name="FirmwareLibraryTitle" xml:space="preserve">
+    <value>Local Firmware Library</value>
+  </data>
+  <data name="FirmwareCompatTitle" xml:space="preserve">
+    <value>11-Point Pre-Flash Compatibility &amp; Audit</value>
+  </data>
+  <data name="FirmwareVerifyInspect" xml:space="preserve">
+    <value>Verify &amp; Inspect</value>
+  </data>
+  <data name="FirmwareRun11PointCheck" xml:space="preserve">
+    <value>Run 11-Point Check</value>
+  </data>
+  <data name="FirmwareFlashFastboot" xml:space="preserve">
+    <value>Flash (Fastboot)</value>
+  </data>
+  <data name="FirmwareFlashFastbootTip" xml:space="preserve">
+    <value>Enabled only after 11-point check passes with 0 blockers AND Advanced Mode is active</value>
+  </data>
+  <data name="FirmwareRemoveLibraryTip" xml:space="preserve">
+    <value>Remove from library</value>
+  </data>
+  <data name="FirmwareAuditTrailTitle" xml:space="preserve">
+    <value>Audit Trail</value>
+  </data>
+  <data name="RecoveryPolicyNote" xml:space="preserve">
+    <value>Uses official Android ADB Recovery and ADB Sideload interfaces only. Stock recovery verifies OEM cryptographic signatures before installing any OTA archive.</value>
+  </data>
+  <data name="RecoveryRebootRecovery" xml:space="preserve">
+    <value>Reboot Recovery</value>
+  </data>
+  <data name="RecoveryRebootSideload" xml:space="preserve">
+    <value>Reboot Sideload</value>
+  </data>
+  <data name="RecoveryOtaTitle" xml:space="preserve">
+    <value>Authorized OTA Package Verification &amp; ADB Sideload</value>
+  </data>
+  <data name="RecoveryOtaPathWatermark" xml:space="preserve">
+    <value>Path to official OTA .zip archive...</value>
+  </data>
+  <data name="RecoveryExpectedSha256Watermark" xml:space="preserve">
+    <value>Optional expected SHA-256 checksum for strict verification</value>
+  </data>
+  <data name="RecoveryValidateOta" xml:space="preserve">
+    <value>Validate OTA Archive</value>
+  </data>
+  <data name="RecoveryStartSideload" xml:space="preserve">
+    <value>Start ADB Sideload</value>
+  </data>
+  <data name="RecoveryStartSideloadTip" xml:space="preserve">
+    <value>Enabled when OTA archive is verified and device is connected in ADB Sideload mode</value>
+  </data>
+  <data name="RecoveryLogTitle" xml:space="preserve">
+    <value>Recovery Log Inspector (/tmp/recovery.log)</value>
+  </data>
+  <data name="RecoveryLogHint" xml:space="preserve">
+    <value>Available when device is connected in ADB Recovery mode and recovery exposes logs.</value>
+  </data>
+  <data name="RecoveryReadLog" xml:space="preserve">
+    <value>Read Recovery Log</value>
+  </data>
+  <data name="RecoveryLogWatermark" xml:space="preserve">
+    <value>Recovery log output appears here when read from a connected Recovery environment...</value>
+  </data>
+  <data name="RecoveryEntryGuidesTitle" xml:space="preserve">
+    <value>OEM Recovery Entry Guides</value>
+  </data>
+  <data name="UnlockPolicyNote" xml:space="preserve">
+    <value>Official Fastboot bootloader inspection and audited OEM unlock workflow. Bootloader unlocking permanently erases all user data. DroidForge NEVER bypasses FRP, Google account locks, screen locks, or enterprise MDM.</value>
+  </data>
+  <data name="UnlockInspectBootloader" xml:space="preserve">
+    <value>Inspect Bootloader State</value>
+  </data>
+  <data name="UnlockStatusTitle" xml:space="preserve">
+    <value>Bootloader Lock &amp; OEM Status</value>
+  </data>
+  <data name="UnlockBootloaderLockHeader" xml:space="preserve">
+    <value>BOOTLOADER LOCK</value>
+  </data>
+  <data name="UnlockOemAbilityHeader" xml:space="preserve">
+    <value>OEM UNLOCK ABILITY</value>
+  </data>
+  <data name="UnlockPrerequisitesTitle" xml:space="preserve">
+    <value>Mandatory Prerequisites</value>
+  </data>
+  <data name="UnlockAuditedTitle" xml:space="preserve">
+    <value>Audited Official Fastboot Unlock (Advanced Mode)</value>
+  </data>
+  <data name="UnlockAcknowledgeErasure" xml:space="preserve">
+    <value>I understand unlocking is irreversible without another wipe, permanently erases ALL user data, may trip OEM fuses, and requires physical confirmation.</value>
+  </data>
+  <data name="UnlockRunFlashingUnlock" xml:space="preserve">
+    <value>Run Official 'fastboot flashing unlock'</value>
+  </data>
+  <data name="UnlockOemGuidanceTitle" xml:space="preserve">
+    <value>Official Manufacturer Bootloader Unlock Guidance</value>
+  </data>
+  <data name="LogsTitle" xml:space="preserve">
+    <value>Operation Audit Trail &amp; Diagnostic Logs</value>
+  </data>
+  <data name="LogsDirectoryPrefix" xml:space="preserve">
+    <value>Log directory:</value>
+  </data>
+  <data name="LogsExportBundle" xml:space="preserve">
+    <value>Export Log Bundle (.zip)</value>
+  </data>
+  <data name="LogsClearHistory" xml:space="preserve">
+    <value>Clear Completed History</value>
+  </data>
+  <data name="LogsRecordedOperations" xml:space="preserve">
+    <value>Recorded Operations</value>
+  </data>
+  <data name="LogsNoOperations" xml:space="preserve">
+    <value>No operations recorded yet.</value>
+  </data>
+  <data name="LogsSelectedAuditLog" xml:space="preserve">
+    <value>Selected Operation Audit Log</value>
+  </data>
+  <data name="LogsSelectPrompt" xml:space="preserve">
+    <value>Select an operation to inspect its lifecycle log.</value>
+  </data>
+  <data name="LogsIdPrefix" xml:space="preserve">
+    <value>ID:</value>
+  </data>
+  <data name="LogsRiskPrefix" xml:space="preserve">
+    <value>Risk classification:</value>
+  </data>
+  <data name="LogsSessionHistoryTitle" xml:space="preserve">
+    <value>Device Session History</value>
+  </data>
+  <data name="LogsNoSessions" xml:space="preserve">
+    <value>No device sessions recorded yet.</value>
+  </data>
+  <data name="LogsLiveBufferTitle" xml:space="preserve">
+    <value>Live Application Log Buffer</value>
+  </data>
+  <data name="LogsClearBuffer" xml:space="preserve">
+    <value>Clear Buffer</value>
+  </data>
 </root>

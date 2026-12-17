@@ -12,20 +12,2125 @@
   <resheader name="writer">
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
-  <data name="AppTitle" xml:space="preserve"><value>DroidForge</value></data>
-  <data name="AppTagline" xml:space="preserve"><value>Controlar. Diagnosticar. Diseñar.</value></data>
-  <data name="ModeNormal" xml:space="preserve"><value>Modo Normal</value></data>
-  <data name="ModeAdvanced" xml:space="preserve"><value>Modo Avanzado</value></data>
-  <data name="ActionSave" xml:space="preserve"><value>Guardar</value></data>
-  <data name="ActionCancel" xml:space="preserve"><value>Cancelar</value></data>
-  <data name="ActionClear" xml:space="preserve"><value>Limpiar</value></data>
-  <data name="ActionResetDefaults" xml:space="preserve"><value>Restablecer valores</value></data>
-  <data name="SettingsPlatformToolsTitle" xml:space="preserve"><value>Herramientas de Plataforma Android</value></data>
-  <data name="SettingsPreferencesTitle" xml:space="preserve"><value>Preferencias de Conexión, Privacidad e Interfaz</value></data>
-  <data name="SettingsAppearanceTheme" xml:space="preserve"><value>Tema de apariencia</value></data>
-  <data name="SettingsAppearanceThemeHint" xml:space="preserve"><value>Oscuro, Claro o seguir la configuración del sistema</value></data>
-  <data name="SettingsDataRetentionTitle" xml:space="preserve"><value>Retención de Datos</value></data>
-  <data name="SettingsCompanionTitle" xml:space="preserve"><value>Perfil Opcional del Asistente Complementario (Solo Detección en Host)</value></data>
-  <data name="SettingsStorageTitle" xml:space="preserve"><value>Ubicaciones de Almacenamiento en Tiempo de Ejecución</value></data>
-  <data name="SettingsAboutTitle" xml:space="preserve"><value>Acerca de DroidForge</value></data>
+  <data name="AppTitle" xml:space="preserve">
+    <value>DroidForge</value>
+  </data>
+  <data name="AppTagline" xml:space="preserve">
+    <value>Controlar. Diagnosticar. Diseñar.</value>
+  </data>
+  <data name="ModeNormal" xml:space="preserve">
+    <value>Modo Normal</value>
+  </data>
+  <data name="ModeAdvanced" xml:space="preserve">
+    <value>Modo Avanzado</value>
+  </data>
+  <data name="ActionSave" xml:space="preserve">
+    <value>Guardar</value>
+  </data>
+  <data name="ActionCancel" xml:space="preserve">
+    <value>Cancelar</value>
+  </data>
+  <data name="ActionClear" xml:space="preserve">
+    <value>Limpiar</value>
+  </data>
+  <data name="ActionResetDefaults" xml:space="preserve">
+    <value>Restablecer valores</value>
+  </data>
+  <data name="SettingsPlatformToolsTitle" xml:space="preserve">
+    <value>Herramientas de Plataforma Android</value>
+  </data>
+  <data name="SettingsPreferencesTitle" xml:space="preserve">
+    <value>Preferencias de Conexión, Privacidad e Interfaz</value>
+  </data>
+  <data name="SettingsAppearanceTheme" xml:space="preserve">
+    <value>Tema de apariencia</value>
+  </data>
+  <data name="SettingsAppearanceThemeHint" xml:space="preserve">
+    <value>Oscuro, Claro o seguir la configuración del sistema</value>
+  </data>
+  <data name="SettingsDataRetentionTitle" xml:space="preserve">
+    <value>Retención de Datos</value>
+  </data>
+  <data name="SettingsCompanionTitle" xml:space="preserve">
+    <value>Perfil Opcional del Asistente Complementario (Solo Detección en Host)</value>
+  </data>
+  <data name="SettingsStorageTitle" xml:space="preserve">
+    <value>Ubicaciones de Almacenamiento en Tiempo de Ejecución</value>
+  </data>
+  <data name="SettingsAboutTitle" xml:space="preserve">
+    <value>Acerca de DroidForge</value>
+  </data>
+  <data name="NavGroupOverview" xml:space="preserve">
+    <value>ESPACIO DE TRABAJO</value>
+  </data>
+  <data name="NavGroupManagement" xml:space="preserve">
+    <value>GESTIÓN DE DISPOSITIVOS</value>
+  </data>
+  <data name="NavGroupServicing" xml:space="preserve">
+    <value>SERVICIO Y FIRMWARE</value>
+  </data>
+  <data name="NavGroupSystem" xml:space="preserve">
+    <value>SISTEMA</value>
+  </data>
+  <data name="NavGroupModules" xml:space="preserve">
+    <value>MÓDULOS</value>
+  </data>
+  <data name="BadgePlanned" xml:space="preserve">
+    <value>Planificado</value>
+  </data>
+  <data name="BadgeCore" xml:space="preserve">
+    <value>Núcleo</value>
+  </data>
+  <data name="ModuleTitleDashboard" xml:space="preserve">
+    <value>Panel de Control</value>
+  </data>
+  <data name="ModuleShortTitleDashboard" xml:space="preserve">
+    <value>Inicio</value>
+  </data>
+  <data name="ModuleSubtitleDashboard" xml:space="preserve">
+    <value>Resumen en vivo de dispositivos Android conectados, estado de herramientas y operaciones recientes.</value>
+  </data>
+  <data name="ModuleTitleDeviceManager" xml:space="preserve">
+    <value>Gestor de Dispositivos</value>
+  </data>
+  <data name="ModuleShortTitleDeviceManager" xml:space="preserve">
+    <value>Dispositivos</value>
+  </data>
+  <data name="ModuleSubtitleDeviceManager" xml:space="preserve">
+    <value>Inventario unificado ADB y Fastboot, variables del bootloader, identidad de hardware y cambios de modo.</value>
+  </data>
+  <data name="ModuleTitleConnectionCenter" xml:space="preserve">
+    <value>Centro de Conexiones</value>
+  </data>
+  <data name="ModuleShortTitleConnectionCenter" xml:space="preserve">
+    <value>Conexiones</value>
+  </data>
+  <data name="ModuleSubtitleConnectionCenter" xml:space="preserve">
+    <value>Motores ADB y Fastboot, monitor USB en caliente, emparejamiento inalámbrico Android 11+ y diagnósticos.</value>
+  </data>
+  <data name="ModuleTitleFileManager" xml:space="preserve">
+    <value>Gestor de Archivos</value>
+  </data>
+  <data name="ModuleShortTitleFileManager" xml:space="preserve">
+    <value>Archivos</value>
+  </data>
+  <data name="ModuleSubtitleFileManager" xml:space="preserve">
+    <value>Explora el almacenamiento compartido accesible de Android y gestiona la cola de transferencias.</value>
+  </data>
+  <data name="ModuleTitleAppManager" xml:space="preserve">
+    <value>Gestor de Aplicaciones</value>
+  </data>
+  <data name="ModuleShortTitleAppManager" xml:space="preserve">
+    <value>Aplicaciones</value>
+  </data>
+  <data name="ModuleSubtitleAppManager" xml:space="preserve">
+    <value>Inspecciona paquetes de usuario y sistema, instala APK individuales o divididos y exporta paquetes.</value>
+  </data>
+  <data name="ModuleTitleBackupRestore" xml:space="preserve">
+    <value>Centro de Copias y Restauración</value>
+  </data>
+  <data name="ModuleShortTitleBackupRestore" xml:space="preserve">
+    <value>Copias</value>
+  </data>
+  <data name="ModuleSubtitleBackupRestore" xml:space="preserve">
+    <value>Copias selectivas con manifiestos SHA-256, verificación de integridad y vista previa de restauración.</value>
+  </data>
+  <data name="ModuleTitleRepairCenter" xml:space="preserve">
+    <value>Centro de Diagnóstico y Reparación</value>
+  </data>
+  <data name="ModuleShortTitleRepairCenter" xml:space="preserve">
+    <value>Reparación</value>
+  </data>
+  <data name="ModuleSubtitleRepairCenter" xml:space="preserve">
+    <value>Diagnósticos de salud estructurados, recolección de registros y flujos de mantenimiento documentados.</value>
+  </data>
+  <data name="ModuleTitleFirmwareCenter" xml:space="preserve">
+    <value>Centro de Firmware</value>
+  </data>
+  <data name="ModuleShortTitleFirmwareCenter" xml:space="preserve">
+    <value>Firmware</value>
+  </data>
+  <data name="ModuleSubtitleFirmwareCenter" xml:space="preserve">
+    <value>Biblioteca local de firmware, inspección de archivos, verificación SHA-256 y comprobación de compatibilidad.</value>
+  </data>
+  <data name="ModuleTitleRecoveryCenter" xml:space="preserve">
+    <value>Centro de Recuperación</value>
+  </data>
+  <data name="ModuleShortTitleRecoveryCenter" xml:space="preserve">
+    <value>Recuperación</value>
+  </data>
+  <data name="ModuleSubtitleRecoveryCenter" xml:space="preserve">
+    <value>Detección de estado Recovery y ADB Sideload, validación de paquetes OTA y flujos guiados.</value>
+  </data>
+  <data name="ModuleTitleUnlockCenter" xml:space="preserve">
+    <value>Centro de Desbloqueo del Bootloader</value>
+  </data>
+  <data name="ModuleShortTitleUnlockCenter" xml:space="preserve">
+    <value>Desbloqueo</value>
+  </data>
+  <data name="ModuleSubtitleUnlockCenter" xml:space="preserve">
+    <value>Inspección del estado de bloqueo del bootloader y guía oficial de requisitos OEM.</value>
+  </data>
+  <data name="ModuleTitleLogsAndHistory" xml:space="preserve">
+    <value>Registros e Historial de Operaciones</value>
+  </data>
+  <data name="ModuleShortTitleLogsAndHistory" xml:space="preserve">
+    <value>Registros</value>
+  </data>
+  <data name="ModuleSubtitleLogsAndHistory" xml:space="preserve">
+    <value>Historial persistente de auditoría de operaciones, registros detallados y exportación diagnóstica.</value>
+  </data>
+  <data name="ModuleTitleSettings" xml:space="preserve">
+    <value>Configuración</value>
+  </data>
+  <data name="ModuleShortTitleSettings" xml:space="preserve">
+    <value>Configuración</value>
+  </data>
+  <data name="ModuleSubtitleSettings" xml:space="preserve">
+    <value>Configura rutas de herramientas, intervalos de sondeo, enmascarado de privacidad, modos y retención.</value>
+  </data>
+  <data name="SidebarExpandToolTip" xml:space="preserve">
+    <value>Expandir barra lateral de navegación</value>
+  </data>
+  <data name="SidebarCollapseToolTip" xml:space="preserve">
+    <value>Minimizar barra lateral de navegación</value>
+  </data>
+  <data name="ActiveDeviceNone" xml:space="preserve">
+    <value>Sin dispositivo activo</value>
+  </data>
+  <data name="StatusAdbChecking" xml:space="preserve">
+    <value>ADB: Comprobando...</value>
+  </data>
+  <data name="StatusAdbVersionFormat" xml:space="preserve">
+    <value>ADB {0}</value>
+  </data>
+  <data name="StatusAdbStatusFormat" xml:space="preserve">
+    <value>ADB: {0}</value>
+  </data>
+  <data name="StatusDevicesConnectedFormat" xml:space="preserve">
+    <value>{0} conectado(s) ({1} autorizado(s))</value>
+  </data>
+  <data name="StatusOpIdle" xml:space="preserve">
+    <value>Inactivo</value>
+  </data>
+  <data name="StatusOpRunningFormat" xml:space="preserve">
+    <value>Ejecutando: {0} ({1})</value>
+  </data>
+  <data name="StatusOpLastFormat" xml:space="preserve">
+    <value>Última op.: {0} ({1})</value>
+  </data>
+  <data name="PaletteCategoryNavigate" xml:space="preserve">
+    <value>Navegar</value>
+  </data>
+  <data name="PaletteCategoryActions" xml:space="preserve">
+    <value>Acciones</value>
+  </data>
+  <data name="PaletteCategoryWireless" xml:space="preserve">
+    <value>Inalámbrico</value>
+  </data>
+  <data name="PaletteCategoryDevice" xml:space="preserve">
+    <value>Dispositivo</value>
+  </data>
+  <data name="PaletteCategoryDiagnostics" xml:space="preserve">
+    <value>Diagnósticos</value>
+  </data>
+  <data name="PaletteCategoryApplications" xml:space="preserve">
+    <value>Aplicaciones</value>
+  </data>
+  <data name="PaletteCategorySwitchDevice" xml:space="preserve">
+    <value>Cambiar Dispositivo</value>
+  </data>
+  <data name="PaletteGoToFormat" xml:space="preserve">
+    <value>Ir a {0}</value>
+  </data>
+  <data name="PaletteSelectDeviceFormat" xml:space="preserve">
+    <value>Seleccionar Dispositivo: {0}</value>
+  </data>
+  <data name="PaletteActionScanTitle" xml:space="preserve">
+    <value>Escanear Dispositivos Conectados</value>
+  </data>
+  <data name="PaletteActionScanSubtitle" xml:space="preserve">
+    <value>Actualizar inventario de dispositivos ADB y Fastboot</value>
+  </data>
+  <data name="PaletteActionModeNormalTitle" xml:space="preserve">
+    <value>Cambiar a Modo Normal</value>
+  </data>
+  <data name="PaletteActionModeAdvancedTitle" xml:space="preserve">
+    <value>Cambiar a Modo Avanzado</value>
+  </data>
+  <data name="PaletteActionModeSubtitle" xml:space="preserve">
+    <value>Alternar controles protegidos de sistema y bootloader</value>
+  </data>
+  <data name="PaletteActionSidebarExpandTitle" xml:space="preserve">
+    <value>Expandir Barra Lateral</value>
+  </data>
+  <data name="PaletteActionSidebarCollapseTitle" xml:space="preserve">
+    <value>Contraer Barra Lateral</value>
+  </data>
+  <data name="PaletteActionSidebarSubtitle" xml:space="preserve">
+    <value>Alternar riel de navegación compacto</value>
+  </data>
+  <data name="PaletteActionQrTitle" xml:space="preserve">
+    <value>Emparejar Dispositivo Inalámbrico por QR</value>
+  </data>
+  <data name="PaletteActionQrSubtitle" xml:space="preserve">
+    <value>Generar código QR efímero de emparejamiento Wi-Fi ADB Android 11+</value>
+  </data>
+  <data name="PaletteActionScreenshotTitle" xml:space="preserve">
+    <value>Capturar Pantalla del Dispositivo (.png)</value>
+  </data>
+  <data name="PaletteActionScreenshotSubtitle" xml:space="preserve">
+    <value>Guardar PNG sin pérdida mediante adb exec-out screencap -p</value>
+  </data>
+  <data name="PaletteActionScrcpyTitle" xml:space="preserve">
+    <value>Duplicar Pantalla del Dispositivo (scrcpy)</value>
+  </data>
+  <data name="PaletteActionScrcpySubtitle" xml:space="preserve">
+    <value>Abrir ventana externa de duplicación de pantalla scrcpy</value>
+  </data>
+  <data name="PaletteActionLogcatTitle" xml:space="preserve">
+    <value>Alternar Logcat en Vivo</value>
+  </data>
+  <data name="PaletteActionLogcatSubtitle" xml:space="preserve">
+    <value>Abrir Centro de Reparación y transmitir registros en tiempo real</value>
+  </data>
+  <data name="PaletteActionHealthTitle" xml:space="preserve">
+    <value>Ejecutar Comprobación de Salud</value>
+  </data>
+  <data name="PaletteActionHealthSubtitle" xml:space="preserve">
+    <value>Ejecutar diagnóstico multipunto de almacenamiento, batería, PM y seguridad</value>
+  </data>
+  <data name="PaletteActionInstallApkTitle" xml:space="preserve">
+    <value>Inspeccionar e Instalar APK o Paquete (.apk/.apks/.xapk)</value>
+  </data>
+  <data name="PaletteActionInstallApkSubtitle" xml:space="preserve">
+    <value>Abrir instalador y analizador de paquetes del Gestor de Aplicaciones</value>
+  </data>
+  <data name="PaletteHintGlobal" xml:space="preserve">
+    <value>Global</value>
+  </data>
+  <data name="PaletteHintMode" xml:space="preserve">
+    <value>Modo</value>
+  </data>
+  <data name="PaletteHintView" xml:space="preserve">
+    <value>Vista</value>
+  </data>
+  <data name="PaletteHintConnection" xml:space="preserve">
+    <value>Conexión</value>
+  </data>
+  <data name="PaletteHintDevice" xml:space="preserve">
+    <value>Dispositivo</value>
+  </data>
+  <data name="PaletteHintRepair" xml:space="preserve">
+    <value>Reparación</value>
+  </data>
+  <data name="PaletteHintApps" xml:space="preserve">
+    <value>Apps</value>
+  </data>
+  <data name="SettingsLanguageSystemDefault" xml:space="preserve">
+    <value>Predeterminado del sistema</value>
+  </data>
+  <data name="SettingsSavedNotification" xml:space="preserve">
+    <value>Configuración guardada y aplicada.</value>
+  </data>
+  <data name="SettingsFfmpegNotChecked" xml:space="preserve">
+    <value>Sin comprobar (binario opcional LGPL-2.1 bajo demanda)</value>
+  </data>
+  <data name="SettingsFfmpegUnavailable" xml:space="preserve">
+    <value>Gestor de FFmpeg no disponible.</value>
+  </data>
+  <data name="ConfirmationRiskFormat" xml:space="preserve">
+    <value>Riesgo: {0}</value>
+  </data>
+  <data name="ActionBrowse" xml:space="preserve">
+    <value>Examinar...</value>
+  </data>
+  <data name="ActionDismiss" xml:space="preserve">
+    <value>Descartar</value>
+  </data>
+  <data name="ActionCopy" xml:space="preserve">
+    <value>Copiar</value>
+  </data>
+  <data name="ActionRemove" xml:space="preserve">
+    <value>Eliminar</value>
+  </data>
+  <data name="ActionClose" xml:space="preserve">
+    <value>Cerrar</value>
+  </data>
+  <data name="ActionRefresh" xml:space="preserve">
+    <value>Actualizar</value>
+  </data>
+  <data name="ActionRetry" xml:space="preserve">
+    <value>Reintentar</value>
+  </data>
+  <data name="ActionApply" xml:space="preserve">
+    <value>Aplicar</value>
+  </data>
+  <data name="ActionDone" xml:space="preserve">
+    <value>Listo</value>
+  </data>
+  <data name="ActionRun" xml:space="preserve">
+    <value>Ejecutar</value>
+  </data>
+  <data name="ActionScan" xml:space="preserve">
+    <value>Escanear</value>
+  </data>
+  <data name="ActionDisconnect" xml:space="preserve">
+    <value>Desconectar</value>
+  </data>
+  <data name="ShellToggleSidebarAutoName" xml:space="preserve">
+    <value>Alternar barra lateral de navegación</value>
+  </data>
+  <data name="ShellInterfaceModeHeader" xml:space="preserve">
+    <value>MODO DE INTERFAZ</value>
+  </data>
+  <data name="ShellCommandPaletteAutoName" xml:space="preserve">
+    <value>Abrir Paleta de Comandos</value>
+  </data>
+  <data name="ShellCommandPaletteToolTip" xml:space="preserve">
+    <value>Ir rápidamente a módulos, acciones o dispositivos (Ctrl+K)</value>
+  </data>
+  <data name="ShellCommandPaletteShortcut" xml:space="preserve">
+    <value>Ctrl+K</value>
+  </data>
+  <data name="ShellTargetLabel" xml:space="preserve">
+    <value>Objetivo:</value>
+  </data>
+  <data name="ShellScanDevices" xml:space="preserve">
+    <value>Escanear Dispositivos</value>
+  </data>
+  <data name="ConfirmOverlayAutoName" xml:space="preserve">
+    <value>Diálogo de confirmación de operación</value>
+  </data>
+  <data name="ConfirmTargetDeviceLabel" xml:space="preserve">
+    <value>Dispositivo Objetivo</value>
+  </data>
+  <data name="ConfirmDataLossWarning" xml:space="preserve">
+    <value>Advertencia: Esta operación puede modificar o borrar datos del usuario en el dispositivo objetivo.</value>
+  </data>
+  <data name="ConfirmCancelAutoName" xml:space="preserve">
+    <value>Cancelar confirmación</value>
+  </data>
+  <data name="PaletteSearchWatermark" xml:space="preserve">
+    <value>Ir a un módulo, ejecutar acción o cambiar dispositivo...</value>
+  </data>
+  <data name="PaletteEscButton" xml:space="preserve">
+    <value>Esc</value>
+  </data>
+  <data name="PaletteNavigationHint" xml:space="preserve">
+    <value>↑↓ seleccionar • Enter ejecutar • Esc cerrar</value>
+  </data>
+  <data name="SettingsPlatformToolsDescription" xml:space="preserve">
+    <value>Déjelo en blanco para que DroidForge detecte automáticamente los binarios oficiales de ADB y Fastboot en SDK de Android y PATH. Si define una ruta explícita, solo se usará esa ruta.</value>
+  </data>
+  <data name="SettingsAdbOverrideLabel" xml:space="preserve">
+    <value>Ruta Manual del Ejecutable ADB</value>
+  </data>
+  <data name="SettingsAdbOverrideWatermark" xml:space="preserve">
+    <value>Ruta absoluta a adb / adb.exe (opcional)</value>
+  </data>
+  <data name="SettingsAdbOverrideAutoName" xml:space="preserve">
+    <value>Ruta manual del ejecutable ADB</value>
+  </data>
+  <data name="SettingsClearAdbOverrideAutoName" xml:space="preserve">
+    <value>Limpiar ruta de ADB</value>
+  </data>
+  <data name="SettingsFastbootOverrideLabel" xml:space="preserve">
+    <value>Ruta Manual del Ejecutable Fastboot</value>
+  </data>
+  <data name="SettingsFastbootOverrideWatermark" xml:space="preserve">
+    <value>Ruta absoluta a fastboot / fastboot.exe (opcional)</value>
+  </data>
+  <data name="SettingsFastbootOverrideAutoName" xml:space="preserve">
+    <value>Ruta manual del ejecutable Fastboot</value>
+  </data>
+  <data name="SettingsClearFastbootOverrideAutoName" xml:space="preserve">
+    <value>Limpiar ruta de Fastboot</value>
+  </data>
+  <data name="SettingsScrcpyOverrideLabel" xml:space="preserve">
+    <value>Ruta Manual de scrcpy Externo (Herramienta Opcional)</value>
+  </data>
+  <data name="SettingsScrcpyOverrideWatermark" xml:space="preserve">
+    <value>Ruta absoluta a scrcpy / scrcpy.exe (opcional — nunca empaquetado)</value>
+  </data>
+  <data name="SettingsScrcpyOverrideAutoName" xml:space="preserve">
+    <value>Ruta manual del ejecutable scrcpy</value>
+  </data>
+  <data name="SettingsClearScrcpyOverrideAutoName" xml:space="preserve">
+    <value>Limpiar ruta de scrcpy</value>
+  </data>
+  <data name="SettingsAutoRefreshCheck" xml:space="preserve">
+    <value>Habilitar escaneo periódico en segundo plano de dispositivos ADB</value>
+  </data>
+  <data name="SettingsAutoRefreshIntervalLabel" xml:space="preserve">
+    <value>Intervalo de actualización (segundos)</value>
+  </data>
+  <data name="SettingsAutoRefreshIntervalAutoName" xml:space="preserve">
+    <value>Intervalo de actualización automática en segundos</value>
+  </data>
+  <data name="SettingsAutoRefreshIntervalHint" xml:space="preserve">
+    <value>2–300 segundos</value>
+  </data>
+  <data name="SettingsCommandTimeoutLabel" xml:space="preserve">
+    <value>Tiempo de espera de comandos ADB (segundos)</value>
+  </data>
+  <data name="SettingsCommandTimeoutAutoName" xml:space="preserve">
+    <value>Tiempo de espera de comando ADB en segundos</value>
+  </data>
+  <data name="SettingsCommandTimeoutHint" xml:space="preserve">
+    <value>3–300 segundos</value>
+  </data>
+  <data name="SettingsMaskSerialsCheck" xml:space="preserve">
+    <value>Ocultar números de serie de dispositivos en tarjetas y encabezados (recomendado al compartir pantalla)</value>
+  </data>
+  <data name="SettingsStartAdvancedCheck" xml:space="preserve">
+    <value>Iniciar DroidForge en Modo Avanzado de forma predeterminada</value>
+  </data>
+  <data name="SettingsLanguageLabel" xml:space="preserve">
+    <value>Idioma de la Interfaz</value>
+  </data>
+  <data name="SettingsLanguageAutoName" xml:space="preserve">
+    <value>Selector de idioma de la interfaz</value>
+  </data>
+  <data name="SettingsLanguageHint" xml:space="preserve">
+    <value>Predeterminado del sistema, English, Español, Français, Deutsch o العربية (se aplica al instante; العربية activa RTL)</value>
+  </data>
+  <data name="SettingsRetentionPolicyTitle" xml:space="preserve">
+    <value>Política de Retención Local</value>
+  </data>
+  <data name="SettingsLogRetentionLabel" xml:space="preserve">
+    <value>Retención de registros (días)</value>
+  </data>
+  <data name="SettingsLogRetentionAutoName" xml:space="preserve">
+    <value>Días de retención de archivos de registro</value>
+  </data>
+  <data name="SettingsLogRetentionHint" xml:space="preserve">
+    <value>1–365 días</value>
+  </data>
+  <data name="SettingsHistoryRetentionLabel" xml:space="preserve">
+    <value>Retención del historial de operaciones (días)</value>
+  </data>
+  <data name="SettingsHistoryRetentionAutoName" xml:space="preserve">
+    <value>Días de retención del historial de operaciones</value>
+  </data>
+  <data name="SettingsHistoryRetentionHint" xml:space="preserve">
+    <value>1–3650 días</value>
+  </data>
+  <data name="SettingsSaveAndApply" xml:space="preserve">
+    <value>Guardar y Aplicar Configuración</value>
+  </data>
+  <data name="SettingsSaveAndApplyAutoName" xml:space="preserve">
+    <value>Guardar y aplicar configuración</value>
+  </data>
+  <data name="SettingsResetForm" xml:space="preserve">
+    <value>Restablecer Valores Predeterminados</value>
+  </data>
+  <data name="SettingsResetFormAutoName" xml:space="preserve">
+    <value>Restablecer el formulario de configuración a valores predeterminados</value>
+  </data>
+  <data name="SettingsCompanionCardTitle" xml:space="preserve">
+    <value>Perfil Opcional del Asistente Complementario (Independiente)</value>
+  </data>
+  <data name="SettingsCompanionCardDescription" xml:space="preserve">
+    <value>Metadatos opcionales para detectar un APK asistente instalado de forma independiente. DroidForge nunca requiere ni incluye un APK complementario.</value>
+  </data>
+  <data name="SettingsCompanionUsePreset" xml:space="preserve">
+    <value>Usar ID de DroidForge</value>
+  </data>
+  <data name="SettingsCompanionUsePresetAutoName" xml:space="preserve">
+    <value>Rellenar ID de paquete de DroidForge Companion</value>
+  </data>
+  <data name="SettingsCompanionPinApk" xml:space="preserve">
+    <value>Fijar desde APK...</value>
+  </data>
+  <data name="SettingsCompanionPinApkAutoName" xml:space="preserve">
+    <value>Extraer y fijar huella SHA-256 del firmante desde APK local</value>
+  </data>
+  <data name="SettingsCompanionClearProfile" xml:space="preserve">
+    <value>Limpiar Perfil</value>
+  </data>
+  <data name="SettingsCompanionClearProfileAutoName" xml:space="preserve">
+    <value>Limpiar perfil opcional del asistente complementario</value>
+  </data>
+  <data name="SettingsCompanionDisplayNameLabel" xml:space="preserve">
+    <value>Nombre Visible (opcional)</value>
+  </data>
+  <data name="SettingsCompanionDisplayNameWatermark" xml:space="preserve">
+    <value>ej. Asistente Personalizado</value>
+  </data>
+  <data name="SettingsCompanionDisplayNameAutoName" xml:space="preserve">
+    <value>Nombre visible del asistente complementario</value>
+  </data>
+  <data name="SettingsCompanionPackageIdLabel" xml:space="preserve">
+    <value>ID de Paquete Android (dejar vacío para desactivar)</value>
+  </data>
+  <data name="SettingsCompanionPackageIdWatermark" xml:space="preserve">
+    <value>ej. org.example.helper</value>
+  </data>
+  <data name="SettingsCompanionPackageIdAutoName" xml:space="preserve">
+    <value>ID de paquete Android del asistente complementario</value>
+  </data>
+  <data name="SettingsCompanionSha256Label" xml:space="preserve">
+    <value>Certificado Firmante SHA-256 Esperado (huella hex de 64 caracteres, opcional)</value>
+  </data>
+  <data name="SettingsCompanionSha256Watermark" xml:space="preserve">
+    <value>64 caracteres hexadecimales (sin incluir claves)</value>
+  </data>
+  <data name="SettingsCompanionSha256AutoName" xml:space="preserve">
+    <value>Huella SHA-256 esperada del firmante del asistente</value>
+  </data>
+  <data name="SettingsCompanionMinVersionLabel" xml:space="preserve">
+    <value>Código de Versión Mín.</value>
+  </data>
+  <data name="SettingsCompanionMinVersionWatermark" xml:space="preserve">
+    <value>Entero opcional</value>
+  </data>
+  <data name="SettingsCompanionMinVersionAutoName" xml:space="preserve">
+    <value>Código de versión mínimo del asistente</value>
+  </data>
+  <data name="SettingsCompanionPullFallbackCheck" xml:space="preserve">
+    <value>Permitir extracción opcional de base.apk + verificación X.509 local si ADB dumpsys omite bytes del certificado</value>
+  </data>
+  <data name="SettingsFfmpegTitle" xml:space="preserve">
+    <value>Decodificador de Duplicación Limpia (FFmpeg LGPL-2.1 Bajo Demanda)</value>
+  </data>
+  <data name="SettingsFfmpegDescription" xml:space="preserve">
+    <value>DroidForge nunca incluye FFmpeg. La duplicación integrada usa FFmpeg en PATH o descarga un archivo LGPL-2.1 verificado por HTTPS + SHA-256 de 64 hex.</value>
+  </data>
+  <data name="SettingsFfmpegRecheck" xml:space="preserve">
+    <value>Recomprobar FFmpeg</value>
+  </data>
+  <data name="SettingsFfmpegRecheckAutoName" xml:space="preserve">
+    <value>Volver a comprobar binario FFmpeg instalado</value>
+  </data>
+  <data name="SettingsFfmpegManagedDirLabel" xml:space="preserve">
+    <value>Directorio de Herramientas Gestionado:</value>
+  </data>
+  <data name="SettingsFfmpegVersionLabel" xml:space="preserve">
+    <value>Etiqueta de Versión</value>
+  </data>
+  <data name="SettingsFfmpegVersionWatermark" xml:space="preserve">
+    <value>7.1-lgpl</value>
+  </data>
+  <data name="SettingsFfmpegVersionAutoName" xml:space="preserve">
+    <value>Etiqueta de versión de FFmpeg</value>
+  </data>
+  <data name="SettingsFfmpegUrlLabel" xml:space="preserve">
+    <value>URL HTTPS del Archivo Zip LGPL-2.1</value>
+  </data>
+  <data name="SettingsFfmpegUrlWatermark" xml:space="preserve">
+    <value>https://.../ffmpeg-lgpl.zip</value>
+  </data>
+  <data name="SettingsFfmpegUrlAutoName" xml:space="preserve">
+    <value>URL de descarga HTTPS para archivo FFmpeg LGPL</value>
+  </data>
+  <data name="SettingsFfmpegSha256Label" xml:space="preserve">
+    <value>SHA-256 Esperado del Archivo (64 caracteres hex — obligatorio)</value>
+  </data>
+  <data name="SettingsFfmpegSha256Watermark" xml:space="preserve">
+    <value>64 caracteres hexadecimales SHA-256</value>
+  </data>
+  <data name="SettingsFfmpegSha256AutoName" xml:space="preserve">
+    <value>Suma de verificación SHA-256 de 64 hex esperada para archivo FFmpeg</value>
+  </data>
+  <data name="SettingsFfmpegLgplCheck" xml:space="preserve">
+    <value>Reconozco explícitamente el aviso de licencia LGPL-2.1 de FFmpeg y solicito la descarga al directorio de herramientas gestionado de DroidForge.</value>
+  </data>
+  <data name="SettingsFfmpegDownload" xml:space="preserve">
+    <value>Descargar y Verificar FFmpeg LGPL</value>
+  </data>
+  <data name="SettingsFfmpegDownloadAutoName" xml:space="preserve">
+    <value>Descargar, verificar SHA-256 e instalar FFmpeg LGPL</value>
+  </data>
+  <data name="SettingsLocalDataLocationsTitle" xml:space="preserve">
+    <value>Ubicaciones de Datos Locales</value>
+  </data>
+  <data name="SettingsLegacyStorageBanner" xml:space="preserve">
+    <value>Ejecutando en modo de compatibilidad heredado: DroidForge usa de forma segura los datos existentes de DroidLab en su ubicación.</value>
+  </data>
+  <data name="SettingsAppDataDirLabel" xml:space="preserve">
+    <value>Directorio de Datos de la Aplicación</value>
+  </data>
+  <data name="SettingsSqliteDbLabel" xml:space="preserve">
+    <value>Base de Datos SQLite</value>
+  </data>
+  <data name="SettingsSettingsFileLabel" xml:space="preserve">
+    <value>Archivo de Configuración</value>
+  </data>
+  <data name="SettingsDiagnosticLogsLabel" xml:space="preserve">
+    <value>Registros de Diagnóstico</value>
+  </data>
+  <data name="SettingsApplicationIdLabel" xml:space="preserve">
+    <value>ID de Aplicación:</value>
+  </data>
+  <data name="SettingsAboutLicense" xml:space="preserve">
+    <value>Licencia: MIT — Desarrollado con .NET 10, Avalonia UI, SQLite y Android Platform-Tools oficiales.</value>
+  </data>
+  <data name="DashRedetectTools" xml:space="preserve">
+    <value>Redetectar Herramientas</value>
+  </data>
+  <data name="DashConfigureInSettings" xml:space="preserve">
+    <value>Configurar en Ajustes</value>
+  </data>
+  <data name="DashAdbEnumerationError" xml:space="preserve">
+    <value>Error de Enumeración ADB</value>
+  </data>
+  <data name="DashConnectionCenter" xml:space="preserve">
+    <value>Centro de Conexiones</value>
+  </data>
+  <data name="DashDeviceAttentionRequired" xml:space="preserve">
+    <value>El Dispositivo Requiere Atención</value>
+  </data>
+  <data name="DashTroubleshooting" xml:space="preserve">
+    <value>Solución de Problemas</value>
+  </data>
+  <data name="DashKpiConnectedDevices" xml:space="preserve">
+    <value>DISPOSITIVOS CONECTADOS</value>
+  </data>
+  <data name="DashKpiAuthorizedReady" xml:space="preserve">
+    <value>AUTORIZADOS / LISTOS</value>
+  </data>
+  <data name="DashKpiUsbDebuggingVerified" xml:space="preserve">
+    <value>Depuración USB verificada</value>
+  </data>
+  <data name="DashKpiUnauthorizedOffline" xml:space="preserve">
+    <value>NO AUTORIZADOS / SIN CONEXIÓN</value>
+  </data>
+  <data name="DashKpiUnauthorizedOfflineHint" xml:space="preserve">
+    <value>Cantidad sin autorización / sin conexión</value>
+  </data>
+  <data name="DashKpiWorkstationHealth" xml:space="preserve">
+    <value>SALUD DE LA ESTACIÓN</value>
+  </data>
+  <data name="DashEngineAdb" xml:space="preserve">
+    <value>MOTOR ADB</value>
+  </data>
+  <data name="DashEngineFastboot" xml:space="preserve">
+    <value>MOTOR FASTBOOT</value>
+  </data>
+  <data name="DashConnectedDevicesTitle" xml:space="preserve">
+    <value>Dispositivos Android Conectados</value>
+  </data>
+  <data name="DashConnectedDevicesHint" xml:space="preserve">
+    <value>Selecciona una tarjeta de dispositivo para fijar el objetivo activo.</value>
+  </data>
+  <data name="DashScanningMessage" xml:space="preserve">
+    <value>Escaneando transportes ADB y consultando propiedades de dispositivos autorizados...</value>
+  </data>
+  <data name="DashEmptyTitle" xml:space="preserve">
+    <value>No se Detectaron Dispositivos Android</value>
+  </data>
+  <data name="DashEmptyDescription" xml:space="preserve">
+    <value>Conecta un teléfono o tableta Android por USB con Opciones de desarrollador y Depuración USB activadas, luego acepta el aviso RSA en pantalla.</value>
+  </data>
+  <data name="DashScanNow" xml:space="preserve">
+    <value>Escanear Ahora</value>
+  </data>
+  <data name="DashConnectionTroubleshooting" xml:space="preserve">
+    <value>Solución de Problemas de Conexión</value>
+  </data>
+  <data name="DashBadgeSelected" xml:space="preserve">
+    <value>Seleccionado</value>
+  </data>
+  <data name="DashFieldModel" xml:space="preserve">
+    <value>Modelo</value>
+  </data>
+  <data name="DashFieldAndroid" xml:space="preserve">
+    <value>Android</value>
+  </data>
+  <data name="DashFieldSerial" xml:space="preserve">
+    <value>Serie</value>
+  </data>
+  <data name="DashFieldTransport" xml:space="preserve">
+    <value>Transporte</value>
+  </data>
+  <data name="DashFieldMode" xml:space="preserve">
+    <value>Modo</value>
+  </data>
+  <data name="DashFieldBattery" xml:space="preserve">
+    <value>Batería</value>
+  </data>
+  <data name="DashLastSeenPrefix" xml:space="preserve">
+    <value>Visto por última vez:</value>
+  </data>
+  <data name="DashSelectedDeviceContext" xml:space="preserve">
+    <value>Contexto del Dispositivo Seleccionado</value>
+  </data>
+  <data name="DashNoSelectedDevice" xml:space="preserve">
+    <value>No hay ningún dispositivo seleccionado. Al detectar un dispositivo Android, su perfil en vivo aparecerá aquí.</value>
+  </data>
+  <data name="DashFieldManufacturer" xml:space="preserve">
+    <value>Fabricante</value>
+  </data>
+  <data name="DashFieldConnection" xml:space="preserve">
+    <value>Conexión</value>
+  </data>
+  <data name="DashFieldDataStorage" xml:space="preserve">
+    <value>Almacenamiento de Datos</value>
+  </data>
+  <data name="DashFieldUptime" xml:space="preserve">
+    <value>Tiempo Activo</value>
+  </data>
+  <data name="DashQuickActionsHeader" xml:space="preserve">
+    <value>ACCIONES RÁPIDAS</value>
+  </data>
+  <data name="DashInspectDevice" xml:space="preserve">
+    <value>Inspeccionar Dispositivo</value>
+  </data>
+  <data name="DashConnectionDiagnostics" xml:space="preserve">
+    <value>Diagnóstico de Conexión</value>
+  </data>
+  <data name="DashRebootDevice" xml:space="preserve">
+    <value>Reiniciar Dispositivo</value>
+  </data>
+  <data name="DashRecentOperations" xml:space="preserve">
+    <value>Operaciones Recientes</value>
+  </data>
+  <data name="DashViewAll" xml:space="preserve">
+    <value>Ver Todo</value>
+  </data>
+  <data name="DashNoRecentOperations" xml:space="preserve">
+    <value>No se han registrado operaciones aún en esta sesión.</value>
+  </data>
+  <data name="DashRecentErrorsHeader" xml:space="preserve">
+    <value>ERRORES RECIENTES</value>
+  </data>
+  <data name="DashAdvancedTelemetryBadge" xml:space="preserve">
+    <value>TELEMETRÍA AVANZADA DE LA ESTACIÓN</value>
+  </data>
+  <data name="DashResolvedAdbBinary" xml:space="preserve">
+    <value>Binario ADB Resuelto</value>
+  </data>
+  <data name="DashAdbProtocolVersion" xml:space="preserve">
+    <value>Versión de Protocolo ADB</value>
+  </data>
+  <data name="DashUsbHotPlugMonitor" xml:space="preserve">
+    <value>Monitor USB en Caliente</value>
+  </data>
+  <data name="DashSelectedBuildFingerprint" xml:space="preserve">
+    <value>Huella de Compilación Seleccionada</value>
+  </data>
+  <data name="DashLiveLogStreamHeader" xml:space="preserve">
+    <value>FLUJO DE REGISTROS ESTRUCTURADOS EN VIVO</value>
+  </data>
+  <data name="DevMgrDetectedDevices" xml:space="preserve">
+    <value>Dispositivos Detectados</value>
+  </data>
+  <data name="DevMgrNoConnectedDevices" xml:space="preserve">
+    <value>Sin dispositivos conectados. Conecta un dispositivo por USB (ADB o Fastboot) o Depuración Inalámbrica y pulsa Escanear.</value>
+  </data>
+  <data name="DevMgrNoSelectedDevice" xml:space="preserve">
+    <value>Selecciona un dispositivo ADB o Fastboot conectado para inspeccionar identidad de hardware, estado del bootloader, batería, almacenamiento y propiedades.</value>
+  </data>
+  <data name="DevMgrFirstRecordedPrefix" xml:space="preserve">
+    <value>Primer registro:</value>
+  </data>
+  <data name="DevMgrCopyDeviceInfo" xml:space="preserve">
+    <value>Copiar Info del Dispositivo</value>
+  </data>
+  <data name="DevMgrCopyDeviceInfoTip" xml:space="preserve">
+    <value>Copiar al portapapeles el resumen de hardware, compilación, batería y almacenamiento</value>
+  </data>
+  <data name="DevMgrFieldMarketName" xml:space="preserve">
+    <value>Nombre Comercial</value>
+  </data>
+  <data name="DevMgrFieldUserDeviceName" xml:space="preserve">
+    <value>Nombre del Dispositivo</value>
+  </data>
+  <data name="DevMgrFieldCodename" xml:space="preserve">
+    <value>Nombre Clave / Producto</value>
+  </data>
+  <data name="DevMgrFieldVariant" xml:space="preserve">
+    <value>Variante / Nombre de Producto</value>
+  </data>
+  <data name="DevMgrFieldBootloaderLock" xml:space="preserve">
+    <value>Estado de Bloqueo del Bootloader</value>
+  </data>
+  <data name="DevMgrFieldActiveSlot" xml:space="preserve">
+    <value>Ranura A/B Activa</value>
+  </data>
+  <data name="DevMgrFieldCpuAbi" xml:space="preserve">
+    <value>ABI de CPU</value>
+  </data>
+  <data name="DevMgrFieldHardwarePlatform" xml:space="preserve">
+    <value>Plataforma de Hardware</value>
+  </data>
+  <data name="DevMgrFieldBaseband" xml:space="preserve">
+    <value>Banda Base / Radio</value>
+  </data>
+  <data name="DevMgrFieldBuildId" xml:space="preserve">
+    <value>ID de Compilación</value>
+  </data>
+  <data name="DevMgrFieldKernelBootloader" xml:space="preserve">
+    <value>Kernel / Bootloader</value>
+  </data>
+  <data name="DevMgrFieldSecurityPatch" xml:space="preserve">
+    <value>Parche de Seguridad</value>
+  </data>
+  <data name="DevMgrFieldBatteryTemp" xml:space="preserve">
+    <value>Temp. de Batería</value>
+  </data>
+  <data name="DevMgrFieldBatteryVoltage" xml:space="preserve">
+    <value>Voltaje de Batería</value>
+  </data>
+  <data name="DevMgrFieldBatteryChemistry" xml:space="preserve">
+    <value>Química de Batería</value>
+  </data>
+  <data name="DevMgrFieldInternalData" xml:space="preserve">
+    <value>Partición Interna de Datos de Usuario (/data)</value>
+  </data>
+  <data name="DevMgrFieldSharedMedia" xml:space="preserve">
+    <value>Almacenamiento Multimedia Compartido (/storage/emulated)</value>
+  </data>
+  <data name="DevMgrFieldBuildFingerprint" xml:space="preserve">
+    <value>Huella de Compilación</value>
+  </data>
+  <data name="DevMgrMirrorSectionTitle" xml:space="preserve">
+    <value>Duplicación de Pantalla, Captura e Informe de Errores</value>
+  </data>
+  <data name="DevMgrSaveScreenshot" xml:space="preserve">
+    <value>Guardar Captura (.png)...</value>
+  </data>
+  <data name="DevMgrSaveScreenshotTip" xml:space="preserve">
+    <value>Capturar pantalla en PNG sin pérdida vía adb exec-out screencap -p</value>
+  </data>
+  <data name="DevMgrCollectBugreport" xml:space="preserve">
+    <value>Recopilar Bugreport (.zip)...</value>
+  </data>
+  <data name="DevMgrCollectBugreportTip" xml:space="preserve">
+    <value>Ejecutar adb bugreport en un archivo .zip de diagnóstico</value>
+  </data>
+  <data name="DevMgrMirrorScreen" xml:space="preserve">
+    <value>Duplicar Pantalla (scrcpy)</value>
+  </data>
+  <data name="DevMgrMirrorScreenTip" xml:space="preserve">
+    <value>Abrir ventana externa scrcpy vinculada a este número de serie</value>
+  </data>
+  <data name="DevMgrMirrorRecord" xml:space="preserve">
+    <value>Duplicar y Grabar (.mp4)...</value>
+  </data>
+  <data name="DevMgrMirrorRecordTip" xml:space="preserve">
+    <value>Duplicar pantalla y grabar vídeo localmente mediante scrcpy externo</value>
+  </data>
+  <data name="DevMgrStopMirroring" xml:space="preserve">
+    <value>Detener Duplicación</value>
+  </data>
+  <data name="DevMgrOpenLastCapture" xml:space="preserve">
+    <value>Abrir Última Captura</value>
+  </data>
+  <data name="DevMgrOptMaxSize" xml:space="preserve">
+    <value>Tamaño Máx.</value>
+  </data>
+  <data name="DevMgrOptMaxFps" xml:space="preserve">
+    <value>FPS Máx.</value>
+  </data>
+  <data name="DevMgrOptStayAwake" xml:space="preserve">
+    <value>Mantener Activo</value>
+  </data>
+  <data name="DevMgrOptScreenOff" xml:space="preserve">
+    <value>Apagar Pantalla</value>
+  </data>
+  <data name="DevMgrOptViewOnly" xml:space="preserve">
+    <value>Solo Lectura (--no-control)</value>
+  </data>
+  <data name="DevMgrOptAlwaysOnTop" xml:space="preserve">
+    <value>Siempre Encima</value>
+  </data>
+  <data name="DevMgrOptMuteAudio" xml:space="preserve">
+    <value>Silenciar Audio (--no-audio)</value>
+  </data>
+  <data name="DevMgrOptMuteAudioTip" xml:space="preserve">
+    <value>Requiere scrcpy 2.0+</value>
+  </data>
+  <data name="DevMgrOptVirtualDisplay" xml:space="preserve">
+    <value>Pantalla Virtual (--new-display)</value>
+  </data>
+  <data name="DevMgrOptVirtualDisplayTip" xml:space="preserve">
+    <value>Requiere scrcpy 3.0+</value>
+  </data>
+  <data name="DevMgrOptVirtualDisplayWatermark" xml:space="preserve">
+    <value>1920x1080 (auto)</value>
+  </data>
+  <data name="DevMgrEmbeddedTitle" xml:space="preserve">
+    <value>Duplicación Integrada Limpia (DroidForge Companion)</value>
+  </data>
+  <data name="DevMgrEmbeddedCodec" xml:space="preserve">
+    <value>Códec</value>
+  </data>
+  <data name="DevMgrEmbeddedMbps" xml:space="preserve">
+    <value>Mbps</value>
+  </data>
+  <data name="DevMgrStartEmbedded" xml:space="preserve">
+    <value>Iniciar Duplicación Integrada</value>
+  </data>
+  <data name="DevMgrStopEmbedded" xml:space="preserve">
+    <value>Detener Integrada</value>
+  </data>
+  <data name="DevMgrKeyBack" xml:space="preserve">
+    <value>Atrás</value>
+  </data>
+  <data name="DevMgrKeyHome" xml:space="preserve">
+    <value>Inicio</value>
+  </data>
+  <data name="DevMgrKeyRecents" xml:space="preserve">
+    <value>Recientes</value>
+  </data>
+  <data name="DevMgrKeyPower" xml:space="preserve">
+    <value>Encendido</value>
+  </data>
+  <data name="DevMgrScreenOff" xml:space="preserve">
+    <value>Apagar Pantalla</value>
+  </data>
+  <data name="DevMgrScreenOn" xml:space="preserve">
+    <value>Encender Pantalla</value>
+  </data>
+  <data name="DevMgrEmbeddedInputWatermark" xml:space="preserve">
+    <value>Escribe o pega en el dispositivo...</value>
+  </data>
+  <data name="DevMgrSendText" xml:space="preserve">
+    <value>Enviar Texto</value>
+  </data>
+  <data name="DevMgrSetAndPaste" xml:space="preserve">
+    <value>Fijar y Pegar</value>
+  </data>
+  <data name="DevMgrAudioMute" xml:space="preserve">
+    <value>Silenciar</value>
+  </data>
+  <data name="DevMgrAudioUnmute" xml:space="preserve">
+    <value>Reactivar Audio</value>
+  </data>
+  <data name="DevMgrAudioMuteTip" xml:space="preserve">
+    <value>Silenciar o reactivar la reproducción de audio integrada</value>
+  </data>
+  <data name="DevMgrAudioVolumeLabel" xml:space="preserve">
+    <value>Volumen de audio de duplicación integrada</value>
+  </data>
+  <data name="DevMgrDevTogglesTitle" xml:space="preserve">
+    <value>Ajustes Rápidos de Desarrollador e Inspector de Ventana</value>
+  </data>
+  <data name="DevMgrInspectActiveWindow" xml:space="preserve">
+    <value>Inspeccionar Ventana Activa</value>
+  </data>
+  <data name="DevMgrDisplayPrefix" xml:space="preserve">
+    <value>Pantalla:</value>
+  </data>
+  <data name="DevMgrTopActivityPrefix" xml:space="preserve">
+    <value>Actividad Superior:</value>
+  </data>
+  <data name="DevMgrStayAwakeOn" xml:space="preserve">
+    <value>Mantener Activo SÍ</value>
+  </data>
+  <data name="DevMgrStayAwakeOff" xml:space="preserve">
+    <value>Mantener Activo NO</value>
+  </data>
+  <data name="DevMgrAnimations0x" xml:space="preserve">
+    <value>Animaciones 0x</value>
+  </data>
+  <data name="DevMgrAnimations05x" xml:space="preserve">
+    <value>Animaciones 0.5x</value>
+  </data>
+  <data name="DevMgrAnimations1x" xml:space="preserve">
+    <value>Animaciones 1x</value>
+  </data>
+  <data name="DevMgrLayoutBoundsOn" xml:space="preserve">
+    <value>Límites de Diseño SÍ</value>
+  </data>
+  <data name="DevMgrLayoutBoundsOff" xml:space="preserve">
+    <value>Límites de Diseño NO</value>
+  </data>
+  <data name="DevMgrResetWmOverrides" xml:space="preserve">
+    <value>Restablecer wm size / density</value>
+  </data>
+  <data name="DevMgrRebootTitle" xml:space="preserve">
+    <value>Transiciones de Energía y Modo Autorizadas</value>
+  </data>
+  <data name="DevMgrRebootSystem" xml:space="preserve">
+    <value>Reiniciar Sistema</value>
+  </data>
+  <data name="DevMgrRebootBootloader" xml:space="preserve">
+    <value>Reiniciar a Bootloader</value>
+  </data>
+  <data name="DevMgrRebootRecovery" xml:space="preserve">
+    <value>Reiniciar a Recovery</value>
+  </data>
+  <data name="DevMgrRebootSideload" xml:space="preserve">
+    <value>Reiniciar a Sideload</value>
+  </data>
+  <data name="DevMgrFleetTitle" xml:space="preserve">
+    <value>Perfiles, Ejecución por Lotes y Diario de Deshacer</value>
+  </data>
+  <data name="DevMgrRefreshJournal" xml:space="preserve">
+    <value>Actualizar Diario</value>
+  </data>
+  <data name="DevMgrExportProfile" xml:space="preserve">
+    <value>Exportar Plantilla Conservadora...</value>
+  </data>
+  <data name="DevMgrImportProfile" xml:space="preserve">
+    <value>Importar Perfil (.json)...</value>
+  </data>
+  <data name="DevMgrRunFleet" xml:space="preserve">
+    <value>Ejecutar en Flota Conectada</value>
+  </data>
+  <data name="DevMgrExportFleetJson" xml:space="preserve">
+    <value>Exportar Informe de Flota (.json)...</value>
+  </data>
+  <data name="DevMgrExportFleetCsv" xml:space="preserve">
+    <value>Exportar CSV de Flota...</value>
+  </data>
+  <data name="DevMgrUndo" xml:space="preserve">
+    <value>Deshacer</value>
+  </data>
+  <data name="DevMgrPortForwardTitle" xml:space="preserve">
+    <value>Reenvío de Puertos ADB (Modo Avanzado)</value>
+  </data>
+  <data name="DevMgrPortForwardHint" xml:space="preserve">
+    <value>Túneles de puertos TCP numéricos permitidos vía adb forward / adb reverse (1–65535).</value>
+  </data>
+  <data name="DevMgrRefreshTunnels" xml:space="preserve">
+    <value>Actualizar Túneles</value>
+  </data>
+  <data name="DevMgrForwardMode" xml:space="preserve">
+    <value>Modo</value>
+  </data>
+  <data name="DevMgrForwardHostPort" xml:space="preserve">
+    <value>Puerto Host</value>
+  </data>
+  <data name="DevMgrForwardDevicePort" xml:space="preserve">
+    <value>Puerto Dispositivo</value>
+  </data>
+  <data name="DevMgrAddTunnel" xml:space="preserve">
+    <value>Añadir Túnel</value>
+  </data>
+  <data name="DevMgrPresetWatermark" xml:space="preserve">
+    <value>Etiqueta preajuste...</value>
+  </data>
+  <data name="DevMgrSavePreset" xml:space="preserve">
+    <value>Guardar Preajuste</value>
+  </data>
+  <data name="DevMgrPresetsHint" xml:space="preserve">
+    <value>Preajustes Rápidos y Reglas Guardadas (clic para aplicar)</value>
+  </data>
+  <data name="DevMgrNoPortForwardRules" xml:space="preserve">
+    <value>Aún no se han consultado reglas ADB forward o reverse activas.</value>
+  </data>
+  <data name="DevMgrDeletePresetAutoName" xml:space="preserve">
+    <value>Eliminar preajuste de reenvío de puertos guardado</value>
+  </data>
+  <data name="DevMgrPropEntriesPrefix" xml:space="preserve">
+    <value>Total de entradas obtenidas:</value>
+  </data>
+  <data name="DevMgrPropEntriesSuffix" xml:space="preserve">
+    <value>(mostrando hasta 400 filas coincidentes)</value>
+  </data>
+  <data name="DevMgrPropFilterWatermark" xml:space="preserve">
+    <value>Filtrar clave o valor...</value>
+  </data>
+  <data name="ConnAdbTitle" xml:space="preserve">
+    <value>Android Debug Bridge (ADB)</value>
+  </data>
+  <data name="ConnFastbootTitle" xml:space="preserve">
+    <value>Motor Fastboot</value>
+  </data>
+  <data name="ConnVersionLabel" xml:space="preserve">
+    <value>Versión</value>
+  </data>
+  <data name="ConnDiscoverySourceLabel" xml:space="preserve">
+    <value>Fuente de Detección</value>
+  </data>
+  <data name="ConnExecutablePathLabel" xml:space="preserve">
+    <value>Ruta del Ejecutable</value>
+  </data>
+  <data name="ConnStartServer" xml:space="preserve">
+    <value>Iniciar Servidor</value>
+  </data>
+  <data name="ConnRestartServer" xml:space="preserve">
+    <value>Reiniciar Servidor</value>
+  </data>
+  <data name="ConnConfigurePath" xml:space="preserve">
+    <value>Configurar Ruta</value>
+  </data>
+  <data name="ConnInstallPlatformTools" xml:space="preserve">
+    <value>Instalar Platform-Tools Oficiales...</value>
+  </data>
+  <data name="ConnInstallPlatformToolsTip" xml:space="preserve">
+    <value>Descargar Android SDK Platform-Tools oficiales de Google por HTTPS, verificar suma y extraer tras aceptar licencia</value>
+  </data>
+  <data name="ConnUsbMonitorLabel" xml:space="preserve">
+    <value>Monitor USB en Caliente</value>
+  </data>
+  <data name="ConnMdnsEngineLabel" xml:space="preserve">
+    <value>Motor Inalámbrico mDNS</value>
+  </data>
+  <data name="ConnExternalScrcpyLabel" xml:space="preserve">
+    <value>scrcpy Externo</value>
+  </data>
+  <data name="ConnWirelessTitle" xml:space="preserve">
+    <value>Depuración Inalámbrica y ADB en Red</value>
+  </data>
+  <data name="ConnWirelessDescription" xml:space="preserve">
+    <value>Empareja dispositivos Android 11+ con un código de un solo uso (Ajustes &gt; Opciones de desarrollador &gt; Depuración inalámbrica) o conéctate a un host:puerto ya emparejado. Los códigos nunca se guardan.</value>
+  </data>
+  <data name="ConnPairViaQr" xml:space="preserve">
+    <value>Emparejar por Código QR</value>
+  </data>
+  <data name="ConnScanLanMdns" xml:space="preserve">
+    <value>Escanear LAN (mDNS)</value>
+  </data>
+  <data name="ConnQrScanTitle" xml:space="preserve">
+    <value>Escanear con Depuración Inalámbrica Android</value>
+  </data>
+  <data name="ConnQrServiceIdPrefix" xml:space="preserve">
+    <value>ID de Servicio:</value>
+  </data>
+  <data name="ConnQrSecurityHint" xml:space="preserve">
+    <value>La contraseña QR efímera nunca se escribe en disco ni registros y caduca automáticamente tras 3 minutos.</value>
+  </data>
+  <data name="ConnRegenerateQr" xml:space="preserve">
+    <value>Regenerar QR</value>
+  </data>
+  <data name="ConnStopQr" xml:space="preserve">
+    <value>Detener QR</value>
+  </data>
+  <data name="ConnPairStep1Title" xml:space="preserve">
+    <value>1. Emparejar Nuevo Dispositivo (Android 11+)</value>
+  </data>
+  <data name="ConnPairingEndpointLabel" xml:space="preserve">
+    <value>IP:Puerto de Emparejamiento (del diálogo del teléfono)</value>
+  </data>
+  <data name="ConnPairingEndpointWatermark" xml:space="preserve">
+    <value>ej. 192.168.1.42:37123</value>
+  </data>
+  <data name="ConnPairingCodeLabel" xml:space="preserve">
+    <value>Código de Emparejamiento de 6 Dígitos (efímero)</value>
+  </data>
+  <data name="ConnPairingCodeWatermark" xml:space="preserve">
+    <value>ej. 482910</value>
+  </data>
+  <data name="ConnPairWirelessButton" xml:space="preserve">
+    <value>Emparejar Dispositivo Inalámbrico</value>
+  </data>
+  <data name="ConnPairStep2Title" xml:space="preserve">
+    <value>2. Conectar o Desconectar Punto de Conexión</value>
+  </data>
+  <data name="ConnConnectEndpointLabel" xml:space="preserve">
+    <value>IP:Puerto de Conexión (de la pantalla principal de Depuración inalámbrica)</value>
+  </data>
+  <data name="ConnConnectEndpointWatermark" xml:space="preserve">
+    <value>ej. 192.168.1.42:41555</value>
+  </data>
+  <data name="ConnConnectEndpointButton" xml:space="preserve">
+    <value>Conectar Punto</value>
+  </data>
+  <data name="ConnDisconnectEndpointButton" xml:space="preserve">
+    <value>Desconectar Punto</value>
+  </data>
+  <data name="ConnLanRequirementHint" xml:space="preserve">
+    <value>Requisito: El equipo y el teléfono deben estar en la misma Wi-Fi/LAN de confianza sin aislamiento de clientes.</value>
+  </data>
+  <data name="ConnLegacyBridgeTitle" xml:space="preserve">
+    <value>3. Puente USB a Wi-Fi Heredado (Android 8–10 · adb tcpip)</value>
+  </data>
+  <data name="ConnLegacyBridgeChip" xml:space="preserve">
+    <value>LAN sin cifrar · Solo Wi-Fi de confianza</value>
+  </data>
+  <data name="ConnLegacyBridgeHint" xml:space="preserve">
+    <value>Para dispositivos Android 8–10 antiguos sin emparejamiento mDNS: activa el modo TCP/IP por USB, conéctate vía &lt;ip-teléfono&gt;:5555 arriba y vuelve a USB ('adb usb') o reinicia al terminar.</value>
+  </data>
+  <data name="ConnPortLabel" xml:space="preserve">
+    <value>Puerto:</value>
+  </data>
+  <data name="ConnEnableTcpIp" xml:space="preserve">
+    <value>Activar Modo TCP/IP...</value>
+  </data>
+  <data name="ConnRevertToUsb" xml:space="preserve">
+    <value>Volver a USB (adb usb)</value>
+  </data>
+  <data name="ConnMdnsHeader" xml:space="preserve">
+    <value>SERVICIOS INALÁMBRICOS MDNS DETECTADOS</value>
+  </data>
+  <data name="ConnUseEndpoint" xml:space="preserve">
+    <value>Usar Punto</value>
+  </data>
+  <data name="ConnActiveWirelessHeader" xml:space="preserve">
+    <value>CONEXIONES INALÁMBRICAS ACTIVAS</value>
+  </data>
+  <data name="ConnQuirkHintsTitle" xml:space="preserve">
+    <value>Indicaciones de Particularidades OEM y Transporte</value>
+  </data>
+  <data name="ConnCompanionTitle" xml:space="preserve">
+    <value>Asistente Complementario Opcional (Detección en Host)</value>
+  </data>
+  <data name="ConnInspectCompanion" xml:space="preserve">
+    <value>Inspeccionar Asistente</value>
+  </data>
+  <data name="ConnInstallCompanionApk" xml:space="preserve">
+    <value>Instalar APK Complementario...</value>
+  </data>
+  <data name="ConnLiveDiagnosticsTitle" xml:space="preserve">
+    <value>Diagnóstico de Conexión en Vivo</value>
+  </data>
+  <data name="ConnUsbTroubleshootingTitle" xml:space="preserve">
+    <value>Solución de Problemas USB y Controladores</value>
+  </data>
+  <data name="ConnPlatformNotesTitle" xml:space="preserve">
+    <value>Notas y Limitaciones de Plataforma</value>
+  </data>
+  <data name="ConnSearchedLocationsTitle" xml:space="preserve">
+    <value>Directorios de Búsqueda Evaluados (Orden de Prioridad)</value>
+  </data>
+  <data name="FileMgrNavBackTip" xml:space="preserve">
+    <value>Atrás (Alt+Izquierda)</value>
+  </data>
+  <data name="FileMgrNavForwardTip" xml:space="preserve">
+    <value>Adelante (Alt+Derecha)</value>
+  </data>
+  <data name="FileMgrNavUpTip" xml:space="preserve">
+    <value>Subir un nivel (Alt+Arriba)</value>
+  </data>
+  <data name="FileMgrNavRefreshTip" xml:space="preserve">
+    <value>Actualizar (F5)</value>
+  </data>
+  <data name="FileMgrNoDirLoaded" xml:space="preserve">
+    <value>Ningún directorio cargado</value>
+  </data>
+  <data name="FileMgrEditAddressTip" xml:space="preserve">
+    <value>Escribir ruta Android directamente (Ctrl+L)</value>
+  </data>
+  <data name="FileMgrGoButton" xml:space="preserve">
+    <value>Ir</value>
+  </data>
+  <data name="FileMgrSearchWatermark" xml:space="preserve">
+    <value>Buscar en carpeta (Ctrl+F)...</value>
+  </data>
+  <data name="FileMgrSearchTip" xml:space="preserve">
+    <value>Filtrar instantáneamente archivos y carpetas del directorio actual (Ctrl+F)</value>
+  </data>
+  <data name="FileMgrTogglePropertiesTip" xml:space="preserve">
+    <value>Alternar panel de Propiedades / Detalles (Alt+Enter)</value>
+  </data>
+  <data name="FileMgrOpenSelectedTip" xml:space="preserve">
+    <value>Abrir carpeta seleccionada o archivo con visor local (Doble clic / Enter)</value>
+  </data>
+  <data name="FileMgrUploadButton" xml:space="preserve">
+    <value>Subir...</value>
+  </data>
+  <data name="FileMgrUploadTip" xml:space="preserve">
+    <value>Poner en cola archivos locales para subir (o arrastrar desde el explorador)</value>
+  </data>
+  <data name="FileMgrDownloadTip" xml:space="preserve">
+    <value>Poner en cola archivos remotos para descarga atómica a una carpeta local</value>
+  </data>
+  <data name="FileMgrNewFolder" xml:space="preserve">
+    <value>Nueva Carpeta</value>
+  </data>
+  <data name="FileMgrNewFolderTip" xml:space="preserve">
+    <value>Crear un nuevo subdirectorio en la ruta actual</value>
+  </data>
+  <data name="FileMgrNewFile" xml:space="preserve">
+    <value>Nuevo Archivo</value>
+  </data>
+  <data name="FileMgrNewFileTip" xml:space="preserve">
+    <value>Crear un nuevo archivo vacío en la ruta actual</value>
+  </data>
+  <data name="FileMgrCutTip" xml:space="preserve">
+    <value>Cortar archivos o carpetas seleccionados (Ctrl+X)</value>
+  </data>
+  <data name="FileMgrCopyTip" xml:space="preserve">
+    <value>Copiar archivos o carpetas seleccionados (Ctrl+C)</value>
+  </data>
+  <data name="FileMgrPaste" xml:space="preserve">
+    <value>Pegar</value>
+  </data>
+  <data name="FileMgrPasteTip" xml:space="preserve">
+    <value>Pegar elementos cortados o copiados aquí (Ctrl+V)</value>
+  </data>
+  <data name="FileMgrRename" xml:space="preserve">
+    <value>Renombrar</value>
+  </data>
+  <data name="FileMgrRenameTip" xml:space="preserve">
+    <value>Renombrar elemento seleccionado (F2)</value>
+  </data>
+  <data name="FileMgrSelect" xml:space="preserve">
+    <value>Seleccionar</value>
+  </data>
+  <data name="FileMgrSelectTip" xml:space="preserve">
+    <value>Mostrar u ocultar casillas de selección (o clic largo en cualquier elemento)</value>
+  </data>
+  <data name="FileMgrDeleteTip" xml:space="preserve">
+    <value>Eliminar permanentemente los archivos o carpetas remotos seleccionados (requiere confirmación)</value>
+  </data>
+  <data name="FileMgrConflictLabel" xml:space="preserve">
+    <value>Conflicto:</value>
+  </data>
+  <data name="FileMgrConflictTip" xml:space="preserve">
+    <value>Manejo explícito de conflictos para subidas, descargas, movimientos y copias.</value>
+  </data>
+  <data name="FileMgrAccessAccessibleTip" xml:space="preserve">
+    <value>Directorio verificado como accesible.</value>
+  </data>
+  <data name="FileMgrAccessReadOnlyTip" xml:space="preserve">
+    <value>Montaje de solo lectura o partición del sistema.</value>
+  </data>
+  <data name="FileMgrAccessRestrictedTip" xml:space="preserve">
+    <value>Acceso restringido por permisos de Android o almacenamiento con ámbito.</value>
+  </data>
+  <data name="FileMgrAccessUnverifiedTip" xml:space="preserve">
+    <value>No se pudieron verificar las capacidades del punto de montaje.</value>
+  </data>
+  <data name="FileMgrCut" xml:space="preserve">
+    <value>Cortar</value>
+  </data>
+  <data name="FileMgrSelectAll" xml:space="preserve">
+    <value>Seleccionar Todo</value>
+  </data>
+  <data name="FileMgrDoneTip" xml:space="preserve">
+    <value>Salir del modo selección y limpiar selección (Esc)</value>
+  </data>
+  <data name="FileMgrPasteHereShortcut" xml:space="preserve">
+    <value>Pegar Aquí (Ctrl+V)</value>
+  </data>
+  <data name="FileMgrInlineNameWatermark" xml:space="preserve">
+    <value>Introduce un nombre válido de archivo o carpeta Android</value>
+  </data>
+  <data name="FileMgrPartialUploadNotice" xml:space="preserve">
+    <value>Aviso de Subida Parcial Remota</value>
+  </data>
+  <data name="FileMgrRestrictionNotice" xml:space="preserve">
+    <value>Aviso de Acceso y Almacenamiento</value>
+  </data>
+  <data name="FileMgrStorageRootsHeader" xml:space="preserve">
+    <value>RAÍCES DE ALMACENAMIENTO</value>
+  </data>
+  <data name="FileMgrReloadRootsTip" xml:space="preserve">
+    <value>Recargar raíces de almacenamiento</value>
+  </data>
+  <data name="FileMgrDiscoveringRoots" xml:space="preserve">
+    <value>Descubriendo raíces de almacenamiento...</value>
+  </data>
+  <data name="FileMgrNoStorageRoots" xml:space="preserve">
+    <value>Sin raíces cargadas. Selecciona un dispositivo ADB en línea para explorar el almacenamiento disponible.</value>
+  </data>
+  <data name="FileMgrRootsDropHint" xml:space="preserve">
+    <value>Suelta elementos sobre cualquier raíz o carpeta para copiar/mover. Activa el Modo Avanzado para raíces de sistema.</value>
+  </data>
+  <data name="FileMgrSelectAllTip" xml:space="preserve">
+    <value>Seleccionar o deseleccionar todos los elementos visibles (Ctrl+A)</value>
+  </data>
+  <data name="FileMgrColName" xml:space="preserve">
+    <value>NOMBRE</value>
+  </data>
+  <data name="FileMgrColType" xml:space="preserve">
+    <value>TIPO</value>
+  </data>
+  <data name="FileMgrColSize" xml:space="preserve">
+    <value>TAMAÑO</value>
+  </data>
+  <data name="FileMgrColModified" xml:space="preserve">
+    <value>MODIFICADO</value>
+  </data>
+  <data name="FileMgrEmptyDirTitle" xml:space="preserve">
+    <value>Este directorio está vacío</value>
+  </data>
+  <data name="FileMgrEmptyDirHint" xml:space="preserve">
+    <value>Suelta archivos aquí desde el explorador o crea una nueva carpeta o archivo.</value>
+  </data>
+  <data name="FileMgrUploadFiles" xml:space="preserve">
+    <value>Subir Archivos...</value>
+  </data>
+  <data name="FileMgrNoMatchTitle" xml:space="preserve">
+    <value>Sin elementos coincidentes</value>
+  </data>
+  <data name="FileMgrNoMatchHint" xml:space="preserve">
+    <value>Ningún archivo o carpeta en este directorio coincide con el filtro actual.</value>
+  </data>
+  <data name="FileMgrClearFilter" xml:space="preserve">
+    <value>Limpiar Filtro</value>
+  </data>
+  <data name="FileMgrRestrictedTitle" xml:space="preserve">
+    <value>Acceso al directorio restringido</value>
+  </data>
+  <data name="FileMgrRestrictedHint" xml:space="preserve">
+    <value>Android denegó el acceso a este directorio por reglas de almacenamiento con ámbito, sandbox o SELinux.</value>
+  </data>
+  <data name="FileMgrCtxUploadHere" xml:space="preserve">
+    <value>Subir Archivos Aquí...</value>
+  </data>
+  <data name="FileMgrCtxCut" xml:space="preserve">
+    <value>Cortar (Ctrl+X)</value>
+  </data>
+  <data name="FileMgrCtxCopy" xml:space="preserve">
+    <value>Copiar (Ctrl+C)</value>
+  </data>
+  <data name="FileMgrCtxPasteHere" xml:space="preserve">
+    <value>Pegar Aquí (Ctrl+V)</value>
+  </data>
+  <data name="FileMgrCtxCopyPath" xml:space="preserve">
+    <value>Copiar Ruta (Ctrl+Shift+C)</value>
+  </data>
+  <data name="FileMgrCtxNewFolder" xml:space="preserve">
+    <value>Nueva Carpeta...</value>
+  </data>
+  <data name="FileMgrCtxNewFile" xml:space="preserve">
+    <value>Nuevo Archivo...</value>
+  </data>
+  <data name="FileMgrCtxRename" xml:space="preserve">
+    <value>Renombrar... (F2)</value>
+  </data>
+  <data name="FileMgrCtxSelectItems" xml:space="preserve">
+    <value>Seleccionar Elementos...</value>
+  </data>
+  <data name="FileMgrCtxSelectAll" xml:space="preserve">
+    <value>Seleccionar Todo (Ctrl+A)</value>
+  </data>
+  <data name="FileMgrCtxExitSelection" xml:space="preserve">
+    <value>Salir del Modo Selección</value>
+  </data>
+  <data name="FileMgrCtxProperties" xml:space="preserve">
+    <value>Propiedades (Alt+Enter)</value>
+  </data>
+  <data name="FileMgrCtxRefresh" xml:space="preserve">
+    <value>Actualizar (F5)</value>
+  </data>
+  <data name="FileMgrSelectPrefix" xml:space="preserve">
+    <value>Seleccionar</value>
+  </data>
+  <data name="FileMgrPropertiesHeader" xml:space="preserve">
+    <value>PROPIEDADES</value>
+  </data>
+  <data name="FileMgrClosePropertiesTip" xml:space="preserve">
+    <value>Cerrar panel de Propiedades</value>
+  </data>
+  <data name="FileMgrPosixPermissions" xml:space="preserve">
+    <value>PERMISOS POSIX</value>
+  </data>
+  <data name="FileMgrAndroidPath" xml:space="preserve">
+    <value>RUTA ANDROID</value>
+  </data>
+  <data name="FileMgrDirectorySummary" xml:space="preserve">
+    <value>RESUMEN DEL DIRECTORIO</value>
+  </data>
+  <data name="FileMgrItemsInDirectorySuffix" xml:space="preserve">
+    <value>elementos en el directorio</value>
+  </data>
+  <data name="FileMgrCopyRemotePath" xml:space="preserve">
+    <value>Copiar Ruta Remota</value>
+  </data>
+  <data name="FileMgrFooterHints" xml:space="preserve">
+    <value>Doble clic para abrir • Clic largo para seleccionar • Arrastra a una carpeta para Copiar/Mover</value>
+  </data>
+  <data name="FileMgrDropItemsHeader" xml:space="preserve">
+    <value>ELEMENTOS</value>
+  </data>
+  <data name="FileMgrDropDestinationHeader" xml:space="preserve">
+    <value>CARPETA DE DESTINO</value>
+  </data>
+  <data name="FileMgrCopyHere" xml:space="preserve">
+    <value>Copiar Aquí</value>
+  </data>
+  <data name="FileMgrMoveHere" xml:space="preserve">
+    <value>Mover Aquí</value>
+  </data>
+  <data name="AppMgrScopeUserPrefix" xml:space="preserve">
+    <value>Usuario</value>
+  </data>
+  <data name="AppMgrScopeSystemPrefix" xml:space="preserve">
+    <value>Sistema</value>
+  </data>
+  <data name="AppMgrScopeDisabledPrefix" xml:space="preserve">
+    <value>Deshabilitadas</value>
+  </data>
+  <data name="AppMgrScopeArchivedPrefix" xml:space="preserve">
+    <value>Archivadas</value>
+  </data>
+  <data name="AppMgrScopeAllPrefix" xml:space="preserve">
+    <value>Todas</value>
+  </data>
+  <data name="AppMgrScopeCatalogPrefix" xml:space="preserve">
+    <value>Catálogo</value>
+  </data>
+  <data name="AppMgrScopeArchivedTip" xml:space="preserve">
+    <value>Aplicaciones archivadas de Android 15+ (datos conservados, APK liberado)</value>
+  </data>
+  <data name="AppMgrScopeCatalogTip" xml:space="preserve">
+    <value>Filtrar paquetes reconocidos en el catálogo conservador OEM de DroidForge</value>
+  </data>
+  <data name="AppMgrSelectSafe" xml:space="preserve">
+    <value>Seleccionar Seguras</value>
+  </data>
+  <data name="AppMgrSelectSafeTip" xml:space="preserve">
+    <value>Marcar paquetes OEM de nivel Seguro activos para limpieza por lotes o exportación de perfil</value>
+  </data>
+  <data name="AppMgrSearchWatermark" xml:space="preserve">
+    <value>Buscar nombre, ID de paquete o instalador...</value>
+  </data>
+  <data name="AppMgrInstallApk" xml:space="preserve">
+    <value>Instalar APK / Paquete...</value>
+  </data>
+  <data name="AppMgrInstallApkTip" xml:space="preserve">
+    <value>Inspeccionar e instalar .apk, conjuntos divididos o paquetes .apks / .xapk / .apkm</value>
+  </data>
+  <data name="AppMgrRefreshTip" xml:space="preserve">
+    <value>Recargar paquetes instalados</value>
+  </data>
+  <data name="AppMgrFlagReplaceExisting" xml:space="preserve">
+    <value>Reemplazar existente (-r)</value>
+  </data>
+  <data name="AppMgrFlagGrantPermissions" xml:space="preserve">
+    <value>Conceder permisos (-g)</value>
+  </data>
+  <data name="AppMgrFlagKeepData" xml:space="preserve">
+    <value>Conservar datos al desinstalar (-k)</value>
+  </data>
+  <data name="AppMgrFlagAllowDowngrade" xml:space="preserve">
+    <value>Permitir degradación (-d)</value>
+  </data>
+  <data name="AppMgrFlagAllowTestApks" xml:space="preserve">
+    <value>Permitir APKs de prueba (-t)</value>
+  </data>
+  <data name="AppMgrBypassLowTargetSdk" xml:space="preserve">
+    <value>Omitir bloqueo targetSdk bajo (Android 14+)</value>
+  </data>
+  <data name="AppMgrBypassLowTargetSdkTip" xml:space="preserve">
+    <value>Pasa --bypass-low-target-sdk-block para APKs heredados de confianza (&lt; API 23/24) en Android 14+; requiere confirmación.</value>
+  </data>
+  <data name="AppMgrRestorePkgWatermark" xml:space="preserve">
+    <value>ID paquete sistema a restaurar...</value>
+  </data>
+  <data name="AppMgrRestoreSystemApp" xml:space="preserve">
+    <value>Restaurar App del Sistema</value>
+  </data>
+  <data name="AppMgrRestoreSystemAppTip" xml:space="preserve">
+    <value>Reinstalar un paquete del sistema eliminado para el usuario 0 (adb shell cmd package install-existing)</value>
+  </data>
+  <data name="AppMgrAdbDeviceRequired" xml:space="preserve">
+    <value>Se Requiere Dispositivo ADB</value>
+  </data>
+  <data name="AppMgrBatchSelectedSuffix" xml:space="preserve">
+    <value>paquete(s) seleccionados para limpieza por lotes / exportación de perfil</value>
+  </data>
+  <data name="AppMgrDisableSelected" xml:space="preserve">
+    <value>Deshabilitar Seleccionadas...</value>
+  </data>
+  <data name="AppMgrSaveAsProfile" xml:space="preserve">
+    <value>Guardar como Perfil...</value>
+  </data>
+  <data name="AppMgrColApplication" xml:space="preserve">
+    <value>APLICACIÓN</value>
+  </data>
+  <data name="AppMgrColInstaller" xml:space="preserve">
+    <value>INSTALADOR</value>
+  </data>
+  <data name="AppMgrColType" xml:space="preserve">
+    <value>TIPO</value>
+  </data>
+  <data name="AppMgrColState" xml:space="preserve">
+    <value>ESTADO</value>
+  </data>
+  <data name="AppMgrLoadingPackages" xml:space="preserve">
+    <value>Cargando paquetes instalados...</value>
+  </data>
+  <data name="AppMgrNoMatchingPackages" xml:space="preserve">
+    <value>Sin paquetes coincidentes</value>
+  </data>
+  <data name="AppMgrNoMatchingHint" xml:space="preserve">
+    <value>Prueba a limpiar la búsqueda o cambiar a Todas las aplicaciones.</value>
+  </data>
+  <data name="AppMgrClearSearch" xml:space="preserve">
+    <value>Limpiar Búsqueda</value>
+  </data>
+  <data name="AppMgrProtectedOsTip" xml:space="preserve">
+    <value>Componente protegido de Android OS</value>
+  </data>
+  <data name="AppMgrTypeUser" xml:space="preserve">
+    <value>Usuario</value>
+  </data>
+  <data name="AppMgrTypeSystem" xml:space="preserve">
+    <value>Sistema</value>
+  </data>
+  <data name="AppMgrStateEnabled" xml:space="preserve">
+    <value>Activa</value>
+  </data>
+  <data name="AppMgrStateArchived" xml:space="preserve">
+    <value>Archivada</value>
+  </data>
+  <data name="AppMgrStateArchivedTip" xml:space="preserve">
+    <value>Archivada Android 15+ — APK descargado manteniendo datos de usuario</value>
+  </data>
+  <data name="AppMgrStateSleeping" xml:space="preserve">
+    <value>Suspendida</value>
+  </data>
+  <data name="AppMgrStateSleepingTip" xml:space="preserve">
+    <value>Suspensión profunda / Deshabilitada hasta su uso — despierta automáticamente al abrirse</value>
+  </data>
+  <data name="AppMgrStateDisabled" xml:space="preserve">
+    <value>Deshabilitada</value>
+  </data>
+  <data name="AppMgrInspectorEmptyTitle" xml:space="preserve">
+    <value>Inspector de Paquetes</value>
+  </data>
+  <data name="AppMgrInspectorEmptyHint" xml:space="preserve">
+    <value>Selecciona cualquier aplicación a la izquierda para inspeccionar su icono, tamaño APK, SDK, CPU ABI, firma, rutas, permisos, exportar APK o gestionar su ciclo de vida.</value>
+  </data>
+  <data name="AppMgrLoadingIcon" xml:space="preserve">
+    <value>Cargando icono...</value>
+  </data>
+  <data name="AppMgrBadgeStopped" xml:space="preserve">
+    <value>Detenida</value>
+  </data>
+  <data name="AppMgrBadgeDebuggable" xml:space="preserve">
+    <value>Depurable</value>
+  </data>
+  <data name="AppMgrBadgeSuspended" xml:space="preserve">
+    <value>Suspendida</value>
+  </data>
+  <data name="AppMgrBadgeProtectedOs" xml:space="preserve">
+    <value>OS Protegido</value>
+  </data>
+  <data name="AppMgrCopyPackageIdTip" xml:space="preserve">
+    <value>Copiar ID de paquete</value>
+  </data>
+  <data name="AppMgrCopyAppInfoTip" xml:space="preserve">
+    <value>Copiar información diagnóstica completa de la app</value>
+  </data>
+  <data name="AppMgrOpenApp" xml:space="preserve">
+    <value>Abrir App</value>
+  </data>
+  <data name="AppMgrOpenAppTip" xml:space="preserve">
+    <value>Iniciar la aplicación seleccionada en el dispositivo Android conectado</value>
+  </data>
+  <data name="AppMgrExportApk" xml:space="preserve">
+    <value>Exportar APK</value>
+  </data>
+  <data name="AppMgrForceStop" xml:space="preserve">
+    <value>Forzar Detención</value>
+  </data>
+  <data name="AppMgrClearData" xml:space="preserve">
+    <value>Borrar Datos</value>
+  </data>
+  <data name="AppMgrClearDataTip" xml:space="preserve">
+    <value>Borrar todo el almacenamiento local y caché de la app (adb shell pm clear)</value>
+  </data>
+  <data name="AppMgrMetaVersion" xml:space="preserve">
+    <value>VERSIÓN</value>
+  </data>
+  <data name="AppMgrMetaCpuAbiUid" xml:space="preserve">
+    <value>CPU ABI / UID</value>
+  </data>
+  <data name="AppMgrMetaSdkTargets" xml:space="preserve">
+    <value>OBJETIVOS ANDROID SDK</value>
+  </data>
+  <data name="AppMgrMetaSigning" xml:space="preserve">
+    <value>FIRMA</value>
+  </data>
+  <data name="AppMgrMetaPackageLayout" xml:space="preserve">
+    <value>ESTRUCTURA DEL PAQUETE</value>
+  </data>
+  <data name="AppMgrMetaInstallerSource" xml:space="preserve">
+    <value>ORIGEN DEL INSTALADOR</value>
+  </data>
+  <data name="AppMgrMetaFirstLastUpdated" xml:space="preserve">
+    <value>PRIMERA INSTALACIÓN / ÚLTIMA ACTUALIZACIÓN</value>
+  </data>
+  <data name="AppMgrMetaCodePath" xml:space="preserve">
+    <value>RUTA DEL CÓDIGO</value>
+  </data>
+  <data name="AppMgrMetaDataDir" xml:space="preserve">
+    <value>DIRECTORIO DE DATOS</value>
+  </data>
+  <data name="AppMgrMetaNativeLibs" xml:space="preserve">
+    <value>BIBLIOTECAS NATIVAS</value>
+  </data>
+  <data name="AppMgrMetaApkPaths" xml:space="preserve">
+    <value>RUTAS APK (BASE Y DIVISIONES)</value>
+  </data>
+  <data name="AppMgrMetaPermissions" xml:space="preserve">
+    <value>PERMISOS</value>
+  </data>
+  <data name="AppMgrFilterPermissionsWatermark" xml:space="preserve">
+    <value>Filtrar permisos (ej. CAMERA, STORAGE)...</value>
+  </data>
+  <data name="AppMgrPermGranted" xml:space="preserve">
+    <value>Concedido</value>
+  </data>
+  <data name="AppMgrPermDenied" xml:space="preserve">
+    <value>Denegado</value>
+  </data>
+  <data name="AppMgrPermToggleTip" xml:space="preserve">
+    <value>Alternar permiso en ejecución vía adb shell pm grant/revoke</value>
+  </data>
+  <data name="AppMgrMetaAppOps" xml:space="preserve">
+    <value>APP OPS (SOLO LECTURA)</value>
+  </data>
+  <data name="AppMgrFilterAppOpsWatermark" xml:space="preserve">
+    <value>Filtrar app ops o modo (allow/ignore)...</value>
+  </data>
+  <data name="AppMgrFooterPolicy" xml:space="preserve">
+    <value>Los paquetes críticos de Android OS están protegidos • Cambios del sistema requieren Modo Avanzado</value>
+  </data>
+  <data name="AppMgrModalPayloadSize" xml:space="preserve">
+    <value>TAMAÑO DE CARGA</value>
+  </data>
+  <data name="AppMgrModalNativeAbis" xml:space="preserve">
+    <value>ABIS NATIVAS</value>
+  </data>
+  <data name="AppMgrModalSigningCert" xml:space="preserve">
+    <value>CERTIFICADO DE FIRMA</value>
+  </data>
+  <data name="AppMgrModalIncludedSplits" xml:space="preserve">
+    <value>COMPONENTES APK INCLUIDOS</value>
+  </data>
+  <data name="AppMgrModalRequestedPermissions" xml:space="preserve">
+    <value>PERMISOS SOLICITADOS</value>
+  </data>
+  <data name="AppMgrModalFilterRequestedWatermark" xml:space="preserve">
+    <value>Filtrar permisos solicitados...</value>
+  </data>
+  <data name="AppMgrModalInstallNow" xml:space="preserve">
+    <value>Instalar Ahora</value>
+  </data>
+  <data name="TransferQueueHeader" xml:space="preserve">
+    <value>COLA DE TRANSFERENCIAS</value>
+  </data>
+  <data name="TransferRunningSuffix" xml:space="preserve">
+    <value>en curso</value>
+  </data>
+  <data name="TransferAttentionSuffix" xml:space="preserve">
+    <value>atención</value>
+  </data>
+  <data name="TransferDoneSuffix" xml:space="preserve">
+    <value>listo</value>
+  </data>
+  <data name="TransferSelectedDeviceOnly" xml:space="preserve">
+    <value>Solo dispositivo seleccionado</value>
+  </data>
+  <data name="TransferStartQueued" xml:space="preserve">
+    <value>Iniciar en Cola</value>
+  </data>
+  <data name="TransferStartQueuedTip" xml:space="preserve">
+    <value>Enviar transferencias persistidas en cola para su ejecución</value>
+  </data>
+  <data name="TransferClearFinished" xml:space="preserve">
+    <value>Limpiar Finalizadas</value>
+  </data>
+  <data name="TransferClearFinishedTip" xml:space="preserve">
+    <value>Eliminar trabajos completados, fallidos, cancelados e interrumpidos del historial</value>
+  </data>
+  <data name="TransferCreatedPrefix" xml:space="preserve">
+    <value>Creado:</value>
+  </data>
+  <data name="TransferEndedPrefix" xml:space="preserve">
+    <value>Finalizado:</value>
+  </data>
+  <data name="BackupPolicyNote" xml:space="preserve">
+    <value>El Android moderno aísla los datos privados de apps. DroidForge realiza copias selectivas verificadas del almacenamiento compartido con manifiestos SHA-256 y nunca sobrescribe archivos existentes.</value>
+  </data>
+  <data name="BackupExportUsbPim" xml:space="preserve">
+    <value>Exportar PIM por USB...</value>
+  </data>
+  <data name="BackupExportUsbPimTip" xml:space="preserve">
+    <value>Exportación USB con consentimiento de Contactos, SMS y Registro de llamadas vía adb shell content query</value>
+  </data>
+  <data name="BackupImportArchive" xml:space="preserve">
+    <value>Importar Archivo...</value>
+  </data>
+  <data name="BackupSha256Prefix" xml:space="preserve">
+    <value>SHA-256:</value>
+  </data>
+  <data name="BackupCreateSelectiveTitle" xml:space="preserve">
+    <value>Crear Copia Selectiva</value>
+  </data>
+  <data name="BackupCustomPathWatermark" xml:space="preserve">
+    <value>Ruta adicional opcional (ej. /sdcard/Notes)</value>
+  </data>
+  <data name="BackupDestinationWatermark" xml:space="preserve">
+    <value>Carpeta de copia local</value>
+  </data>
+  <data name="BackupFolderButton" xml:space="preserve">
+    <value>Carpeta...</value>
+  </data>
+  <data name="BackupStartVerified" xml:space="preserve">
+    <value>Iniciar Copia Verificada SHA-256</value>
+  </data>
+  <data name="BackupArchivesTitle" xml:space="preserve">
+    <value>Archivos de Copia</value>
+  </data>
+  <data name="BackupInspectorTitle" xml:space="preserve">
+    <value>Inspector de Archivo y Restauración Selectiva</value>
+  </data>
+  <data name="BackupVerifyIntegrity" xml:space="preserve">
+    <value>Verificar Integridad</value>
+  </data>
+  <data name="BackupPreviewRestore" xml:space="preserve">
+    <value>Previsualizar Restauración</value>
+  </data>
+  <data name="BackupOpenFolderTip" xml:space="preserve">
+    <value>Abrir carpeta del archivo</value>
+  </data>
+  <data name="BackupDeleteDiskTip" xml:space="preserve">
+    <value>Eliminar archivo del disco</value>
+  </data>
+  <data name="BackupSelectNewOnly" xml:space="preserve">
+    <value>Seleccionar Solo Nuevos</value>
+  </data>
+  <data name="BackupOverwriteCheck" xml:space="preserve">
+    <value>Sobrescribir archivos que ya existen en el dispositivo (si no, omitirlos)</value>
+  </data>
+  <data name="BackupRestoreSelected" xml:space="preserve">
+    <value>Restaurar Archivos Seleccionados</value>
+  </data>
+  <data name="RepairPolicyNote" xml:space="preserve">
+    <value>Diagnósticos estructurados de Android, captura de logcat filtrada por privacidad y flujos de mantenimiento no destructivos. Nunca garantizamos reparaciones de hardware.</value>
+  </data>
+  <data name="RepairRunHealthCheck" xml:space="preserve">
+    <value>Ejecutar Chequeo de Salud</value>
+  </data>
+  <data name="RepairMemoryInfo" xml:space="preserve">
+    <value>Info de Memoria</value>
+  </data>
+  <data name="RepairScreenshot" xml:space="preserve">
+    <value>Captura...</value>
+  </data>
+  <data name="RepairBugreport" xml:space="preserve">
+    <value>Bugreport...</value>
+  </data>
+  <data name="RepairExportReport" xml:space="preserve">
+    <value>Exportar Informe...</value>
+  </data>
+  <data name="RepairHealthReportTitle" xml:space="preserve">
+    <value>Informe de Salud del Dispositivo</value>
+  </data>
+  <data name="RepairOverallStatusPrefix" xml:space="preserve">
+    <value>Estado General:</value>
+  </data>
+  <data name="RepairRamProcessesTitle" xml:space="preserve">
+    <value>RAM y Procesos Principales (dumpsys meminfo)</value>
+  </data>
+  <data name="RepairWorkflowsTitle" xml:space="preserve">
+    <value>Flujos de Mantenimiento Documentados</value>
+  </data>
+  <data name="RepairLogcatTitle" xml:space="preserve">
+    <value>Logcat Autorizado y Búfer de Fallos</value>
+  </data>
+  <data name="RepairSnapshot" xml:space="preserve">
+    <value>Instantánea</value>
+  </data>
+  <data name="RepairBufferCrash" xml:space="preserve">
+    <value>Fallos</value>
+  </data>
+  <data name="RepairBufferMain" xml:space="preserve">
+    <value>Principal</value>
+  </data>
+  <data name="RepairBufferSystem" xml:space="preserve">
+    <value>Sistema</value>
+  </data>
+  <data name="RepairBufferAll" xml:space="preserve">
+    <value>Todo</value>
+  </data>
+  <data name="RepairLevelVerbose" xml:space="preserve">
+    <value>V+</value>
+  </data>
+  <data name="RepairLevelVerboseTip" xml:space="preserve">
+    <value>Detallado y superior</value>
+  </data>
+  <data name="RepairLevelDebug" xml:space="preserve">
+    <value>D+</value>
+  </data>
+  <data name="RepairLevelDebugTip" xml:space="preserve">
+    <value>Depuración y superior</value>
+  </data>
+  <data name="RepairLevelInfo" xml:space="preserve">
+    <value>I+</value>
+  </data>
+  <data name="RepairLevelInfoTip" xml:space="preserve">
+    <value>Información y superior</value>
+  </data>
+  <data name="RepairLevelWarning" xml:space="preserve">
+    <value>W+</value>
+  </data>
+  <data name="RepairLevelWarningTip" xml:space="preserve">
+    <value>Advertencias y errores</value>
+  </data>
+  <data name="RepairLevelError" xml:space="preserve">
+    <value>E+</value>
+  </data>
+  <data name="RepairLevelErrorTip" xml:space="preserve">
+    <value>Solo errores y fatales</value>
+  </data>
+  <data name="RepairPrivacyRedaction" xml:space="preserve">
+    <value>Redacción de Privacidad</value>
+  </data>
+  <data name="RepairPrivacyRedactionTip" xml:space="preserve">
+    <value>Ocultar correos, IPs, tokens y números de serie</value>
+  </data>
+  <data name="RepairLogcatFilterWatermark" xml:space="preserve">
+    <value>Filtrar líneas por etiqueta, severidad (E/, W/) o palabra clave...</value>
+  </data>
+  <data name="FirmwarePolicyNote" xml:space="preserve">
+    <value>Biblioteca local de firmware con verificación SHA-256 y comprobación de compatibilidad de 11 puntos. DroidForge nunca descarga firmware no confiable ni omite firmas OEM, Secure Boot o anti-rollback.</value>
+  </data>
+  <data name="FirmwareImportTitle" xml:space="preserve">
+    <value>Importar Firmware Local</value>
+  </data>
+  <data name="FirmwarePathWatermark" xml:space="preserve">
+    <value>Ruta local .zip o .img...</value>
+  </data>
+  <data name="FirmwareManufacturerWatermark" xml:space="preserve">
+    <value>Fabricante (ej. Google)</value>
+  </data>
+  <data name="FirmwareModelWatermark" xml:space="preserve">
+    <value>Modelo / Placa (ej. shiba)</value>
+  </data>
+  <data name="FirmwareVariantWatermark" xml:space="preserve">
+    <value>Variante (opcional)</value>
+  </data>
+  <data name="FirmwareRegionWatermark" xml:space="preserve">
+    <value>Región / SKU (opcional)</value>
+  </data>
+  <data name="FirmwareBuildWatermark" xml:space="preserve">
+    <value>Número de compilación (autodetectado si está vacío)</value>
+  </data>
+  <data name="FirmwareSha256Watermark" xml:space="preserve">
+    <value>Suma SHA-256 esperada (comprobación estricta opcional)</value>
+  </data>
+  <data name="FirmwareImportVerifyButton" xml:space="preserve">
+    <value>Importar y Verificar SHA-256</value>
+  </data>
+  <data name="FirmwareLibraryTitle" xml:space="preserve">
+    <value>Biblioteca Local de Firmware</value>
+  </data>
+  <data name="FirmwareCompatTitle" xml:space="preserve">
+    <value>Compatibilidad Pre-Flash de 11 Puntos y Auditoría</value>
+  </data>
+  <data name="FirmwareVerifyInspect" xml:space="preserve">
+    <value>Verificar e Inspeccionar</value>
+  </data>
+  <data name="FirmwareRun11PointCheck" xml:space="preserve">
+    <value>Ejecutar Chequeo 11 Puntos</value>
+  </data>
+  <data name="FirmwareFlashFastboot" xml:space="preserve">
+    <value>Flashear (Fastboot)</value>
+  </data>
+  <data name="FirmwareFlashFastbootTip" xml:space="preserve">
+    <value>Habilitado solo tras superar el chequeo de 11 puntos sin bloqueos Y con el Modo Avanzado activo</value>
+  </data>
+  <data name="FirmwareRemoveLibraryTip" xml:space="preserve">
+    <value>Eliminar de la biblioteca</value>
+  </data>
+  <data name="FirmwareAuditTrailTitle" xml:space="preserve">
+    <value>Registro de Auditoría</value>
+  </data>
+  <data name="RecoveryPolicyNote" xml:space="preserve">
+    <value>Usa únicamente interfaces oficiales Android ADB Recovery y ADB Sideload. El recovery de fábrica verifica firmas criptográficas OEM antes de instalar cualquier OTA.</value>
+  </data>
+  <data name="RecoveryRebootRecovery" xml:space="preserve">
+    <value>Reiniciar a Recovery</value>
+  </data>
+  <data name="RecoveryRebootSideload" xml:space="preserve">
+    <value>Reiniciar a Sideload</value>
+  </data>
+  <data name="RecoveryOtaTitle" xml:space="preserve">
+    <value>Verificación Autorizada de Paquete OTA y ADB Sideload</value>
+  </data>
+  <data name="RecoveryOtaPathWatermark" xml:space="preserve">
+    <value>Ruta al archivo .zip OTA oficial...</value>
+  </data>
+  <data name="RecoveryExpectedSha256Watermark" xml:space="preserve">
+    <value>Suma SHA-256 esperada opcional para verificación estricta</value>
+  </data>
+  <data name="RecoveryValidateOta" xml:space="preserve">
+    <value>Validar Archivo OTA</value>
+  </data>
+  <data name="RecoveryStartSideload" xml:space="preserve">
+    <value>Iniciar ADB Sideload</value>
+  </data>
+  <data name="RecoveryStartSideloadTip" xml:space="preserve">
+    <value>Habilitado cuando el archivo OTA está verificado y el dispositivo está en modo ADB Sideload</value>
+  </data>
+  <data name="RecoveryLogTitle" xml:space="preserve">
+    <value>Inspector de Registro Recovery (/tmp/recovery.log)</value>
+  </data>
+  <data name="RecoveryLogHint" xml:space="preserve">
+    <value>Disponible cuando el dispositivo está conectado en modo ADB Recovery y el recovery expone registros.</value>
+  </data>
+  <data name="RecoveryReadLog" xml:space="preserve">
+    <value>Leer Registro Recovery</value>
+  </data>
+  <data name="RecoveryLogWatermark" xml:space="preserve">
+    <value>La salida del registro de recuperación aparecerá aquí al leer desde un entorno Recovery conectado...</value>
+  </data>
+  <data name="RecoveryEntryGuidesTitle" xml:space="preserve">
+    <value>Guías de Acceso a Recovery por Fabricante</value>
+  </data>
+  <data name="UnlockPolicyNote" xml:space="preserve">
+    <value>Inspección oficial del bootloader por Fastboot y flujo auditado de desbloqueo OEM. Desbloquear el bootloader borra todos los datos. DroidForge NUNCA omite FRP, bloqueos de cuenta Google, pantalla o MDM.</value>
+  </data>
+  <data name="UnlockInspectBootloader" xml:space="preserve">
+    <value>Inspeccionar Bootloader</value>
+  </data>
+  <data name="UnlockStatusTitle" xml:space="preserve">
+    <value>Estado del Bloqueo del Bootloader y OEM</value>
+  </data>
+  <data name="UnlockBootloaderLockHeader" xml:space="preserve">
+    <value>BLOQUEO DEL BOOTLOADER</value>
+  </data>
+  <data name="UnlockOemAbilityHeader" xml:space="preserve">
+    <value>CAPACIDAD DE DESBLOQUEO OEM</value>
+  </data>
+  <data name="UnlockPrerequisitesTitle" xml:space="preserve">
+    <value>Requisitos Previos Obligatorios</value>
+  </data>
+  <data name="UnlockAuditedTitle" xml:space="preserve">
+    <value>Desbloqueo Oficial Fastboot Auditado (Modo Avanzado)</value>
+  </data>
+  <data name="UnlockAcknowledgeErasure" xml:space="preserve">
+    <value>Entiendo que desbloquear es irreversible sin otro borrado, elimina permanentemente TODOS los datos, puede activar fusibles OEM y requiere confirmación física.</value>
+  </data>
+  <data name="UnlockRunFlashingUnlock" xml:space="preserve">
+    <value>Ejecutar 'fastboot flashing unlock' Oficial</value>
+  </data>
+  <data name="UnlockOemGuidanceTitle" xml:space="preserve">
+    <value>Guía Oficial de Desbloqueo del Bootloader por Fabricante</value>
+  </data>
+  <data name="LogsTitle" xml:space="preserve">
+    <value>Registro de Auditoría y Diagnósticos de Operaciones</value>
+  </data>
+  <data name="LogsDirectoryPrefix" xml:space="preserve">
+    <value>Directorio de registros:</value>
+  </data>
+  <data name="LogsExportBundle" xml:space="preserve">
+    <value>Exportar Paquete de Registros (.zip)</value>
+  </data>
+  <data name="LogsClearHistory" xml:space="preserve">
+    <value>Limpiar Historial Completado</value>
+  </data>
+  <data name="LogsRecordedOperations" xml:space="preserve">
+    <value>Operaciones Registradas</value>
+  </data>
+  <data name="LogsNoOperations" xml:space="preserve">
+    <value>Aún no hay operaciones registradas.</value>
+  </data>
+  <data name="LogsSelectedAuditLog" xml:space="preserve">
+    <value>Registro de Auditoría de la Operación Seleccionada</value>
+  </data>
+  <data name="LogsSelectPrompt" xml:space="preserve">
+    <value>Selecciona una operación para inspeccionar su registro de ciclo de vida.</value>
+  </data>
+  <data name="LogsIdPrefix" xml:space="preserve">
+    <value>ID:</value>
+  </data>
+  <data name="LogsRiskPrefix" xml:space="preserve">
+    <value>Clasificación de riesgo:</value>
+  </data>
+  <data name="LogsSessionHistoryTitle" xml:space="preserve">
+    <value>Historial de Sesiones de Dispositivo</value>
+  </data>
+  <data name="LogsNoSessions" xml:space="preserve">
+    <value>Aún no hay sesiones de dispositivos registradas.</value>
+  </data>
+  <data name="LogsLiveBufferTitle" xml:space="preserve">
+    <value>Búfer de Registro en Vivo de la Aplicación</value>
+  </data>
+  <data name="LogsClearBuffer" xml:space="preserve">
+    <value>Limpiar Búfer</value>
+  </data>
 </root>

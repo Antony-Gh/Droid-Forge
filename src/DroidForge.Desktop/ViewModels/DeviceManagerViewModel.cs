@@ -370,6 +370,16 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         }
     }
 
+    partial void OnScrcpyDisableAudioChanged(bool value)
+    {
+        if (!IsEmbeddedMirrorActive)
+        {
+            EmbeddedAudioStatusText = value
+                ? "Audio: Disabled (--no-audio)"
+                : "Audio: Ready (Android 10+ opt-in)";
+        }
+    }
+
     public event EventHandler? EmbeddedMirrorFrameRendered;
 
     public bool CanExecuteQuickAction => CanRunAdbDeviceActions && !IsBusyQuickAction;

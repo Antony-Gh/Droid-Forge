@@ -4,6 +4,7 @@ using DroidForge.Core.Enums;
 using DroidForge.Core.Interfaces;
 using DroidForge.Core.Models;
 using DroidForge.Core.ValueObjects;
+using DroidForge.Desktop.Localization;
 using DroidForge.Desktop.Navigation;
 using DroidForge.Desktop.Services;
 
@@ -22,7 +23,10 @@ public sealed partial class ConfirmationPromptViewModel : ObservableObject
         Title = request.Title;
         Message = request.Message;
         Risk = request.Risk;
-        RiskLabel = $"Risk: {request.Risk}";
+        RiskLabel = string.Format(
+            LocalizationService.Instance.CurrentCulture,
+            Strings.ConfirmationRiskFormat,
+            request.Risk);
         IsHighRisk = request.Risk >= RiskLevel.High;
         DataLossPossible = request.DataLossPossible;
         ConfirmButtonText = request.ConfirmButtonText;

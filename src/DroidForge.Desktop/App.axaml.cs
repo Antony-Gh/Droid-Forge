@@ -9,6 +9,7 @@ using DroidForge.Core.Enums;
 using DroidForge.Core.Interfaces;
 using DroidForge.Desktop.Localization;
 using DroidForge.Desktop.Navigation;
+using DroidForge.Desktop.Services;
 using DroidForge.Desktop.ViewModels;
 using DroidForge.Desktop.Views;
 using DroidForge.Infrastructure;
@@ -42,6 +43,13 @@ public partial class App : Avalonia.Application
             _workspaceContext = _serviceProvider.GetRequiredService<IWorkspaceContext>();
             _workspaceContext.ThemeChanged += OnWorkspaceThemeChanged;
             ApplyThemeVariant(_workspaceContext.ThemeMode);
+
+            var existingLanguage = _serviceProvider.GetService<ISettingsService>()?.Current.UiLanguageCode;
+            if (!string.IsNullOrWhiteSpace(existingLanguage))
+            {
+                _workspaceContext.UiLanguageCode = existingLanguage;
+                Strings.ApplyLanguage(existingLanguage);
+            }
 
             var mainViewModel = _serviceProvider.GetRequiredService<MainWindowViewModel>();
             var mainWindow = new MainWindow
@@ -118,10 +126,25 @@ public partial class App : Avalonia.Application
             runtimePaths?.EffectiveLogDirectory ?? services.GetRequiredService<IPlatformService>().LogDirectory,
             settingsService.Current.LogRetentionDays);
 
-        workspace.MaskSerialNumbers = settingsService.Current.MaskSerialNumbers;
-        workspace.IsAdvancedMode = settingsService.Current.StartInAdvancedMode;
-        workspace.ThemeMode = settingsService.Current.ThemeMode;
-        Strings.ApplyLanguage(settingsService.Current.UiLanguageCode);
+        var currentSettings = settingsService.Current;
+        void ApplyWorkspaceSettings()
+        {
+            workspace.MaskSerialNumbers = currentSettings.MaskSerialNumbers;
+            workspace.IsAdvancedMode = currentSettings.StartInAdvancedMode;
+            workspace.ThemeMode = currentSettings.ThemeMode;
+            workspace.UiLanguageCode = currentSettings.UiLanguageCode;
+            Strings.ApplyLanguage(currentSettings.UiLanguageCode);
+        }
+
+        var dispatcher = services.GetService<IUiDispatcher>();
+        if (dispatcher is not null && !dispatcher.CheckAccess())
+        {
+            dispatcher.Post(ApplyWorkspaceSettings);
+        }
+        else
+        {
+            ApplyWorkspaceSettings();
+        }
 
         try
         {

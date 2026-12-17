@@ -12,20 +12,2125 @@
   <resheader name="writer">
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
-  <data name="AppTitle" xml:space="preserve"><value>DroidForge</value></data>
-  <data name="AppTagline" xml:space="preserve"><value>تحكّم. شخص. طوّر.</value></data>
-  <data name="ModeNormal" xml:space="preserve"><value>الوضع العادي</value></data>
-  <data name="ModeAdvanced" xml:space="preserve"><value>الوضع المتقدم</value></data>
-  <data name="ActionSave" xml:space="preserve"><value>حفظ</value></data>
-  <data name="ActionCancel" xml:space="preserve"><value>إلغاء</value></data>
-  <data name="ActionClear" xml:space="preserve"><value>مسح</value></data>
-  <data name="ActionResetDefaults" xml:space="preserve"><value>استعادة الافتراضي</value></data>
-  <data name="SettingsPlatformToolsTitle" xml:space="preserve"><value>أدوات منصة أندرويد</value></data>
-  <data name="SettingsPreferencesTitle" xml:space="preserve"><value>تفضيلات الاتصال والخصوصية والواجهة</value></data>
-  <data name="SettingsAppearanceTheme" xml:space="preserve"><value>مظهر الواجهة</value></data>
-  <data name="SettingsAppearanceThemeHint" xml:space="preserve"><value>داكن أو فاتح أو اتباع إعدادات النظام</value></data>
-  <data name="SettingsDataRetentionTitle" xml:space="preserve"><value>الاحتفاظ بالبيانات</value></data>
-  <data name="SettingsCompanionTitle" xml:space="preserve"><value>ملف التطبيق المساعد الاختياري (اكتشاف من المضيف فقط)</value></data>
-  <data name="SettingsStorageTitle" xml:space="preserve"><value>مسارات التخزين أثناء التشغيل</value></data>
-  <data name="SettingsAboutTitle" xml:space="preserve"><value>حول DroidForge</value></data>
+  <data name="AppTitle" xml:space="preserve">
+    <value>DroidForge</value>
+  </data>
+  <data name="AppTagline" xml:space="preserve">
+    <value>تحكّم. شخص. طوّر.</value>
+  </data>
+  <data name="ModeNormal" xml:space="preserve">
+    <value>الوضع العادي</value>
+  </data>
+  <data name="ModeAdvanced" xml:space="preserve">
+    <value>الوضع المتقدم</value>
+  </data>
+  <data name="ActionSave" xml:space="preserve">
+    <value>حفظ</value>
+  </data>
+  <data name="ActionCancel" xml:space="preserve">
+    <value>إلغاء</value>
+  </data>
+  <data name="ActionClear" xml:space="preserve">
+    <value>مسح</value>
+  </data>
+  <data name="ActionResetDefaults" xml:space="preserve">
+    <value>استعادة الافتراضي</value>
+  </data>
+  <data name="SettingsPlatformToolsTitle" xml:space="preserve">
+    <value>أدوات منصة أندرويد</value>
+  </data>
+  <data name="SettingsPreferencesTitle" xml:space="preserve">
+    <value>تفضيلات الاتصال والخصوصية والواجهة</value>
+  </data>
+  <data name="SettingsAppearanceTheme" xml:space="preserve">
+    <value>مظهر الواجهة</value>
+  </data>
+  <data name="SettingsAppearanceThemeHint" xml:space="preserve">
+    <value>داكن أو فاتح أو اتباع إعدادات النظام</value>
+  </data>
+  <data name="SettingsDataRetentionTitle" xml:space="preserve">
+    <value>الاحتفاظ بالبيانات</value>
+  </data>
+  <data name="SettingsCompanionTitle" xml:space="preserve">
+    <value>ملف التطبيق المساعد الاختياري (اكتشاف من المضيف فقط)</value>
+  </data>
+  <data name="SettingsStorageTitle" xml:space="preserve">
+    <value>مسارات التخزين أثناء التشغيل</value>
+  </data>
+  <data name="SettingsAboutTitle" xml:space="preserve">
+    <value>حول DroidForge</value>
+  </data>
+  <data name="NavGroupOverview" xml:space="preserve">
+    <value>مساحة العمل</value>
+  </data>
+  <data name="NavGroupManagement" xml:space="preserve">
+    <value>إدارة الأجهزة</value>
+  </data>
+  <data name="NavGroupServicing" xml:space="preserve">
+    <value>الصيانة والنظام</value>
+  </data>
+  <data name="NavGroupSystem" xml:space="preserve">
+    <value>النظام</value>
+  </data>
+  <data name="NavGroupModules" xml:space="preserve">
+    <value>الوحدات</value>
+  </data>
+  <data name="BadgePlanned" xml:space="preserve">
+    <value>مخطط</value>
+  </data>
+  <data name="BadgeCore" xml:space="preserve">
+    <value>أساسي</value>
+  </data>
+  <data name="ModuleTitleDashboard" xml:space="preserve">
+    <value>لوحة التحكم</value>
+  </data>
+  <data name="ModuleShortTitleDashboard" xml:space="preserve">
+    <value>الرئيسية</value>
+  </data>
+  <data name="ModuleSubtitleDashboard" xml:space="preserve">
+    <value>نظرة حية على أجهزة أندرويد المتصلة وصحة أدوات المنصة والعمليات الأخيرة.</value>
+  </data>
+  <data name="ModuleTitleDeviceManager" xml:space="preserve">
+    <value>مدير الأجهزة</value>
+  </data>
+  <data name="ModuleShortTitleDeviceManager" xml:space="preserve">
+    <value>الأجهزة</value>
+  </data>
+  <data name="ModuleSubtitleDeviceManager" xml:space="preserve">
+    <value>جرد موحد لأجهزة ADB وFastboot ومتغيرات محمل الإقلاع وهوية العتاد وتبديل الأوضاع.</value>
+  </data>
+  <data name="ModuleTitleConnectionCenter" xml:space="preserve">
+    <value>مركز الاتصال</value>
+  </data>
+  <data name="ModuleShortTitleConnectionCenter" xml:space="preserve">
+    <value>الاتصالات</value>
+  </data>
+  <data name="ModuleSubtitleConnectionCenter" xml:space="preserve">
+    <value>محركات ADB وFastboot ومراقب USB المباشر واقتران التصحيح اللاسلكي لأندرويد 11+ والتشخيص.</value>
+  </data>
+  <data name="ModuleTitleFileManager" xml:space="preserve">
+    <value>مدير الملفات</value>
+  </data>
+  <data name="ModuleShortTitleFileManager" xml:space="preserve">
+    <value>الملفات</value>
+  </data>
+  <data name="ModuleSubtitleFileManager" xml:space="preserve">
+    <value>استعرض مساحة التخزين المشتركة المتاحة على أندرويد وأدر قائمة انتظار نقل الملفات.</value>
+  </data>
+  <data name="ModuleTitleAppManager" xml:space="preserve">
+    <value>مدير التطبيقات</value>
+  </data>
+  <data name="ModuleShortTitleAppManager" xml:space="preserve">
+    <value>التطبيقات</value>
+  </data>
+  <data name="ModuleSubtitleAppManager" xml:space="preserve">
+    <value>افحص حزم المستخدم والنظام وثبّت حزم APK المفردة أو المقسمة وصدّر الحزم.</value>
+  </data>
+  <data name="ModuleTitleBackupRestore" xml:space="preserve">
+    <value>النسخ الاحتياطي والاستعادة</value>
+  </data>
+  <data name="ModuleShortTitleBackupRestore" xml:space="preserve">
+    <value>النسخ الاحتياطي</value>
+  </data>
+  <data name="ModuleSubtitleBackupRestore" xml:space="preserve">
+    <value>نسخ احتياطي انتقائي للملفات مع قوائم SHA-256 والتحقق من السلامة ومعاينة الاستعادة.</value>
+  </data>
+  <data name="ModuleTitleRepairCenter" xml:space="preserve">
+    <value>مركز التشخيص والإصلاح</value>
+  </data>
+  <data name="ModuleShortTitleRepairCenter" xml:space="preserve">
+    <value>الإصلاح</value>
+  </data>
+  <data name="ModuleSubtitleRepairCenter" xml:space="preserve">
+    <value>تشخيص منظم لصحة الجهاز وجمع السجلات ومسارات الصيانة الموثقة.</value>
+  </data>
+  <data name="ModuleTitleFirmwareCenter" xml:space="preserve">
+    <value>مركز البرمجيات الثابتة</value>
+  </data>
+  <data name="ModuleShortTitleFirmwareCenter" xml:space="preserve">
+    <value>البرمجيات</value>
+  </data>
+  <data name="ModuleSubtitleFirmwareCenter" xml:space="preserve">
+    <value>مكتبة البرمجيات الثابتة المحلية وفحص الأرشيف والتحقق عبر SHA-256 وفحوصات التوافق الصارمة.</value>
+  </data>
+  <data name="ModuleTitleRecoveryCenter" xml:space="preserve">
+    <value>مركز الاسترداد</value>
+  </data>
+  <data name="ModuleShortTitleRecoveryCenter" xml:space="preserve">
+    <value>الاسترداد</value>
+  </data>
+  <data name="ModuleSubtitleRecoveryCenter" xml:space="preserve">
+    <value>اكتشاف حالة الاسترداد وADB Sideload والتحقق من حزم OTA وإجراءات الاسترداد الموجهة.</value>
+  </data>
+  <data name="ModuleTitleUnlockCenter" xml:space="preserve">
+    <value>مركز فتح محمل الإقلاع</value>
+  </data>
+  <data name="ModuleShortTitleUnlockCenter" xml:space="preserve">
+    <value>فتح القفل</value>
+  </data>
+  <data name="ModuleSubtitleUnlockCenter" xml:space="preserve">
+    <value>فحص حالة قفل محمل الإقلاع وإرشادات متطلبات الفتح الرسمية من الشركة المصنعة.</value>
+  </data>
+  <data name="ModuleTitleLogsAndHistory" xml:space="preserve">
+    <value>السجلات وتاريخ العمليات</value>
+  </data>
+  <data name="ModuleShortTitleLogsAndHistory" xml:space="preserve">
+    <value>السجلات</value>
+  </data>
+  <data name="ModuleSubtitleLogsAndHistory" xml:space="preserve">
+    <value>سجل تدقيق العمليات المحفوظ وسجلات كل عملية وتصدير سجلات التشخيص.</value>
+  </data>
+  <data name="ModuleTitleSettings" xml:space="preserve">
+    <value>الإعدادات</value>
+  </data>
+  <data name="ModuleShortTitleSettings" xml:space="preserve">
+    <value>الإعدادات</value>
+  </data>
+  <data name="ModuleSubtitleSettings" xml:space="preserve">
+    <value>اضبط مسارات أدوات المنصة وفترات الفحص وإخفاء الخصوصية والأوضاع والاحتفاظ بالبيانات.</value>
+  </data>
+  <data name="SidebarExpandToolTip" xml:space="preserve">
+    <value>توسيع شريط التنقل الجانبي</value>
+  </data>
+  <data name="SidebarCollapseToolTip" xml:space="preserve">
+    <value>تصغير شريط التنقل الجانبي</value>
+  </data>
+  <data name="ActiveDeviceNone" xml:space="preserve">
+    <value>لا يوجد جهاز نشط</value>
+  </data>
+  <data name="StatusAdbChecking" xml:space="preserve">
+    <value>ADB: جارٍ التحقق...</value>
+  </data>
+  <data name="StatusAdbVersionFormat" xml:space="preserve">
+    <value>ADB {0}</value>
+  </data>
+  <data name="StatusAdbStatusFormat" xml:space="preserve">
+    <value>ADB: {0}</value>
+  </data>
+  <data name="StatusDevicesConnectedFormat" xml:space="preserve">
+    <value>{0} متصل ({1} مصرّح)</value>
+  </data>
+  <data name="StatusOpIdle" xml:space="preserve">
+    <value>خامل</value>
+  </data>
+  <data name="StatusOpRunningFormat" xml:space="preserve">
+    <value>قيد التشغيل: {0} ({1})</value>
+  </data>
+  <data name="StatusOpLastFormat" xml:space="preserve">
+    <value>آخر عملية: {0} ({1})</value>
+  </data>
+  <data name="PaletteCategoryNavigate" xml:space="preserve">
+    <value>انتقال</value>
+  </data>
+  <data name="PaletteCategoryActions" xml:space="preserve">
+    <value>إجراءات</value>
+  </data>
+  <data name="PaletteCategoryWireless" xml:space="preserve">
+    <value>لاسلكي</value>
+  </data>
+  <data name="PaletteCategoryDevice" xml:space="preserve">
+    <value>الجهاز</value>
+  </data>
+  <data name="PaletteCategoryDiagnostics" xml:space="preserve">
+    <value>التشخيص</value>
+  </data>
+  <data name="PaletteCategoryApplications" xml:space="preserve">
+    <value>التطبيقات</value>
+  </data>
+  <data name="PaletteCategorySwitchDevice" xml:space="preserve">
+    <value>تبديل الجهاز</value>
+  </data>
+  <data name="PaletteGoToFormat" xml:space="preserve">
+    <value>الانتقال إلى {0}</value>
+  </data>
+  <data name="PaletteSelectDeviceFormat" xml:space="preserve">
+    <value>تحديد الجهاز: {0}</value>
+  </data>
+  <data name="PaletteActionScanTitle" xml:space="preserve">
+    <value>فحص الأجهزة المتصلة</value>
+  </data>
+  <data name="PaletteActionScanSubtitle" xml:space="preserve">
+    <value>تحديث جرد أجهزة ADB وFastboot</value>
+  </data>
+  <data name="PaletteActionModeNormalTitle" xml:space="preserve">
+    <value>التبديل إلى الوضع العادي</value>
+  </data>
+  <data name="PaletteActionModeAdvancedTitle" xml:space="preserve">
+    <value>التبديل إلى الوضع المتقدم</value>
+  </data>
+  <data name="PaletteActionModeSubtitle" xml:space="preserve">
+    <value>تبديل عناصر التحكم الهندسية المحمية للنظام ومحمل الإقلاع</value>
+  </data>
+  <data name="PaletteActionSidebarExpandTitle" xml:space="preserve">
+    <value>توسيع الشريط الجانبي</value>
+  </data>
+  <data name="PaletteActionSidebarCollapseTitle" xml:space="preserve">
+    <value>طي الشريط الجانبي</value>
+  </data>
+  <data name="PaletteActionSidebarSubtitle" xml:space="preserve">
+    <value>تبديل شريط التنقل المضغوط</value>
+  </data>
+  <data name="PaletteActionQrTitle" xml:space="preserve">
+    <value>إقران جهاز لاسلكي عبر رمز QR</value>
+  </data>
+  <data name="PaletteActionQrSubtitle" xml:space="preserve">
+    <value>إنشاء رمز QR مؤقت لإقران ADB عبر Wi-Fi لأندرويد 11+</value>
+  </data>
+  <data name="PaletteActionScreenshotTitle" xml:space="preserve">
+    <value>التقاط لقطة شاشة للجهاز (.png)</value>
+  </data>
+  <data name="PaletteActionScreenshotSubtitle" xml:space="preserve">
+    <value>حفظ صورة PNG بدون فقد عبر adb exec-out screencap -p</value>
+  </data>
+  <data name="PaletteActionScrcpyTitle" xml:space="preserve">
+    <value>عكس شاشة الجهاز (scrcpy)</value>
+  </data>
+  <data name="PaletteActionScrcpySubtitle" xml:space="preserve">
+    <value>تشغيل نافذة عكس الشاشة الخارجية scrcpy</value>
+  </data>
+  <data name="PaletteActionLogcatTitle" xml:space="preserve">
+    <value>تبديل بث Logcat المباشر</value>
+  </data>
+  <data name="PaletteActionLogcatSubtitle" xml:space="preserve">
+    <value>فتح مركز الإصلاح وبث سجلات الجهاز بالوقت الفعلي</value>
+  </data>
+  <data name="PaletteActionHealthTitle" xml:space="preserve">
+    <value>تشغيل فحص صحة الجهاز</value>
+  </data>
+  <data name="PaletteActionHealthSubtitle" xml:space="preserve">
+    <value>تنفيذ تشخيص متعدد النقاط للتخزين والبطارية ومدير الحزم والأمان</value>
+  </data>
+  <data name="PaletteActionInstallApkTitle" xml:space="preserve">
+    <value>فحص وتثبيت حزم APK أو التطبيقات (.apk/.apks/.xapk)</value>
+  </data>
+  <data name="PaletteActionInstallApkSubtitle" xml:space="preserve">
+    <value>فتح مثبّت ومحلل الحزم في مدير التطبيقات</value>
+  </data>
+  <data name="PaletteHintGlobal" xml:space="preserve">
+    <value>عام</value>
+  </data>
+  <data name="PaletteHintMode" xml:space="preserve">
+    <value>الوضع</value>
+  </data>
+  <data name="PaletteHintView" xml:space="preserve">
+    <value>العرض</value>
+  </data>
+  <data name="PaletteHintConnection" xml:space="preserve">
+    <value>الاتصال</value>
+  </data>
+  <data name="PaletteHintDevice" xml:space="preserve">
+    <value>الجهاز</value>
+  </data>
+  <data name="PaletteHintRepair" xml:space="preserve">
+    <value>الإصلاح</value>
+  </data>
+  <data name="PaletteHintApps" xml:space="preserve">
+    <value>التطبيقات</value>
+  </data>
+  <data name="SettingsLanguageSystemDefault" xml:space="preserve">
+    <value>افتراضي النظام</value>
+  </data>
+  <data name="SettingsSavedNotification" xml:space="preserve">
+    <value>تم حفظ الإعدادات وتطبيقها.</value>
+  </data>
+  <data name="SettingsFfmpegNotChecked" xml:space="preserve">
+    <value>لم يتم الفحص (ملف LGPL-2.1 اختياري عند الطلب)</value>
+  </data>
+  <data name="SettingsFfmpegUnavailable" xml:space="preserve">
+    <value>مدير FFmpeg غير متاح.</value>
+  </data>
+  <data name="ConfirmationRiskFormat" xml:space="preserve">
+    <value>المخاطر: {0}</value>
+  </data>
+  <data name="ActionBrowse" xml:space="preserve">
+    <value>استعراض...</value>
+  </data>
+  <data name="ActionDismiss" xml:space="preserve">
+    <value>تجاهل</value>
+  </data>
+  <data name="ActionCopy" xml:space="preserve">
+    <value>نسخ</value>
+  </data>
+  <data name="ActionRemove" xml:space="preserve">
+    <value>إزالة</value>
+  </data>
+  <data name="ActionClose" xml:space="preserve">
+    <value>إغلاق</value>
+  </data>
+  <data name="ActionRefresh" xml:space="preserve">
+    <value>تحديث</value>
+  </data>
+  <data name="ActionRetry" xml:space="preserve">
+    <value>إعادة المحاولة</value>
+  </data>
+  <data name="ActionApply" xml:space="preserve">
+    <value>تطبيق</value>
+  </data>
+  <data name="ActionDone" xml:space="preserve">
+    <value>تم</value>
+  </data>
+  <data name="ActionRun" xml:space="preserve">
+    <value>تشغيل</value>
+  </data>
+  <data name="ActionScan" xml:space="preserve">
+    <value>فحص</value>
+  </data>
+  <data name="ActionDisconnect" xml:space="preserve">
+    <value>قطع الاتصال</value>
+  </data>
+  <data name="ShellToggleSidebarAutoName" xml:space="preserve">
+    <value>تبديل شريط التنقل الجانبي</value>
+  </data>
+  <data name="ShellInterfaceModeHeader" xml:space="preserve">
+    <value>وضع الواجهة</value>
+  </data>
+  <data name="ShellCommandPaletteAutoName" xml:space="preserve">
+    <value>فتح لوحة الأوامر</value>
+  </data>
+  <data name="ShellCommandPaletteToolTip" xml:space="preserve">
+    <value>الانتقال السريع إلى الوحدات أو الإجراءات أو الأجهزة (Ctrl+K)</value>
+  </data>
+  <data name="ShellCommandPaletteShortcut" xml:space="preserve">
+    <value>Ctrl+K</value>
+  </data>
+  <data name="ShellTargetLabel" xml:space="preserve">
+    <value>الهدف:</value>
+  </data>
+  <data name="ShellScanDevices" xml:space="preserve">
+    <value>فحص الأجهزة</value>
+  </data>
+  <data name="ConfirmOverlayAutoName" xml:space="preserve">
+    <value>نافذة تأكيد العملية</value>
+  </data>
+  <data name="ConfirmTargetDeviceLabel" xml:space="preserve">
+    <value>الجهاز المستهدف</value>
+  </data>
+  <data name="ConfirmDataLossWarning" xml:space="preserve">
+    <value>تحذير: قد تؤدي هذه العملية إلى تعديل بيانات المستخدم أو مسحها على الجهاز المستهدف.</value>
+  </data>
+  <data name="ConfirmCancelAutoName" xml:space="preserve">
+    <value>إلغاء التأكيد</value>
+  </data>
+  <data name="PaletteSearchWatermark" xml:space="preserve">
+    <value>انتقل إلى وحدة أو شغّل إجراءً أو بدّل الجهاز...</value>
+  </data>
+  <data name="PaletteEscButton" xml:space="preserve">
+    <value>Esc</value>
+  </data>
+  <data name="PaletteNavigationHint" xml:space="preserve">
+    <value>↑↓ تحديد • Enter تنفيذ • Esc إغلاق</value>
+  </data>
+  <data name="SettingsPlatformToolsDescription" xml:space="preserve">
+    <value>اتركه فارغاً ليقوم DroidForge باكتشاف ملفي ADB وFastboot الرسميين تلقائياً في حزم Android SDK وPATH. عند تحديد مسار صريح، يُستخدم هذا المسار فقط.</value>
+  </data>
+  <data name="SettingsAdbOverrideLabel" xml:space="preserve">
+    <value>تجاوز مسار ملف ADB التنفيذي</value>
+  </data>
+  <data name="SettingsAdbOverrideWatermark" xml:space="preserve">
+    <value>المسار المطلق إلى adb / adb.exe (اختياري)</value>
+  </data>
+  <data name="SettingsAdbOverrideAutoName" xml:space="preserve">
+    <value>تجاوز مسار ملف ADB التنفيذي</value>
+  </data>
+  <data name="SettingsClearAdbOverrideAutoName" xml:space="preserve">
+    <value>مسح مسار ADB</value>
+  </data>
+  <data name="SettingsFastbootOverrideLabel" xml:space="preserve">
+    <value>تجاوز مسار ملف Fastboot التنفيذي</value>
+  </data>
+  <data name="SettingsFastbootOverrideWatermark" xml:space="preserve">
+    <value>المسار المطلق إلى fastboot / fastboot.exe (اختياري)</value>
+  </data>
+  <data name="SettingsFastbootOverrideAutoName" xml:space="preserve">
+    <value>تجاوز مسار ملف Fastboot التنفيذي</value>
+  </data>
+  <data name="SettingsClearFastbootOverrideAutoName" xml:space="preserve">
+    <value>مسح مسار Fastboot</value>
+  </data>
+  <data name="SettingsScrcpyOverrideLabel" xml:space="preserve">
+    <value>تجاوز مسار scrcpy الخارجي (أداة اختيارية)</value>
+  </data>
+  <data name="SettingsScrcpyOverrideWatermark" xml:space="preserve">
+    <value>المسار المطلق إلى scrcpy / scrcpy.exe (اختياري — غير مدمج أبداً)</value>
+  </data>
+  <data name="SettingsScrcpyOverrideAutoName" xml:space="preserve">
+    <value>تجاوز مسار ملف scrcpy التنفيذي</value>
+  </data>
+  <data name="SettingsClearScrcpyOverrideAutoName" xml:space="preserve">
+    <value>مسح مسار scrcpy</value>
+  </data>
+  <data name="SettingsAutoRefreshCheck" xml:space="preserve">
+    <value>تمكين الفحص الدوري لأجهزة ADB في الخلفية</value>
+  </data>
+  <data name="SettingsAutoRefreshIntervalLabel" xml:space="preserve">
+    <value>فاصل التحديث التلقائي (ثوانٍ)</value>
+  </data>
+  <data name="SettingsAutoRefreshIntervalAutoName" xml:space="preserve">
+    <value>فاصل التحديث التلقائي بالثواني</value>
+  </data>
+  <data name="SettingsAutoRefreshIntervalHint" xml:space="preserve">
+    <value>2–300 ثانية</value>
+  </data>
+  <data name="SettingsCommandTimeoutLabel" xml:space="preserve">
+    <value>مهلة أوامر ADB (ثوانٍ)</value>
+  </data>
+  <data name="SettingsCommandTimeoutAutoName" xml:space="preserve">
+    <value>مهلة أوامر ADB بالثواني</value>
+  </data>
+  <data name="SettingsCommandTimeoutHint" xml:space="preserve">
+    <value>3–300 ثانية</value>
+  </data>
+  <data name="SettingsMaskSerialsCheck" xml:space="preserve">
+    <value>إخفاء الأرقام التسلسلية للأجهزة في البطاقات والرؤوس (موصى به عند مشاركة الشاشة)</value>
+  </data>
+  <data name="SettingsStartAdvancedCheck" xml:space="preserve">
+    <value>تشغيل DroidForge في الوضع المتقدم افتراضياً</value>
+  </data>
+  <data name="SettingsLanguageLabel" xml:space="preserve">
+    <value>لغة الواجهة</value>
+  </data>
+  <data name="SettingsLanguageAutoName" xml:space="preserve">
+    <value>محدد لغة الواجهة</value>
+  </data>
+  <data name="SettingsLanguageHint" xml:space="preserve">
+    <value>افتراضي النظام، English، Español، Français، Deutsch، أو العربية (تطبيق فوري مباشر مع تفعيل RTL للعربية)</value>
+  </data>
+  <data name="SettingsRetentionPolicyTitle" xml:space="preserve">
+    <value>سياسة الاحتفاظ المحلية</value>
+  </data>
+  <data name="SettingsLogRetentionLabel" xml:space="preserve">
+    <value>الاحتفاظ بملفات السجل (أيام)</value>
+  </data>
+  <data name="SettingsLogRetentionAutoName" xml:space="preserve">
+    <value>أيام الاحتفاظ بملفات السجل</value>
+  </data>
+  <data name="SettingsLogRetentionHint" xml:space="preserve">
+    <value>1–365 يوماً</value>
+  </data>
+  <data name="SettingsHistoryRetentionLabel" xml:space="preserve">
+    <value>الاحتفاظ بسجل العمليات (أيام)</value>
+  </data>
+  <data name="SettingsHistoryRetentionAutoName" xml:space="preserve">
+    <value>أيام الاحتفاظ بسجل العمليات</value>
+  </data>
+  <data name="SettingsHistoryRetentionHint" xml:space="preserve">
+    <value>1–3650 يوماً</value>
+  </data>
+  <data name="SettingsSaveAndApply" xml:space="preserve">
+    <value>حفظ الإعدادات وتطبيقها</value>
+  </data>
+  <data name="SettingsSaveAndApplyAutoName" xml:space="preserve">
+    <value>حفظ الإعدادات وتطبيقها</value>
+  </data>
+  <data name="SettingsResetForm" xml:space="preserve">
+    <value>إعادة تعيين النموذج للافتراضي</value>
+  </data>
+  <data name="SettingsResetFormAutoName" xml:space="preserve">
+    <value>إعادة تعيين نموذج الإعدادات إلى القيم الافتراضية</value>
+  </data>
+  <data name="SettingsCompanionCardTitle" xml:space="preserve">
+    <value>ملف التطبيق المساعد الاختياري (مستقل عن المزود)</value>
+  </data>
+  <data name="SettingsCompanionCardDescription" xml:space="preserve">
+    <value>بيانات تعريف اختيارية لاكتشاف ملف APK مساعد مثبت بشكل مستقل. لا يتطلب DroidForge ولا يدمج أي APK مساعد.</value>
+  </data>
+  <data name="SettingsCompanionUsePreset" xml:space="preserve">
+    <value>استخدام معرّف DroidForge</value>
+  </data>
+  <data name="SettingsCompanionUsePresetAutoName" xml:space="preserve">
+    <value>تعبئة معرّف حزمة DroidForge Companion</value>
+  </data>
+  <data name="SettingsCompanionPinApk" xml:space="preserve">
+    <value>تثبيت من APK...</value>
+  </data>
+  <data name="SettingsCompanionPinApkAutoName" xml:space="preserve">
+    <value>استخراج وتثبيت بصمة SHA-256 للموقّع من ملف APK محلي</value>
+  </data>
+  <data name="SettingsCompanionClearProfile" xml:space="preserve">
+    <value>مسح الملف</value>
+  </data>
+  <data name="SettingsCompanionClearProfileAutoName" xml:space="preserve">
+    <value>مسح ملف التطبيق المساعد الاختياري</value>
+  </data>
+  <data name="SettingsCompanionDisplayNameLabel" xml:space="preserve">
+    <value>اسم العرض (اختياري)</value>
+  </data>
+  <data name="SettingsCompanionDisplayNameWatermark" xml:space="preserve">
+    <value>مثال: مساعد مخصص</value>
+  </data>
+  <data name="SettingsCompanionDisplayNameAutoName" xml:space="preserve">
+    <value>اسم عرض التطبيق المساعد</value>
+  </data>
+  <data name="SettingsCompanionPackageIdLabel" xml:space="preserve">
+    <value>معرّف حزمة أندرويد (اتركه فارغاً للتعطيل)</value>
+  </data>
+  <data name="SettingsCompanionPackageIdWatermark" xml:space="preserve">
+    <value>مثال: org.example.helper</value>
+  </data>
+  <data name="SettingsCompanionPackageIdAutoName" xml:space="preserve">
+    <value>معرّف حزمة أندرويد للتطبيق المساعد</value>
+  </data>
+  <data name="SettingsCompanionSha256Label" xml:space="preserve">
+    <value>شهادة التوقيع المتوقعة SHA-256 (بصمة سداسية من 64 خانة، اختياري)</value>
+  </data>
+  <data name="SettingsCompanionSha256Watermark" xml:space="preserve">
+    <value>64 حرفاً ست عشرياً (دون تضمين مفاتيح)</value>
+  </data>
+  <data name="SettingsCompanionSha256AutoName" xml:space="preserve">
+    <value>بصمة SHA-256 المتوقعة لموقّع التطبيق المساعد</value>
+  </data>
+  <data name="SettingsCompanionMinVersionLabel" xml:space="preserve">
+    <value>أدنى رمز إصدار</value>
+  </data>
+  <data name="SettingsCompanionMinVersionWatermark" xml:space="preserve">
+    <value>عدد صحيح اختياري</value>
+  </data>
+  <data name="SettingsCompanionMinVersionAutoName" xml:space="preserve">
+    <value>أدنى رمز إصدار للتطبيق المساعد</value>
+  </data>
+  <data name="SettingsCompanionPullFallbackCheck" xml:space="preserve">
+    <value>السماح بسحب base.apk اختيارياً والتحقق المحلي عبر X.509 عندما يغفل ADB dumpsys بايتات الشهادة</value>
+  </data>
+  <data name="SettingsFfmpegTitle" xml:space="preserve">
+    <value>مفكك تشفير العكس النظيف (FFmpeg LGPL-2.1 عند الطلب)</value>
+  </data>
+  <data name="SettingsFfmpegDescription" xml:space="preserve">
+    <value>لا يدمج DroidForge أداة FFmpeg أبداً. يستخدم العكس المدمج FFmpeg من PATH أو ينزّل أرشيف LGPL-2.1 موثقاً عبر HTTPS + SHA-256 من 64 خانة.</value>
+  </data>
+  <data name="SettingsFfmpegRecheck" xml:space="preserve">
+    <value>إعادة فحص FFmpeg</value>
+  </data>
+  <data name="SettingsFfmpegRecheckAutoName" xml:space="preserve">
+    <value>إعادة فحص ملف FFmpeg المثبت</value>
+  </data>
+  <data name="SettingsFfmpegManagedDirLabel" xml:space="preserve">
+    <value>دليل الأدوات المُدارة:</value>
+  </data>
+  <data name="SettingsFfmpegVersionLabel" xml:space="preserve">
+    <value>تسمية الإصدار</value>
+  </data>
+  <data name="SettingsFfmpegVersionWatermark" xml:space="preserve">
+    <value>7.1-lgpl</value>
+  </data>
+  <data name="SettingsFfmpegVersionAutoName" xml:space="preserve">
+    <value>تسمية إصدار FFmpeg</value>
+  </data>
+  <data name="SettingsFfmpegUrlLabel" xml:space="preserve">
+    <value>رابط HTTPS لأرشيف Zip بترخيص LGPL-2.1</value>
+  </data>
+  <data name="SettingsFfmpegUrlWatermark" xml:space="preserve">
+    <value>https://.../ffmpeg-lgpl.zip</value>
+  </data>
+  <data name="SettingsFfmpegUrlAutoName" xml:space="preserve">
+    <value>رابط تنزيل HTTPS لأرشيف FFmpeg LGPL</value>
+  </data>
+  <data name="SettingsFfmpegSha256Label" xml:space="preserve">
+    <value>بصمة SHA-256 المتوقعة للأرشيف (64 خانة ست عشرية — إلزامي)</value>
+  </data>
+  <data name="SettingsFfmpegSha256Watermark" xml:space="preserve">
+    <value>64 حرفاً ست عشرياً لـ SHA-256</value>
+  </data>
+  <data name="SettingsFfmpegSha256AutoName" xml:space="preserve">
+    <value>المجموع الاختباري SHA-256 من 64 خانة المتوقع لأرشيف FFmpeg</value>
+  </data>
+  <data name="SettingsFfmpegLgplCheck" xml:space="preserve">
+    <value>أقر صراحةً بإشعار ترخيص FFmpeg LGPL-2.1 وأطلب التنزيل إلى دليل الأدوات المُدارة في DroidForge.</value>
+  </data>
+  <data name="SettingsFfmpegDownload" xml:space="preserve">
+    <value>تنزيل والتحقق من LGPL FFmpeg</value>
+  </data>
+  <data name="SettingsFfmpegDownloadAutoName" xml:space="preserve">
+    <value>تنزيل والتحقق عبر SHA-256 وتثبيت LGPL FFmpeg</value>
+  </data>
+  <data name="SettingsLocalDataLocationsTitle" xml:space="preserve">
+    <value>مواقع البيانات المحلية</value>
+  </data>
+  <data name="SettingsLegacyStorageBanner" xml:space="preserve">
+    <value>يعمل في وضع التوافق القديم: يستخدم DroidForge بيانات DroidLab الحالية بأمان في مكانها.</value>
+  </data>
+  <data name="SettingsAppDataDirLabel" xml:space="preserve">
+    <value>دليل بيانات التطبيق</value>
+  </data>
+  <data name="SettingsSqliteDbLabel" xml:space="preserve">
+    <value>قاعدة بيانات SQLite</value>
+  </data>
+  <data name="SettingsSettingsFileLabel" xml:space="preserve">
+    <value>ملف الإعدادات</value>
+  </data>
+  <data name="SettingsDiagnosticLogsLabel" xml:space="preserve">
+    <value>سجلات التشخيص</value>
+  </data>
+  <data name="SettingsApplicationIdLabel" xml:space="preserve">
+    <value>معرّف التطبيق:</value>
+  </data>
+  <data name="SettingsAboutLicense" xml:space="preserve">
+    <value>الترخيص: MIT — مبني باستخدام .NET 10 وAvalonia UI وSQLite وأدوات Android Platform-Tools الرسمية.</value>
+  </data>
+  <data name="DashRedetectTools" xml:space="preserve">
+    <value>إعادة اكتشاف الأدوات</value>
+  </data>
+  <data name="DashConfigureInSettings" xml:space="preserve">
+    <value>التكوين في الإعدادات</value>
+  </data>
+  <data name="DashAdbEnumerationError" xml:space="preserve">
+    <value>خطأ في تعداد ADB</value>
+  </data>
+  <data name="DashConnectionCenter" xml:space="preserve">
+    <value>مركز الاتصال</value>
+  </data>
+  <data name="DashDeviceAttentionRequired" xml:space="preserve">
+    <value>يتطلب الجهاز انتباهاً</value>
+  </data>
+  <data name="DashTroubleshooting" xml:space="preserve">
+    <value>استكشاف الأخطاء وإصلاحها</value>
+  </data>
+  <data name="DashKpiConnectedDevices" xml:space="preserve">
+    <value>الأجهزة المتصلة</value>
+  </data>
+  <data name="DashKpiAuthorizedReady" xml:space="preserve">
+    <value>مصرّح / جاهز</value>
+  </data>
+  <data name="DashKpiUsbDebuggingVerified" xml:space="preserve">
+    <value>تم التحقق من تصحيح USB</value>
+  </data>
+  <data name="DashKpiUnauthorizedOffline" xml:space="preserve">
+    <value>غير مصرّح / غير متصل</value>
+  </data>
+  <data name="DashKpiUnauthorizedOfflineHint" xml:space="preserve">
+    <value>عدد غير المصرح / غير المتصل</value>
+  </data>
+  <data name="DashKpiWorkstationHealth" xml:space="preserve">
+    <value>صحة محطة العمل</value>
+  </data>
+  <data name="DashEngineAdb" xml:space="preserve">
+    <value>محرك ADB</value>
+  </data>
+  <data name="DashEngineFastboot" xml:space="preserve">
+    <value>محرك Fastboot</value>
+  </data>
+  <data name="DashConnectedDevicesTitle" xml:space="preserve">
+    <value>أجهزة أندرويد المتصلة</value>
+  </data>
+  <data name="DashConnectedDevicesHint" xml:space="preserve">
+    <value>اختر بطاقة جهاز لتعيينه كهدف الصيانة النشط.</value>
+  </data>
+  <data name="DashScanningMessage" xml:space="preserve">
+    <value>جارٍ فحص قنوات نقل ADB والاستعلام عن خصائص الأجهزة المصرح بها...</value>
+  </data>
+  <data name="DashEmptyTitle" xml:space="preserve">
+    <value>لم يتم اكتشاف أجهزة أندرويد</value>
+  </data>
+  <data name="DashEmptyDescription" xml:space="preserve">
+    <value>وصّل هاتف أو جهاز أندرويد عبر USB مع تفعيل خيارات المطور وتصحيح أخطاء USB، ثم اقبل طلب تفويض RSA على شاشة الجهاز.</value>
+  </data>
+  <data name="DashScanNow" xml:space="preserve">
+    <value>فحص الآن</value>
+  </data>
+  <data name="DashConnectionTroubleshooting" xml:space="preserve">
+    <value>استكشاف أخطاء الاتصال</value>
+  </data>
+  <data name="DashBadgeSelected" xml:space="preserve">
+    <value>محدد</value>
+  </data>
+  <data name="DashFieldModel" xml:space="preserve">
+    <value>الطراز</value>
+  </data>
+  <data name="DashFieldAndroid" xml:space="preserve">
+    <value>أندرويد</value>
+  </data>
+  <data name="DashFieldSerial" xml:space="preserve">
+    <value>التسلسلي</value>
+  </data>
+  <data name="DashFieldTransport" xml:space="preserve">
+    <value>النقل</value>
+  </data>
+  <data name="DashFieldMode" xml:space="preserve">
+    <value>الوضع</value>
+  </data>
+  <data name="DashFieldBattery" xml:space="preserve">
+    <value>البطارية</value>
+  </data>
+  <data name="DashLastSeenPrefix" xml:space="preserve">
+    <value>آخر ظهور:</value>
+  </data>
+  <data name="DashSelectedDeviceContext" xml:space="preserve">
+    <value>سياق الجهاز المحدد</value>
+  </data>
+  <data name="DashNoSelectedDevice" xml:space="preserve">
+    <value>لا يوجد جهاز محدد حالياً. بمجرد اكتشاف جهاز أندرويد، سيظهر ملفه التعريفي الحي للعتاد والنظام هنا.</value>
+  </data>
+  <data name="DashFieldManufacturer" xml:space="preserve">
+    <value>الشركة المصنعة</value>
+  </data>
+  <data name="DashFieldConnection" xml:space="preserve">
+    <value>الاتصال</value>
+  </data>
+  <data name="DashFieldDataStorage" xml:space="preserve">
+    <value>تخزين البيانات</value>
+  </data>
+  <data name="DashFieldUptime" xml:space="preserve">
+    <value>مدة التشغيل</value>
+  </data>
+  <data name="DashQuickActionsHeader" xml:space="preserve">
+    <value>إجراءات سريعة</value>
+  </data>
+  <data name="DashInspectDevice" xml:space="preserve">
+    <value>فحص الجهاز</value>
+  </data>
+  <data name="DashConnectionDiagnostics" xml:space="preserve">
+    <value>تشخيص الاتصال</value>
+  </data>
+  <data name="DashRebootDevice" xml:space="preserve">
+    <value>إعادة تشغيل الجهاز</value>
+  </data>
+  <data name="DashRecentOperations" xml:space="preserve">
+    <value>العمليات الأخيرة</value>
+  </data>
+  <data name="DashViewAll" xml:space="preserve">
+    <value>عرض الكل</value>
+  </data>
+  <data name="DashNoRecentOperations" xml:space="preserve">
+    <value>لم يتم تسجيل أي عمليات بعد في هذه الجلسة.</value>
+  </data>
+  <data name="DashRecentErrorsHeader" xml:space="preserve">
+    <value>الأخطاء الأخيرة</value>
+  </data>
+  <data name="DashAdvancedTelemetryBadge" xml:space="preserve">
+    <value>قياسات محطة العمل المتقدمة</value>
+  </data>
+  <data name="DashResolvedAdbBinary" xml:space="preserve">
+    <value>ملف ADB المعتمد</value>
+  </data>
+  <data name="DashAdbProtocolVersion" xml:space="preserve">
+    <value>إصدار بروتوكول ADB</value>
+  </data>
+  <data name="DashUsbHotPlugMonitor" xml:space="preserve">
+    <value>مراقب USB الفوري</value>
+  </data>
+  <data name="DashSelectedBuildFingerprint" xml:space="preserve">
+    <value>بصمة البناء المحددة</value>
+  </data>
+  <data name="DashLiveLogStreamHeader" xml:space="preserve">
+    <value>بث السجلات المهيكلة المباشر</value>
+  </data>
+  <data name="DevMgrDetectedDevices" xml:space="preserve">
+    <value>الأجهزة المكتشفة</value>
+  </data>
+  <data name="DevMgrNoConnectedDevices" xml:space="preserve">
+    <value>لا توجد أجهزة متصلة. وصّل جهازاً عبر USB (ADB أو Fastboot) أو التصحيح اللاسلكي وانقر على فحص.</value>
+  </data>
+  <data name="DevMgrNoSelectedDevice" xml:space="preserve">
+    <value>اختر جهاز ADB أو Fastboot متصلاً لفحص هوية العتاد وحالة محمل الإقلاع والبطارية والتخزين والخصائص.</value>
+  </data>
+  <data name="DevMgrFirstRecordedPrefix" xml:space="preserve">
+    <value>أول تسجيل:</value>
+  </data>
+  <data name="DevMgrCopyDeviceInfo" xml:space="preserve">
+    <value>نسخ معلومات الجهاز</value>
+  </data>
+  <data name="DevMgrCopyDeviceInfoTip" xml:space="preserve">
+    <value>نسخ ملخص العتاد والبناء والبطارية والتخزين للجهاز المحدد إلى الحافظة</value>
+  </data>
+  <data name="DevMgrFieldMarketName" xml:space="preserve">
+    <value>الاسم التجاري</value>
+  </data>
+  <data name="DevMgrFieldUserDeviceName" xml:space="preserve">
+    <value>اسم جهاز المستخدم</value>
+  </data>
+  <data name="DevMgrFieldCodename" xml:space="preserve">
+    <value>الاسم الرمزي / المنتج</value>
+  </data>
+  <data name="DevMgrFieldVariant" xml:space="preserve">
+    <value>الإصدار / اسم المنتج</value>
+  </data>
+  <data name="DevMgrFieldBootloaderLock" xml:space="preserve">
+    <value>حالة قفل محمل الإقلاع</value>
+  </data>
+  <data name="DevMgrFieldActiveSlot" xml:space="preserve">
+    <value>فتحة A/B النشطة</value>
+  </data>
+  <data name="DevMgrFieldCpuAbi" xml:space="preserve">
+    <value>معمارية CPU ABI</value>
+  </data>
+  <data name="DevMgrFieldHardwarePlatform" xml:space="preserve">
+    <value>منصة العتاد</value>
+  </data>
+  <data name="DevMgrFieldBaseband" xml:space="preserve">
+    <value>النطاق الأساسي / الراديو</value>
+  </data>
+  <data name="DevMgrFieldBuildId" xml:space="preserve">
+    <value>معرّف البناء</value>
+  </data>
+  <data name="DevMgrFieldKernelBootloader" xml:space="preserve">
+    <value>النواة / محمل الإقلاع</value>
+  </data>
+  <data name="DevMgrFieldSecurityPatch" xml:space="preserve">
+    <value>التحديث الأمني</value>
+  </data>
+  <data name="DevMgrFieldBatteryTemp" xml:space="preserve">
+    <value>حرارة البطارية</value>
+  </data>
+  <data name="DevMgrFieldBatteryVoltage" xml:space="preserve">
+    <value>جهد البطارية</value>
+  </data>
+  <data name="DevMgrFieldBatteryChemistry" xml:space="preserve">
+    <value>كيمياء البطارية</value>
+  </data>
+  <data name="DevMgrFieldInternalData" xml:space="preserve">
+    <value>قسم بيانات المستخدم الداخلية (/data)</value>
+  </data>
+  <data name="DevMgrFieldSharedMedia" xml:space="preserve">
+    <value>وحدة تخزين الوسائط المشتركة (/storage/emulated)</value>
+  </data>
+  <data name="DevMgrFieldBuildFingerprint" xml:space="preserve">
+    <value>بصمة البناء</value>
+  </data>
+  <data name="DevMgrMirrorSectionTitle" xml:space="preserve">
+    <value>عكس الشاشة ولقطة الشاشة وتقرير الأخطاء</value>
+  </data>
+  <data name="DevMgrSaveScreenshot" xml:space="preserve">
+    <value>حفظ لقطة شاشة (.png)...</value>
+  </data>
+  <data name="DevMgrSaveScreenshotTip" xml:space="preserve">
+    <value>التقاط صورة شاشة PNG بدون فقد عبر adb exec-out screencap -p</value>
+  </data>
+  <data name="DevMgrCollectBugreport" xml:space="preserve">
+    <value>جمع تقرير الأخطاء (.zip)...</value>
+  </data>
+  <data name="DevMgrCollectBugreportTip" xml:space="preserve">
+    <value>تشغيل adb bugreport في أرشيف تشخيص .zip</value>
+  </data>
+  <data name="DevMgrMirrorScreen" xml:space="preserve">
+    <value>عكس الشاشة (scrcpy)</value>
+  </data>
+  <data name="DevMgrMirrorScreenTip" xml:space="preserve">
+    <value>تشغيل نافذة scrcpy خارجية مرتبطة بالرقم التسلسلي لهذا الجهاز</value>
+  </data>
+  <data name="DevMgrMirrorRecord" xml:space="preserve">
+    <value>عكس وتسجيل (.mp4)...</value>
+  </data>
+  <data name="DevMgrMirrorRecordTip" xml:space="preserve">
+    <value>عكس الشاشة وتسجيل فيديو الشاشة محلياً عبر scrcpy الخارجي</value>
+  </data>
+  <data name="DevMgrStopMirroring" xml:space="preserve">
+    <value>إيقاف العكس</value>
+  </data>
+  <data name="DevMgrOpenLastCapture" xml:space="preserve">
+    <value>فتح آخر التقاط</value>
+  </data>
+  <data name="DevMgrOptMaxSize" xml:space="preserve">
+    <value>الحجم الأقصى</value>
+  </data>
+  <data name="DevMgrOptMaxFps" xml:space="preserve">
+    <value>أقصى FPS</value>
+  </data>
+  <data name="DevMgrOptStayAwake" xml:space="preserve">
+    <value>إبقاء الشاشة نشطة</value>
+  </data>
+  <data name="DevMgrOptScreenOff" xml:space="preserve">
+    <value>إطفاء الشاشة</value>
+  </data>
+  <data name="DevMgrOptViewOnly" xml:space="preserve">
+    <value>عرض فقط (--no-control)</value>
+  </data>
+  <data name="DevMgrOptAlwaysOnTop" xml:space="preserve">
+    <value>في المقدمة دائماً</value>
+  </data>
+  <data name="DevMgrOptMuteAudio" xml:space="preserve">
+    <value>كتم الصوت (--no-audio)</value>
+  </data>
+  <data name="DevMgrOptMuteAudioTip" xml:space="preserve">
+    <value>يتطلب scrcpy 2.0+</value>
+  </data>
+  <data name="DevMgrOptVirtualDisplay" xml:space="preserve">
+    <value>شاشة افتراضية (--new-display)</value>
+  </data>
+  <data name="DevMgrOptVirtualDisplayTip" xml:space="preserve">
+    <value>يتطلب scrcpy 3.0+</value>
+  </data>
+  <data name="DevMgrOptVirtualDisplayWatermark" xml:space="preserve">
+    <value>1920x1080 (تلقائي)</value>
+  </data>
+  <data name="DevMgrEmbeddedTitle" xml:space="preserve">
+    <value>العكس المدمج النظيف (DroidForge Companion)</value>
+  </data>
+  <data name="DevMgrEmbeddedCodec" xml:space="preserve">
+    <value>الترميز</value>
+  </data>
+  <data name="DevMgrEmbeddedMbps" xml:space="preserve">
+    <value>Mbps</value>
+  </data>
+  <data name="DevMgrStartEmbedded" xml:space="preserve">
+    <value>بدء العكس المدمج</value>
+  </data>
+  <data name="DevMgrStopEmbedded" xml:space="preserve">
+    <value>إيقاف المدمج</value>
+  </data>
+  <data name="DevMgrKeyBack" xml:space="preserve">
+    <value>رجوع</value>
+  </data>
+  <data name="DevMgrKeyHome" xml:space="preserve">
+    <value>الرئيسية</value>
+  </data>
+  <data name="DevMgrKeyRecents" xml:space="preserve">
+    <value>الأخيرة</value>
+  </data>
+  <data name="DevMgrKeyPower" xml:space="preserve">
+    <value>الطاقة</value>
+  </data>
+  <data name="DevMgrScreenOff" xml:space="preserve">
+    <value>إطفاء الشاشة</value>
+  </data>
+  <data name="DevMgrScreenOn" xml:space="preserve">
+    <value>تشغيل الشاشة</value>
+  </data>
+  <data name="DevMgrEmbeddedInputWatermark" xml:space="preserve">
+    <value>اكتب أو الصق إلى الجهاز...</value>
+  </data>
+  <data name="DevMgrSendText" xml:space="preserve">
+    <value>إرسال نص</value>
+  </data>
+  <data name="DevMgrSetAndPaste" xml:space="preserve">
+    <value>تعيين ولصق</value>
+  </data>
+  <data name="DevMgrAudioMute" xml:space="preserve">
+    <value>كتم</value>
+  </data>
+  <data name="DevMgrAudioUnmute" xml:space="preserve">
+    <value>إلغاء الكتم</value>
+  </data>
+  <data name="DevMgrAudioMuteTip" xml:space="preserve">
+    <value>كتم أو إلغاء كتم تشغيل صوت العكس المدمج</value>
+  </data>
+  <data name="DevMgrAudioVolumeLabel" xml:space="preserve">
+    <value>مستوى صوت العكس المدمج</value>
+  </data>
+  <data name="DevMgrDevTogglesTitle" xml:space="preserve">
+    <value>مفاتيح المطور السريعة وفاحص النوافذ</value>
+  </data>
+  <data name="DevMgrInspectActiveWindow" xml:space="preserve">
+    <value>فحص النافذة النشطة</value>
+  </data>
+  <data name="DevMgrDisplayPrefix" xml:space="preserve">
+    <value>الشاشة:</value>
+  </data>
+  <data name="DevMgrTopActivityPrefix" xml:space="preserve">
+    <value>النشاط العلوي:</value>
+  </data>
+  <data name="DevMgrStayAwakeOn" xml:space="preserve">
+    <value>البقاء نشطاً تشغيل</value>
+  </data>
+  <data name="DevMgrStayAwakeOff" xml:space="preserve">
+    <value>البقاء نشطاً إيقاف</value>
+  </data>
+  <data name="DevMgrAnimations0x" xml:space="preserve">
+    <value>الحركة 0x</value>
+  </data>
+  <data name="DevMgrAnimations05x" xml:space="preserve">
+    <value>الحركة 0.5x</value>
+  </data>
+  <data name="DevMgrAnimations1x" xml:space="preserve">
+    <value>الحركة 1x</value>
+  </data>
+  <data name="DevMgrLayoutBoundsOn" xml:space="preserve">
+    <value>حدود التخطيط تشغيل</value>
+  </data>
+  <data name="DevMgrLayoutBoundsOff" xml:space="preserve">
+    <value>حدود التخطيط إيقاف</value>
+  </data>
+  <data name="DevMgrResetWmOverrides" xml:space="preserve">
+    <value>إعادة تعيين wm size / density</value>
+  </data>
+  <data name="DevMgrRebootTitle" xml:space="preserve">
+    <value>تحولات الطاقة والأوضاع المصرح بها</value>
+  </data>
+  <data name="DevMgrRebootSystem" xml:space="preserve">
+    <value>إعادة تشغيل النظام</value>
+  </data>
+  <data name="DevMgrRebootBootloader" xml:space="preserve">
+    <value>إعادة التشغيل إلى Bootloader</value>
+  </data>
+  <data name="DevMgrRebootRecovery" xml:space="preserve">
+    <value>إعادة التشغيل إلى Recovery</value>
+  </data>
+  <data name="DevMgrRebootSideload" xml:space="preserve">
+    <value>إعادة التشغيل إلى Sideload</value>
+  </data>
+  <data name="DevMgrFleetTitle" xml:space="preserve">
+    <value>الملفات الشخصية ومشغل الأسطول وسجل التراجع</value>
+  </data>
+  <data name="DevMgrRefreshJournal" xml:space="preserve">
+    <value>تحديث السجل</value>
+  </data>
+  <data name="DevMgrExportProfile" xml:space="preserve">
+    <value>تصدير قالب متحفظ...</value>
+  </data>
+  <data name="DevMgrImportProfile" xml:space="preserve">
+    <value>استيراد ملف (.json)...</value>
+  </data>
+  <data name="DevMgrRunFleet" xml:space="preserve">
+    <value>تشغيل على الأسطول المتصل</value>
+  </data>
+  <data name="DevMgrExportFleetJson" xml:space="preserve">
+    <value>تصدير تقرير الأسطول (.json)...</value>
+  </data>
+  <data name="DevMgrExportFleetCsv" xml:space="preserve">
+    <value>تصدير CSV للأسطول...</value>
+  </data>
+  <data name="DevMgrUndo" xml:space="preserve">
+    <value>تراجع</value>
+  </data>
+  <data name="DevMgrPortForwardTitle" xml:space="preserve">
+    <value>توجيه منافذ ADB (الوضع المتقدم)</value>
+  </data>
+  <data name="DevMgrPortForwardHint" xml:space="preserve">
+    <value>أنفاق منافذ TCP الرقمية المسموحة عبر adb forward / adb reverse (1–65535).</value>
+  </data>
+  <data name="DevMgrRefreshTunnels" xml:space="preserve">
+    <value>تحديث الأنفاق</value>
+  </data>
+  <data name="DevMgrForwardMode" xml:space="preserve">
+    <value>الوضع</value>
+  </data>
+  <data name="DevMgrForwardHostPort" xml:space="preserve">
+    <value>منفذ المضيف</value>
+  </data>
+  <data name="DevMgrForwardDevicePort" xml:space="preserve">
+    <value>منفذ الجهاز</value>
+  </data>
+  <data name="DevMgrAddTunnel" xml:space="preserve">
+    <value>إضافة نفق</value>
+  </data>
+  <data name="DevMgrPresetWatermark" xml:space="preserve">
+    <value>اسم الإعداد المسبق...</value>
+  </data>
+  <data name="DevMgrSavePreset" xml:space="preserve">
+    <value>حفظ الإعداد المسبق</value>
+  </data>
+  <data name="DevMgrPresetsHint" xml:space="preserve">
+    <value>الإعدادات السريعة والقواعد المحفوظة (انقر للتطبيق)</value>
+  </data>
+  <data name="DevMgrNoPortForwardRules" xml:space="preserve">
+    <value>لم يتم الاستعلام عن قواعد ADB forward أو reverse النشطة بعد.</value>
+  </data>
+  <data name="DevMgrDeletePresetAutoName" xml:space="preserve">
+    <value>حذف إعداد توجيه المنافذ المحفوظ</value>
+  </data>
+  <data name="DevMgrPropEntriesPrefix" xml:space="preserve">
+    <value>إجمالي الإدخالات المستردة:</value>
+  </data>
+  <data name="DevMgrPropEntriesSuffix" xml:space="preserve">
+    <value>(عرض ما يصل إلى 400 صف مطابق)</value>
+  </data>
+  <data name="DevMgrPropFilterWatermark" xml:space="preserve">
+    <value>تصفية المفتاح أو القيمة...</value>
+  </data>
+  <data name="ConnAdbTitle" xml:space="preserve">
+    <value>Android Debug Bridge (ADB)</value>
+  </data>
+  <data name="ConnFastbootTitle" xml:space="preserve">
+    <value>محرك Fastboot</value>
+  </data>
+  <data name="ConnVersionLabel" xml:space="preserve">
+    <value>الإصدار</value>
+  </data>
+  <data name="ConnDiscoverySourceLabel" xml:space="preserve">
+    <value>مصدر الاكتشاف</value>
+  </data>
+  <data name="ConnExecutablePathLabel" xml:space="preserve">
+    <value>مسار الملف التنفيذي</value>
+  </data>
+  <data name="ConnStartServer" xml:space="preserve">
+    <value>بدء الخادم</value>
+  </data>
+  <data name="ConnRestartServer" xml:space="preserve">
+    <value>إعادة تشغيل الخادم</value>
+  </data>
+  <data name="ConnConfigurePath" xml:space="preserve">
+    <value>تكوين المسار</value>
+  </data>
+  <data name="ConnInstallPlatformTools" xml:space="preserve">
+    <value>تثبيت Platform-Tools الرسمية...</value>
+  </data>
+  <data name="ConnInstallPlatformToolsTip" xml:space="preserve">
+    <value>جلب أدوات Android SDK Platform-Tools الرسمية من Google عبر HTTPS والتحقق من المجموع وفك الضغط بعد قبول الترخيص</value>
+  </data>
+  <data name="ConnUsbMonitorLabel" xml:space="preserve">
+    <value>مراقب USB الفوري</value>
+  </data>
+  <data name="ConnMdnsEngineLabel" xml:space="preserve">
+    <value>محرك mDNS اللاسلكي</value>
+  </data>
+  <data name="ConnExternalScrcpyLabel" xml:space="preserve">
+    <value>scrcpy الخارجي</value>
+  </data>
+  <data name="ConnWirelessTitle" xml:space="preserve">
+    <value>التصحيح اللاسلكي وADB عبر الشبكة</value>
+  </data>
+  <data name="ConnWirelessDescription" xml:space="preserve">
+    <value>أقرن أجهزة أندرويد 11+ باستخدام رمز إقران لمرة واحدة (الإعدادات &gt; خيارات المطور &gt; التصحيح اللاسلكي) أو اتصل بعنوان host:port مقترن مسبقاً. لا يتم حفظ رموز الإقران أبداً.</value>
+  </data>
+  <data name="ConnPairViaQr" xml:space="preserve">
+    <value>إقران عبر رمز QR</value>
+  </data>
+  <data name="ConnScanLanMdns" xml:space="preserve">
+    <value>فحص الشبكة المحلية (mDNS)</value>
+  </data>
+  <data name="ConnQrScanTitle" xml:space="preserve">
+    <value>امسح عبر التصحيح اللاسلكي في أندرويد</value>
+  </data>
+  <data name="ConnQrServiceIdPrefix" xml:space="preserve">
+    <value>معرّف الخدمة:</value>
+  </data>
+  <data name="ConnQrSecurityHint" xml:space="preserve">
+    <value>كلمة مرور QR المؤقتة لا تُكتب على القرص أو السجلات وتنتهي صلاحيتها تلقائياً بعد 3 دقائق.</value>
+  </data>
+  <data name="ConnRegenerateQr" xml:space="preserve">
+    <value>إعادة توليد QR</value>
+  </data>
+  <data name="ConnStopQr" xml:space="preserve">
+    <value>إيقاف QR</value>
+  </data>
+  <data name="ConnPairStep1Title" xml:space="preserve">
+    <value>1. إقران جهاز جديد (أندرويد 11+)</value>
+  </data>
+  <data name="ConnPairingEndpointLabel" xml:space="preserve">
+    <value>IP:Port للإقران (من نافذة الإقران بالهاتف)</value>
+  </data>
+  <data name="ConnPairingEndpointWatermark" xml:space="preserve">
+    <value>مثال: 192.168.1.42:37123</value>
+  </data>
+  <data name="ConnPairingCodeLabel" xml:space="preserve">
+    <value>رمز إقران من 6 أرقام (مؤقت)</value>
+  </data>
+  <data name="ConnPairingCodeWatermark" xml:space="preserve">
+    <value>مثال: 482910</value>
+  </data>
+  <data name="ConnPairWirelessButton" xml:space="preserve">
+    <value>إقران الجهاز اللاسلكي</value>
+  </data>
+  <data name="ConnPairStep2Title" xml:space="preserve">
+    <value>2. اتصال أو قطع نقطة النهاية</value>
+  </data>
+  <data name="ConnConnectEndpointLabel" xml:space="preserve">
+    <value>IP:Port للاتصال (من الشاشة الرئيسية للتصحيح اللاسلكي)</value>
+  </data>
+  <data name="ConnConnectEndpointWatermark" xml:space="preserve">
+    <value>مثال: 192.168.1.42:41555</value>
+  </data>
+  <data name="ConnConnectEndpointButton" xml:space="preserve">
+    <value>اتصال بنقطة النهاية</value>
+  </data>
+  <data name="ConnDisconnectEndpointButton" xml:space="preserve">
+    <value>قطع نقطة النهاية</value>
+  </data>
+  <data name="ConnLanRequirementHint" xml:space="preserve">
+    <value>المتطلب: يجب أن يكون المضيف والهاتف على نفس شبكة Wi-Fi/LAN الموثوقة دون عزل العملاء.</value>
+  </data>
+  <data name="ConnLegacyBridgeTitle" xml:space="preserve">
+    <value>3. جسر USB إلى Wi-Fi القديم (أندرويد 8–10 · adb tcpip)</value>
+  </data>
+  <data name="ConnLegacyBridgeChip" xml:space="preserve">
+    <value>شبكة محلية غير مشفرة · Wi-Fi موثوق فقط</value>
+  </data>
+  <data name="ConnLegacyBridgeHint" xml:space="preserve">
+    <value>لأجهزة أندرويد 8–10 الأقدم دون إقران mDNS: فعّل وضع TCP/IP عبر USB، واتصل عبر &lt;phone-ip&gt;:5555 أعلاه، ثم ارجع إلى USB ('adb usb') أو أعد التشغيل عند الانتهاء.</value>
+  </data>
+  <data name="ConnPortLabel" xml:space="preserve">
+    <value>المنفذ:</value>
+  </data>
+  <data name="ConnEnableTcpIp" xml:space="preserve">
+    <value>تفعيل وضع TCP/IP...</value>
+  </data>
+  <data name="ConnRevertToUsb" xml:space="preserve">
+    <value>العودة إلى USB (adb usb)</value>
+  </data>
+  <data name="ConnMdnsHeader" xml:space="preserve">
+    <value>خدمات mDNS اللاسلكية المكتشفة</value>
+  </data>
+  <data name="ConnUseEndpoint" xml:space="preserve">
+    <value>استخدام العنوان</value>
+  </data>
+  <data name="ConnActiveWirelessHeader" xml:space="preserve">
+    <value>الاتصالات اللاسلكية النشطة</value>
+  </data>
+  <data name="ConnQuirkHintsTitle" xml:space="preserve">
+    <value>تلميحات خصوصيات المصنّعين والنقل</value>
+  </data>
+  <data name="ConnCompanionTitle" xml:space="preserve">
+    <value>التطبيق المساعد الاختياري (اكتشاف من المضيف فقط)</value>
+  </data>
+  <data name="ConnInspectCompanion" xml:space="preserve">
+    <value>فحص المساعد</value>
+  </data>
+  <data name="ConnInstallCompanionApk" xml:space="preserve">
+    <value>تثبيت APK المساعد...</value>
+  </data>
+  <data name="ConnLiveDiagnosticsTitle" xml:space="preserve">
+    <value>تشخيص الاتصال الحي</value>
+  </data>
+  <data name="ConnUsbTroubleshootingTitle" xml:space="preserve">
+    <value>استكشاف أخطاء USB وبرامج التشغيل</value>
+  </data>
+  <data name="ConnPlatformNotesTitle" xml:space="preserve">
+    <value>ملاحظات المنصة والقيود</value>
+  </data>
+  <data name="ConnSearchedLocationsTitle" xml:space="preserve">
+    <value>مجلدات البحث التي تم فحصها (حسب الأولوية)</value>
+  </data>
+  <data name="FileMgrNavBackTip" xml:space="preserve">
+    <value>رجوع (Alt+Left)</value>
+  </data>
+  <data name="FileMgrNavForwardTip" xml:space="preserve">
+    <value>تقدّم (Alt+Right)</value>
+  </data>
+  <data name="FileMgrNavUpTip" xml:space="preserve">
+    <value>مستوى للأعلى (Alt+Up)</value>
+  </data>
+  <data name="FileMgrNavRefreshTip" xml:space="preserve">
+    <value>تحديث (F5)</value>
+  </data>
+  <data name="FileMgrNoDirLoaded" xml:space="preserve">
+    <value>لم يتم تحميل مجلد</value>
+  </data>
+  <data name="FileMgrEditAddressTip" xml:space="preserve">
+    <value>اكتب مسار أندرويد مباشرة (Ctrl+L)</value>
+  </data>
+  <data name="FileMgrGoButton" xml:space="preserve">
+    <value>انتقال</value>
+  </data>
+  <data name="FileMgrSearchWatermark" xml:space="preserve">
+    <value>بحث في المجلد (Ctrl+F)...</value>
+  </data>
+  <data name="FileMgrSearchTip" xml:space="preserve">
+    <value>تصفية الملفات والمجلدات فوراً في الدليل الحالي (Ctrl+F)</value>
+  </data>
+  <data name="FileMgrTogglePropertiesTip" xml:space="preserve">
+    <value>تبديل لوحة الخصائص / التفاصيل (Alt+Enter)</value>
+  </data>
+  <data name="FileMgrOpenSelectedTip" xml:space="preserve">
+    <value>فتح المجلد المحدد أو فتح الملف بعارض المضيف (نقر مزدوج / Enter)</value>
+  </data>
+  <data name="FileMgrUploadButton" xml:space="preserve">
+    <value>رفع...</value>
+  </data>
+  <data name="FileMgrUploadTip" xml:space="preserve">
+    <value>إضافة ملفات محلية لقائمة الرفع (أو سحب الملفات وإفلاتها)</value>
+  </data>
+  <data name="FileMgrDownloadTip" xml:space="preserve">
+    <value>إضافة الملفات البعيدة المحددة للتنزيل الذري إلى مجلد محلي</value>
+  </data>
+  <data name="FileMgrNewFolder" xml:space="preserve">
+    <value>مجلد جديد</value>
+  </data>
+  <data name="FileMgrNewFolderTip" xml:space="preserve">
+    <value>إنشاء مجلد فرعي جديد في المسار الحالي</value>
+  </data>
+  <data name="FileMgrNewFile" xml:space="preserve">
+    <value>ملف جديد</value>
+  </data>
+  <data name="FileMgrNewFileTip" xml:space="preserve">
+    <value>إنشاء ملف فارغ جديد في المسار الحالي</value>
+  </data>
+  <data name="FileMgrCutTip" xml:space="preserve">
+    <value>قص الملفات أو المجلدات المحددة (Ctrl+X)</value>
+  </data>
+  <data name="FileMgrCopyTip" xml:space="preserve">
+    <value>نسخ الملفات أو المجلدات المحددة (Ctrl+C)</value>
+  </data>
+  <data name="FileMgrPaste" xml:space="preserve">
+    <value>لصق</value>
+  </data>
+  <data name="FileMgrPasteTip" xml:space="preserve">
+    <value>لصق العناصر المقصوصة أو المنسوخة هنا (Ctrl+V)</value>
+  </data>
+  <data name="FileMgrRename" xml:space="preserve">
+    <value>إعادة تسمية</value>
+  </data>
+  <data name="FileMgrRenameTip" xml:space="preserve">
+    <value>إعادة تسمية العنصر المحدد (F2)</value>
+  </data>
+  <data name="FileMgrSelect" xml:space="preserve">
+    <value>تحديد</value>
+  </data>
+  <data name="FileMgrSelectTip" xml:space="preserve">
+    <value>إظهار أو إخفاء مربعات التحديد (أو النقر المطوّل على أي ملف أو مجلد)</value>
+  </data>
+  <data name="FileMgrDeleteTip" xml:space="preserve">
+    <value>حذف الملفات أو المجلدات البعيدة المحددة نهائياً (يتطلب تأكيداً)</value>
+  </data>
+  <data name="FileMgrConflictLabel" xml:space="preserve">
+    <value>التعارض:</value>
+  </data>
+  <data name="FileMgrConflictTip" xml:space="preserve">
+    <value>معالجة صريحة للتعارضات عند الرفع والتنزيل والنقل والنسخ.</value>
+  </data>
+  <data name="FileMgrAccessAccessibleTip" xml:space="preserve">
+    <value>تم التحقق من إمكانية الوصول إلى المجلد.</value>
+  </data>
+  <data name="FileMgrAccessReadOnlyTip" xml:space="preserve">
+    <value>نقطة تحميل للقراءة فقط أو قسم نظام.</value>
+  </data>
+  <data name="FileMgrAccessRestrictedTip" xml:space="preserve">
+    <value>الوصول مقيّد بسبب أذونات أندرويد أو التخزين المقيّد.</value>
+  </data>
+  <data name="FileMgrAccessUnverifiedTip" xml:space="preserve">
+    <value>تعذر التحقق من صلاحيات نقطة التحميل.</value>
+  </data>
+  <data name="FileMgrCut" xml:space="preserve">
+    <value>قص</value>
+  </data>
+  <data name="FileMgrSelectAll" xml:space="preserve">
+    <value>تحديد الكل</value>
+  </data>
+  <data name="FileMgrDoneTip" xml:space="preserve">
+    <value>الخروج من وضع التحديد ومسح التحديد (Esc)</value>
+  </data>
+  <data name="FileMgrPasteHereShortcut" xml:space="preserve">
+    <value>لصق هنا (Ctrl+V)</value>
+  </data>
+  <data name="FileMgrInlineNameWatermark" xml:space="preserve">
+    <value>أدخل اسم ملف أو مجلد أندرويد صالحاً</value>
+  </data>
+  <data name="FileMgrPartialUploadNotice" xml:space="preserve">
+    <value>إشعار رفع جزئي بعيد</value>
+  </data>
+  <data name="FileMgrRestrictionNotice" xml:space="preserve">
+    <value>إشعار الوصول والتخزين</value>
+  </data>
+  <data name="FileMgrStorageRootsHeader" xml:space="preserve">
+    <value>جذور التخزين</value>
+  </data>
+  <data name="FileMgrReloadRootsTip" xml:space="preserve">
+    <value>إعادة تحميل جذور التخزين</value>
+  </data>
+  <data name="FileMgrDiscoveringRoots" xml:space="preserve">
+    <value>جارٍ اكتشاف جذور التخزين...</value>
+  </data>
+  <data name="FileMgrNoStorageRoots" xml:space="preserve">
+    <value>لم يتم تحميل جذور التخزين. اختر جهاز ADB متصلاً لتصفح تخزين أندرويد المتاح.</value>
+  </data>
+  <data name="FileMgrRootsDropHint" xml:space="preserve">
+    <value>أسقط العناصر على أي جذر أو مجلد للنسخ/النقل. بدّل للوضع المتقدم لجذور النظام.</value>
+  </data>
+  <data name="FileMgrSelectAllTip" xml:space="preserve">
+    <value>تحديد أو إلغاء تحديد كافة العناصر المرئية (Ctrl+A)</value>
+  </data>
+  <data name="FileMgrColName" xml:space="preserve">
+    <value>الاسم</value>
+  </data>
+  <data name="FileMgrColType" xml:space="preserve">
+    <value>النوع</value>
+  </data>
+  <data name="FileMgrColSize" xml:space="preserve">
+    <value>الحجم</value>
+  </data>
+  <data name="FileMgrColModified" xml:space="preserve">
+    <value>التعديل</value>
+  </data>
+  <data name="FileMgrEmptyDirTitle" xml:space="preserve">
+    <value>هذا المجلد فارغ</value>
+  </data>
+  <data name="FileMgrEmptyDirHint" xml:space="preserve">
+    <value>أسقط الملفات هنا أو أنشئ مجلداً أو ملفاً جديداً.</value>
+  </data>
+  <data name="FileMgrUploadFiles" xml:space="preserve">
+    <value>رفع ملفات...</value>
+  </data>
+  <data name="FileMgrNoMatchTitle" xml:space="preserve">
+    <value>لا توجد عناصر مطابقة</value>
+  </data>
+  <data name="FileMgrNoMatchHint" xml:space="preserve">
+    <value>لا تطابق أي ملفات أو مجلدات في هذا الدليل عامل التصفية الحالي.</value>
+  </data>
+  <data name="FileMgrClearFilter" xml:space="preserve">
+    <value>مسح التصفية</value>
+  </data>
+  <data name="FileMgrRestrictedTitle" xml:space="preserve">
+    <value>الوصول إلى المجلد مقيد</value>
+  </data>
+  <data name="FileMgrRestrictedHint" xml:space="preserve">
+    <value>رفض أندرويد الوصول إلى هذا المجلد بموجب قواعد التخزين المقيّد أو عزل التطبيقات أو SELinux.</value>
+  </data>
+  <data name="FileMgrCtxUploadHere" xml:space="preserve">
+    <value>رفع ملفات هنا...</value>
+  </data>
+  <data name="FileMgrCtxCut" xml:space="preserve">
+    <value>قص (Ctrl+X)</value>
+  </data>
+  <data name="FileMgrCtxCopy" xml:space="preserve">
+    <value>نسخ (Ctrl+C)</value>
+  </data>
+  <data name="FileMgrCtxPasteHere" xml:space="preserve">
+    <value>لصق هنا (Ctrl+V)</value>
+  </data>
+  <data name="FileMgrCtxCopyPath" xml:space="preserve">
+    <value>نسخ المسار (Ctrl+Shift+C)</value>
+  </data>
+  <data name="FileMgrCtxNewFolder" xml:space="preserve">
+    <value>مجلد جديد...</value>
+  </data>
+  <data name="FileMgrCtxNewFile" xml:space="preserve">
+    <value>ملف جديد...</value>
+  </data>
+  <data name="FileMgrCtxRename" xml:space="preserve">
+    <value>إعادة تسمية... (F2)</value>
+  </data>
+  <data name="FileMgrCtxSelectItems" xml:space="preserve">
+    <value>تحديد عناصر...</value>
+  </data>
+  <data name="FileMgrCtxSelectAll" xml:space="preserve">
+    <value>تحديد الكل (Ctrl+A)</value>
+  </data>
+  <data name="FileMgrCtxExitSelection" xml:space="preserve">
+    <value>إنهاء وضع التحديد</value>
+  </data>
+  <data name="FileMgrCtxProperties" xml:space="preserve">
+    <value>الخصائص (Alt+Enter)</value>
+  </data>
+  <data name="FileMgrCtxRefresh" xml:space="preserve">
+    <value>تحديث (F5)</value>
+  </data>
+  <data name="FileMgrSelectPrefix" xml:space="preserve">
+    <value>تحديد</value>
+  </data>
+  <data name="FileMgrPropertiesHeader" xml:space="preserve">
+    <value>الخصائص</value>
+  </data>
+  <data name="FileMgrClosePropertiesTip" xml:space="preserve">
+    <value>إغلاق لوحة الخصائص</value>
+  </data>
+  <data name="FileMgrPosixPermissions" xml:space="preserve">
+    <value>أذونات POSIX</value>
+  </data>
+  <data name="FileMgrAndroidPath" xml:space="preserve">
+    <value>مسار أندرويد</value>
+  </data>
+  <data name="FileMgrDirectorySummary" xml:space="preserve">
+    <value>ملخص المجلد</value>
+  </data>
+  <data name="FileMgrItemsInDirectorySuffix" xml:space="preserve">
+    <value>عناصر في المجلد</value>
+  </data>
+  <data name="FileMgrCopyRemotePath" xml:space="preserve">
+    <value>نسخ المسار البعيد</value>
+  </data>
+  <data name="FileMgrFooterHints" xml:space="preserve">
+    <value>نقر مزدوج للفتح • نقر مطوّل للتحديد • اسحب إلى مجلد للنسخ/النقل</value>
+  </data>
+  <data name="FileMgrDropItemsHeader" xml:space="preserve">
+    <value>العناصر</value>
+  </data>
+  <data name="FileMgrDropDestinationHeader" xml:space="preserve">
+    <value>مجلد الوجهة</value>
+  </data>
+  <data name="FileMgrCopyHere" xml:space="preserve">
+    <value>نسخ هنا</value>
+  </data>
+  <data name="FileMgrMoveHere" xml:space="preserve">
+    <value>نقل هنا</value>
+  </data>
+  <data name="AppMgrScopeUserPrefix" xml:space="preserve">
+    <value>المستخدم</value>
+  </data>
+  <data name="AppMgrScopeSystemPrefix" xml:space="preserve">
+    <value>النظام</value>
+  </data>
+  <data name="AppMgrScopeDisabledPrefix" xml:space="preserve">
+    <value>معطلة</value>
+  </data>
+  <data name="AppMgrScopeArchivedPrefix" xml:space="preserve">
+    <value>مؤرشفة</value>
+  </data>
+  <data name="AppMgrScopeAllPrefix" xml:space="preserve">
+    <value>الكل</value>
+  </data>
+  <data name="AppMgrScopeCatalogPrefix" xml:space="preserve">
+    <value>الفهرس</value>
+  </data>
+  <data name="AppMgrScopeArchivedTip" xml:space="preserve">
+    <value>تطبيقات أندرويد 15+ المؤرشفة (تُحفظ البيانات مع تفريغ APK)</value>
+  </data>
+  <data name="AppMgrScopeCatalogTip" xml:space="preserve">
+    <value>التصفية إلى الحزم المعرّفة في كتالوج DroidForge التحفظي لإزالة تطبيقات OEM</value>
+  </data>
+  <data name="AppMgrSelectSafe" xml:space="preserve">
+    <value>تحديد الآمن</value>
+  </data>
+  <data name="AppMgrSelectSafeTip" xml:space="preserve">
+    <value>تحديد كافة حزم كتالوج OEM الآمنة المفعّلة للتعطيل الدفعي أو تصدير الملف</value>
+  </data>
+  <data name="AppMgrSearchWatermark" xml:space="preserve">
+    <value>ابحث باسم التطبيق أو معرّف الحزمة أو المثبّت...</value>
+  </data>
+  <data name="AppMgrInstallApk" xml:space="preserve">
+    <value>تثبيت APK / حزمة...</value>
+  </data>
+  <data name="AppMgrInstallApkTip" xml:space="preserve">
+    <value>فحص وتثبيت .apk أو مجموعات APK المقسمة أو حزم .apks / .xapk / .apkm</value>
+  </data>
+  <data name="AppMgrRefreshTip" xml:space="preserve">
+    <value>إعادة تحميل الحزم المثبتة</value>
+  </data>
+  <data name="AppMgrFlagReplaceExisting" xml:space="preserve">
+    <value>استبدال الموجود (-r)</value>
+  </data>
+  <data name="AppMgrFlagGrantPermissions" xml:space="preserve">
+    <value>منح الأذونات (-g)</value>
+  </data>
+  <data name="AppMgrFlagKeepData" xml:space="preserve">
+    <value>الاحتفاظ بالبيانات عند الإزالة (-k)</value>
+  </data>
+  <data name="AppMgrFlagAllowDowngrade" xml:space="preserve">
+    <value>السماح بالإصدار الأقدم (-d)</value>
+  </data>
+  <data name="AppMgrFlagAllowTestApks" xml:space="preserve">
+    <value>السماح بحزم الاختبار (-t)</value>
+  </data>
+  <data name="AppMgrBypassLowTargetSdk" xml:space="preserve">
+    <value>تجاوز حظر targetSdk المنخفض (أندرويد 14+)</value>
+  </data>
+  <data name="AppMgrBypassLowTargetSdkTip" xml:space="preserve">
+    <value>يمرر --bypass-low-target-sdk-block لحزم APK القديمة الموثوقة (&lt; API 23/24) على أندرويد 14+؛ يتطلب تأكيداً.</value>
+  </data>
+  <data name="AppMgrRestorePkgWatermark" xml:space="preserve">
+    <value>معرّف حزمة النظام للاستعادة...</value>
+  </data>
+  <data name="AppMgrRestoreSystemApp" xml:space="preserve">
+    <value>استعادة تطبيق النظام</value>
+  </data>
+  <data name="AppMgrRestoreSystemAppTip" xml:space="preserve">
+    <value>إعادة تثبيت حزمة نظام مزالة للمستخدم 0 (adb shell cmd package install-existing)</value>
+  </data>
+  <data name="AppMgrAdbDeviceRequired" xml:space="preserve">
+    <value>مطلوب جهاز ADB</value>
+  </data>
+  <data name="AppMgrBatchSelectedSuffix" xml:space="preserve">
+    <value>حزمة/حزم محددة للتعطيل الدفعي / تصدير الملف</value>
+  </data>
+  <data name="AppMgrDisableSelected" xml:space="preserve">
+    <value>تعطيل المحدد...</value>
+  </data>
+  <data name="AppMgrSaveAsProfile" xml:space="preserve">
+    <value>حفظ كملف تعريف...</value>
+  </data>
+  <data name="AppMgrColApplication" xml:space="preserve">
+    <value>التطبيق</value>
+  </data>
+  <data name="AppMgrColInstaller" xml:space="preserve">
+    <value>المثبّت</value>
+  </data>
+  <data name="AppMgrColType" xml:space="preserve">
+    <value>النوع</value>
+  </data>
+  <data name="AppMgrColState" xml:space="preserve">
+    <value>الحالة</value>
+  </data>
+  <data name="AppMgrLoadingPackages" xml:space="preserve">
+    <value>جارٍ تحميل الحزم المثبتة...</value>
+  </data>
+  <data name="AppMgrNoMatchingPackages" xml:space="preserve">
+    <value>لا توجد حزم مطابقة</value>
+  </data>
+  <data name="AppMgrNoMatchingHint" xml:space="preserve">
+    <value>جرّب مسح عبارة البحث أو التبديل إلى كل الحزم.</value>
+  </data>
+  <data name="AppMgrClearSearch" xml:space="preserve">
+    <value>مسح البحث</value>
+  </data>
+  <data name="AppMgrProtectedOsTip" xml:space="preserve">
+    <value>مكوّن محمي في نظام أندرويد</value>
+  </data>
+  <data name="AppMgrTypeUser" xml:space="preserve">
+    <value>مستخدم</value>
+  </data>
+  <data name="AppMgrTypeSystem" xml:space="preserve">
+    <value>نظام</value>
+  </data>
+  <data name="AppMgrStateEnabled" xml:space="preserve">
+    <value>مفعّل</value>
+  </data>
+  <data name="AppMgrStateArchived" xml:space="preserve">
+    <value>مؤرشف</value>
+  </data>
+  <data name="AppMgrStateArchivedTip" xml:space="preserve">
+    <value>مؤرشف في أندرويد 15+ — تم تفريغ APK مع بقاء بيانات المستخدم</value>
+  </data>
+  <data name="AppMgrStateSleeping" xml:space="preserve">
+    <value>في سكون</value>
+  </data>
+  <data name="AppMgrStateSleepingTip" xml:space="preserve">
+    <value>سكون عميق / معطّل حتى الاستخدام — يستيقظ تلقائياً عند فتحه</value>
+  </data>
+  <data name="AppMgrStateDisabled" xml:space="preserve">
+    <value>معطّل</value>
+  </data>
+  <data name="AppMgrInspectorEmptyTitle" xml:space="preserve">
+    <value>فاحص الحزمة</value>
+  </data>
+  <data name="AppMgrInspectorEmptyHint" xml:space="preserve">
+    <value>اختر أي تطبيق مثبت على اليسار لفحص أيقونته وحجم APK وإصدارات SDK ومعمارية CPU ABI والتوقيع والمسارات والأذونات أو تصدير APK أو إدارة دورة حياته.</value>
+  </data>
+  <data name="AppMgrLoadingIcon" xml:space="preserve">
+    <value>جارٍ تحميل الأيقونة...</value>
+  </data>
+  <data name="AppMgrBadgeStopped" xml:space="preserve">
+    <value>متوقف</value>
+  </data>
+  <data name="AppMgrBadgeDebuggable" xml:space="preserve">
+    <value>قابل للتصحيح</value>
+  </data>
+  <data name="AppMgrBadgeSuspended" xml:space="preserve">
+    <value>معلّق</value>
+  </data>
+  <data name="AppMgrBadgeProtectedOs" xml:space="preserve">
+    <value>نظام محمي</value>
+  </data>
+  <data name="AppMgrCopyPackageIdTip" xml:space="preserve">
+    <value>نسخ معرّف الحزمة</value>
+  </data>
+  <data name="AppMgrCopyAppInfoTip" xml:space="preserve">
+    <value>نسخ معلومات تشخيص التطبيق الكاملة</value>
+  </data>
+  <data name="AppMgrOpenApp" xml:space="preserve">
+    <value>فتح التطبيق</value>
+  </data>
+  <data name="AppMgrOpenAppTip" xml:space="preserve">
+    <value>تشغيل التطبيق المحدد على جهاز أندرويد المتصل</value>
+  </data>
+  <data name="AppMgrExportApk" xml:space="preserve">
+    <value>تصدير APK</value>
+  </data>
+  <data name="AppMgrForceStop" xml:space="preserve">
+    <value>إيقاف إجباري</value>
+  </data>
+  <data name="AppMgrClearData" xml:space="preserve">
+    <value>مسح البيانات</value>
+  </data>
+  <data name="AppMgrClearDataTip" xml:space="preserve">
+    <value>مسح كافة بيانات التطبيق المحلية وذاكرة التخزين المؤقت (adb shell pm clear)</value>
+  </data>
+  <data name="AppMgrMetaVersion" xml:space="preserve">
+    <value>الإصدار</value>
+  </data>
+  <data name="AppMgrMetaCpuAbiUid" xml:space="preserve">
+    <value>CPU ABI / UID</value>
+  </data>
+  <data name="AppMgrMetaSdkTargets" xml:space="preserve">
+    <value>أهداف ANDROID SDK</value>
+  </data>
+  <data name="AppMgrMetaSigning" xml:space="preserve">
+    <value>التوقيع</value>
+  </data>
+  <data name="AppMgrMetaPackageLayout" xml:space="preserve">
+    <value>بنية الحزمة</value>
+  </data>
+  <data name="AppMgrMetaInstallerSource" xml:space="preserve">
+    <value>مصدر التثبيت</value>
+  </data>
+  <data name="AppMgrMetaFirstLastUpdated" xml:space="preserve">
+    <value>أول تثبيت / آخر تحديث</value>
+  </data>
+  <data name="AppMgrMetaCodePath" xml:space="preserve">
+    <value>مسار الكود</value>
+  </data>
+  <data name="AppMgrMetaDataDir" xml:space="preserve">
+    <value>مجلد البيانات</value>
+  </data>
+  <data name="AppMgrMetaNativeLibs" xml:space="preserve">
+    <value>المكتبات الأصلية</value>
+  </data>
+  <data name="AppMgrMetaApkPaths" xml:space="preserve">
+    <value>مسارات APK (الأساسي والمقسمة)</value>
+  </data>
+  <data name="AppMgrMetaPermissions" xml:space="preserve">
+    <value>الأذونات</value>
+  </data>
+  <data name="AppMgrFilterPermissionsWatermark" xml:space="preserve">
+    <value>تصفية الأذونات (مثال: CAMERA, STORAGE)...</value>
+  </data>
+  <data name="AppMgrPermGranted" xml:space="preserve">
+    <value>ممنوح</value>
+  </data>
+  <data name="AppMgrPermDenied" xml:space="preserve">
+    <value>مرفوض</value>
+  </data>
+  <data name="AppMgrPermToggleTip" xml:space="preserve">
+    <value>تبديل إذن وقت التشغيل عبر adb shell pm grant/revoke</value>
+  </data>
+  <data name="AppMgrMetaAppOps" xml:space="preserve">
+    <value>APP OPS (للقراءة فقط)</value>
+  </data>
+  <data name="AppMgrFilterAppOpsWatermark" xml:space="preserve">
+    <value>تصفية App Ops أو الوضع (allow/ignore)...</value>
+  </data>
+  <data name="AppMgrFooterPolicy" xml:space="preserve">
+    <value>حزم نظام أندرويد الحرجة محمية • تتطلب تغييرات النظام الوضع المتقدم</value>
+  </data>
+  <data name="AppMgrModalPayloadSize" xml:space="preserve">
+    <value>حجم الحزمة</value>
+  </data>
+  <data name="AppMgrModalNativeAbis" xml:space="preserve">
+    <value>معماريات ABI الأصلية</value>
+  </data>
+  <data name="AppMgrModalSigningCert" xml:space="preserve">
+    <value>شهادة التوقيع</value>
+  </data>
+  <data name="AppMgrModalIncludedSplits" xml:space="preserve">
+    <value>مكوّنات APK المضمنة</value>
+  </data>
+  <data name="AppMgrModalRequestedPermissions" xml:space="preserve">
+    <value>الأذونات المطلوبة</value>
+  </data>
+  <data name="AppMgrModalFilterRequestedWatermark" xml:space="preserve">
+    <value>تصفية الأذونات المطلوبة...</value>
+  </data>
+  <data name="AppMgrModalInstallNow" xml:space="preserve">
+    <value>تثبيت الآن</value>
+  </data>
+  <data name="TransferQueueHeader" xml:space="preserve">
+    <value>قائمة انتظار النقل</value>
+  </data>
+  <data name="TransferRunningSuffix" xml:space="preserve">
+    <value>قيد التشغيل</value>
+  </data>
+  <data name="TransferAttentionSuffix" xml:space="preserve">
+    <value>يتطلب انتباهاً</value>
+  </data>
+  <data name="TransferDoneSuffix" xml:space="preserve">
+    <value>مكتمل</value>
+  </data>
+  <data name="TransferSelectedDeviceOnly" xml:space="preserve">
+    <value>الجهاز المحدد فقط</value>
+  </data>
+  <data name="TransferStartQueued" xml:space="preserve">
+    <value>بدء المنتظر</value>
+  </data>
+  <data name="TransferStartQueuedTip" xml:space="preserve">
+    <value>إرسال مهام النقل المحفوظة في الانتظار للتنفيذ</value>
+  </data>
+  <data name="TransferClearFinished" xml:space="preserve">
+    <value>مسح المنتهي</value>
+  </data>
+  <data name="TransferClearFinishedTip" xml:space="preserve">
+    <value>إزالة المهام المكتملة والفاشلة والملغاة والمتوقفة من سجل النقل</value>
+  </data>
+  <data name="TransferCreatedPrefix" xml:space="preserve">
+    <value>أُنشئ:</value>
+  </data>
+  <data name="TransferEndedPrefix" xml:space="preserve">
+    <value>انتهى:</value>
+  </data>
+  <data name="BackupPolicyNote" xml:space="preserve">
+    <value>يعزل أندرويد الحديث بيانات التطبيقات الخاصة. يجري DroidForge نسخاً احتياطياً انتقائياً موثقاً للتخزين المشترك بقوائم SHA-256 ولا يستبدل أرشيفات النسخ القائمة بصمت.</value>
+  </data>
+  <data name="BackupExportUsbPim" xml:space="preserve">
+    <value>تصدير بيانات PIM عبر USB...</value>
+  </data>
+  <data name="BackupExportUsbPimTip" xml:space="preserve">
+    <value>تصدير عبر USB فقط وبموافقة المستخدم لجهات الاتصال والرسائل وسجل المكالمات عبر adb shell content query</value>
+  </data>
+  <data name="BackupImportArchive" xml:space="preserve">
+    <value>استيراد أرشيف...</value>
+  </data>
+  <data name="BackupSha256Prefix" xml:space="preserve">
+    <value>SHA-256:</value>
+  </data>
+  <data name="BackupCreateSelectiveTitle" xml:space="preserve">
+    <value>إنشاء نسخ احتياطي انتقائي</value>
+  </data>
+  <data name="BackupCustomPathWatermark" xml:space="preserve">
+    <value>مسار إضافي اختياري (مثال: /sdcard/Notes)</value>
+  </data>
+  <data name="BackupDestinationWatermark" xml:space="preserve">
+    <value>مجلد النسخ الاحتياطي المحلي</value>
+  </data>
+  <data name="BackupFolderButton" xml:space="preserve">
+    <value>مجلد...</value>
+  </data>
+  <data name="BackupStartVerified" xml:space="preserve">
+    <value>بدء النسخ الاحتياطي الموثق بـ SHA-256</value>
+  </data>
+  <data name="BackupArchivesTitle" xml:space="preserve">
+    <value>أرشيفات النسخ الاحتياطي</value>
+  </data>
+  <data name="BackupInspectorTitle" xml:space="preserve">
+    <value>فاحص الأرشيف والاستعادة الانتقائية</value>
+  </data>
+  <data name="BackupVerifyIntegrity" xml:space="preserve">
+    <value>التحقق من السلامة</value>
+  </data>
+  <data name="BackupPreviewRestore" xml:space="preserve">
+    <value>معاينة الاستعادة</value>
+  </data>
+  <data name="BackupOpenFolderTip" xml:space="preserve">
+    <value>فتح مجلد الأرشيف</value>
+  </data>
+  <data name="BackupDeleteDiskTip" xml:space="preserve">
+    <value>حذف الأرشيف من القرص</value>
+  </data>
+  <data name="BackupSelectNewOnly" xml:space="preserve">
+    <value>تحديد الجديد فقط</value>
+  </data>
+  <data name="BackupOverwriteCheck" xml:space="preserve">
+    <value>استبدال الملفات الموجودة مسبقاً على الجهاز (وإلا فتخطي الموجود)</value>
+  </data>
+  <data name="BackupRestoreSelected" xml:space="preserve">
+    <value>استعادة الملفات المحددة</value>
+  </data>
+  <data name="RepairPolicyNote" xml:space="preserve">
+    <value>تشخيص منظم لصحة أندرويد والتقاط logcat مفلتر للخصوصية ومسارات صيانة موثقة غير مدمرة. التشخيصات شفافة ولا تدعي ضمان إصلاح العتاد.</value>
+  </data>
+  <data name="RepairRunHealthCheck" xml:space="preserve">
+    <value>تشغيل فحص الصحة</value>
+  </data>
+  <data name="RepairMemoryInfo" xml:space="preserve">
+    <value>معلومات الذاكرة</value>
+  </data>
+  <data name="RepairScreenshot" xml:space="preserve">
+    <value>لقطة شاشة...</value>
+  </data>
+  <data name="RepairBugreport" xml:space="preserve">
+    <value>تقرير الأخطاء...</value>
+  </data>
+  <data name="RepairExportReport" xml:space="preserve">
+    <value>تصدير التقرير...</value>
+  </data>
+  <data name="RepairHealthReportTitle" xml:space="preserve">
+    <value>تقرير صحة الجهاز</value>
+  </data>
+  <data name="RepairOverallStatusPrefix" xml:space="preserve">
+    <value>الحالة العامة:</value>
+  </data>
+  <data name="RepairRamProcessesTitle" xml:space="preserve">
+    <value>الذاكرة وأعلى العمليات (dumpsys meminfo)</value>
+  </data>
+  <data name="RepairWorkflowsTitle" xml:space="preserve">
+    <value>مسارات الصيانة الموثقة</value>
+  </data>
+  <data name="RepairLogcatTitle" xml:space="preserve">
+    <value>سجل Logcat ومخزن الأعطال المصرح به</value>
+  </data>
+  <data name="RepairSnapshot" xml:space="preserve">
+    <value>لقطة</value>
+  </data>
+  <data name="RepairBufferCrash" xml:space="preserve">
+    <value>الأعطال</value>
+  </data>
+  <data name="RepairBufferMain" xml:space="preserve">
+    <value>الرئيسي</value>
+  </data>
+  <data name="RepairBufferSystem" xml:space="preserve">
+    <value>النظام</value>
+  </data>
+  <data name="RepairBufferAll" xml:space="preserve">
+    <value>الكل</value>
+  </data>
+  <data name="RepairLevelVerbose" xml:space="preserve">
+    <value>V+</value>
+  </data>
+  <data name="RepairLevelVerboseTip" xml:space="preserve">
+    <value>مفصّل فما فوق</value>
+  </data>
+  <data name="RepairLevelDebug" xml:space="preserve">
+    <value>D+</value>
+  </data>
+  <data name="RepairLevelDebugTip" xml:space="preserve">
+    <value>تصحيح فما فوق</value>
+  </data>
+  <data name="RepairLevelInfo" xml:space="preserve">
+    <value>I+</value>
+  </data>
+  <data name="RepairLevelInfoTip" xml:space="preserve">
+    <value>معلومات فما فوق</value>
+  </data>
+  <data name="RepairLevelWarning" xml:space="preserve">
+    <value>W+</value>
+  </data>
+  <data name="RepairLevelWarningTip" xml:space="preserve">
+    <value>تحذيرات وأخطاء</value>
+  </data>
+  <data name="RepairLevelError" xml:space="preserve">
+    <value>E+</value>
+  </data>
+  <data name="RepairLevelErrorTip" xml:space="preserve">
+    <value>الأخطاء والحرجة فقط</value>
+  </data>
+  <data name="RepairPrivacyRedaction" xml:space="preserve">
+    <value>تنقيح الخصوصية</value>
+  </data>
+  <data name="RepairPrivacyRedactionTip" xml:space="preserve">
+    <value>إخفاء رسائل البريد الإلكتروني وعناوين IP والرموز والأرقام التسلسلية</value>
+  </data>
+  <data name="RepairLogcatFilterWatermark" xml:space="preserve">
+    <value>تصفية الأسطر الملتقطة حسب الوسم أو الخطورة (E/, W/) أو كلمة مفتاحية...</value>
+  </data>
+  <data name="FirmwarePolicyNote" xml:space="preserve">
+    <value>مكتبة برمجيات ثابتة محلية مع التحقق عبر SHA-256 وفحص توافق من 11 نقطة قبل التثبيت. لا ينزّل DroidForge برمجيات غير موثوقة ولا يتجاوز توقيعات OEM أو Secure Boot أو الحماية ضد التراجع.</value>
+  </data>
+  <data name="FirmwareImportTitle" xml:space="preserve">
+    <value>استيراد برمجية ثابتة محلية</value>
+  </data>
+  <data name="FirmwarePathWatermark" xml:space="preserve">
+    <value>مسار .zip أو .img محلي...</value>
+  </data>
+  <data name="FirmwareManufacturerWatermark" xml:space="preserve">
+    <value>الشركة المصنعة (مثال: Google)</value>
+  </data>
+  <data name="FirmwareModelWatermark" xml:space="preserve">
+    <value>الطراز / اللوحة (مثال: shiba)</value>
+  </data>
+  <data name="FirmwareVariantWatermark" xml:space="preserve">
+    <value>المتغير (اختياري)</value>
+  </data>
+  <data name="FirmwareRegionWatermark" xml:space="preserve">
+    <value>المنطقة / SKU (اختياري)</value>
+  </data>
+  <data name="FirmwareBuildWatermark" xml:space="preserve">
+    <value>رقم البناء (يُكتشف تلقائياً إذا تُرك فارغاً)</value>
+  </data>
+  <data name="FirmwareSha256Watermark" xml:space="preserve">
+    <value>المجموع الاختباري SHA-256 المتوقع (فحص صارم اختياري)</value>
+  </data>
+  <data name="FirmwareImportVerifyButton" xml:space="preserve">
+    <value>استيراد والتحقق من SHA-256</value>
+  </data>
+  <data name="FirmwareLibraryTitle" xml:space="preserve">
+    <value>مكتبة البرمجيات الثابتة المحلية</value>
+  </data>
+  <data name="FirmwareCompatTitle" xml:space="preserve">
+    <value>فحص التوافق والتدقيق قبل التثبيت من 11 نقطة</value>
+  </data>
+  <data name="FirmwareVerifyInspect" xml:space="preserve">
+    <value>تحقق وفحص</value>
+  </data>
+  <data name="FirmwareRun11PointCheck" xml:space="preserve">
+    <value>تشغيل فحص الـ 11 نقطة</value>
+  </data>
+  <data name="FirmwareFlashFastboot" xml:space="preserve">
+    <value>تثبيت (Fastboot)</value>
+  </data>
+  <data name="FirmwareFlashFastbootTip" xml:space="preserve">
+    <value>مفعّل فقط بعد نجاح فحص الـ 11 نقطة دون معوقات وتفعيل الوضع المتقدم</value>
+  </data>
+  <data name="FirmwareRemoveLibraryTip" xml:space="preserve">
+    <value>إزالة من المكتبة</value>
+  </data>
+  <data name="FirmwareAuditTrailTitle" xml:space="preserve">
+    <value>سجل التدقيق</value>
+  </data>
+  <data name="RecoveryPolicyNote" xml:space="preserve">
+    <value>يستخدم واجهات Android ADB Recovery وADB Sideload الرسمية فقط. يتحقق الاسترداد الأصلي من التوقيعات المشفرة لـ OEM قبل تثبيت أي أرشيف OTA.</value>
+  </data>
+  <data name="RecoveryRebootRecovery" xml:space="preserve">
+    <value>إعادة التشغيل للاسترداد</value>
+  </data>
+  <data name="RecoveryRebootSideload" xml:space="preserve">
+    <value>إعادة التشغيل لـ Sideload</value>
+  </data>
+  <data name="RecoveryOtaTitle" xml:space="preserve">
+    <value>التحقق المصرح به من حزم OTA وADB Sideload</value>
+  </data>
+  <data name="RecoveryOtaPathWatermark" xml:space="preserve">
+    <value>مسار أرشيف OTA .zip الرسمي...</value>
+  </data>
+  <data name="RecoveryExpectedSha256Watermark" xml:space="preserve">
+    <value>المجموع الاختباري SHA-256 المتوقع اختيارياً للتحقق الصارم</value>
+  </data>
+  <data name="RecoveryValidateOta" xml:space="preserve">
+    <value>التحقق من أرشيف OTA</value>
+  </data>
+  <data name="RecoveryStartSideload" xml:space="preserve">
+    <value>بدء ADB Sideload</value>
+  </data>
+  <data name="RecoveryStartSideloadTip" xml:space="preserve">
+    <value>مفعّل عند التحقق من أرشيف OTA واتصال الجهاز في وضع ADB Sideload</value>
+  </data>
+  <data name="RecoveryLogTitle" xml:space="preserve">
+    <value>فاحص سجل الاسترداد (/tmp/recovery.log)</value>
+  </data>
+  <data name="RecoveryLogHint" xml:space="preserve">
+    <value>متاح عندما يكون الجهاز متصلاً في وضع ADB Recovery ويتيح السجلات.</value>
+  </data>
+  <data name="RecoveryReadLog" xml:space="preserve">
+    <value>قراءة سجل الاسترداد</value>
+  </data>
+  <data name="RecoveryLogWatermark" xml:space="preserve">
+    <value>تظهر مخرجات سجل الاسترداد هنا عند القراءة من بيئة Recovery متصلة...</value>
+  </data>
+  <data name="RecoveryEntryGuidesTitle" xml:space="preserve">
+    <value>أدلة الدخول إلى وضع الاسترداد حسب المصنّع</value>
+  </data>
+  <data name="UnlockPolicyNote" xml:space="preserve">
+    <value>فحص رسمي لمحمل الإقلاع عبر Fastboot وإجراء فتح OEM مُدقّق. يمسح فتح محمل الإقلاع جميع بيانات المستخدم نهائياً. لا يتجاوز DroidForge أبداً FRP أو أقفال حساب Google أو الشاشة أو MDM.</value>
+  </data>
+  <data name="UnlockInspectBootloader" xml:space="preserve">
+    <value>فحص حالة محمل الإقلاع</value>
+  </data>
+  <data name="UnlockStatusTitle" xml:space="preserve">
+    <value>حالة قفل محمل الإقلاع وOEM</value>
+  </data>
+  <data name="UnlockBootloaderLockHeader" xml:space="preserve">
+    <value>قفل محمل الإقلاع</value>
+  </data>
+  <data name="UnlockOemAbilityHeader" xml:space="preserve">
+    <value>قابلية فتح OEM</value>
+  </data>
+  <data name="UnlockPrerequisitesTitle" xml:space="preserve">
+    <value>المتطلبات الإلزامية المسبقة</value>
+  </data>
+  <data name="UnlockAuditedTitle" xml:space="preserve">
+    <value>الفتح الرسمي المُدقّق عبر Fastboot (الوضع المتقدم)</value>
+  </data>
+  <data name="UnlockAcknowledgeErasure" xml:space="preserve">
+    <value>أفهم أن فتح القفل غير قابل للعكس دون مسح آخر، ويمسح جميع بيانات المستخدم نهائياً، وقد يفعل فيوزات OEM، ويتطلب تأكيداً فعلياً على الجهاز.</value>
+  </data>
+  <data name="UnlockRunFlashingUnlock" xml:space="preserve">
+    <value>تشغيل 'fastboot flashing unlock' الرسمي</value>
+  </data>
+  <data name="UnlockOemGuidanceTitle" xml:space="preserve">
+    <value>إرشادات فتح محمل الإقلاع الرسمية حسب الشركة المصنعة</value>
+  </data>
+  <data name="LogsTitle" xml:space="preserve">
+    <value>سجل تدقيق العمليات وسجلات التشخيص</value>
+  </data>
+  <data name="LogsDirectoryPrefix" xml:space="preserve">
+    <value>مجلد السجلات:</value>
+  </data>
+  <data name="LogsExportBundle" xml:space="preserve">
+    <value>تصدير حزمة السجلات (.zip)</value>
+  </data>
+  <data name="LogsClearHistory" xml:space="preserve">
+    <value>مسح السجل المكتمل</value>
+  </data>
+  <data name="LogsRecordedOperations" xml:space="preserve">
+    <value>العمليات المسجلة</value>
+  </data>
+  <data name="LogsNoOperations" xml:space="preserve">
+    <value>لم يتم تسجيل أي عمليات بعد.</value>
+  </data>
+  <data name="LogsSelectedAuditLog" xml:space="preserve">
+    <value>سجل تدقيق العملية المحددة</value>
+  </data>
+  <data name="LogsSelectPrompt" xml:space="preserve">
+    <value>اختر عملية لفحص سجل دورة حياتها.</value>
+  </data>
+  <data name="LogsIdPrefix" xml:space="preserve">
+    <value>المعرّف:</value>
+  </data>
+  <data name="LogsRiskPrefix" xml:space="preserve">
+    <value>تصنيف المخاطر:</value>
+  </data>
+  <data name="LogsSessionHistoryTitle" xml:space="preserve">
+    <value>سجل جلسات الأجهزة</value>
+  </data>
+  <data name="LogsNoSessions" xml:space="preserve">
+    <value>لم يتم تسجيل أي جلسات أجهزة بعد.</value>
+  </data>
+  <data name="LogsLiveBufferTitle" xml:space="preserve">
+    <value>مخزن سجل التطبيق المباشر</value>
+  </data>
+  <data name="LogsClearBuffer" xml:space="preserve">
+    <value>مسح المخزن</value>
+  </data>
 </root>

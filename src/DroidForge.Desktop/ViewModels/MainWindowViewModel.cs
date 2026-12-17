@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DroidForge.Application.Operations;
@@ -8,6 +9,7 @@ using DroidForge.Core.Entities;
 using DroidForge.Core.Enums;
 using DroidForge.Core.ValueObjects;
 using DroidForge.Desktop.Dialogs;
+using DroidForge.Desktop.Localization;
 using DroidForge.Desktop.Navigation;
 using DroidForge.Desktop.Services;
 using DroidForge.Modules;
@@ -34,13 +36,16 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private readonly IUiDispatcher _dispatcher;
     private readonly Dictionary<NavigationSectionId, ViewModelBase> _pages;
     private CancellationTokenSource? _notificationAutoDismissCts;
+    private OperationRecord? _lastOperationRecord;
 
     /// <summary>Auto-dismiss timeout for shell toast messages (defaults to 4 seconds).</summary>
     public TimeSpan NotificationAutoDismissDelay { get; set; } = TimeSpan.FromSeconds(4);
 
     public string AppVersion { get; } = ResolveAppVersion();
 
-    public string WindowTitle => $"DroidForge {AppVersion} — Control. Diagnose. Engineer.";
+    public string WindowTitle => $"{Strings.AppTitle} {AppVersion} — {Strings.AppTagline}";
+
+    public FlowDirection WorkspaceFlowDirection => LocalizationService.Instance.CurrentFlowDirection;
 
     internal static string ResolveAppVersion() =>
         AppVersionResolver.Resolve(typeof(MainWindowViewModel).Assembly);
@@ -70,13 +75,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private bool _isRefreshing;
 
     [ObservableProperty]
-    private string _statusBarAdbText = "ADB: Checking...";
+    private string _statusBarAdbText = Strings.StatusAdbChecking;
 
     [ObservableProperty]
     private string _statusBarDevicesText = "0 connected";
 
     [ObservableProperty]
-    private string _statusBarOperationText = "Idle";
+    private string _statusBarOperationText = Strings.StatusOpIdle;
 
     [ObservableProperty]
     private string _statusBarHostText;
@@ -121,7 +126,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     public double SidebarWidth => IsSidebarCollapsed ? 68 : 256;
 
-    public string SidebarToggleToolTip => IsSidebarCollapsed ? "Expand navigation sidebar" : "Minimize navigation sidebar";
+    public string SidebarToggleToolTip => IsSidebarCollapsed ? Strings.SidebarExpandToolTip : Strings.SidebarCollapseToolTip;
 
     partial void OnIsSidebarCollapsedChanged(bool value)
     {
@@ -205,6 +210,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         _deviceRegistry.StateChanged += OnRegistryChanged;
         _operationEngine.OperationUpdated += OnOperationUpdated;
         _confirmationService.PromptChanged += OnConfirmationChanged;
+        LocalizationService.Instance.LanguageChanged += OnLocalizationChanged;
 
         ApplyNavigation(NavigationSectionId.Dashboard);
         SynchronizeHeaderAndStatus();
@@ -315,6 +321,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         _deviceRegistry.StateChanged -= OnRegistryChanged;
         _operationEngine.OperationUpdated -= OnOperationUpdated;
         _confirmationService.PromptChanged -= OnConfirmationChanged;
+        LocalizationService.Instance.LanguageChanged -= OnLocalizationChanged;
 
         foreach (var page in _pages.Values)
         {
@@ -344,9 +351,55 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private void OnOperationUpdated(object? sender, OperationRecord record) =>
         _dispatcher.Post(() =>
         {
-            StatusBarOperationText = record.IsTerminal
-                ? $"Last op: {record.Name} ({record.State})"
-                : $"Running: {record.Name} ({record.StatusMessage})";
+            _lastOperationRecord = record;
+            RefreshOperationStatusText();
+        });
+
+    private void RefreshOperationStatusText()
+    {
+        if (_lastOperationRecord is null)
+        {
+            StatusBarOperationText = Strings.StatusOpIdle;
+            return;
+        }
+
+        StatusBarOperationText = _lastOperationRecord.IsTerminal
+            ? string.Format(
+                LocalizationService.Instance.CurrentCulture,
+                Strings.StatusOpLastFormat,
+                _lastOperationRecord.Name,
+                _lastOperationRecord.State)
+            : string.Format(
+                LocalizationService.Instance.CurrentCulture,
+                Strings.StatusOpRunningFormat,
+                _lastOperationRecord.Name,
+                _lastOperationRecord.StatusMessage);
+    }
+
+    private void OnLocalizationChanged(object? sender, EventArgs e) =>
+        _dispatcher.Post(() =>
+        {
+            OnPropertyChanged(nameof(WorkspaceFlowDirection));
+            OnPropertyChanged(nameof(WindowTitle));
+            OnPropertyChanged(nameof(SidebarToggleToolTip));
+            UpdateModeLabel(IsAdvancedMode);
+
+            foreach (var item in NavigationItems)
+            {
+                item.RefreshLocalization();
+            }
+
+            var descriptor = ModuleCatalog.Get(_workspace.CurrentSection);
+            CurrentPageTitle = Strings.GetModuleTitle(descriptor.Id, descriptor.Title);
+            CurrentPageSubtitle = Strings.GetModuleSubtitle(descriptor.Id, descriptor.Subtitle);
+
+            SynchronizeHeaderAndStatus();
+            RefreshOperationStatusText();
+
+            if (IsCommandPaletteOpen)
+            {
+                RebuildCommandPaletteItems();
+            }
         });
 
     private void OnNotificationChanged(object? sender, EventArgs e) =>
@@ -437,8 +490,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private void ApplyNavigation(NavigationSectionId section)
     {
         var descriptor = ModuleCatalog.Get(section);
-        CurrentPageTitle = descriptor.Title;
-        CurrentPageSubtitle = descriptor.Subtitle;
+        CurrentPageTitle = Strings.GetModuleTitle(descriptor.Id, descriptor.Title);
+        CurrentPageSubtitle = Strings.GetModuleSubtitle(descriptor.Id, descriptor.Subtitle);
         CurrentPage = _pages[section];
 
         foreach (var item in NavigationItems)
@@ -451,16 +504,21 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     {
         var state = _deviceRegistry.ConnectionState;
         var selected = _deviceRegistry.SelectedDevice;
+        var culture = LocalizationService.Instance.CurrentCulture;
 
         // Do not tie IsRefreshing to silent background polling (which fires every 5s and flickers the Scan Devices button).
         StatusBarAdbText = state.AdbTool.IsAvailable
-            ? $"ADB {state.AdbTool.Version}"
-            : $"ADB: {state.AdbTool.Status}";
-        StatusBarDevicesText = $"{state.TotalConnectedDevices} connected ({state.AuthorizedDevices} authorized)";
+            ? string.Format(culture, Strings.StatusAdbVersionFormat, state.AdbTool.Version)
+            : string.Format(culture, Strings.StatusAdbStatusFormat, state.AdbTool.Status);
+        StatusBarDevicesText = string.Format(
+            culture,
+            Strings.StatusDevicesConnectedFormat,
+            state.TotalConnectedDevices,
+            state.AuthorizedDevices);
 
         if (selected is null)
         {
-            ActiveDevicePillText = "No active device";
+            ActiveDevicePillText = Strings.ActiveDeviceNone;
             HasActiveOnlineDevice = false;
         }
         else
@@ -472,54 +530,57 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     }
 
     private void UpdateModeLabel(bool advanced) =>
-        ModeLabel = advanced ? Localization.Strings.ModeAdvanced : Localization.Strings.ModeNormal;
+        ModeLabel = advanced ? Strings.ModeAdvanced : Strings.ModeNormal;
 
     private void RebuildCommandPaletteItems()
     {
         var allItems = new List<CommandPaletteItem>();
+        var culture = LocalizationService.Instance.CurrentCulture;
 
         foreach (var descriptor in ModuleCatalog.All)
         {
             var sec = descriptor.Id;
+            var localizedTitle = Strings.GetModuleTitle(sec, descriptor.Title);
+            var localizedSubtitle = Strings.GetModuleSubtitle(sec, descriptor.Subtitle);
             allItems.Add(new CommandPaletteItem(
                 Id: $"nav:{sec}",
-                Category: "Navigate",
-                Title: $"Go to {descriptor.Title}",
-                Subtitle: descriptor.Subtitle,
+                Category: Strings.PaletteCategoryNavigate,
+                Title: string.Format(culture, Strings.PaletteGoToFormat, localizedTitle),
+                Subtitle: localizedSubtitle,
                 ShortcutHint: descriptor.Group.ToString(),
                 ExecuteAction: () => _workspace.NavigateTo(sec)));
         }
 
         allItems.Add(new CommandPaletteItem(
             "action:scan",
-            "Actions",
-            "Scan Connected Devices",
-            "Refresh ADB & Fastboot device inventory",
-            "Global",
+            Strings.PaletteCategoryActions,
+            Strings.PaletteActionScanTitle,
+            Strings.PaletteActionScanSubtitle,
+            Strings.PaletteHintGlobal,
             () => _ = RefreshDevicesAsync()));
 
         allItems.Add(new CommandPaletteItem(
             "action:mode",
-            "Actions",
-            IsAdvancedMode ? "Switch to Normal Mode" : "Switch to Advanced Mode",
-            "Toggle guarded system/bootloader engineering controls",
-            "Mode",
+            Strings.PaletteCategoryActions,
+            IsAdvancedMode ? Strings.PaletteActionModeNormalTitle : Strings.PaletteActionModeAdvancedTitle,
+            Strings.PaletteActionModeSubtitle,
+            Strings.PaletteHintMode,
             ToggleAdvancedMode));
 
         allItems.Add(new CommandPaletteItem(
             "action:sidebar",
-            "Actions",
-            IsSidebarCollapsed ? "Expand Navigation Sidebar" : "Collapse Navigation Sidebar",
-            "Toggle compact navigation rail",
-            "View",
+            Strings.PaletteCategoryActions,
+            IsSidebarCollapsed ? Strings.PaletteActionSidebarExpandTitle : Strings.PaletteActionSidebarCollapseTitle,
+            Strings.PaletteActionSidebarSubtitle,
+            Strings.PaletteHintView,
             ToggleSidebar));
 
         allItems.Add(new CommandPaletteItem(
             "action:qr",
-            "Wireless",
-            "Pair Wireless Device via QR Code",
-            "Generate ephemeral Android 11+ ADB Wi-Fi pairing QR code",
-            "Connection",
+            Strings.PaletteCategoryWireless,
+            Strings.PaletteActionQrTitle,
+            Strings.PaletteActionQrSubtitle,
+            Strings.PaletteHintConnection,
             () =>
             {
                 _workspace.NavigateTo(NavigationSectionId.ConnectionCenter);
@@ -533,10 +594,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         {
             allItems.Add(new CommandPaletteItem(
                 "action:screenshot",
-                "Device",
-                "Capture Device Screenshot (.png)",
-                "Save lossless display PNG via adb exec-out screencap -p",
-                "Device",
+                Strings.PaletteCategoryDevice,
+                Strings.PaletteActionScreenshotTitle,
+                Strings.PaletteActionScreenshotSubtitle,
+                Strings.PaletteHintDevice,
                 () =>
                 {
                     _workspace.NavigateTo(NavigationSectionId.DeviceManager);
@@ -548,10 +609,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
             allItems.Add(new CommandPaletteItem(
                 "action:scrcpy",
-                "Device",
-                "Mirror Device Screen (scrcpy)",
-                "Launch external scrcpy screen mirroring window",
-                "Device",
+                Strings.PaletteCategoryDevice,
+                Strings.PaletteActionScrcpyTitle,
+                Strings.PaletteActionScrcpySubtitle,
+                Strings.PaletteHintDevice,
                 () =>
                 {
                     _workspace.NavigateTo(NavigationSectionId.DeviceManager);
@@ -563,10 +624,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
             allItems.Add(new CommandPaletteItem(
                 "action:logcat",
-                "Diagnostics",
-                "Toggle Live Streaming Logcat",
-                "Open Repair Center and stream real-time device logs",
-                "Repair",
+                Strings.PaletteCategoryDiagnostics,
+                Strings.PaletteActionLogcatTitle,
+                Strings.PaletteActionLogcatSubtitle,
+                Strings.PaletteHintRepair,
                 () =>
                 {
                     _workspace.NavigateTo(NavigationSectionId.RepairCenter);
@@ -578,10 +639,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
             allItems.Add(new CommandPaletteItem(
                 "action:health",
-                "Diagnostics",
-                "Run Device Health Check",
-                "Execute multi-point Android storage, battery, PM, and security diagnostics",
-                "Repair",
+                Strings.PaletteCategoryDiagnostics,
+                Strings.PaletteActionHealthTitle,
+                Strings.PaletteActionHealthSubtitle,
+                Strings.PaletteHintRepair,
                 () =>
                 {
                     _workspace.NavigateTo(NavigationSectionId.RepairCenter);
@@ -593,10 +654,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
             allItems.Add(new CommandPaletteItem(
                 "action:installapk",
-                "Applications",
-                "Inspect & Install APK or App Bundle (.apk/.apks/.xapk)",
-                "Open Application Manager package installer & analyzer",
-                "Apps",
+                Strings.PaletteCategoryApplications,
+                Strings.PaletteActionInstallApkTitle,
+                Strings.PaletteActionInstallApkSubtitle,
+                Strings.PaletteHintApps,
                 () =>
                 {
                     _workspace.NavigateTo(NavigationSectionId.AppManager);
@@ -613,8 +674,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             var displaySerial = _workspace.MaskSerialNumbers ? SerialMasker.Mask(serial) : serial;
             allItems.Add(new CommandPaletteItem(
                 $"device:{serial}",
-                "Switch Device",
-                $"Select Device: {dev.DisplayName}",
+                Strings.PaletteCategorySwitchDevice,
+                string.Format(culture, Strings.PaletteSelectDeviceFormat, dev.DisplayName),
                 $"{displaySerial} • {dev.Engine} / {dev.Status} / {dev.Mode}",
                 dev.ConnectionType.ToString(),
                 () => _deviceRegistry.SelectDevice(serial)));

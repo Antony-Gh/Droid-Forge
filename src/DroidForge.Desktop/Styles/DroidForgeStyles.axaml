@@ -37,6 +37,11 @@
     <Setter Property="FontSize" Value="11.5" />
   </Style>
 
+  <Style Selector="TextBlock.caption">
+    <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
+    <Setter Property="FontSize" Value="11" />
+  </Style>
+
   <Style Selector="TextBlock.section-header">
     <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
     <Setter Property="FontSize" Value="10.5" />
@@ -52,12 +57,20 @@
   <Style Selector="TextBlock.mono">
     <Setter Property="FontFamily" Value="{StaticResource MonoFontFamily}" />
     <Setter Property="FontSize" Value="12" />
+    <Setter Property="FlowDirection" Value="LeftToRight" />
   </Style>
 
   <Style Selector="SelectableTextBlock.mono">
     <Setter Property="FontFamily" Value="{StaticResource MonoFontFamily}" />
     <Setter Property="FontSize" Value="12" />
     <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+    <Setter Property="FlowDirection" Value="LeftToRight" />
+  </Style>
+
+  <Style Selector="TextBox.mono">
+    <Setter Property="FontFamily" Value="{StaticResource MonoFontFamily}" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="FlowDirection" Value="LeftToRight" />
   </Style>
 
   <Style Selector="Border.card">
@@ -141,6 +154,24 @@
     <Setter Property="Padding" Value="14,12" />
   </Style>
 
+  <Style Selector="Border.chip">
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="Padding" Value="8,3" />
+    <Setter Property="Background" Value="{DynamicResource ElevatedBgBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+  </Style>
+
+  <Style Selector="Border.chip.active">
+    <Setter Property="Background" Value="{DynamicResource SuccessTintBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource SuccessBrush}" />
+  </Style>
+
+  <Style Selector="Border.chip.active TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+
   <Style Selector="Border.badge">
     <Setter Property="CornerRadius" Value="6" />
     <Setter Property="Padding" Value="8,3" />
@@ -149,7 +180,7 @@
     <Setter Property="BorderThickness" Value="1" />
   </Style>
 
-  <Style Selector="Border.badge-success">
+  <Style Selector="Border.badge-success, Border.badge.badge-success">
     <Setter Property="CornerRadius" Value="6" />
     <Setter Property="Padding" Value="8,3" />
     <Setter Property="Background" Value="{DynamicResource SuccessTintBrush}" />
@@ -200,6 +231,14 @@
     </Setter>
   </Style>
 
+  <Style Selector="Button.primary TextBlock">
+    <Setter Property="Foreground" Value="#FFFFFF" />
+  </Style>
+
+  <Style Selector="Button.primary PathIcon">
+    <Setter Property="Foreground" Value="#FFFFFF" />
+  </Style>
+
   <Style Selector="Button.primary:pointerover /template/ ContentPresenter">
     <Setter Property="Background" Value="{DynamicResource PrimaryBlueHoverBrush}" />
     <Setter Property="Foreground" Value="#FFFFFF" />
@@ -238,6 +277,30 @@
     <Setter Property="RenderTransform" Value="scale(0.97)" />
   </Style>
 
+  <Style Selector="Button.secondary.primary">
+    <Setter Property="Background" Value="{DynamicResource PrimaryBlueBrush}" />
+    <Setter Property="Foreground" Value="#FFFFFF" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+
+  <Style Selector="Button.secondary.primary TextBlock">
+    <Setter Property="Foreground" Value="#FFFFFF" />
+  </Style>
+
+  <Style Selector="Button.secondary.primary PathIcon">
+    <Setter Property="Foreground" Value="#FFFFFF" />
+  </Style>
+
+  <Style Selector="Button.secondary.primary:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource PrimaryBlueHoverBrush}" />
+    <Setter Property="Foreground" Value="#FFFFFF" />
+  </Style>
+
+  <Style Selector="Button.secondary.primary:pressed">
+    <Setter Property="RenderTransform" Value="scale(0.97)" />
+  </Style>
+
   <Style Selector="Button.danger">
     <Setter Property="Background" Value="{DynamicResource ErrorTintBrush}" />
     <Setter Property="Foreground" Value="{DynamicResource ErrorBrush}" />
@@ -258,8 +321,24 @@
     </Setter>
   </Style>
 
+  <Style Selector="Button.danger TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource ErrorBrush}" />
+  </Style>
+
+  <Style Selector="Button.danger PathIcon">
+    <Setter Property="Foreground" Value="{DynamicResource ErrorBrush}" />
+  </Style>
+
   <Style Selector="Button.danger:pointerover /template/ ContentPresenter">
     <Setter Property="Background" Value="{DynamicResource ErrorBrush}" />
+    <Setter Property="Foreground" Value="#FFFFFF" />
+  </Style>
+
+  <Style Selector="Button.danger:pointerover TextBlock">
+    <Setter Property="Foreground" Value="#FFFFFF" />
+  </Style>
+
+  <Style Selector="Button.danger:pointerover PathIcon">
     <Setter Property="Foreground" Value="#FFFFFF" />
   </Style>
 
