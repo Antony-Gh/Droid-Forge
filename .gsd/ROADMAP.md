@@ -1,13 +1,13 @@
 # ROADMAP.md — DroidForge `v4.0.0`
 
-> **Current Phase**: Phase 4 (Ready to plan)
-> **Milestone**: v4.0.0
+> **Current Phase**: Complete (`Phase 4` verified)
+> **Milestone**: v4.0.0 (COMPLETE)
 
 ## Must-Haves (from SPEC)
 - [x] Zero stale `2.0.0` fallbacks, outdated architecture docs, or Gradle wrapper/CI mismatches (`REQ-01`, `REQ-02`)
 - [x] Opt-in DFCP/1 `MEDIA_KIND_AUDIO` forwarding + FFmpeg PCM decode + cross-platform host playback + UI controls (`REQ-03`, `REQ-04`)
 - [x] Live reactive `.resx` UI localization (including Arabic RTL) and v4.0.0 UI/UX polish across views (`REQ-05`, `REQ-06`)
-- [ ] Full passing `.NET 10`, Kotlin Debug + R8 Release, packaging, and release metadata verification for `v4.0.0` (`REQ-07`, `REQ-08`)
+- [x] Full passing `.NET 10`, Kotlin Debug + R8 Release, packaging, and release metadata verification for `v4.0.0` (`REQ-07`, `REQ-08`)
 
 ## Phases
 
@@ -27,6 +27,6 @@
 **Requirements**: `REQ-05`, `REQ-06`
 
 ### Phase 4: Verification, Security Audit & `v4.0.0` Release Readiness
-**Status**: ⬜ Not Started
+**Status**: ✅ Complete
 **Objective**: Expand tests across all new subsystems (`REQ-07`), promote solution/Android/CI/packaging metadata to `v4.0.0`, update `README.md` and `CHANGELOG.md`, run full clean `.NET 10` + Gradle Debug/R8 Release + Windows packaging verification, and publish the physical-device verification checklist.
 **Requirements**: `REQ-07`, `REQ-08`
