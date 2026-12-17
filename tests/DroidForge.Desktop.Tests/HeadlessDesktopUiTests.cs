@@ -86,7 +86,7 @@ public sealed class HeadlessDesktopUiTests : IDisposable
 
         Assert.Equal(Avalonia.Controls.WindowState.Maximized, window.WindowState);
         Assert.Equal(mainVm.WindowTitle, window.Title);
-        Assert.StartsWith("3.0.0", mainVm.AppVersion, StringComparison.Ordinal);
+        Assert.StartsWith("4.0.0", mainVm.AppVersion, StringComparison.Ordinal);
         Assert.Contains(mainVm.AppVersion, mainVm.StatusBarHostText, StringComparison.Ordinal);
         Assert.False(mainVm.IsSidebarCollapsed);
         Assert.Equal(256, mainVm.SidebarWidth);

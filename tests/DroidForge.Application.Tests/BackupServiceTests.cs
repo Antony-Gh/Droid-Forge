@@ -372,8 +372,8 @@ public sealed class BackupServiceTests : IDisposable
         public Task<Result<CompanionCapabilities>> GetCapabilitiesAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult(Result<CompanionCapabilities>.Success(new CompanionCapabilities(
                 SdkInt: 35,
-                VersionName: "3.0.0",
-                VersionCode: 2,
+                VersionName: "4.0.0",
+                VersionCode: 3,
                 ContactsGranted: true,
                 CallLogGranted: true,
                 SmsGranted: true,

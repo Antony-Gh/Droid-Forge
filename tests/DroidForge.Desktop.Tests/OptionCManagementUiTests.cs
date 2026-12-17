@@ -46,8 +46,8 @@ public sealed class OptionCManagementUiTests : IDisposable
             Kind = LocalApkPackageKind.SingleApk,
             DisplayTitle = "DroidForge Companion",
             PackageName = "com.droidforge.companion",
-            VersionCode = 2,
-            VersionName = "3.0.0",
+            VersionCode = 3,
+            VersionName = "4.0.0",
             Signing = new LocalApkSigningSummary("APK Sig v2", "CN=DroidForge", "CN=DroidForge", sha, null, null),
         });
         var workspace = new WorkspaceContext();
@@ -86,7 +86,7 @@ public sealed class OptionCManagementUiTests : IDisposable
         await vm.PinCompanionFromApkCommand.ExecuteAsync(null);
         Assert.Equal("com.droidforge.companion", vm.CompanionPackageName);
         Assert.Equal(sha, vm.CompanionExpectedSha256);
-        Assert.Equal("2", vm.CompanionMinVersionCodeText);
+        Assert.Equal("3", vm.CompanionMinVersionCodeText);
         Assert.True(vm.CompanionAllowBaseApkPullFallback);
 
         await vm.SaveSettingsCommand.ExecuteAsync(null);
@@ -112,7 +112,7 @@ public sealed class OptionCManagementUiTests : IDisposable
             Kind = LocalApkPackageKind.SingleApk,
             DisplayTitle = "DroidForge Companion",
             PackageName = "com.droidforge.companion",
-            VersionCode = 2,
+            VersionCode = 3,
             Signing = new LocalApkSigningSummary("APK Sig v2", "CN=DroidForge", "CN=DroidForge", sha, null, null),
         });
         var appManager = new StubAppManagerService();
@@ -258,7 +258,7 @@ public sealed class OptionCManagementUiTests : IDisposable
                 "Verified pinned companion signer.",
                 [$"Package: {profile?.PackageName}", $"SHA-256: {profile?.ExpectedSignerSha256}"],
                 InstalledVersionCode: profile?.MinVersionCode,
-                InstalledVersionName: "3.0.0",
+                InstalledVersionName: "4.0.0",
                 ObservedSignerSha256: profile?.ExpectedSignerSha256)));
     }
 
