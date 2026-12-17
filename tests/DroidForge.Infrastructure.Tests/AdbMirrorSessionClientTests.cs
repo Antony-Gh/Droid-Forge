@@ -10,6 +10,7 @@ using DroidForge.Core.Protocols;
 using DroidForge.Core.Results;
 using DroidForge.Core.ValueObjects;
 using DroidForge.Infrastructure.Mirror;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -198,6 +199,185 @@ public sealed class AdbMirrorSessionClientTests
             finally
             {
                 listener.Stop();
+            }
+        }
+    }
+
+    [Fact]
+    public async Task OpenSessionAsync_NormalizesNullOrWhitespaceAudioCodecToAac_AndPassesOpusFlag()
+    {
+        var token = CompanionToken.Generate();
+
+        // AudioCodec: "opus" -> passes --audio and --audio-codec=opus
+        {
+            var listener = new TcpListener(IPAddress.Loopback, 0);
+            listener.Start();
+            var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+            try
+            {
+                var serverTask = RunMockMirrorServerAsync(listener, token, mediaPackets: []);
+                var runner = new FakeMirrorProcessRunner();
+                var client = new AdbMirrorSessionClient(
+                    new MirrorForwardAdbStub(port),
+                    new MirrorToolRegistry(),
+                    runner,
+                    NullLogger<AdbMirrorSessionClient>.Instance);
+
+                var openRes = await client.OpenSessionAsync(
+                    DeviceSerial.Create("PIX9USB01"),
+                    "/data/app/com.droidforge.companion/base.apk",
+                    token,
+                    new CleanMirrorStartOptions(IncludeAudio: true, AudioCodec: "opus"));
+
+                Assert.True(openRes.IsSuccess, openRes.IsSuccess ? "" : openRes.Error.Message);
+                await using (openRes.Value)
+                {
+                    Assert.NotNull(runner.LastRequest);
+                    Assert.Contains("--audio", runner.LastRequest!.Arguments);
+                    Assert.Contains("--audio-codec=opus", runner.LastRequest.Arguments);
+                }
+
+                await serverTask;
+            }
+            finally
+            {
+                listener.Stop();
+            }
+        }
+
+        // AudioCodec: null! and "   " -> normalize cleanly to --audio-codec=aac
+        foreach (var codecInput in new string?[] { null, "   " })
+        {
+            var listener = new TcpListener(IPAddress.Loopback, 0);
+            listener.Start();
+            var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+            try
+            {
+                var serverTask = RunMockMirrorServerAsync(listener, token, mediaPackets: []);
+                var runner = new FakeMirrorProcessRunner();
+                var client = new AdbMirrorSessionClient(
+                    new MirrorForwardAdbStub(port),
+                    new MirrorToolRegistry(),
+                    runner,
+                    NullLogger<AdbMirrorSessionClient>.Instance);
+
+                var openRes = await client.OpenSessionAsync(
+                    DeviceSerial.Create("PIX9USB01"),
+                    "/data/app/com.droidforge.companion/base.apk",
+                    token,
+                    new CleanMirrorStartOptions(IncludeAudio: true, AudioCodec: codecInput!));
+
+                Assert.True(openRes.IsSuccess, openRes.IsSuccess ? "" : openRes.Error.Message);
+                await using (openRes.Value)
+                {
+                    Assert.NotNull(runner.LastRequest);
+                    Assert.Contains("--audio", runner.LastRequest!.Arguments);
+                    Assert.Contains("--audio-codec=aac", runner.LastRequest.Arguments);
+                }
+
+                await serverTask;
+            }
+            finally
+            {
+                listener.Stop();
+            }
+        }
+    }
+
+    [Fact]
+    public async Task OpenSessionAsync_MasksSerialAndRedactsSecretsInStderrAndFailureLogs()
+    {
+        var token = CompanionToken.Generate();
+        var maskedSerial = SerialMasker.Mask("PIX9USB01");
+        var userHome = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile, Environment.SpecialFolderOption.DoNotVerify);
+
+        // 1. Stderr lines containing raw serial, session token, and URL credentials are masked/redacted in logs
+        {
+            var listener = new TcpListener(IPAddress.Loopback, 0);
+            listener.Start();
+            var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+            try
+            {
+                var serverTask = RunMockMirrorServerAsync(listener, token, mediaPackets: []);
+                var runner = new FakeMirrorProcessRunner
+                {
+                    StderrLinesToEmit =
+                    [
+                        $"Mirror server stderr for PIX9USB01 token={token.ExposeSecret()}",
+                        "Connecting via https://admin:SecretPass@example.com/a on PIX9USB01",
+                    ],
+                };
+                var logger = new RecordingMirrorLogger<AdbMirrorSessionClient>();
+                var client = new AdbMirrorSessionClient(
+                    new MirrorForwardAdbStub(port),
+                    new MirrorToolRegistry(),
+                    runner,
+                    logger);
+
+                var openRes = await client.OpenSessionAsync(
+                    DeviceSerial.Create("PIX9USB01"),
+                    "/data/app/com.droidforge.companion/base.apk",
+                    token);
+
+                Assert.True(openRes.IsSuccess, openRes.IsSuccess ? "" : openRes.Error.Message);
+                await runner.StderrEmittedTask.WaitAsync(TimeSpan.FromSeconds(5));
+                await using (openRes.Value)
+                {
+                }
+
+                await serverTask;
+
+                var entries = logger.Snapshot();
+                Assert.True(entries.Count >= 2);
+                Assert.Contains(entries, entry => entry.Contains(maskedSerial, StringComparison.Ordinal));
+                foreach (var entry in entries)
+                {
+                    Assert.DoesNotContain("PIX9USB01", entry, StringComparison.OrdinalIgnoreCase);
+                    Assert.DoesNotContain(token.ExposeSecret(), entry, StringComparison.OrdinalIgnoreCase);
+                    Assert.DoesNotContain("SecretPass", entry, StringComparison.Ordinal);
+                }
+            }
+            finally
+            {
+                listener.Stop();
+            }
+        }
+
+        // 2. Connection failure mentioning user profile, raw serial, token, and URL credentials is scrubbed in logs & Result.Error
+        {
+            var secretPath = string.IsNullOrWhiteSpace(userHome)
+                ? "/home/testuser/private/mirror.sock"
+                : Path.Combine(userHome, "private", "mirror.sock");
+            var failLogger = new RecordingMirrorLogger<AdbMirrorSessionClient>();
+            var failRunner = new FakeMirrorProcessRunner();
+            var failClient = new AdbMirrorSessionClient(
+                new MirrorForwardAdbStub(55509),
+                new MirrorToolRegistry(),
+                failRunner,
+                failLogger,
+                (_, _) => Task.FromException<Stream>(new IOException(
+                    $"Socket failed at {secretPath} for PIX9USB01 https://admin:SecretPass@example.com/a {token.ExposeSecret()}")));
+
+            var failRes = await failClient.OpenSessionAsync(
+                DeviceSerial.Create("PIX9USB01"),
+                "/data/app/com.droidforge.companion/base.apk",
+                token);
+
+            Assert.False(failRes.IsSuccess);
+            Assert.Equal(ErrorCode.ConnectionRefused, failRes.Error.Code);
+
+            var failEntries = failLogger.Snapshot();
+            Assert.Contains(failEntries, entry => entry.Contains(maskedSerial, StringComparison.Ordinal));
+
+            foreach (var text in failEntries.Append(failRes.Error.Message))
+            {
+                Assert.DoesNotContain("PIX9USB01", text, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain(token.ExposeSecret(), text, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("SecretPass", text, StringComparison.Ordinal);
+                if (!string.IsNullOrWhiteSpace(userHome) && userHome.Length > 3)
+                {
+                    Assert.DoesNotContain(userHome, text, StringComparison.OrdinalIgnoreCase);
+                }
             }
         }
     }
@@ -411,6 +591,10 @@ public sealed class AdbMirrorSessionClientTests
 
     private sealed class FakeMirrorProcessRunner : IProcessRunner
     {
+        private readonly TaskCompletionSource _stderrEmitted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public IReadOnlyList<string>? StderrLinesToEmit { get; init; }
+        public Task StderrEmittedTask => _stderrEmitted.Task;
         public ProcessRequest? LastRequest { get; private set; }
 
         public Task<ProcessResult> RunAsync(ProcessRequest request, CancellationToken cancellationToken = default) =>
@@ -422,6 +606,16 @@ public sealed class AdbMirrorSessionClientTests
             CancellationToken cancellationToken = default)
         {
             LastRequest = request;
+            if (StderrLinesToEmit is not null)
+            {
+                foreach (var line in StderrLinesToEmit)
+                {
+                    handlers.OnStderrLine?.Invoke(line);
+                }
+            }
+
+            _stderrEmitted.TrySetResult();
+
             try
             {
                 await Task.Delay(Timeout.Infinite, cancellationToken).ConfigureAwait(false);
@@ -431,6 +625,39 @@ public sealed class AdbMirrorSessionClientTests
             }
 
             return new ProcessResult { Cancelled = true };
+        }
+    }
+
+    private sealed class RecordingMirrorLogger<T> : ILogger<T>
+    {
+        private readonly Lock _sync = new();
+        private readonly List<string> _entries = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel,
+            EventId eventId,
+            TState state,
+            Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            var message = formatter(state, exception);
+            var full = exception is null ? message : $"{message} | {exception}";
+            lock (_sync)
+            {
+                _entries.Add(full);
+            }
+        }
+
+        public IReadOnlyList<string> Snapshot()
+        {
+            lock (_sync)
+            {
+                return [.. _entries];
+            }
         }
     }
 

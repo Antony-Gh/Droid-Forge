@@ -2,10 +2,12 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using DroidForge.Application.Services;
 using DroidForge.Core.Enums;
 using DroidForge.Core.Interfaces;
 using DroidForge.Core.Results;
 using DroidForge.Infrastructure.Processes;
+using DroidForge.Infrastructure.Security;
 using Microsoft.Extensions.Logging;
 
 namespace DroidForge.Infrastructure.Mirror;
@@ -249,15 +251,18 @@ public sealed class LinuxAudioSink(
         }
         catch (InvalidOperationException ex)
         {
-            return Result.Failure(ErrorCode.CommandFailed, $"Linux audio output process unavailable: {ex.Message}");
+            return Result.Failure(ErrorCode.CommandFailed, $"Linux audio output process unavailable: {SanitizeAndRedact(ex.Message)}");
         }
         catch (IOException ex)
         {
-            return Result.Failure(ErrorCode.ConnectionRefused, $"Linux audio output pipe closed: {ex.Message}");
+            return Result.Failure(ErrorCode.ConnectionRefused, $"Linux audio output pipe closed: {SanitizeAndRedact(ex.Message)}");
         }
         catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
         {
-            return Result.Failure(ErrorCode.ToolNotFound, "Linux PulseAudio library (libpulse-simple.so.0) is unavailable.", ex.Message);
+            return Result.Failure(
+                ErrorCode.ToolNotFound,
+                "Linux PulseAudio library (libpulse-simple.so.0) is unavailable.",
+                SanitizeAndRedact(ex.Message));
         }
         finally
         {
@@ -311,7 +316,7 @@ public sealed class LinuxAudioSink(
         }
         catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
         {
-            _logger.LogDebug("libpulse-simple.so.0 unavailable ({Reason}); probing Linux CLI players.", ex.Message);
+            _logger.LogDebug("libpulse-simple.so.0 unavailable ({Reason}); probing Linux CLI players.", SanitizeAndRedact(ex.Message));
             paSimple = 0;
             return false;
         }
@@ -386,7 +391,11 @@ public sealed class LinuxAudioSink(
             }
             catch (Exception ex)
             {
-                _logger.LogDebug(ex, "Linux audio CLI fallback '{Candidate}' failed to start.", candidate);
+                _logger.LogDebug(
+                    "Linux audio CLI fallback '{Candidate}' failed to start ({ExceptionType}: {Reason}).",
+                    LogSanitizer.Sanitize(candidate),
+                    ex.GetType().Name,
+                    SanitizeAndRedact(ex.Message));
                 proc.Dispose();
                 continue;
             }
@@ -407,7 +416,7 @@ public sealed class LinuxAudioSink(
                             break;
                         }
 
-                        _logger.LogDebug("Linux audio CLI ({Player}) stderr: {Line}", name, line);
+                        _logger.LogDebug("Linux audio CLI ({Player}) stderr: {Line}", name, SanitizeAndRedact(line));
                     }
                 }
                 catch
@@ -565,7 +574,10 @@ public sealed class LinuxAudioSink(
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogDebug(ex, "pa_simple_free threw during teardown.");
+                    _logger.LogDebug(
+                        "pa_simple_free threw during teardown ({ExceptionType}: {Reason}).",
+                        ex.GetType().Name,
+                        SanitizeAndRedact(ex.Message));
                 }
             }
 
@@ -630,6 +642,9 @@ public sealed class LinuxAudioSink(
             tcs.TrySetResult();
         }
     }
+
+    private static string SanitizeAndRedact(string? raw) =>
+        LogcatPrivacyRedactor.Redact(LogSanitizer.Sanitize(raw)).RedactedText;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct PaSampleSpec

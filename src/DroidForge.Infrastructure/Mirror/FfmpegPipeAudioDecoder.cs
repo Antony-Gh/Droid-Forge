@@ -1,9 +1,11 @@
 using System.Diagnostics;
+using DroidForge.Application.Services;
 using DroidForge.Core.Enums;
 using DroidForge.Core.Interfaces;
 using DroidForge.Core.Protocols;
 using DroidForge.Core.Results;
 using DroidForge.Infrastructure.Processes;
+using DroidForge.Infrastructure.Security;
 using Microsoft.Extensions.Logging;
 
 namespace DroidForge.Infrastructure.Mirror;
@@ -155,7 +157,7 @@ public sealed class FfmpegPipeAudioDecoder(
             {
                 proc.Dispose();
                 return Task.FromResult(
-                    Result.Failure(ErrorCode.ToolStartFailed, $"Could not start FFmpeg audio decoder process: {ex.Message}"));
+                    Result.Failure(ErrorCode.ToolStartFailed, $"Could not start FFmpeg audio decoder process: {SanitizeAndRedact(ex.Message)}"));
             }
 
             var loopCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -181,7 +183,7 @@ public sealed class FfmpegPipeAudioDecoder(
                             break;
                         }
 
-                        _logger.LogDebug("FFmpeg audio decoder stderr: {Line}", line);
+                        _logger.LogDebug("FFmpeg audio decoder stderr: {Line}", SanitizeAndRedact(line));
                     }
                 }
                 catch
@@ -208,7 +210,10 @@ public sealed class FfmpegPipeAudioDecoder(
                 {
                     if (!loopToken.IsCancellationRequested && Volatile.Read(ref _disposed) == 0)
                     {
-                        _logger.LogDebug(ex, "FFmpeg audio decoder stdout loop exited with error.");
+                        _logger.LogDebug(
+                            "FFmpeg audio decoder stdout loop exited with error ({ExceptionType}: {Reason}).",
+                            ex.GetType().Name,
+                            SanitizeAndRedact(ex.Message));
                     }
                 }
             }, CancellationToken.None);
@@ -268,11 +273,11 @@ public sealed class FfmpegPipeAudioDecoder(
         }
         catch (InvalidOperationException ex)
         {
-            return Result.Failure(ErrorCode.CommandFailed, $"FFmpeg audio decoder process unavailable: {ex.Message}");
+            return Result.Failure(ErrorCode.CommandFailed, $"FFmpeg audio decoder process unavailable: {SanitizeAndRedact(ex.Message)}");
         }
         catch (IOException ex)
         {
-            return Result.Failure(ErrorCode.ConnectionRefused, $"FFmpeg audio decoder pipe closed: {ex.Message}");
+            return Result.Failure(ErrorCode.ConnectionRefused, $"FFmpeg audio decoder pipe closed: {SanitizeAndRedact(ex.Message)}");
         }
         finally
         {
@@ -488,6 +493,9 @@ public sealed class FfmpegPipeAudioDecoder(
         loopCts?.Dispose();
         _writeGate.Dispose();
     }
+
+    private static string SanitizeAndRedact(string? raw) =>
+        LogcatPrivacyRedactor.Redact(LogSanitizer.Sanitize(raw)).RedactedText;
 }
 
 public sealed class FfmpegPipeAudioDecoderFactory(

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Reflection;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using Avalonia.Controls;
@@ -16,6 +17,7 @@ using DroidForge.Core.Interfaces;
 using DroidForge.Core.Models;
 using DroidForge.Core.Protocols;
 using DroidForge.Core.Results;
+using DroidForge.Desktop.Dialogs;
 using DroidForge.Desktop.Localization;
 using DroidForge.Desktop.Navigation;
 using DroidForge.Desktop.ViewModels;
@@ -77,30 +79,7 @@ public sealed partial class Phase3LocalizationAndUiTests : IDisposable
     public void AllResxFiles_HaveIdenticalNonEmptyKeySets_AndPreserveTestAssertedStrings()
     {
         var resourcesDir = Path.Combine(FindRepositoryRoot(), "src", "DroidForge.Desktop", "Resources");
-        var parsedByCulture = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
-
-        foreach (var (code, fileName) in ResxFiles)
-        {
-            var path = Path.Combine(resourcesDir, fileName);
-            Assert.True(File.Exists(path), $"Expected localization file missing: {path}");
-
-            var doc = XDocument.Load(path);
-            var dataElements = doc.Root?.Elements("data").ToList() ?? [];
-            Assert.NotEmpty(dataElements);
-
-            var entries = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (var elem in dataElements)
-            {
-                var name = elem.Attribute("name")?.Value;
-                Assert.False(string.IsNullOrWhiteSpace(name), $"Unnamed <data> element found in {fileName}.");
-                Assert.True(entries.TryAdd(name!, elem.Element("value")?.Value ?? string.Empty),
-                    $"Duplicate key '{name}' found in {fileName}.");
-                Assert.False(string.IsNullOrWhiteSpace(entries[name!]),
-                    $"Empty or whitespace value for key '{name}' in {fileName}.");
-            }
-
-            parsedByCulture[code] = entries;
-        }
+        var parsedByCulture = LoadResxByCulture(resourcesDir);
 
         var englishKeys = parsedByCulture["en"].Keys.ToHashSet(StringComparer.Ordinal);
         foreach (var (code, _) in ResxFiles.Where(r => r.Code != "en"))
@@ -132,6 +111,124 @@ public sealed partial class Phase3LocalizationAndUiTests : IDisposable
     }
 
     [Fact]
+    public void AllResxFiles_HaveIdenticalFormatPlaceholders_AndResolveStringsAndModuleCatalogAcrossFiveCultures()
+    {
+        var resourcesDir = Path.Combine(FindRepositoryRoot(), "src", "DroidForge.Desktop", "Resources");
+        var resxByCulture = LoadResxByCulture(resourcesDir);
+
+        var englishEntries = resxByCulture["en"];
+        var englishPlaceholders = englishEntries.ToDictionary(
+            kvp => kvp.Key,
+            kvp => ExtractPlaceholderIndices(kvp.Value),
+            StringComparer.Ordinal);
+
+        foreach (var (code, _) in ResxFiles.Where(r => r.Code != "en"))
+        {
+            var satelliteEntries = resxByCulture[code];
+            Assert.Equal(englishEntries.Count, satelliteEntries.Count);
+
+            foreach (var (key, expectedPlaceholders) in englishPlaceholders)
+            {
+                Assert.True(satelliteEntries.TryGetValue(key, out var satelliteValue), $"Key '{key}' missing in '{code}'.");
+                var actualPlaceholders = ExtractPlaceholderIndices(satelliteValue!);
+                Assert.True(
+                    expectedPlaceholders.SequenceEqual(actualPlaceholders),
+                    $"Format placeholder mismatch for key '{key}' in '{code}': expected [{string.Join(", ", expectedPlaceholders)}] but found [{string.Join(", ", actualPlaceholders)}] (value: '{satelliteValue}').");
+            }
+        }
+
+        var stringProperties = typeof(Strings)
+            .GetProperties(BindingFlags.Public | BindingFlags.Static)
+            .Where(p => p.PropertyType == typeof(string) && p.GetMethod is not null)
+            .ToList();
+        Assert.NotEmpty(stringProperties);
+        Assert.Equal(12, ModuleCatalog.All.Count);
+
+        try
+        {
+            foreach (var lang in SupportedCultures)
+            {
+                Strings.ApplyLanguage(lang);
+                var cultureEntries = resxByCulture[lang];
+
+                foreach (var prop in stringProperties)
+                {
+                    var value = prop.GetValue(null) as string;
+                    Assert.False(
+                        string.IsNullOrWhiteSpace(value),
+                        $"Strings.{prop.Name} returned null or whitespace for culture '{lang}'.");
+                }
+
+                foreach (var module in ModuleCatalog.All)
+                {
+                    var expectedTitle = cultureEntries[$"ModuleTitle{module.Id}"];
+                    var expectedShortTitle = cultureEntries[$"ModuleShortTitle{module.Id}"];
+                    var expectedSubtitle = cultureEntries[$"ModuleSubtitle{module.Id}"];
+
+                    var actualTitle = Strings.GetModuleTitle(module.Id, module.Title);
+                    var actualShortTitle = Strings.GetModuleShortTitle(module.Id, module.ShortTitle);
+                    var actualSubtitle = Strings.GetModuleSubtitle(module.Id, module.Subtitle);
+
+                    Assert.False(string.IsNullOrWhiteSpace(actualTitle), $"Module title empty for {module.Id} ({lang}).");
+                    Assert.False(string.IsNullOrWhiteSpace(actualShortTitle), $"Module short title empty for {module.Id} ({lang}).");
+                    Assert.False(string.IsNullOrWhiteSpace(actualSubtitle), $"Module subtitle empty for {module.Id} ({lang}).");
+
+                    Assert.Equal(expectedTitle, actualTitle);
+                    Assert.Equal(expectedShortTitle, actualShortTitle);
+                    Assert.Equal(expectedSubtitle, actualSubtitle);
+                }
+            }
+        }
+        finally
+        {
+            Strings.ApplyLanguage(null);
+        }
+    }
+
+    private static Dictionary<string, Dictionary<string, string>> LoadResxByCulture(string resourcesDir)
+    {
+        var parsedByCulture = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
+        foreach (var (code, fileName) in ResxFiles)
+        {
+            var path = Path.Combine(resourcesDir, fileName);
+            Assert.True(File.Exists(path), $"Expected localization file missing: {path}");
+
+            var doc = XDocument.Load(path);
+            var dataElements = doc.Root?.Elements("data").ToList() ?? [];
+            Assert.NotEmpty(dataElements);
+
+            var entries = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var elem in dataElements)
+            {
+                var name = elem.Attribute("name")?.Value;
+                Assert.False(string.IsNullOrWhiteSpace(name), $"Unnamed <data> element found in {fileName}.");
+                Assert.True(
+                    entries.TryAdd(name!, elem.Element("value")?.Value ?? string.Empty),
+                    $"Duplicate key '{name}' found in {fileName}.");
+                Assert.False(
+                    string.IsNullOrWhiteSpace(entries[name!]),
+                    $"Empty or whitespace value for key '{name}' in {fileName}.");
+            }
+
+            parsedByCulture[code] = entries;
+        }
+
+        return parsedByCulture;
+    }
+
+    private static int[] ExtractPlaceholderIndices(string value)
+    {
+        var unescaped = value
+            .Replace("{{", string.Empty, StringComparison.Ordinal)
+            .Replace("}}", string.Empty, StringComparison.Ordinal);
+        return FormatPlaceholderRegex()
+            .Matches(unescaped)
+            .Select(m => int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture))
+            .OrderBy(i => i)
+            .ToArray();
+    }
+
+    [Fact]
     public void AllViewAxamlLocalizeKeys_ExistInAllFiveCultures_AndResolveViaResourceManager()
     {
         var repoRoot = FindRepositoryRoot();
@@ -153,16 +250,7 @@ public sealed partial class Phase3LocalizationAndUiTests : IDisposable
 
         Assert.NotEmpty(viewKeys);
 
-        var resxByCulture = ResxFiles.ToDictionary(
-            item => item.Code,
-            item => XDocument.Load(Path.Combine(resourcesDir, item.FileName))
-                .Root!
-                .Elements("data")
-                .ToDictionary(
-                    e => e.Attribute("name")!.Value,
-                    e => e.Element("value")!.Value,
-                    StringComparer.Ordinal),
-            StringComparer.Ordinal);
+        var resxByCulture = LoadResxByCulture(resourcesDir);
 
         try
         {
@@ -279,12 +367,7 @@ public sealed partial class Phase3LocalizationAndUiTests : IDisposable
             mainVm.NavigateTo(NavigationSectionId.FileManager);
             Dispatcher.UIThread.RunJobs();
             var fmView = window.GetVisualDescendants().OfType<FileManagerView>().Last();
-            var monoControls = fmView.GetVisualDescendants()
-                .OfType<Control>()
-                .Where(c => c.Classes.Contains("mono"))
-                .ToList();
-            Assert.NotEmpty(monoControls);
-            Assert.All(monoControls, c => Assert.Equal(FlowDirection.LeftToRight, c.FlowDirection));
+            AssertMonoControlsLeftToRight(fmView);
 
             // 4. Switch live to French ("fr") and German ("de") and restore LTR
             mainVm.NavigateTo(NavigationSectionId.Settings);
@@ -330,6 +413,102 @@ public sealed partial class Phase3LocalizationAndUiTests : IDisposable
         }
         finally
         {
+            window?.Close();
+            Strings.ApplyLanguage(null);
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task MainWindow_RefreshesCachedCollectionsAndConfirmationFormatLive_PinsMedallionsAndMonoViews_AndRevertsRtlToLtr()
+    {
+        var originalUiCulture = CultureInfo.CurrentUICulture;
+        MainWindow? window = null;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("en-US");
+            Strings.ApplyLanguage(null);
+
+            var runner = new Phase3TestProcessRunner();
+            using var sp = BuildDesktopProvider(runner);
+            await InitializeServicesAsync(sp);
+
+            var mainVm = sp.GetRequiredService<MainWindowViewModel>();
+            window = new MainWindow { DataContext = mainVm };
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            var en = CultureInfo.GetCultureInfo("en");
+            var ar = CultureInfo.GetCultureInfo("ar");
+
+            // 1. Navigate to Settings in en-US System Default and verify initial collections + MainWindow medallion
+            mainVm.NavigateTo(NavigationSectionId.Settings);
+            Dispatcher.UIThread.RunJobs();
+            var settingsVm = Assert.IsType<SettingsViewModel>(mainVm.CurrentPage);
+            Assert.Equal(Strings.Get("SettingsLanguageSystemDefault", en), settingsVm.AvailableUiLanguages[0].DisplayName);
+            AssertNavigationItemsLocalized(mainVm, en);
+            AssertBrandMedallionLeftToRight(window, excludeSettingsView: true);
+
+            // 2. Switch live to Arabic ("ar") and verify ViewModel collections, ConfirmationRiskFormat, medallions, and .mono views
+            await SwitchLanguageAsync(settingsVm, "ar");
+            Assert.Equal(FlowDirection.RightToLeft, window.FlowDirection);
+            Assert.Equal(FlowDirection.RightToLeft, mainVm.WorkspaceFlowDirection);
+            Assert.Equal(Strings.Get("SettingsLanguageSystemDefault", ar), settingsVm.AvailableUiLanguages[0].DisplayName);
+            AssertNavigationItemsLocalized(mainVm, ar);
+
+            var confirmationVm = new ConfirmationPromptViewModel(
+                new ConfirmationRequest
+                {
+                    Title = "T",
+                    Message = "M",
+                    Risk = RiskLevel.High,
+                    ConfirmButtonText = "OK",
+                },
+                maskSerial: true,
+                _ => { });
+            Assert.Equal(
+                string.Format(ar, Strings.Get("ConfirmationRiskFormat", ar), RiskLevel.High),
+                confirmationVm.RiskLabel);
+
+            AssertBrandMedallionLeftToRight(window, excludeSettingsView: true);
+            var settingsView = window.GetVisualDescendants().OfType<SettingsView>().Last();
+            AssertBrandMedallionLeftToRight(settingsView, excludeSettingsView: false);
+            AssertMonoControlsLeftToRight(settingsView);
+
+            mainVm.NavigateTo(NavigationSectionId.RepairCenter);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(FlowDirection.RightToLeft, window.FlowDirection);
+            var repairView = window.GetVisualDescendants().OfType<RepairCenterView>().Last();
+            AssertMonoControlsLeftToRight(repairView);
+
+            mainVm.NavigateTo(NavigationSectionId.LogsAndHistory);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(FlowDirection.RightToLeft, window.FlowDirection);
+            var logsView = window.GetVisualDescendants().OfType<LogsHistoryView>().Last();
+            AssertMonoControlsLeftToRight(logsView);
+
+            // 3. Revert live from "ar" -> "en", switch back to "ar", then revert live from "ar" -> "" (System Default)
+            mainVm.NavigateTo(NavigationSectionId.Settings);
+            Dispatcher.UIThread.RunJobs();
+
+            await SwitchLanguageAsync(settingsVm, "en");
+            Assert.Equal(FlowDirection.LeftToRight, window.FlowDirection);
+            Assert.Equal(FlowDirection.LeftToRight, mainVm.WorkspaceFlowDirection);
+            Assert.Equal("System Default", settingsVm.AvailableUiLanguages[0].DisplayName);
+            AssertNavigationItemsLocalized(mainVm, en);
+
+            await SwitchLanguageAsync(settingsVm, "ar");
+            Assert.Equal(FlowDirection.RightToLeft, window.FlowDirection);
+            Assert.Equal(FlowDirection.RightToLeft, mainVm.WorkspaceFlowDirection);
+
+            await SwitchLanguageAsync(settingsVm, string.Empty);
+            Assert.Equal(FlowDirection.LeftToRight, window.FlowDirection);
+            Assert.Equal(FlowDirection.LeftToRight, mainVm.WorkspaceFlowDirection);
+            Assert.Equal("System Default", settingsVm.AvailableUiLanguages[0].DisplayName);
+            AssertNavigationItemsLocalized(mainVm, en);
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = originalUiCulture;
             window?.Close();
             Strings.ApplyLanguage(null);
         }
@@ -422,6 +601,47 @@ public sealed partial class Phase3LocalizationAndUiTests : IDisposable
         }
     }
 
+    private static void AssertNavigationItemsLocalized(MainWindowViewModel mainVm, CultureInfo culture)
+    {
+        Assert.Equal(12, mainVm.NavigationItems.Count);
+        foreach (var item in mainVm.NavigationItems)
+        {
+            Assert.Equal(Strings.Get($"ModuleShortTitle{item.SectionId}", culture), item.Title);
+            var groupKey = item.Descriptor.Group switch
+            {
+                NavigationGroup.Overview => "NavGroupOverview",
+                NavigationGroup.Management => "NavGroupManagement",
+                NavigationGroup.Servicing => "NavGroupServicing",
+                NavigationGroup.System => "NavGroupSystem",
+                _ => "NavGroupModules",
+            };
+            Assert.Equal(Strings.Get(groupKey, culture), item.GroupHeader);
+        }
+    }
+
+    private static void AssertBrandMedallionLeftToRight(Control root, bool excludeSettingsView)
+    {
+        var logoCanvas = root.GetVisualDescendants()
+            .OfType<Canvas>()
+            .Single(c =>
+                Math.Abs(c.Width - 256) < 0.01
+                && Math.Abs(c.Height - 256) < 0.01
+                && (!excludeSettingsView || c.FindAncestorOfType<SettingsView>() is null));
+        var medallion = logoCanvas.FindAncestorOfType<Border>();
+        Assert.NotNull(medallion);
+        Assert.Equal(FlowDirection.LeftToRight, medallion!.FlowDirection);
+    }
+
+    private static void AssertMonoControlsLeftToRight(Control viewRoot)
+    {
+        var monoControls = viewRoot.GetVisualDescendants()
+            .OfType<Control>()
+            .Where(c => c.Classes.Contains("mono"))
+            .ToList();
+        Assert.NotEmpty(monoControls);
+        Assert.All(monoControls, c => Assert.Equal(FlowDirection.LeftToRight, c.FlowDirection));
+    }
+
     private static async Task SwitchLanguageAsync(SettingsViewModel settingsVm, string languageCode)
     {
         settingsVm.SelectedUiLanguage = settingsVm.AvailableUiLanguages.First(l =>
@@ -492,6 +712,9 @@ public sealed partial class Phase3LocalizationAndUiTests : IDisposable
 
     [GeneratedRegex(@"\{loc:Localize\s+([A-Za-z0-9_]+)\}", RegexOptions.CultureInvariant)]
     private static partial Regex LocalizeRegex();
+
+    [GeneratedRegex(@"\{(\d+)(?:,[^}:]+)?(?::[^}]+)?\}", RegexOptions.CultureInvariant)]
+    private static partial Regex FormatPlaceholderRegex();
 
     private sealed class FakeCleanMirrorService : ICleanMirrorService
     {

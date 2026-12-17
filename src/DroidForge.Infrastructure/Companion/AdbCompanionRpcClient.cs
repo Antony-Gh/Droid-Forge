@@ -1,12 +1,14 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json;
+using DroidForge.Application.Services;
 using DroidForge.Core.Enums;
 using DroidForge.Core.Interfaces;
 using DroidForge.Core.Models;
 using DroidForge.Core.Protocols;
 using DroidForge.Core.Results;
 using DroidForge.Core.ValueObjects;
+using DroidForge.Infrastructure.Security;
 using Microsoft.Extensions.Logging;
 
 namespace DroidForge.Infrastructure.Companion;
@@ -99,7 +101,13 @@ public sealed class AdbCompanionRpcClient(
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Companion DFCP session setup failed for {Serial} on port {Port}.", serial.Value, localPort);
+            var sanitizedError = SanitizeAndRedact(ex.Message, serial, token);
+            _logger.LogWarning(
+                "Companion DFCP session setup failed for {Serial} on port {Port} ({ExceptionType}: {Reason}).",
+                SerialMasker.Mask(serial.Value),
+                localPort,
+                ex.GetType().Name,
+                sanitizedError);
             await DfcpSessionAuthenticator.CleanupSessionResourcesAsync(
                 _adbClient,
                 _logger,
@@ -107,8 +115,23 @@ public sealed class AdbCompanionRpcClient(
                 localPort,
                 CompanionProtocolConstants.CompanionSocketName,
                 stream).ConfigureAwait(false);
-            return Result<ICompanionSession>.Failure(ErrorCode.ConnectionRefused, $"Could not connect to companion socket: {ex.Message}");
+            return Result<ICompanionSession>.Failure(ErrorCode.ConnectionRefused, $"Could not connect to companion socket: {sanitizedError}");
         }
+    }
+
+    private static string SanitizeAndRedact(string? raw, DeviceSerial serial, CompanionToken? token = null)
+    {
+        var sanitized = LogSanitizer.Sanitize(raw);
+        if (token is { } companionToken)
+        {
+            var secret = companionToken.ExposeSecret();
+            if (!string.IsNullOrEmpty(secret))
+            {
+                sanitized = sanitized.Replace(secret, "[REDACTED_TOKEN]", StringComparison.OrdinalIgnoreCase);
+            }
+        }
+
+        return LogcatPrivacyRedactor.Redact(sanitized, serial.Value).RedactedText;
     }
 
     private sealed class LoopbackCompanionSession(
@@ -266,7 +289,9 @@ public sealed class AdbCompanionRpcClient(
             }
             catch (JsonException ex)
             {
-                return Result<long>.Failure(ErrorCode.MalformedOutput, $"Malformed backup.stream response: {ex.Message}");
+                return Result<long>.Failure(
+                    ErrorCode.MalformedOutput,
+                    $"Malformed backup.stream response: {SanitizeAndRedact(ex.Message, DeviceSerial)}");
             }
             finally
             {
@@ -327,7 +352,9 @@ public sealed class AdbCompanionRpcClient(
             }
             catch (JsonException ex)
             {
-                return Result<T>.Failure(ErrorCode.MalformedOutput, $"Malformed companion RPC JSON response: {ex.Message}");
+                return Result<T>.Failure(
+                    ErrorCode.MalformedOutput,
+                    $"Malformed companion RPC JSON response: {SanitizeAndRedact(ex.Message, DeviceSerial)}");
             }
             catch (OperationCanceledException)
             {
@@ -335,7 +362,9 @@ public sealed class AdbCompanionRpcClient(
             }
             catch (IOException ex)
             {
-                return Result<T>.Failure(ErrorCode.ConnectionRefused, $"Companion transport I/O error: {ex.Message}");
+                return Result<T>.Failure(
+                    ErrorCode.ConnectionRefused,
+                    $"Companion transport I/O error: {SanitizeAndRedact(ex.Message, DeviceSerial)}");
             }
             finally
             {

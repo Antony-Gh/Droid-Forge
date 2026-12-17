@@ -244,4 +244,31 @@ class MirrorServerMainTest {
         assertFalse(json.getBoolean("available"))
         assertEquals("REMOTE_SUBMIX denied", json.getString("reason"))
     }
+
+    @Test
+    fun mirrorOptionsNormalizesOpusToAacAndAudioConfigEncodesNonDefaults() {
+        val opusOpts = MirrorServerMain.MirrorOptions.parse(
+            arrayOf("--audio", "--audio-codec=opus"),
+        )
+        assertTrue(opusOpts.includeAudio)
+        assertEquals(CompanionProtocol.AUDIO_CODEC_AAC, opusOpts.audioCodec)
+
+        val configPayload = CompanionProtocol.encodeAudioConfigJson(
+            available = true,
+            codec = CompanionProtocol.AUDIO_CODEC_AAC,
+            framing = CompanionProtocol.AUDIO_FRAMING_ADTS,
+            sampleRateHz = 44_100,
+            channels = 1,
+            bitsPerSample = 16,
+            reason = "custom-rate",
+        )
+        val json = JSONObject(String(configPayload, Charsets.UTF_8))
+        assertTrue(json.getBoolean("available"))
+        assertEquals(CompanionProtocol.AUDIO_CODEC_AAC, json.getString("codec"))
+        assertEquals(CompanionProtocol.AUDIO_FRAMING_ADTS, json.getString("framing"))
+        assertEquals(44_100, json.getInt("sampleRate"))
+        assertEquals(1, json.getInt("channels"))
+        assertEquals(16, json.getInt("bitsPerSample"))
+        assertEquals("custom-rate", json.getString("reason"))
+    }
 }

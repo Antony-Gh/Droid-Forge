@@ -373,7 +373,7 @@ public sealed class CleanMirrorService(
                                             if (!feedRes.IsSuccess && !ct.IsCancellationRequested)
                                             {
                                                 await DegradeAudioNonFatallyAsync(
-                                                    $"Audio decoder stopped ({feedRes.Error.Message}); continuing video-only",
+                                                    $"Audio decoder stopped ({SanitizeMirrorText(feedRes.Error.Message, ActiveDeviceSerial)}); continuing video-only",
                                                     waitPumpTask: true).ConfigureAwait(false);
                                             }
                                         }
@@ -384,7 +384,7 @@ public sealed class CleanMirrorService(
                                         catch (Exception ex)
                                         {
                                             await DegradeAudioNonFatallyAsync(
-                                                $"Audio decoding failed ({ex.Message}); continuing video-only",
+                                                $"Audio decoding failed ({SanitizeMirrorText(ex.Message, ActiveDeviceSerial)}); continuing video-only",
                                                 waitPumpTask: true).ConfigureAwait(false);
                                         }
                                     }
@@ -395,7 +395,7 @@ public sealed class CleanMirrorService(
 
                     if (!readRes.IsSuccess)
                     {
-                        endReason = readRes.Error.Message;
+                        endReason = SanitizeMirrorText(readRes.Error.Message, ActiveDeviceSerial);
                     }
                 }
                 catch (OperationCanceledException)
@@ -403,7 +403,7 @@ public sealed class CleanMirrorService(
                 }
                 catch (Exception ex)
                 {
-                    endReason = ex.Message;
+                    endReason = SanitizeMirrorText(ex.Message, ActiveDeviceSerial);
                 }
                 finally
                 {
@@ -463,7 +463,7 @@ public sealed class CleanMirrorService(
             if (!configRes.IsSuccess)
             {
                 await MarkAudioUnavailableAsync(
-                    $"Audio stream config malformed ({configRes.Error.Message}); continuing video-only").ConfigureAwait(false);
+                    $"Audio stream config malformed ({SanitizeMirrorText(configRes.Error.Message, ActiveDeviceSerial)}); continuing video-only").ConfigureAwait(false);
                 return;
             }
 
@@ -471,7 +471,7 @@ public sealed class CleanMirrorService(
             if (!config.Available)
             {
                 var reason = !string.IsNullOrWhiteSpace(config.Reason)
-                    ? config.Reason!
+                    ? SanitizeMirrorText(config.Reason, ActiveDeviceSerial)
                     : "Android device audio unavailable; continuing video-only";
                 await MarkAudioUnavailableAsync(reason).ConfigureAwait(false);
                 return;
@@ -531,7 +531,7 @@ public sealed class CleanMirrorService(
                     await audioDecoder.DisposeAsync().ConfigureAwait(false);
                     await DisposeAudioSinkSafelyAsync(sink).ConfigureAwait(false);
                     await MarkAudioUnavailableAsync(
-                        $"Host audio decoder unavailable ({decStart.Error.Message}); continuing video-only")
+                        $"Host audio decoder unavailable ({SanitizeMirrorText(decStart.Error.Message, ActiveDeviceSerial)}); continuing video-only")
                         .ConfigureAwait(false);
                     return;
                 }
@@ -616,7 +616,7 @@ public sealed class CleanMirrorService(
                 }
 
                 await MarkAudioUnavailableAsync(
-                    $"Audio setup failed ({ex.Message}); continuing video-only").ConfigureAwait(false);
+                    $"Audio setup failed ({SanitizeMirrorText(ex.Message, ActiveDeviceSerial)}); continuing video-only").ConfigureAwait(false);
             }
         }
         finally
@@ -656,7 +656,7 @@ public sealed class CleanMirrorService(
                     if (!audioToken.IsCancellationRequested)
                     {
                         await DegradeAudioNonFatallyAsync(
-                            $"Host audio output unavailable ({writeRes.Error.Message}); continuing video-only",
+                            $"Host audio output unavailable ({SanitizeMirrorText(writeRes.Error.Message, ActiveDeviceSerial)}); continuing video-only",
                             waitPumpTask: false).ConfigureAwait(false);
                     }
 
@@ -672,7 +672,7 @@ public sealed class CleanMirrorService(
             if (!audioToken.IsCancellationRequested)
             {
                 await DegradeAudioNonFatallyAsync(
-                    $"Host audio output unavailable ({ex.Message}); continuing video-only",
+                    $"Host audio output unavailable ({SanitizeMirrorText(ex.Message, ActiveDeviceSerial)}); continuing video-only",
                     waitPumpTask: false).ConfigureAwait(false);
             }
         }
@@ -920,9 +920,15 @@ public sealed class CleanMirrorService(
         cts?.Dispose();
         if (endedSerial is not null)
         {
-            SessionEnded?.Invoke(this, notifyReason ?? $"Ended clean-room mirroring for {endedSerial}.");
+            var endedMessage = notifyReason is not null
+                ? SanitizeMirrorText(notifyReason, endedSerial)
+                : $"Ended clean-room mirroring for {SerialMasker.Mask(endedSerial)}.";
+            SessionEnded?.Invoke(this, endedMessage);
         }
     }
+
+    private static string SanitizeMirrorText(string? raw, string? serial) =>
+        LogcatPrivacyRedactor.Redact(raw ?? string.Empty, serial).RedactedText;
 
     public void Dispose()
     {

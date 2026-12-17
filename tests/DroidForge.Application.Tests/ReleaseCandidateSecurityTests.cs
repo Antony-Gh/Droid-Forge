@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
@@ -8,6 +9,7 @@ using DroidForge.Core.Entities;
 using DroidForge.Core.Enums;
 using DroidForge.Core.Interfaces;
 using DroidForge.Core.Models;
+using DroidForge.Core.Protocols;
 using DroidForge.Core.Results;
 using DroidForge.Core.ValueObjects;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -473,6 +475,211 @@ public sealed class ReleaseCandidateSecurityTests : IDisposable
         Assert.DoesNotContain(opRepo.Saved, o => o.Category == OperationCategory.Unlock && o.State == OperationState.Completed);
     }
 
+    // ── RISK 6: DFCP/1 Companion Mirroring, Audio Stream Bounds & Redaction ─────────────────
+    [Fact]
+    public async Task CleanMirror_RejectsUnverifiedCompanionAndMissingFfmpegFailClosed_AndRedactsAdversarialAudioAndSessionErrors()
+    {
+        const string deviceSerial = "SER987654321";
+        const string bearerSecret = "Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.sig123456";
+        const string urlSecret = "https://user:Pass123@host.internal/x";
+        const string emailSecret = "leak@corp.net";
+        var adversarialSecretText = $"Failure on {deviceSerial} with {bearerSecret}, {urlSecret}, and {emailSecret}";
+
+        var dev = new AndroidDevice
+        {
+            Serial = deviceSerial,
+            Engine = DeviceEngine.Adb,
+            Status = DeviceStatus.Online,
+            Mode = DeviceMode.System,
+            ConnectionType = ConnectionType.Usb,
+        };
+
+        var ffmpeg = new ToggleFfmpegManager { Available = false };
+        var verifier = new ConfigurableCompanionVerifier { NextState = CompanionVerificationState.Verified };
+        var spyMirrorClient = new SpyMirrorSessionClient();
+
+        await using var sut = new CleanMirrorService(
+            new StaticRegistry(dev),
+            verifier,
+            new CompanionApkPackageClient(),
+            new MirrorSecuritySettingsService(),
+            ffmpeg,
+            new NoOpMirrorVideoDecoderFactory(),
+            spyMirrorClient,
+            new NoOpMirrorAudioDecoderFactory(),
+            new NoOpMirrorAudioSinkFactory());
+
+        // 1. Missing FFmpeg fails closed before opening any DFCP/1 session
+        var noFfmpeg = await sut.StartAsync(deviceSerial);
+        Assert.False(noFfmpeg.IsSuccess);
+        Assert.Equal(ErrorCode.ToolNotFound, noFfmpeg.Error.Code);
+        Assert.Equal(0, spyMirrorClient.OpenCalls);
+
+        // 2. Unverified companion (Mismatch, NotInstalled, Unverifiable) fails closed before opening any DFCP/1 session
+        ffmpeg.Available = true;
+        foreach (var badState in new[]
+        {
+            CompanionVerificationState.Mismatch,
+            CompanionVerificationState.NotInstalled,
+            CompanionVerificationState.Unverifiable,
+        })
+        {
+            verifier.NextState = badState;
+            var unverified = await sut.StartAsync(deviceSerial);
+            Assert.False(unverified.IsSuccess);
+            Assert.Equal(ErrorCode.VerificationFailed, unverified.Error!.Code);
+            Assert.Equal(0, spyMirrorClient.OpenCalls);
+        }
+
+        // 3. Adversarial unavailable AudioStreamConfig reason is redacted in AudioStatus.Description, and StopAsync masks serial in SessionEnded
+        verifier.NextState = CompanionVerificationState.Verified;
+        var unavailableConfig = AudioStreamConfig.EncodeConfigPayload(
+            new AudioStreamConfig(
+                Available: false,
+                Codec: AudioCodec.Unknown,
+                Framing: string.Empty,
+                SampleRateHz: 48_000,
+                Channels: 2,
+                BitsPerSample: 16,
+                Reason: adversarialSecretText)).Value;
+
+        spyMirrorClient.PacketStreamHandler = async (onPacket, ct) =>
+        {
+            await onPacket(new MirrorMediaPacket(MirrorMediaKind.Video, MirrorMediaFlags.KeyFrame, 0, new byte[] { 0, 0, 0, 1, 0x65 }), ct);
+            await onPacket(new MirrorMediaPacket(MirrorMediaKind.Audio, MirrorMediaFlags.ConfigPacket, 0, unavailableConfig), ct);
+            try { await Task.Delay(Timeout.Infinite, ct); } catch (OperationCanceledException) { }
+            return Result.Success();
+        };
+
+        var endedEvents = new List<string>();
+        EventHandler<string> captureEnded = (_, msg) => endedEvents.Add(msg);
+        sut.SessionEnded += captureEnded;
+
+        var startUnavailable = await sut.StartAsync(deviceSerial);
+        Assert.True(startUnavailable.IsSuccess, startUnavailable.IsSuccess ? "" : startUnavailable.Error.Message);
+
+        var deadline = Environment.TickCount64 + 3000;
+        while (sut.AudioStatus.State != MirrorAudioState.Unavailable && Environment.TickCount64 < deadline)
+        {
+            await Task.Delay(15);
+        }
+
+        Assert.Equal(MirrorAudioState.Unavailable, sut.AudioStatus.State);
+        AssertDoesNotContainSecrets(sut.AudioStatus.Description, deviceSerial);
+
+        await sut.StopAsync();
+        var stopMessage = Assert.Single(endedEvents);
+        Assert.Contains(SerialMasker.Mask(deviceSerial), stopMessage, StringComparison.Ordinal);
+        AssertDoesNotContainSecrets(stopMessage, deviceSerial);
+
+        sut.SessionEnded -= captureEnded;
+
+        // 4. Mid-stream ReadMediaPacketsAsync failure & exception scrub secrets in SessionEnded
+        foreach (var throwException in new[] { false, true })
+        {
+            var sessionEndedTcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            EventHandler<string> onEnded = (_, msg) => sessionEndedTcs.TrySetResult(msg);
+            sut.SessionEnded += onEnded;
+            try
+            {
+                spyMirrorClient.PacketStreamHandler = (_, _) => throwException
+                    ? Task.FromException<Result>(new IOException(adversarialSecretText))
+                    : Task.FromResult(Result.Failure(ErrorCode.ConnectionRefused, adversarialSecretText));
+
+                var startRes = await sut.StartAsync(deviceSerial);
+                Assert.True(startRes.IsSuccess, startRes.IsSuccess ? "" : startRes.Error.Message);
+
+                var endedReason = await sessionEndedTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                AssertDoesNotContainSecrets(endedReason, deviceSerial);
+            }
+            finally
+            {
+                sut.SessionEnded -= onEnded;
+            }
+        }
+    }
+
+    [Fact]
+    public void DfcpMirrorAndAudioProtocol_RejectsMalformedNegativePtsAndOversizedFramesFailClosed()
+    {
+        // 1. MirrorMediaHeader.Decode bounds & malformed header invariants
+        var validHeader = MirrorMediaHeader.Encode(new MirrorMediaHeader(MirrorMediaKind.Video, MirrorMediaFlags.KeyFrame, 1_000L, 4)).Value;
+        Assert.True(MirrorMediaHeader.Decode(validHeader).IsSuccess);
+
+        var wrongMagic = validHeader.ToArray();
+        BinaryPrimitives.WriteUInt16BigEndian(wrongMagic.AsSpan(0, 2), 0x0000);
+        AssertMalformed(MirrorMediaHeader.Decode(wrongMagic));
+
+        var unknownKind = validHeader.ToArray();
+        unknownKind[2] = 0x09;
+        AssertMalformed(MirrorMediaHeader.Decode(unknownKind));
+
+        var invalidFlags = validHeader.ToArray();
+        invalidFlags[3] = 0x80;
+        AssertMalformed(MirrorMediaHeader.Decode(invalidFlags));
+
+        var negativePts = validHeader.ToArray();
+        BinaryPrimitives.WriteInt64BigEndian(negativePts.AsSpan(4, 8), -1L);
+        AssertMalformed(MirrorMediaHeader.Decode(negativePts));
+
+        var oversizedMedia = validHeader.ToArray();
+        BinaryPrimitives.WriteUInt32BigEndian(oversizedMedia.AsSpan(12, 4), (uint)CompanionProtocolConstants.MaxMediaPacketBytes + 1u);
+        AssertMalformed(MirrorMediaHeader.Decode(oversizedMedia));
+
+        // 2. AudioStreamConfig.DecodeConfigPayload fail-closed schema validation
+        AssertMalformed(AudioStreamConfig.DecodeConfigPayload(ReadOnlySpan<byte>.Empty));
+        AssertMalformed(AudioStreamConfig.DecodeConfigPayload("[1,2]"u8));
+        AssertMalformed(AudioStreamConfig.DecodeConfigPayload(
+            """{"available":true,"codec":"aac","framing":"adts","sampleRate":7999,"channels":2,"bitsPerSample":16}"""u8));
+        AssertMalformed(AudioStreamConfig.DecodeConfigPayload(
+            """{"available":true,"codec":"aac","framing":"adts","sampleRate":48000,"channels":9,"bitsPerSample":16}"""u8));
+        AssertMalformed(AudioStreamConfig.DecodeConfigPayload(
+            """{"available":true,"codec":"aac","framing":"adts","sampleRate":48000,"channels":2,"bitsPerSample":12}"""u8));
+        AssertMalformed(AudioStreamConfig.DecodeConfigPayload(
+            """{"available":true,"codec":"unknown","framing":"adts","sampleRate":48000,"channels":2,"bitsPerSample":16}"""u8));
+
+        // 3. CompanionFrameCodec.TryDecode rejects invalid lengths before allocating buffers
+        var zeroFrame = new byte[5];
+        BinaryPrimitives.WriteInt32BigEndian(zeroFrame.AsSpan(0, 4), 0);
+        zeroFrame[4] = (byte)CompanionFrameType.RpcRequest;
+        var zeroRes = CompanionFrameCodec.TryDecode(zeroFrame, out var decodedZero, out var consumedZero);
+        AssertMalformed(zeroRes);
+        Assert.Null(decodedZero);
+        Assert.Equal(0, consumedZero);
+
+        var oversizedControl = new byte[5];
+        BinaryPrimitives.WriteInt32BigEndian(oversizedControl.AsSpan(0, 4), CompanionProtocolConstants.MaxControlFrameBytes + 1);
+        oversizedControl[4] = (byte)CompanionFrameType.RpcRequest;
+        var oversizedControlRes = CompanionFrameCodec.TryDecode(oversizedControl, out var decodedControl, out var consumedControl);
+        AssertMalformed(oversizedControlRes);
+        Assert.Null(decodedControl);
+        Assert.Equal(0, consumedControl);
+
+        var oversizedBinary = new byte[5];
+        BinaryPrimitives.WriteInt32BigEndian(oversizedBinary.AsSpan(0, 4), 1 + CompanionProtocolConstants.MaxBinaryChunkBytes + 1);
+        oversizedBinary[4] = (byte)CompanionFrameType.BinaryChunk;
+        var oversizedBinaryRes = CompanionFrameCodec.TryDecode(oversizedBinary, out var decodedBinary, out var consumedBinary);
+        AssertMalformed(oversizedBinaryRes);
+        Assert.Null(decodedBinary);
+        Assert.Equal(0, consumedBinary);
+    }
+
+    private static void AssertMalformed<T>(Result<T> result)
+    {
+        Assert.False(result.IsSuccess);
+        Assert.NotNull(result.Error);
+        Assert.Equal(ErrorCode.MalformedOutput, result.Error!.Code);
+    }
+
+    private static void AssertDoesNotContainSecrets(string text, string deviceSerial)
+    {
+        Assert.DoesNotContain(deviceSerial, text, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("eyJhbGciOiJIUzI1NiJ9", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("sig123456", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Pass123", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("leak@corp.net", text, StringComparison.OrdinalIgnoreCase);
+    }
+
     // ── Test helpers ────────────────────────────────────────────────────────────────────────
     private string CreateZip(string name, params (string EntryName, string Content)[] entries)
     {
@@ -695,5 +902,116 @@ public sealed class ReleaseCandidateSecurityTests : IDisposable
         public void SelectDevice(string? serial) { }
         public Task<Result<IReadOnlyList<AndroidDevice>>> RefreshAsync(CancellationToken ct = default) => Task.FromResult(Result<IReadOnlyList<AndroidDevice>>.Success(Devices));
         public Task<Result<IReadOnlyList<MdnsWirelessService>>> RefreshWirelessServicesAsync(CancellationToken ct = default) => Task.FromResult(Result<IReadOnlyList<MdnsWirelessService>>.Success([]));
+    }
+
+    private sealed class ToggleFfmpegManager : IFfmpegToolManager
+    {
+        public bool Available { get; set; }
+        public string InstallDirectory => "/tmp/ffmpeg";
+        public FfmpegStatusInfo DetectInstalled() => Available ? new(true, "/usr/bin/ffmpeg", "Test FFmpeg") : new(false, null, "Not installed");
+        public Task<Result<FfmpegStatusInfo>> DownloadAndInstallAsync(bool lgplLicenseAccepted, FfmpegReleaseDescriptor release, IProgress<string>? progress = null, CancellationToken ct = default) =>
+            Task.FromResult(Result<FfmpegStatusInfo>.Success(new(true, "/usr/bin/ffmpeg", "Installed")));
+    }
+
+    private sealed class ConfigurableCompanionVerifier : ICompanionVerificationService
+    {
+        public CompanionVerificationState NextState { get; set; } = CompanionVerificationState.Verified;
+        public Task<Result<CompanionVerificationResult>> InspectCompanionAsync(string serial, CompanionHelperProfile? profile, CancellationToken ct = default) =>
+            Task.FromResult(Result<CompanionVerificationResult>.Success(new CompanionVerificationResult(NextState, CompanionVerificationSource.DumpsysSignatures, "Verify", [])));
+    }
+
+    private sealed class CompanionApkPackageClient : IAdbPackageClient
+    {
+        public Task<Result<IReadOnlyList<AndroidPackageSummary>>> ListPackagesAsync(DeviceSerial serial, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<Result<AndroidPackageDetails>> GetPackageDetailsAsync(DeviceSerial serial, AndroidPackageName packageName, CancellationToken ct = default) =>
+            Task.FromResult(Result<AndroidPackageDetails>.Success(new AndroidPackageDetails { PackageName = packageName, BaseApkPath = "/data/app/com.droidforge.companion/base.apk" }));
+        public Task<Result<string>> InstallApkAsync(DeviceSerial serial, string localApkPath, ApkInstallOptions options, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<Result<string>> InstallSplitApksAsync(DeviceSerial serial, IReadOnlyList<string> localApkPaths, ApkInstallOptions options, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<Result> UninstallPackageAsync(DeviceSerial serial, AndroidPackageName packageName, bool keepData = false, bool forCurrentUserOnly = false, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<Result> SetPackageEnabledAsync(DeviceSerial serial, AndroidPackageName packageName, bool enabled, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<Result> ForceStopPackageAsync(DeviceSerial serial, AndroidPackageName packageName, CancellationToken ct = default) => throw new NotSupportedException();
+    }
+
+    private sealed class MirrorSecuritySettingsService : ISettingsService
+    {
+        public AppSettings Current { get; } = new()
+        {
+            CompanionProfile = new CompanionHelperProfile
+            {
+                DisplayName = "DroidForge Companion",
+                PackageName = "com.droidforge.companion",
+                ExpectedSignerSha256 = new string('A', 64),
+            },
+        };
+        public event EventHandler<AppSettings>? SettingsChanged { add { } remove { } }
+        public Task InitializeAsync(CancellationToken ct = default) => Task.CompletedTask;
+        public Task<Result> UpdateAsync(AppSettings updated, CancellationToken ct = default) => Task.FromResult(Result.Success());
+    }
+
+    private sealed class NoOpMirrorVideoDecoderFactory : IMirrorVideoDecoderFactory
+    {
+        public IMirrorVideoDecoder Create() => new NoOpMirrorVideoDecoder();
+    }
+
+    private sealed class NoOpMirrorVideoDecoder : IMirrorVideoDecoder
+    {
+        public Task<Result> StartAsync(string ffmpegExecutablePath, string codec, Func<DecodedVideoFrame, ValueTask> onFrameDecoded, CancellationToken ct = default) =>
+            Task.FromResult(Result.Success());
+        public Task<Result> FeedEncodedPacketAsync(ReadOnlyMemory<byte> encodedBytes, CancellationToken ct = default) =>
+            Task.FromResult(Result.Success());
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private sealed class NoOpMirrorAudioDecoderFactory : IMirrorAudioDecoderFactory
+    {
+        public IMirrorAudioDecoder Create() => new NoOpMirrorAudioDecoder();
+    }
+
+    private sealed class NoOpMirrorAudioDecoder : IMirrorAudioDecoder
+    {
+        public Task<Result> StartAsync(string ffmpegExecutablePath, AudioStreamConfig streamConfig, Func<DecodedAudioChunk, ValueTask> onAudioDecoded, CancellationToken ct = default) =>
+            Task.FromResult(Result.Success());
+        public Task<Result> FeedEncodedPacketAsync(ReadOnlyMemory<byte> encodedBytes, CancellationToken ct = default) =>
+            Task.FromResult(Result.Success());
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private sealed class NoOpMirrorAudioSinkFactory : IMirrorAudioSinkFactory
+    {
+        public IMirrorAudioSink CreateForCurrentPlatform() => new NoOpMirrorAudioSink();
+    }
+
+    private sealed class NoOpMirrorAudioSink : IMirrorAudioSink
+    {
+        public bool IsAudioOutputActive => false;
+        public string MechanismDescription => "No-Op Audio Sink";
+        public Task<Result> StartAsync(int sampleRateHz, int channels, int bitsPerSample, CancellationToken ct = default) => Task.FromResult(Result.Success());
+        public ValueTask<Result> WritePcmAsync(ReadOnlyMemory<byte> pcmBytes, CancellationToken ct = default) => ValueTask.FromResult(Result.Success());
+        public Task StopAsync() => Task.CompletedTask;
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private sealed class SpyMirrorSessionClient : IMirrorSessionClient
+    {
+        public int OpenCalls { get; private set; }
+        public Func<Func<MirrorMediaPacket, CancellationToken, ValueTask>, CancellationToken, Task<Result>>? PacketStreamHandler { get; set; }
+
+        public Task<Result<IMirrorSession>> OpenSessionAsync(DeviceSerial serial, string baseApkPath, CompanionToken token, CleanMirrorStartOptions? options = null, CancellationToken ct = default)
+        {
+            OpenCalls++;
+            return Task.FromResult<Result<IMirrorSession>>(Result<IMirrorSession>.Success(new SpyMirrorSession(serial, PacketStreamHandler)));
+        }
+    }
+
+    private sealed class SpyMirrorSession(
+        DeviceSerial serial,
+        Func<Func<MirrorMediaPacket, CancellationToken, ValueTask>, CancellationToken, Task<Result>>? handler) : IMirrorSession
+    {
+        public DeviceSerial DeviceSerial { get; } = serial;
+        public int LocalForwardPort => 55519;
+        public Task<Result> SendControlAsync(MirrorControlMessage message, CancellationToken ct = default) => Task.FromResult(Result.Success());
+        public Task<Result> ReadMediaPacketsAsync(Func<MirrorMediaPacket, CancellationToken, ValueTask> onPacket, CancellationToken ct = default) =>
+            handler is not null ? handler(onPacket, ct) : Task.FromResult(Result.Success());
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 }

@@ -4,12 +4,14 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using DroidForge.Application.Services;
 using DroidForge.Core.Enums;
 using DroidForge.Core.Interfaces;
 using DroidForge.Core.Models;
 using DroidForge.Core.Protocols;
 using DroidForge.Core.Results;
 using DroidForge.Core.ValueObjects;
+using DroidForge.Infrastructure.Security;
 using Microsoft.Extensions.Logging;
 
 namespace DroidForge.Infrastructure.Companion;
@@ -286,11 +288,14 @@ internal static class DfcpSessionAuthenticator
 
             if (!removeRes.IsSuccess)
             {
+                var sanitizedReason = LogcatPrivacyRedactor.Redact(
+                    LogSanitizer.Sanitize(removeRes.Error.Message),
+                    serial.Value).RedactedText;
                 logger.LogDebug(
                     "Best-effort forward removal skipped for {Serial}:{Port}: {Reason}",
-                    serial.Value,
+                    SerialMasker.Mask(serial.Value),
                     localPort,
-                    removeRes.Error.Message);
+                    sanitizedReason);
             }
         }
         catch

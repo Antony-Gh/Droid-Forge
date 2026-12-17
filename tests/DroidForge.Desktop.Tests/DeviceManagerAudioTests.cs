@@ -72,22 +72,7 @@ public sealed class DeviceManagerAudioTests : IDisposable
     [Fact]
     public async Task DeviceManagerViewModel_AudioWiring_SynchronizesMuteVolumeOptionsAndStatus()
     {
-        var onlineDevice = new AndroidDevice
-        {
-            Serial = "PIX9AUD",
-            Engine = DeviceEngine.Adb,
-            Status = DeviceStatus.Online,
-            Mode = DeviceMode.System,
-            ConnectionType = ConnectionType.Usb,
-        };
-
-        var mirrorService = new FakeCleanMirrorService();
-        using var vm = new DeviceManagerViewModel(
-            new SingleDeviceRegistry(onlineDevice),
-            new StubMaintenanceService(),
-            new WorkspaceContext(),
-            new ImmediateDispatcher(),
-            cleanMirrorService: mirrorService);
+        using var vm = CreateDeviceManagerViewModel(out var mirrorService);
 
         Assert.False(vm.IsEmbeddedAudioActive);
         Assert.False(vm.IsEmbeddedAudioMuted);
@@ -157,6 +142,64 @@ public sealed class DeviceManagerAudioTests : IDisposable
         Assert.Equal("Audio: Ready (Android 10+ opt-in)", vm.EmbeddedAudioStatusText);
     }
 
+    [Fact]
+    public async Task DeviceManagerViewModel_AudioGuardrails_PreservesLiveStatusOnDisableToggleAndClampsOutOfRangeVolume()
+    {
+        using var vm = CreateDeviceManagerViewModel(out var mirrorService);
+
+        await vm.StartEmbeddedMirrorCommand.ExecuteAsync(null);
+        Assert.True(vm.IsEmbeddedMirrorActive);
+
+        mirrorService.EmitAudioStatus(
+            new MirrorAudioStatus(
+                MirrorAudioState.Active,
+                IsAudioActive: true,
+                IsMuted: false,
+                Volume: 1.0f,
+                Description: "Audio active (Test Sink)",
+                SinkMechanism: "Test Sink"));
+
+        Assert.True(vm.IsEmbeddedAudioActive);
+        Assert.Equal("Audio active (Test Sink)", vm.EmbeddedAudioStatusText);
+
+        // Toggling ScrcpyDisableAudio while active must not clobber live status text
+        vm.ScrcpyDisableAudio = true;
+        Assert.Equal("Audio active (Test Sink)", vm.EmbeddedAudioStatusText);
+
+        // Out-of-range volume percentages must clamp to [0.0f, 1.0f] before hitting ICleanMirrorService
+        vm.EmbeddedAudioVolume = -25.0;
+        Assert.Equal(0.0f, mirrorService.LastSetAudioVolumeInput!.Value, 3);
+        Assert.Equal(0.0f, mirrorService.AudioVolume, 3);
+
+        vm.EmbeddedAudioVolume = 175.0;
+        Assert.Equal(1.0f, mirrorService.LastSetAudioVolumeInput!.Value, 3);
+        Assert.Equal(1.0f, mirrorService.AudioVolume, 3);
+
+        await vm.StopEmbeddedMirrorCommand.ExecuteAsync(null);
+        Assert.False(vm.IsEmbeddedMirrorActive);
+        Assert.Equal("Audio: Disabled (--no-audio)", vm.EmbeddedAudioStatusText);
+    }
+
+    private static DeviceManagerViewModel CreateDeviceManagerViewModel(out FakeCleanMirrorService mirrorService)
+    {
+        var onlineDevice = new AndroidDevice
+        {
+            Serial = "PIX9AUD",
+            Engine = DeviceEngine.Adb,
+            Status = DeviceStatus.Online,
+            Mode = DeviceMode.System,
+            ConnectionType = ConnectionType.Usb,
+        };
+
+        mirrorService = new FakeCleanMirrorService();
+        return new DeviceManagerViewModel(
+            new SingleDeviceRegistry(onlineDevice),
+            new StubMaintenanceService(),
+            new WorkspaceContext(),
+            new ImmediateDispatcher(),
+            cleanMirrorService: mirrorService);
+    }
+
     private sealed class ImmediateDispatcher : IUiDispatcher
     {
         public bool CheckAccess() => true;
@@ -203,6 +246,7 @@ public sealed class DeviceManagerAudioTests : IDisposable
         public MirrorAudioStatus AudioStatus { get; private set; } = new(MirrorAudioState.Disabled, false, false, 1.0f, "Audio idle");
         public bool IsAudioMuted { get; private set; }
         public float AudioVolume { get; private set; } = 1.0f;
+        public float? LastSetAudioVolumeInput { get; private set; }
         public int SetAudioMutedCallCount { get; private set; }
 
         public event EventHandler<CleanMirrorFrameEventArgs>? FrameReceived { add { } remove { } }
@@ -269,6 +313,7 @@ public sealed class DeviceManagerAudioTests : IDisposable
 
         public void SetAudioVolume(float volume)
         {
+            LastSetAudioVolumeInput = volume;
             AudioVolume = Math.Clamp(volume, 0.0f, 1.0f);
             AudioStatus = AudioStatus with { Volume = AudioVolume };
             AudioStatusChanged?.Invoke(this, AudioStatus);
