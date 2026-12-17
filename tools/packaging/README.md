@@ -1,6 +1,6 @@
 # DroidForge Packaging & Release Tooling
 
-This directory holds icon assets and platform packaging templates for **DroidForge** (currently targeting `3.0.0` via `Directory.Build.props` and release tag inputs):
+This directory holds icon assets and platform packaging templates for **DroidForge** (currently targeting `4.0.0` via `Directory.Build.props` and release tag inputs):
 
 - **`icons/`**: Original geometric DroidForge emblem in SVG (`droidforge-logo.svg`), multi-size PNG (`16`–`512`), and Windows/Avalonia `.ico` (`droidforge.ico`).
 - **`windows/`**: WiX Toolset v5 `.msi` definition (`Package.wxs`) and MSIX manifest template (`AppxManifest.xml.template`). Use `scripts/package-windows.ps1` to publish, build `.zip`/`.msi`, optionally Authenticode-sign, and generate `SHA256SUMS.txt`.

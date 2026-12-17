@@ -4,7 +4,7 @@
 
 - **Official Product Name**: `DroidForge`
 - **Tagline**: `Control. Diagnose. Engineer.`
-- **Version**: `3.0.0` (defined in `Directory.Build.props`; release tag-driven via `release.yml`)
+- **Version**: `4.0.0` (defined in `Directory.Build.props`; release tag-driven via `release.yml`)
 - **Provisional Application Identifier**: `io.droidforge.workstation.provisional`
   - *Note*: This identifier is explicitly marked **provisional** because no public reverse-domain name has been registered yet. Replace it with an officially owned reverse-domain identifier before notarizing macOS releases or publishing to OS app stores.
 
@@ -21,7 +21,7 @@ DroidForge's `DroidForge.Desktop` project is packaged across all three desktop o
 
 ---
 
-## Completed Roadmap Milestones (Phases 1–9 & `v3.0.0`)
+## Completed Roadmap Milestones (Phases 1–9, `v3.0.0` & `v4.0.0`)
 
 - **Phase 1 — Foundation & Working MVP**: Layered .NET 10 solution, Avalonia dark workstation, central `OperationEngine`, SQLite + Dapper migrations, Serilog logging, and core ADB enumeration.
 - **Phase 1.5 — Connection Engine**: Fastboot enumeration & `getvar` inspection, native Windows/Linux/macOS (`MacOsIokitUsbMonitor`) USB hot-plug monitoring, unified ADB/Fastboot mode classification, and Android 11+ Wireless Debugging.
@@ -33,3 +33,4 @@ DroidForge's `DroidForge.Desktop` project is packaged across all three desktop o
 - **Phase 7 — Cross-Platform Packaging & Release Automation**: Windows, macOS, and Linux packaging scripts, installer/entitlement templates, and tag-triggered GitHub release workflow.
 - **Phases 8–9 — Companion Automation, CLI & Localization Foundations (`1.1.0` / `2.0.0-alpha.1`)**: Local APK/bundle inspector, live streaming Logcat, Wireless QR pairing, `Ctrl+K` Global Command Palette, event-driven `host:track-devices-l` tracking, SQLite `DatabaseMigrator` v3 (`undo_records` + fleet profiles), USB-only `PimSyncService`, `DroidForge.Cli` (`droidforge-cli`) bundled in Windows/Linux/macOS packages, and `.resx` localization packs.
 - **`v3.0.0` — Clean-Room Android Companion (`DroidForgeCompanion`), `DFCP/1` & Embedded Mirroring**: Kotlin/AndroidX `DroidForgeCompanion` APK (`versionCode = 2`, `versionName = "3.0.0"`, Debug + R8 Release APK artifacts via `package-android-companion` in `.github/workflows/release.yml`), mutual HMAC-SHA256 `DFCP/1` transport, `MirrorServerMain` H.264/H.265 embedded mirroring, and on-demand LGPL-2.1 FFmpeg decoder integration.
+- **`v4.0.0` — Live Audio Mirroring, Reactive Localization, UI/UX Polish & Release Hardening**: `DroidForgeCompanion` (`versionCode = 3`, `versionName = "4.0.0"`), opt-in Android 10+ `MEDIA_KIND_AUDIO` AAC-LC ADTS forwarding with out-of-process `FfmpegPipeAudioDecoder` and cross-platform `IMirrorAudioSink` host playback (`WindowsWaveOutAudioSink`, `LinuxAudioSink`, `MacOsAudioQueueAudioSink`), live zero-restart `.resx` reactive localization + Arabic RTL workspace flow (`LocalizationService`, `LocalizeExtension`), `DFCP/1` & audio serial/stderr redaction hardening, expanded automated verification, and the 5-gate [v4.0.0 Physical Device & Cross-Host Verification Checklist](v4.0.0-physical-verification-checklist.md).

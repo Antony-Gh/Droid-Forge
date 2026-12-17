@@ -29,7 +29,7 @@ normalize_app_payload_permissions() {
 }
 
 RUNTIME="${1:-linux-x64}"
-VERSION="${2:-3.0.0}"
+VERSION="${2:-4.0.0}"
 DEB_VERSION="$(resolve_deb_version "$VERSION")"
 DEB_ARCH="amd64"
 if [[ "$RUNTIME" == "linux-arm64" ]]; then DEB_ARCH="arm64"; fi

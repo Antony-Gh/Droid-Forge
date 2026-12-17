@@ -2,6 +2,23 @@
 
 All notable changes to **DroidForge** are documented in this file.
 
+## [4.0.0] — 2026-12-17 (Live Audio Mirroring, Reactive Localization, UI/UX Polish & Release Hardening)
+
+- **Version Promotion & Physical Verification Readiness (`REQ-08`)**:
+  - Promoted shared workstation version metadata (`Directory.Build.props`, `AppVersionResolver.FallbackVersion`, `app.manifest`), `DroidForgeCompanion` (`versionCode = 3`, `versionName = "4.0.0"`, `CompanionDataExporter`), packaging scripts (`package-windows.ps1`, `package-linux.sh`, `package-macos.sh`), `.github/workflows/release.yml`, `README.md`, and architecture/matrix docs to `4.0.0`.
+  - Added the actionable 5-gate `docs/release/v4.0.0-physical-verification-checklist.md` covering R8 Release Companion APK, `DFCP/1` mirroring & acceleration, Android 10–15 `REMOTE_SUBMIX` audio capture + OEM fallback, cross-host audio sinks & installers, and live i18n / Arabic RTL / theme polish.
+- **Technical Debt & Toolchain Alignment (Phase 1 — `REQ-01`, `REQ-02`)**:
+  - Removed stale `2.0.0` version fallbacks via `AppVersionResolver`, updated stale architecture/USB-monitor docstrings (`docs/architecture/overview.md`, `PollingFallbackUsbMonitor`), aligned `android/DroidForgeCompanion/gradle/wrapper/gradle-wrapper.properties` with CI (`8.10.2`), and audited CI workflows and helper scripts (`Phase1BaselineTests`).
+- **Opt-In Clean-Room `DFCP/1` Audio Forwarding & Cross-Host Playback (Phase 2 — `REQ-03`, `REQ-04`)**:
+  - Implemented opt-in Android 10+ `MEDIA_KIND_AUDIO` (`REMOTE_SUBMIX`) AAC-LC ADTS capture and non-fatal OEM/legacy capability reporting in `MirrorServerMain` (`--audio` / `--no-audio` / `--audio-codec=aac`).
+  - Added video/audio `DFCP/1` packet demuxing in `AdbMirrorSessionClient`, out-of-process PCM decoding via user-installed LGPL-2.1 FFmpeg (`FfmpegPipeAudioDecoder`, `IMirrorAudioDecoder`), cross-platform host playback (`IMirrorAudioSink` via `WindowsWaveOutAudioSink`, `LinuxAudioSink`, `MacOsAudioQueueAudioSink`, and `NullMirrorAudioSink`), and bounded `CleanMirrorService` audio channel isolation with live mute/unmute, volume scaling, and non-fatal fallback.
+- **Live Reactive 5-Culture Localization, Arabic RTL & UI/UX Polish (Phase 3 — `REQ-05`, `REQ-06`)**:
+  - Replaced startup-only lookups with live zero-reflection reactive localization (`LocalizationService`, `LocalizeExtension`) across `en`, `es`, `fr`, `de`, and `ar` (`Strings.resx` & `Strings.{es,fr,de,ar}.resx`) with zero-restart switching, Arabic `RightToLeft` workspace flow, and `LeftToRight` technical surface pinning (mirror viewport, QR canvas, `.mono` paths/endpoints, and brand medallions).
+  - Added embedded audio status chip, live mute/unmute toggle, and `0%`–`100%` volume slider in Device Manager alongside Dark/Light contrast and narrow-window responsive UI refinements.
+- **Security Hardening & Verification Expansion (Phase 4 — `REQ-07`)**:
+  - Hardened `SerialMasker` masking and `LogSanitizer` sanitization across `DFCP/1` companion/mirror RPC transports, `CleanMirrorService`, `FfmpegPipeAudioDecoder`, and `LinuxAudioSink` stderr/exception messages.
+  - Expanded `.NET 10` (`Application`, `Infrastructure`, `Desktop`) and Android JVM test suites covering `--no-audio`, live mute/unmute & volume clamping, mid-stream decoder fallback, 5-culture `.resx` placeholder/RTL parity, and `v4.0.0` packaging template invariants.
+
 ## [3.0.0] — 2026-12-15 (Clean-Room Android Companion, Embedded Mirroring & v3.0.0 Release)
 
 - **Version Promotion to `3.0.0`**: Promoted shared workstation version metadata (`Directory.Build.props`, `DroidForgeCompanion` `versionCode = 2` / `versionName = 3.0.0`, packaging scripts, and `release.yml`) from `2.0.0-alpha.1` to `3.0.0`.
