@@ -1,11 +1,11 @@
 # ROADMAP.md — DroidForge `v4.0.0`
 
-> **Current Phase**: Phase 2 (Ready to plan)
+> **Current Phase**: Phase 3 (Ready to plan)
 > **Milestone**: v4.0.0
 
 ## Must-Haves (from SPEC)
 - [x] Zero stale `2.0.0` fallbacks, outdated architecture docs, or Gradle wrapper/CI mismatches (`REQ-01`, `REQ-02`)
-- [ ] Opt-in DFCP/1 `MEDIA_KIND_AUDIO` forwarding + FFmpeg PCM decode + cross-platform host playback + UI controls (`REQ-03`, `REQ-04`)
+- [x] Opt-in DFCP/1 `MEDIA_KIND_AUDIO` forwarding + FFmpeg PCM decode + cross-platform host playback + UI controls (`REQ-03`, `REQ-04`)
 - [ ] Live reactive `.resx` UI localization (including Arabic RTL) and v4.0.0 UI/UX polish across views (`REQ-05`, `REQ-06`)
 - [ ] Full passing `.NET 10`, Kotlin Debug + R8 Release, packaging, and release metadata verification for `v4.0.0` (`REQ-07`, `REQ-08`)
 
@@ -17,7 +17,7 @@
 **Requirements**: `REQ-01`, `REQ-02`
 
 ### Phase 2: DFCP/1 Live Audio Forwarding (`MEDIA_KIND_AUDIO`)
-**Status**: ⬜ Not Started
+**Status**: ✅ Complete
 **Objective**: Implement clean-room Android 10+ audio capture & encoding in `DroidForgeCompanion` (`MEDIA_KIND_AUDIO`), host demuxing in `AdbMirrorSessionClient`, out-of-process FFmpeg PCM decoding, cross-platform host `IMirrorAudioSink` output, and audio mute/enable controls in `CleanMirrorService` / Device Manager.
 **Requirements**: `REQ-03`, `REQ-04`
 
