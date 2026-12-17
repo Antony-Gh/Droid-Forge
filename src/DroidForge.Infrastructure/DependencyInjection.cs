@@ -45,6 +45,8 @@ public static class DependencyInjection
         services.AddSingleton<IMirrorSessionClient, AdbMirrorSessionClient>();
         services.AddSingleton<IFfmpegToolManager, FfmpegToolManager>();
         services.AddSingleton<IMirrorVideoDecoderFactory, FfmpegPipeVideoDecoderFactory>();
+        services.AddSingleton<IMirrorAudioDecoderFactory, FfmpegPipeAudioDecoderFactory>();
+        services.AddSingleton<IMirrorAudioSinkFactory, MirrorAudioSinkFactory>();
         services.AddSingleton<IAdbSocketFactory, LoopbackAdbSocketFactory>();
         services.AddSingleton<AdbDaemonTransport>();
         services.AddSingleton<IAdbDeviceTracker, AdbDeviceTracker>();

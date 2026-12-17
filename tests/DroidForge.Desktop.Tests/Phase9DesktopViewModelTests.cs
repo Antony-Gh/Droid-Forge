@@ -674,9 +674,13 @@ public sealed class Phase9DesktopViewModelTests : IDisposable
         public bool IsActive { get; private set; }
         public string? ActiveDeviceSerial { get; private set; }
         public CleanMirrorStartOptions? LastOptions { get; private set; }
+        public MirrorAudioStatus AudioStatus { get; private set; } = new(MirrorAudioState.Disabled, false, false, 1.0f, "Audio idle");
+        public bool IsAudioMuted { get; private set; }
+        public float AudioVolume { get; private set; } = 1.0f;
         public List<MirrorControlMessage> SentControls { get; } = [];
         public event EventHandler<CleanMirrorFrameEventArgs>? FrameReceived;
         public event EventHandler<string>? SessionEnded;
+        public event EventHandler<MirrorAudioStatus>? AudioStatusChanged;
 
         public FfmpegStatusInfo GetFfmpegStatus() => new(true, "/usr/bin/ffmpeg", "Stub FFmpeg");
         public Task<Result<FfmpegStatusInfo>> InstallFfmpegAsync(bool lgplLicenseAccepted, FfmpegReleaseDescriptor release, IProgress<string>? progress = null, CancellationToken cancellationToken = default) =>
@@ -699,11 +703,31 @@ public sealed class Phase9DesktopViewModelTests : IDisposable
             return Task.FromResult(Result.Success());
         }
 
+        public void SetAudioMuted(bool muted)
+        {
+            IsAudioMuted = muted;
+            AudioStatus = AudioStatus with
+            {
+                IsMuted = muted,
+                State = IsActive ? (muted ? MirrorAudioState.Muted : MirrorAudioState.Active) : AudioStatus.State,
+            };
+            AudioStatusChanged?.Invoke(this, AudioStatus);
+        }
+
+        public void SetAudioVolume(float volume)
+        {
+            AudioVolume = Math.Clamp(volume, 0.0f, 1.0f);
+            AudioStatus = AudioStatus with { Volume = AudioVolume };
+            AudioStatusChanged?.Invoke(this, AudioStatus);
+        }
+
         public Task StopAsync()
         {
             IsActive = false;
             var prev = ActiveDeviceSerial;
             ActiveDeviceSerial = null;
+            AudioStatus = new(MirrorAudioState.Disabled, false, IsAudioMuted, AudioVolume, "Audio idle");
+            AudioStatusChanged?.Invoke(this, AudioStatus);
             if (prev is not null) SessionEnded?.Invoke(this, "Stopped");
             return Task.CompletedTask;
         }

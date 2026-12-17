@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using DroidForge.Application.Services;
 using DroidForge.Core.Entities;
 using DroidForge.Core.Enums;
@@ -20,18 +21,7 @@ public sealed class CleanMirrorServiceTests
         var registry = new OnlineRegistry();
         var verifier = new FakeVerifier();
         var pkgClient = new FakePackageClient();
-        var settings = new FakeSettingsService
-        {
-            Current = new AppSettings
-            {
-                CompanionProfile = new CompanionHelperProfile
-                {
-                    DisplayName = "DroidForge Companion",
-                    PackageName = "com.droidforge.companion",
-                    ExpectedSignerSha256 = SampleSha256,
-                },
-            },
-        };
+        var settings = CreateDefaultSettings();
         var ffmpeg = new FakeFfmpegToolManager { Available = false };
         var decoder = new FakeDecoder();
         var mirrorClient = new FakeMirrorSessionClient();
@@ -83,6 +73,337 @@ public sealed class CleanMirrorServiceTests
         Assert.False(sut.IsActive);
         Assert.True(decoder.Disposed);
         Assert.True(mirrorClient.LastSession.Disposed);
+    }
+
+    [Fact]
+    public async Task StartAsync_DecodesAudioConfigAndStreamsVolumeScaledPcmWithLiveMute()
+    {
+        var registry = new OnlineRegistry();
+        var verifier = new FakeVerifier();
+        var pkgClient = new FakePackageClient();
+        var settings = CreateDefaultSettings();
+        var ffmpeg = new FakeFfmpegToolManager { Available = true };
+        var videoDecoder = new FakeDecoder();
+        var audioDecoder = new FakeAudioDecoder([1000, -2000, 4000, -8000]);
+        var audioSink = new FakeAudioSink();
+        var mirrorClient = new FakeMirrorSessionClient();
+
+        await using var sut = new CleanMirrorService(
+            registry,
+            verifier,
+            pkgClient,
+            settings,
+            ffmpeg,
+            new FixedDecoderFactory(videoDecoder),
+            mirrorClient,
+            new FixedAudioDecoderFactory(audioDecoder),
+            new FixedAudioSinkFactory(audioSink));
+
+        var statuses = new List<MirrorAudioStatus>();
+        sut.AudioStatusChanged += (_, s) => statuses.Add(s);
+
+        var configBytes = AudioStreamConfig.EncodeConfigPayload(
+            new AudioStreamConfig(
+                Available: true,
+                Codec: AudioCodec.Aac,
+                Framing: AudioStreamConfig.AdtsFraming,
+                SampleRateHz: 48_000,
+                Channels: 2,
+                BitsPerSample: 16)).Value;
+
+        var phase2Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var phase3Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var endGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        mirrorClient.PacketStreamHandler = async (onPacket, ct) =>
+        {
+            await onPacket(new MirrorMediaPacket(MirrorMediaKind.Video, MirrorMediaFlags.KeyFrame, 0, new byte[] { 0, 0, 0, 1, 0x65 }), ct);
+            await onPacket(new MirrorMediaPacket(MirrorMediaKind.Audio, MirrorMediaFlags.ConfigPacket, 0, configBytes), ct);
+            await onPacket(new MirrorMediaPacket(MirrorMediaKind.Audio, MirrorMediaFlags.None, 20_000, new byte[] { 0xFF, 0xF1, 0x50, 0x80 }), ct);
+
+            await phase2Gate.Task.WaitAsync(ct);
+            await onPacket(new MirrorMediaPacket(MirrorMediaKind.Audio, MirrorMediaFlags.None, 40_000, new byte[] { 0xFF, 0xF1, 0x50, 0x81 }), ct);
+
+            await phase3Gate.Task.WaitAsync(ct);
+            await onPacket(new MirrorMediaPacket(MirrorMediaKind.Audio, MirrorMediaFlags.None, 60_000, new byte[] { 0xFF, 0xF1, 0x50, 0x82 }), ct);
+
+            try
+            {
+                await endGate.Task.WaitAsync(ct);
+            }
+            catch (OperationCanceledException)
+            {
+            }
+
+            return Result.Success();
+        };
+
+        var started = await sut.StartAsync("DEV_MIR");
+        Assert.True(started.IsSuccess, started.IsSuccess ? "" : started.Error.Message);
+
+        await WaitUntilAsync(() => audioSink.WrittenChunkCount >= 1);
+        Assert.True(audioSink.Started);
+        Assert.Equal(48_000, audioSink.StartedSampleRateHz);
+        Assert.Equal(2, audioSink.StartedChannels);
+        Assert.Equal(16, audioSink.StartedBitsPerSample);
+        Assert.Equal(MirrorAudioState.Active, sut.AudioStatus.State);
+        Assert.True(sut.AudioStatus.IsAudioActive);
+
+        var firstChunkSamples = MemoryMarshal.Cast<byte, short>(audioSink.GetChunkSnapshot(0));
+        Assert.Equal([1000, -2000, 4000, -8000], firstChunkSamples.ToArray());
+
+        // Scale to 50% and stream second packet
+        sut.SetAudioVolume(0.5f);
+        Assert.Equal(0.5f, sut.AudioVolume, 3);
+        phase2Gate.SetResult();
+
+        await WaitUntilAsync(() => audioSink.WrittenChunkCount >= 2);
+        var secondChunkSamples = MemoryMarshal.Cast<byte, short>(audioSink.GetChunkSnapshot(1));
+        Assert.Equal([500, -1000, 2000, -4000], secondChunkSamples.ToArray());
+
+        // Mute live and verify third packet is decoded but skipped before sink write
+        sut.SetAudioMuted(true);
+        Assert.True(sut.IsAudioMuted);
+        Assert.Equal(MirrorAudioState.Muted, sut.AudioStatus.State);
+        phase3Gate.SetResult();
+
+        await WaitUntilAsync(() => audioDecoder.FedPacketsCount >= 3);
+        await Task.Delay(60);
+        Assert.Equal(2, audioSink.WrittenChunkCount);
+
+        endGate.TrySetResult();
+        await sut.StopAsync();
+        Assert.True(audioDecoder.Disposed);
+        Assert.True(audioSink.Stopped);
+        Assert.True(audioSink.Disposed);
+        Assert.Equal(MirrorAudioState.Disabled, sut.AudioStatus.State);
+        Assert.Contains(statuses, s => s.State == MirrorAudioState.Active);
+        Assert.Contains(statuses, s => s.State == MirrorAudioState.Muted);
+    }
+
+    [Fact]
+    public async Task StartAsync_AudioUnavailableOrSinkFailure_DegradesGracefullyKeepingVideoRunning()
+    {
+        // (a) Device reports CAPTURE_AUDIO_OUTPUT denied
+        {
+            var videoDecoder = new FakeDecoder();
+            var audioDecoder = new FakeAudioDecoder([100, 200]);
+            var audioSink = new FakeAudioSink();
+            var mirrorClient = new FakeMirrorSessionClient();
+
+            await using var sut = new CleanMirrorService(
+                new OnlineRegistry(),
+                new FakeVerifier(),
+                new FakePackageClient(),
+                CreateDefaultSettings(),
+                new FakeFfmpegToolManager { Available = true },
+                new FixedDecoderFactory(videoDecoder),
+                mirrorClient,
+                new FixedAudioDecoderFactory(audioDecoder),
+                new FixedAudioSinkFactory(audioSink));
+
+            var unavailableConfig = AudioStreamConfig.EncodeConfigPayload(
+                new AudioStreamConfig(
+                    Available: false,
+                    Codec: AudioCodec.Unknown,
+                    Framing: string.Empty,
+                    SampleRateHz: 48_000,
+                    Channels: 2,
+                    BitsPerSample: 16,
+                    Reason: "CAPTURE_AUDIO_OUTPUT denied")).Value;
+
+            var frames = new List<CleanMirrorFrameEventArgs>();
+            sut.FrameReceived += (_, e) => frames.Add(e);
+
+            mirrorClient.PacketStreamHandler = async (onPacket, ct) =>
+            {
+                await onPacket(new MirrorMediaPacket(MirrorMediaKind.Video, MirrorMediaFlags.KeyFrame, 0, new byte[] { 0, 0, 0, 1, 0x65 }), ct);
+                await onPacket(new MirrorMediaPacket(MirrorMediaKind.Audio, MirrorMediaFlags.ConfigPacket, 0, unavailableConfig), ct);
+                await onPacket(new MirrorMediaPacket(MirrorMediaKind.Video, MirrorMediaFlags.None, 16_666, new byte[] { 0, 0, 0, 1, 0x41 }), ct);
+
+                try { await Task.Delay(Timeout.Infinite, ct); } catch (OperationCanceledException) { }
+                return Result.Success();
+            };
+
+            var startRes = await sut.StartAsync("DEV_MIR");
+            Assert.True(startRes.IsSuccess);
+
+            await WaitUntilAsync(() => frames.Count >= 2 && sut.AudioStatus.State == MirrorAudioState.Unavailable);
+            Assert.True(sut.IsActive);
+            Assert.Equal(MirrorAudioState.Unavailable, sut.AudioStatus.State);
+            Assert.False(sut.AudioStatus.IsAudioActive);
+            Assert.Contains("CAPTURE_AUDIO_OUTPUT denied", sut.AudioStatus.Description, StringComparison.Ordinal);
+            Assert.Equal(0, audioDecoder.StartCount);
+            Assert.False(audioSink.Started);
+
+            await sut.StopAsync();
+            Assert.False(sut.IsActive);
+        }
+
+        // (b) Host sink fails StartAsync -> disposes sink, marks Unavailable, video keeps running
+        {
+            var videoDecoder = new FakeDecoder();
+            var audioDecoder = new FakeAudioDecoder([100, 200]);
+            var audioSink = new FakeAudioSink
+            {
+                StartResult = Result.Failure(ErrorCode.ToolNotFound, "No host audio device"),
+            };
+            var mirrorClient = new FakeMirrorSessionClient();
+
+            await using var sut = new CleanMirrorService(
+                new OnlineRegistry(),
+                new FakeVerifier(),
+                new FakePackageClient(),
+                CreateDefaultSettings(),
+                new FakeFfmpegToolManager { Available = true },
+                new FixedDecoderFactory(videoDecoder),
+                mirrorClient,
+                new FixedAudioDecoderFactory(audioDecoder),
+                new FixedAudioSinkFactory(audioSink));
+
+            var validConfig = AudioStreamConfig.EncodeConfigPayload(
+                new AudioStreamConfig(
+                    Available: true,
+                    Codec: AudioCodec.Aac,
+                    Framing: AudioStreamConfig.AdtsFraming,
+                    SampleRateHz: 48_000,
+                    Channels: 2,
+                    BitsPerSample: 16)).Value;
+
+            var frames = new List<CleanMirrorFrameEventArgs>();
+            sut.FrameReceived += (_, e) => frames.Add(e);
+
+            mirrorClient.PacketStreamHandler = async (onPacket, ct) =>
+            {
+                await onPacket(new MirrorMediaPacket(MirrorMediaKind.Video, MirrorMediaFlags.KeyFrame, 0, new byte[] { 0, 0, 0, 1, 0x65 }), ct);
+                await onPacket(new MirrorMediaPacket(MirrorMediaKind.Audio, MirrorMediaFlags.ConfigPacket, 0, validConfig), ct);
+                await onPacket(new MirrorMediaPacket(MirrorMediaKind.Video, MirrorMediaFlags.None, 16_666, new byte[] { 0, 0, 0, 1, 0x41 }), ct);
+
+                try { await Task.Delay(Timeout.Infinite, ct); } catch (OperationCanceledException) { }
+                return Result.Success();
+            };
+
+            var startRes = await sut.StartAsync("DEV_MIR");
+            Assert.True(startRes.IsSuccess);
+
+            await WaitUntilAsync(() => frames.Count >= 2 && sut.AudioStatus.State == MirrorAudioState.Unavailable);
+            Assert.True(sut.IsActive);
+            Assert.Equal(MirrorAudioState.Unavailable, sut.AudioStatus.State);
+            Assert.True(audioSink.Disposed);
+            Assert.Equal(0, audioDecoder.StartCount);
+
+            await sut.StopAsync();
+            Assert.False(sut.IsActive);
+        }
+    }
+
+    [Fact]
+    public async Task StartAsync_SlowAudioSink_DropsOverflowGracefullyWithoutStallingVideo()
+    {
+        var videoDecoder = new FakeDecoder();
+        var audioDecoder = new FakeAudioDecoder([1234, -1234, 2345, -2345]);
+        var firstWriteEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFirstWrite = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var audioSink = new FakeAudioSink
+        {
+            WriteHookAsync = async (index, ct) =>
+            {
+                if (index == 0)
+                {
+                    firstWriteEntered.TrySetResult();
+                    await releaseFirstWrite.Task.WaitAsync(ct);
+                }
+            },
+        };
+        var mirrorClient = new FakeMirrorSessionClient();
+
+        await using var sut = new CleanMirrorService(
+            new OnlineRegistry(),
+            new FakeVerifier(),
+            new FakePackageClient(),
+            CreateDefaultSettings(),
+            new FakeFfmpegToolManager { Available = true },
+            new FixedDecoderFactory(videoDecoder),
+            mirrorClient,
+            new FixedAudioDecoderFactory(audioDecoder),
+            new FixedAudioSinkFactory(audioSink));
+
+        var validConfig = AudioStreamConfig.EncodeConfigPayload(
+            new AudioStreamConfig(
+                Available: true,
+                Codec: AudioCodec.Aac,
+                Framing: AudioStreamConfig.AdtsFraming,
+                SampleRateHz: 48_000,
+                Channels: 2,
+                BitsPerSample: 16)).Value;
+
+        var frames = new List<CleanMirrorFrameEventArgs>();
+        sut.FrameReceived += (_, e) => frames.Add(e);
+
+        mirrorClient.PacketStreamHandler = async (onPacket, ct) =>
+        {
+            await onPacket(new MirrorMediaPacket(MirrorMediaKind.Video, MirrorMediaFlags.KeyFrame, 0, new byte[] { 0, 0, 0, 1, 0x65 }), ct);
+            await onPacket(new MirrorMediaPacket(MirrorMediaKind.Audio, MirrorMediaFlags.ConfigPacket, 0, validConfig), ct);
+
+            // First audio packet enters blocked sink
+            await onPacket(new MirrorMediaPacket(MirrorMediaKind.Audio, MirrorMediaFlags.None, 20_000, new byte[] { 0xFF, 0xF1, 0x50, 0x80 }), ct);
+            await firstWriteEntered.Task.WaitAsync(ct);
+
+            // Burst 25 audio packets while sink is completely stalled
+            for (var i = 1; i <= 25; i++)
+            {
+                await onPacket(new MirrorMediaPacket(MirrorMediaKind.Audio, MirrorMediaFlags.None, 20_000 + i * 20_000L, new byte[] { 0xFF, 0xF1, 0x50, (byte)i }), ct);
+            }
+
+            // Final video frame MUST still arrive immediately even while sink remains blocked
+            await onPacket(new MirrorMediaPacket(MirrorMediaKind.Video, MirrorMediaFlags.None, 600_000, new byte[] { 0, 0, 0, 1, 0x41 }), ct);
+
+            try { await Task.Delay(Timeout.Infinite, ct); } catch (OperationCanceledException) { }
+            return Result.Success();
+        };
+
+        var started = await sut.StartAsync("DEV_MIR");
+        Assert.True(started.IsSuccess);
+
+        // Video frame 2 arrives while sink is still blocked on chunk 0
+        await WaitUntilAsync(() => frames.Count >= 2);
+        Assert.Equal(2, frames.Count);
+        Assert.Equal(26, audioDecoder.FedPacketsCount);
+
+        releaseFirstWrite.TrySetResult();
+        await Task.Delay(50);
+        Assert.InRange(audioSink.WrittenChunkCount, 1, 13);
+
+        var stopTask = sut.StopAsync();
+        await stopTask.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.False(sut.IsActive);
+        Assert.True(audioDecoder.Disposed);
+        Assert.True(audioSink.Disposed);
+    }
+
+    private static FakeSettingsService CreateDefaultSettings() => new()
+    {
+        Current = new AppSettings
+        {
+            CompanionProfile = new CompanionHelperProfile
+            {
+                DisplayName = "DroidForge Companion",
+                PackageName = "com.droidforge.companion",
+                ExpectedSignerSha256 = SampleSha256,
+            },
+        },
+    };
+
+    private static async Task WaitUntilAsync(Func<bool> condition, int timeoutMs = 3000)
+    {
+        var deadline = Environment.TickCount64 + timeoutMs;
+        while (!condition() && Environment.TickCount64 < deadline)
+        {
+            await Task.Delay(15);
+        }
+
+        Assert.True(condition(), $"Condition was not met within {timeoutMs} ms.");
     }
 
     private sealed class OnlineRegistry : IDeviceRegistry
@@ -176,18 +497,150 @@ public sealed class CleanMirrorServiceTests
         }
     }
 
+    private sealed class FixedAudioDecoderFactory(FakeAudioDecoder decoder) : IMirrorAudioDecoderFactory
+    {
+        public IMirrorAudioDecoder Create() => decoder;
+    }
+
+    private sealed class FakeAudioDecoder(short[] pcmSamplesPerPacket) : IMirrorAudioDecoder
+    {
+        private Func<DecodedAudioChunk, ValueTask>? _callback;
+        private int _fedPacketsCount;
+
+        public int StartCount { get; private set; }
+        public int FedPacketsCount => Volatile.Read(ref _fedPacketsCount);
+        public bool Disposed { get; private set; }
+
+        public Task<Result> StartAsync(
+            string ffmpegExecutablePath,
+            AudioStreamConfig streamConfig,
+            Func<DecodedAudioChunk, ValueTask> onAudioDecoded,
+            CancellationToken cancellationToken = default)
+        {
+            StartCount++;
+            _callback = onAudioDecoded;
+            return Task.FromResult(Result.Success());
+        }
+
+        public async Task<Result> FeedEncodedPacketAsync(ReadOnlyMemory<byte> encodedBytes, CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref _fedPacketsCount);
+            if (_callback is not null)
+            {
+                var bytes = MemoryMarshal.AsBytes(pcmSamplesPerPacket.AsSpan()).ToArray();
+                await _callback(new DecodedAudioChunk(48_000, 2, 16, bytes));
+            }
+
+            return Result.Success();
+        }
+
+        public ValueTask DisposeAsync()
+        {
+            Disposed = true;
+            return ValueTask.CompletedTask;
+        }
+    }
+
+    private sealed class FixedAudioSinkFactory(FakeAudioSink sink) : IMirrorAudioSinkFactory
+    {
+        public IMirrorAudioSink CreateForCurrentPlatform() => sink;
+    }
+
+    private sealed class FakeAudioSink : IMirrorAudioSink
+    {
+        private readonly Lock _chunksLock = new();
+        private readonly List<byte[]> _writtenChunks = [];
+
+        public Result StartResult { get; set; } = Result.Success();
+        public Func<int, CancellationToken, Task>? WriteHookAsync { get; set; }
+        public bool Started { get; private set; }
+        public int StartedSampleRateHz { get; private set; }
+        public int StartedChannels { get; private set; }
+        public int StartedBitsPerSample { get; private set; }
+        public bool Stopped { get; private set; }
+        public bool Disposed { get; private set; }
+
+        public bool IsAudioOutputActive => Started && !Stopped && !Disposed;
+        public string MechanismDescription => "Fake Test Sink";
+
+        public int WrittenChunkCount
+        {
+            get
+            {
+                lock (_chunksLock)
+                {
+                    return _writtenChunks.Count;
+                }
+            }
+        }
+
+        public byte[] GetChunkSnapshot(int index)
+        {
+            lock (_chunksLock)
+            {
+                return [.. _writtenChunks[index]];
+            }
+        }
+
+        public Task<Result> StartAsync(int sampleRateHz, int channels, int bitsPerSample, CancellationToken cancellationToken = default)
+        {
+            if (!StartResult.IsSuccess)
+            {
+                return Task.FromResult(StartResult);
+            }
+
+            Started = true;
+            StartedSampleRateHz = sampleRateHz;
+            StartedChannels = channels;
+            StartedBitsPerSample = bitsPerSample;
+            return Task.FromResult(Result.Success());
+        }
+
+        public async ValueTask<Result> WritePcmAsync(ReadOnlyMemory<byte> pcmBytes, CancellationToken cancellationToken = default)
+        {
+            int index;
+            lock (_chunksLock)
+            {
+                index = _writtenChunks.Count;
+                _writtenChunks.Add(pcmBytes.ToArray());
+            }
+
+            if (WriteHookAsync is not null)
+            {
+                await WriteHookAsync(index, cancellationToken);
+            }
+
+            return Result.Success();
+        }
+
+        public Task StopAsync()
+        {
+            Stopped = true;
+            return Task.CompletedTask;
+        }
+
+        public ValueTask DisposeAsync()
+        {
+            Disposed = true;
+            return ValueTask.CompletedTask;
+        }
+    }
+
     private sealed class FakeMirrorSessionClient : IMirrorSessionClient
     {
         public FakeMirrorSession? LastSession { get; private set; }
+        public Func<Func<MirrorMediaPacket, CancellationToken, ValueTask>, CancellationToken, Task<Result>>? PacketStreamHandler { get; set; }
 
         public Task<Result<IMirrorSession>> OpenSessionAsync(DeviceSerial serial, string baseApkPath, CompanionToken token, CleanMirrorStartOptions? options = null, CancellationToken cancellationToken = default)
         {
-            LastSession = new FakeMirrorSession(serial);
+            LastSession = new FakeMirrorSession(serial, PacketStreamHandler);
             return Task.FromResult<Result<IMirrorSession>>(Result<IMirrorSession>.Success(LastSession));
         }
     }
 
-    private sealed class FakeMirrorSession(DeviceSerial serial) : IMirrorSession
+    private sealed class FakeMirrorSession(
+        DeviceSerial serial,
+        Func<Func<MirrorMediaPacket, CancellationToken, ValueTask>, CancellationToken, Task<Result>>? handler) : IMirrorSession
     {
         public DeviceSerial DeviceSerial { get; } = serial;
         public int LocalForwardPort => 55511;
@@ -202,6 +655,11 @@ public sealed class CleanMirrorServiceTests
 
         public async Task<Result> ReadMediaPacketsAsync(Func<MirrorMediaPacket, CancellationToken, ValueTask> onPacket, CancellationToken cancellationToken = default)
         {
+            if (handler is not null)
+            {
+                return await handler(onPacket, cancellationToken);
+            }
+
             await onPacket(new MirrorMediaPacket(MirrorMediaKind.Video, MirrorMediaFlags.KeyFrame, 0, new byte[] { 0, 0, 0, 1, 0x65 }), cancellationToken);
             try
             {

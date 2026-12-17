@@ -145,6 +145,20 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
     private string _embeddedMirrorStatusText = "Clean-room mirroring idle (DroidForge Companion + LGPL FFmpeg).";
 
     [ObservableProperty]
+    private bool _isEmbeddedAudioActive;
+
+    [ObservableProperty]
+    private bool _isEmbeddedAudioMuted;
+
+    [ObservableProperty]
+    private double _embeddedAudioVolume = 100.0;
+
+    [ObservableProperty]
+    private string _embeddedAudioStatusText = "Audio: Idle";
+
+    private bool _syncingAudioStatusFromService;
+
+    [ObservableProperty]
     private WriteableBitmap? _embeddedMirrorBitmap;
 
     [ObservableProperty]
@@ -257,6 +271,7 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         {
             _cleanMirrorService.FrameReceived += OnCleanMirrorFrameReceived;
             _cleanMirrorService.SessionEnded += OnCleanMirrorSessionEnded;
+            _cleanMirrorService.AudioStatusChanged += OnCleanMirrorAudioStatusChanged;
         }
         if (_settingsService is not null)
         {
@@ -338,6 +353,22 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
     partial void OnIsMirroringActiveChanged(bool value) => NotifyQuickActionCommands();
 
     partial void OnIsEmbeddedMirrorActiveChanged(bool value) => NotifyQuickActionCommands();
+
+    partial void OnIsEmbeddedAudioMutedChanged(bool value)
+    {
+        if (!_syncingAudioStatusFromService)
+        {
+            _cleanMirrorService?.SetAudioMuted(value);
+        }
+    }
+
+    partial void OnEmbeddedAudioVolumeChanged(double value)
+    {
+        if (!_syncingAudioStatusFromService)
+        {
+            _cleanMirrorService?.SetAudioVolume((float)Math.Clamp(value / 100.0, 0.0, 1.0));
+        }
+    }
 
     public event EventHandler? EmbeddedMirrorFrameRendered;
 
@@ -1205,6 +1236,9 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
                 VideoCodec: string.Equals(EmbeddedMirrorCodec, "h265", StringComparison.OrdinalIgnoreCase) ? "h265" : "h264",
                 IncludeAudio: !ScrcpyDisableAudio);
 
+            _cleanMirrorService.SetAudioMuted(IsEmbeddedAudioMuted);
+            _cleanMirrorService.SetAudioVolume((float)Math.Clamp(EmbeddedAudioVolume / 100.0, 0.0, 1.0));
+
             var res = await _cleanMirrorService.StartAsync(selected.Serial, opts).ConfigureAwait(true);
             if (res.IsSuccess)
             {
@@ -1237,6 +1271,9 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         IsEmbeddedMirrorActive = false;
         Synchronize();
     }
+
+    [RelayCommand(CanExecute = nameof(CanStopEmbeddedMirror))]
+    public void ToggleEmbeddedAudioMute() => IsEmbeddedAudioMuted = !IsEmbeddedAudioMuted;
 
     [RelayCommand(CanExecute = nameof(CanStopEmbeddedMirror))]
     public async Task SendEmbeddedHardwareKeyAsync(string? keyCodeText)
@@ -1413,8 +1450,39 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
             }
 
             IsEmbeddedMirrorActive = false;
+            IsEmbeddedAudioActive = false;
             EmbeddedMirrorStatusText = reason;
+            EmbeddedAudioStatusText = ScrcpyDisableAudio
+                ? "Audio: Disabled (--no-audio)"
+                : "Audio: Ready (Android 10+ opt-in)";
             Synchronize();
+        });
+    }
+
+    private void OnCleanMirrorAudioStatusChanged(object? sender, MirrorAudioStatus status)
+    {
+        _dispatcher.Post(() =>
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _syncingAudioStatusFromService = true;
+            try
+            {
+                IsEmbeddedAudioActive = status.IsAudioActive;
+                if (IsEmbeddedAudioMuted != status.IsMuted)
+                {
+                    IsEmbeddedAudioMuted = status.IsMuted;
+                }
+
+                EmbeddedAudioStatusText = status.Description;
+            }
+            finally
+            {
+                _syncingAudioStatusFromService = false;
+            }
         });
     }
 
@@ -1447,6 +1515,7 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         {
             _cleanMirrorService.FrameReceived -= OnCleanMirrorFrameReceived;
             _cleanMirrorService.SessionEnded -= OnCleanMirrorSessionEnded;
+            _cleanMirrorService.AudioStatusChanged -= OnCleanMirrorAudioStatusChanged;
         }
         EmbeddedMirrorBitmap?.Dispose();
         EmbeddedMirrorBitmap = null;
@@ -1618,6 +1687,14 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
             CanRunAdbDeviceActions = false;
             IsMirroringActive = false;
             ActiveMirroringLabel = string.Empty;
+            if (_cleanMirrorService is not null && !_cleanMirrorService.IsActive)
+            {
+                IsEmbeddedAudioActive = false;
+                EmbeddedAudioStatusText = ScrcpyDisableAudio
+                    ? "Audio: Disabled (--no-audio)"
+                    : "Audio: Ready (Android 10+ opt-in)";
+            }
+
             RebootHint = "Select an online ADB or Fastboot device to inspect hardware details or execute maintenance reboots.";
             OnPropertyChanged(nameof(HasWarnings));
             return;
@@ -1762,6 +1839,15 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
                 EmbeddedMirrorStatusText = ff.IsAvailable
                     ? $"Embedded clean-room mirroring ready ({ff.SourceDescription})."
                     : "Embedded clean-room mirroring requires LGPL FFmpeg (configure or install to tools/ffmpeg).";
+                IsEmbeddedAudioActive = false;
+                EmbeddedAudioStatusText = ScrcpyDisableAudio
+                    ? "Audio: Disabled (--no-audio)"
+                    : "Audio: Ready (Android 10+ opt-in)";
+            }
+            else
+            {
+                IsEmbeddedAudioActive = _cleanMirrorService.AudioStatus.IsAudioActive;
+                EmbeddedAudioStatusText = _cleanMirrorService.AudioStatus.Description;
             }
         }
 
@@ -1844,6 +1930,7 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         StopMirroringCommand.NotifyCanExecuteChanged();
         StartEmbeddedMirrorCommand.NotifyCanExecuteChanged();
         StopEmbeddedMirrorCommand.NotifyCanExecuteChanged();
+        ToggleEmbeddedAudioMuteCommand.NotifyCanExecuteChanged();
         SendEmbeddedHardwareKeyCommand.NotifyCanExecuteChanged();
         SetEmbeddedDisplayPowerCommand.NotifyCanExecuteChanged();
         SendEmbeddedTextCommand.NotifyCanExecuteChanged();
