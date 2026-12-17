@@ -1,15 +1,21 @@
 package com.droidforge.companion.mirror
 
 import com.droidforge.companion.protocol.CompanionProtocol
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.concurrent.thread
 
 class MirrorServerMainTest {
 
@@ -93,5 +99,149 @@ class MirrorServerMainTest {
         assertEquals(1280, scaled.height)
         assertEquals(0, scaled.width % 8)
         assertTrue(scaled.width in 501..599)
+    }
+
+    @Test
+    fun mirrorOptionsParseHandlesAudioFlagsAndDefaults() {
+        val defaults = MirrorServerMain.MirrorOptions.parse(emptyArray())
+        assertTrue(defaults.includeAudio)
+        assertEquals(CompanionProtocol.AUDIO_CODEC_AAC, defaults.audioCodec)
+
+        val disabled = MirrorServerMain.MirrorOptions.parse(
+            arrayOf("--no-audio", "--audio-codec=AAC"),
+        )
+        assertFalse(disabled.includeAudio)
+        assertEquals(CompanionProtocol.AUDIO_CODEC_AAC, disabled.audioCodec)
+
+        val reEnabledWithUnknownCodec = MirrorServerMain.MirrorOptions.parse(
+            arrayOf("--no-audio", "--audio", "--audio-codec=unknown"),
+        )
+        assertTrue(reEnabledWithUnknownCodec.includeAudio)
+        assertEquals(CompanionProtocol.AUDIO_CODEC_AAC, reEnabledWithUnknownCodec.audioCodec)
+    }
+
+    @Test
+    fun writeMirrorMediaPacketIsAtomicUnderConcurrentVideoAndAudioWrites() {
+        val out = ByteArrayOutputStream()
+        val outLock = Any()
+        val startGate = CountDownLatch(1)
+        val threadError = AtomicReference<Throwable?>(null)
+
+        val videoWriter = thread(start = true) {
+            try {
+                startGate.await()
+                for (i in 0 until 100) {
+                    val payload = ByteArray(128 + i) { (i and 0xFF).toByte() }
+                    CompanionProtocol.writeMirrorMediaPacket(
+                        out = out,
+                        outLock = outLock,
+                        kind = CompanionProtocol.MEDIA_KIND_VIDEO,
+                        flags = CompanionProtocol.MEDIA_FLAG_KEYFRAME,
+                        ptsMicroseconds = i * 16_666L,
+                        payload = payload,
+                    )
+                }
+            } catch (t: Throwable) {
+                threadError.compareAndSet(null, t)
+            }
+        }
+
+        val audioWriter = thread(start = true) {
+            try {
+                startGate.await()
+                for (i in 0 until 100) {
+                    val rawAac = ByteArray(200 + i) { ((i + 17) and 0xFF).toByte() }
+                    val adts = CompanionProtocol.buildAdtsHeader(rawAac.size)
+                    CompanionProtocol.writeMirrorMediaPacket(
+                        out = out,
+                        outLock = outLock,
+                        kind = CompanionProtocol.MEDIA_KIND_AUDIO,
+                        flags = 0.toByte(),
+                        ptsMicroseconds = i * 21_333L,
+                        payload = rawAac,
+                        prefix = adts,
+                    )
+                }
+            } catch (t: Throwable) {
+                threadError.compareAndSet(null, t)
+            }
+        }
+
+        startGate.countDown()
+        videoWriter.join(10_000)
+        audioWriter.join(10_000)
+        assertFalse(videoWriter.isAlive)
+        assertFalse(audioWriter.isAlive)
+        assertNull(threadError.get())
+
+        val bytes = out.toByteArray()
+        val buf = ByteBuffer.wrap(bytes).order(ByteOrder.BIG_ENDIAN)
+        var videoCount = 0
+        var audioCount = 0
+        while (buf.hasRemaining()) {
+            assertTrue(buf.remaining() >= CompanionProtocol.MIRROR_MEDIA_HEADER_SIZE)
+            assertEquals(CompanionProtocol.MIRROR_PACKET_MAGIC, buf.getShort())
+            val kind = buf.get()
+            val flags = buf.get()
+            val pts = buf.getLong()
+            val payloadSize = buf.getInt()
+            assertTrue(pts >= 0L)
+            assertTrue(payloadSize > 0)
+            assertTrue(buf.remaining() >= payloadSize)
+            val payload = ByteArray(payloadSize)
+            buf.get(payload)
+            when (kind) {
+                CompanionProtocol.MEDIA_KIND_VIDEO -> {
+                    assertEquals(CompanionProtocol.MEDIA_FLAG_KEYFRAME, flags)
+                    videoCount++
+                }
+                CompanionProtocol.MEDIA_KIND_AUDIO -> {
+                    assertEquals(0.toByte(), flags)
+                    assertTrue(payload.size > CompanionProtocol.ADTS_HEADER_SIZE)
+                    assertEquals(0xFF.toByte(), payload[0])
+                    assertEquals(0xF1.toByte(), payload[1])
+                    audioCount++
+                }
+                else -> throw AssertionError("Unexpected DFCP media kind: $kind")
+            }
+        }
+
+        assertEquals(100, videoCount)
+        assertEquals(100, audioCount)
+    }
+
+    @Test
+    fun audioUnavailableConfigPacketFramesCleanlyWithNonFatalReason() {
+        val out = ByteArrayOutputStream()
+        val outLock = Any()
+        val configPayload = CompanionProtocol.encodeAudioConfigJson(
+            available = false,
+            reason = "REMOTE_SUBMIX denied",
+        )
+
+        CompanionProtocol.writeMirrorMediaPacket(
+            out = out,
+            outLock = outLock,
+            kind = CompanionProtocol.MEDIA_KIND_AUDIO,
+            flags = CompanionProtocol.MEDIA_FLAG_CONFIG,
+            ptsMicroseconds = 0L,
+            payload = configPayload,
+        )
+
+        val buf = ByteBuffer.wrap(out.toByteArray()).order(ByteOrder.BIG_ENDIAN)
+        assertEquals(CompanionProtocol.MIRROR_PACKET_MAGIC, buf.getShort())
+        assertEquals(CompanionProtocol.MEDIA_KIND_AUDIO, buf.get())
+        assertEquals(CompanionProtocol.MEDIA_FLAG_CONFIG, buf.get())
+        assertEquals(0L, buf.getLong())
+        val payloadSize = buf.getInt()
+        assertEquals(configPayload.size, payloadSize)
+
+        val decodedPayload = ByteArray(payloadSize)
+        buf.get(decodedPayload)
+        assertFalse(buf.hasRemaining())
+
+        val json = JSONObject(String(decodedPayload, Charsets.UTF_8))
+        assertFalse(json.getBoolean("available"))
+        assertEquals("REMOTE_SUBMIX denied", json.getString("reason"))
     }
 }

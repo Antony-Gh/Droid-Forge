@@ -1,10 +1,15 @@
 package com.droidforge.companion.mirror
 
+import android.annotation.SuppressLint
 import android.content.ClipData
+import android.content.Context
 import android.graphics.Rect
+import android.media.AudioFormat
+import android.media.AudioRecord
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
+import android.media.MediaRecorder
 import android.net.LocalServerSocket
 import android.os.Build
 import android.os.IBinder
@@ -45,6 +50,7 @@ class MirrorServerMain private constructor(
     private val options: MirrorOptions,
 ) {
     private val running = AtomicBoolean(true)
+    private val outLock = Any()
 
     private fun run() {
         LocalServerSocket(CompanionProtocol.MIRROR_SOCKET_NAME).use { serverSocket ->
@@ -62,10 +68,21 @@ class MirrorServerMain private constructor(
                         val controlThread = thread(start = true, isDaemon = true, name = "df-mirror-ctrl") {
                             runControlLoop(input, displayController)
                         }
+                        val audioThread = if (options.includeAudio) {
+                            thread(start = true, isDaemon = true, name = "df-mirror-audio") {
+                                streamEncodedAudio(out)
+                            }
+                        } else {
+                            null
+                        }
 
-                        streamEncodedVideo(out, displayController, sourceSize, encodeSize)
-                        running.set(false)
-                        controlThread.join(500)
+                        try {
+                            streamEncodedVideo(out, displayController, sourceSize, encodeSize)
+                        } finally {
+                            running.set(false)
+                            audioThread?.join(500)
+                            controlThread.join(500)
+                        }
                     }
                 }
             }
@@ -165,15 +182,14 @@ class MirrorServerMain private constructor(
                             }
 
                             val pts = maxOf(0L, info.presentationTimeUs)
-                            val header = CompanionProtocol.encodeMirrorMediaHeader(
+                            CompanionProtocol.writeMirrorMediaPacket(
+                                out,
+                                outLock,
                                 CompanionProtocol.MEDIA_KIND_VIDEO,
                                 flags.toByte(),
                                 pts,
-                                packetBytes.size,
+                                packetBytes,
                             )
-                            out.write(header)
-                            out.write(packetBytes)
-                            out.flush()
                         }
                     } finally {
                         codec.releaseOutputBuffer(index, false)
@@ -192,6 +208,271 @@ class MirrorServerMain private constructor(
             inputSurface?.release()
             virtualDisplay?.let(displayController::destroyDisplay)
         }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun streamEncodedAudio(out: OutputStream) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            emitAudioUnavailable(
+                out,
+                "Android 10 (API 29) or higher is required for device audio capture.",
+            )
+            return
+        }
+
+        var audioRecord: AudioRecord? = null
+        var audioCodec: MediaCodec? = null
+        var configSent = false
+        try {
+            val sampleRate = CompanionProtocol.DEFAULT_AUDIO_SAMPLE_RATE
+            val channels = CompanionProtocol.DEFAULT_AUDIO_CHANNELS
+            val channelMask = AudioFormat.CHANNEL_IN_STEREO
+            val encoding = AudioFormat.ENCODING_PCM_16BIT
+            val minBufferSize = AudioRecord.getMinBufferSize(sampleRate, channelMask, encoding)
+            if (minBufferSize <= 0) {
+                throw IllegalStateException("AudioRecord.getMinBufferSize returned $minBufferSize")
+            }
+            val bufferSize = maxOf(minBufferSize * 2, 8192)
+
+            audioRecord = createRemoteSubmixAudioRecord(sampleRate, channelMask, encoding, bufferSize)
+
+            val audioFormat = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, sampleRate, channels).apply {
+                setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
+                setInteger(MediaFormat.KEY_BIT_RATE, 128_000)
+                setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 16_384)
+            }
+            val encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
+            audioCodec = encoder
+            encoder.configure(audioFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            encoder.start()
+            audioRecord.startRecording()
+
+            if (audioRecord.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+                throw IllegalStateException("AudioRecord did not enter RECORDSTATE_RECORDING.")
+            }
+
+            CompanionProtocol.writeMirrorMediaPacket(
+                out,
+                outLock,
+                CompanionProtocol.MEDIA_KIND_AUDIO,
+                CompanionProtocol.MEDIA_FLAG_CONFIG,
+                0L,
+                CompanionProtocol.encodeAudioConfigJson(
+                    available = true,
+                    codec = CompanionProtocol.AUDIO_CODEC_AAC,
+                    framing = CompanionProtocol.AUDIO_FRAMING_ADTS,
+                    sampleRateHz = sampleRate,
+                    channels = channels,
+                    bitsPerSample = CompanionProtocol.DEFAULT_AUDIO_BITS_PER_SAMPLE,
+                ),
+            )
+            configSent = true
+
+            val pcmBuffer = ByteArray(4096)
+            val info = MediaCodec.BufferInfo()
+            val startNs = System.nanoTime()
+            var consecutiveReadErrors = 0
+            var endOfStream = false
+
+            while (running.get() && !endOfStream) {
+                val bytesRead = audioRecord.read(pcmBuffer, 0, pcmBuffer.size)
+                if (bytesRead < 0) {
+                    consecutiveReadErrors++
+                    if (consecutiveReadErrors >= 5) {
+                        System.err.println(
+                            "DFCP mirror audio stopped after $consecutiveReadErrors consecutive AudioRecord read errors (last=$bytesRead).",
+                        )
+                        break
+                    }
+                    continue
+                }
+                consecutiveReadErrors = 0
+
+                if (bytesRead > 0) {
+                    val inputIndex = encoder.dequeueInputBuffer(10_000L)
+                    if (inputIndex >= 0) {
+                        val inputBuf = encoder.getInputBuffer(inputIndex)
+                        if (inputBuf != null) {
+                            inputBuf.clear()
+                            val count = minOf(bytesRead, inputBuf.remaining())
+                            inputBuf.put(pcmBuffer, 0, count)
+                            val ptsUs = maxOf(0L, (System.nanoTime() - startNs) / 1000L)
+                            encoder.queueInputBuffer(inputIndex, 0, count, ptsUs, 0)
+                        } else {
+                            encoder.queueInputBuffer(inputIndex, 0, 0, 0L, 0)
+                        }
+                    }
+                }
+
+                var drainTimeoutUs = 10_000L
+                while (running.get()) {
+                    val outputIndex = encoder.dequeueOutputBuffer(info, drainTimeoutUs)
+                    drainTimeoutUs = 0L
+                    if (outputIndex >= 0) {
+                        try {
+                            val encoded = encoder.getOutputBuffer(outputIndex)
+                            val isCodecConfig = (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0
+                            if (encoded != null && info.size > 0 && !isCodecConfig) {
+                                encoded.position(info.offset)
+                                encoded.limit(info.offset + info.size)
+                                val aacBytes = ByteArray(info.size)
+                                encoded.get(aacBytes)
+
+                                if (aacBytes.size <= 8191 - CompanionProtocol.ADTS_HEADER_SIZE) {
+                                    val adtsHeader = CompanionProtocol.buildAdtsHeader(
+                                        aacBytes.size,
+                                        sampleRate,
+                                        channels,
+                                    )
+                                    val ptsUs = maxOf(0L, info.presentationTimeUs)
+                                    CompanionProtocol.writeMirrorMediaPacket(
+                                        out,
+                                        outLock,
+                                        CompanionProtocol.MEDIA_KIND_AUDIO,
+                                        0.toByte(),
+                                        ptsUs,
+                                        aacBytes,
+                                        adtsHeader,
+                                    )
+                                }
+                            }
+                        } finally {
+                            encoder.releaseOutputBuffer(outputIndex, false)
+                        }
+                        if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                            endOfStream = true
+                            break
+                        }
+                    } else if (outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED ||
+                        outputIndex == MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED
+                    ) {
+                        continue
+                    } else {
+                        break
+                    }
+                }
+            }
+        } catch (t: Throwable) {
+            System.err.println("DFCP mirror audio disabled (${t.javaClass.simpleName}): ${t.message}")
+            if (!configSent && running.get()) {
+                try {
+                    emitAudioUnavailable(
+                        out,
+                        "Audio capture unavailable: ${t.javaClass.simpleName}: ${t.message ?: "denied"}",
+                    )
+                } catch (_: Exception) {
+                }
+            }
+        } finally {
+            if (audioRecord != null) {
+                try {
+                    if (audioRecord.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
+                        audioRecord.stop()
+                    }
+                } catch (_: Exception) {
+                }
+                try {
+                    audioRecord.release()
+                } catch (_: Exception) {
+                }
+            }
+            if (audioCodec != null) {
+                try {
+                    audioCodec.stop()
+                } catch (_: Exception) {
+                }
+                try {
+                    audioCodec.release()
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
+
+    private fun emitAudioUnavailable(out: OutputStream, reason: String) {
+        try {
+            CompanionProtocol.writeMirrorMediaPacket(
+                out,
+                outLock,
+                CompanionProtocol.MEDIA_KIND_AUDIO,
+                CompanionProtocol.MEDIA_FLAG_CONFIG,
+                0L,
+                CompanionProtocol.encodeAudioConfigJson(
+                    available = false,
+                    reason = reason,
+                ),
+            )
+        } catch (_: IOException) {
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun createRemoteSubmixAudioRecord(
+        sampleRate: Int,
+        channelMask: Int,
+        encoding: Int,
+        bufferSize: Int,
+    ): AudioRecord {
+        val record = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            try {
+                val audioFormat = AudioFormat.Builder()
+                    .setEncoding(encoding)
+                    .setSampleRate(sampleRate)
+                    .setChannelMask(channelMask)
+                    .build()
+                val builder = AudioRecord.Builder()
+                    .setAudioSource(MediaRecorder.AudioSource.REMOTE_SUBMIX)
+                    .setAudioFormat(audioFormat)
+                    .setBufferSizeInBytes(bufferSize)
+                val sysContext = resolveSystemContextBestEffort()
+                if (sysContext != null) {
+                    try {
+                        AudioRecord.Builder::class.java
+                            .getMethod("setContext", Context::class.java)
+                            .invoke(builder, sysContext)
+                    } catch (_: Throwable) {
+                    }
+                }
+                builder.build()
+            } catch (_: Throwable) {
+                AudioRecord(
+                    MediaRecorder.AudioSource.REMOTE_SUBMIX,
+                    sampleRate,
+                    channelMask,
+                    encoding,
+                    bufferSize,
+                )
+            }
+        } else {
+            AudioRecord(
+                MediaRecorder.AudioSource.REMOTE_SUBMIX,
+                sampleRate,
+                channelMask,
+                encoding,
+                bufferSize,
+            )
+        }
+
+        if (record.state != AudioRecord.STATE_INITIALIZED) {
+            try {
+                record.release()
+            } catch (_: Exception) {
+            }
+            throw IllegalStateException("AudioRecord failed to initialize REMOTE_SUBMIX.")
+        }
+        return record
+    }
+
+    private fun resolveSystemContextBestEffort(): Context? = try {
+        val activityThreadClass = Class.forName("android.app.ActivityThread")
+        val currentThread = activityThreadClass.getMethod("currentActivityThread").invoke(null)
+        if (currentThread != null) {
+            activityThreadClass.getMethod("getSystemContext").invoke(currentThread) as? Context
+        } else {
+            null
+        }
+    } catch (_: Throwable) {
+        null
     }
 
     private fun runControlLoop(input: InputStream, displayController: DisplayController) {
@@ -219,6 +500,8 @@ class MirrorServerMain private constructor(
         val maxFps: Int,
         val bitrateBps: Int,
         val codec: String,
+        val includeAudio: Boolean = true,
+        val audioCodec: String = CompanionProtocol.AUDIO_CODEC_AAC,
     ) {
         companion object {
             fun parse(args: Array<String>?): MirrorOptions {
@@ -226,6 +509,8 @@ class MirrorServerMain private constructor(
                 var maxFps = 60
                 var bitrate = 8_000_000
                 var codec = "h264"
+                var includeAudio = true
+                var audioCodec = CompanionProtocol.AUDIO_CODEC_AAC
                 args?.forEach { arg ->
                     when {
                         arg.startsWith("--max-size=") -> maxSize = clampInt(arg.substring(11), 320, 4096, 1280)
@@ -237,9 +522,19 @@ class MirrorServerMain private constructor(
                                 codec = value.lowercase()
                             }
                         }
+                        arg == "--audio" -> includeAudio = true
+                        arg == "--no-audio" -> includeAudio = false
+                        arg.startsWith("--audio-codec=") -> {
+                            val value = arg.substring(14).trim().lowercase()
+                            audioCodec = if (value == CompanionProtocol.AUDIO_CODEC_AAC) {
+                                CompanionProtocol.AUDIO_CODEC_AAC
+                            } else {
+                                CompanionProtocol.AUDIO_CODEC_AAC
+                            }
+                        }
                     }
                 }
-                return MirrorOptions(maxSize, maxFps, bitrate, codec)
+                return MirrorOptions(maxSize, maxFps, bitrate, codec, includeAudio, audioCodec)
             }
 
             private fun clampInt(text: String, min: Int, max: Int, fallback: Int): Int =

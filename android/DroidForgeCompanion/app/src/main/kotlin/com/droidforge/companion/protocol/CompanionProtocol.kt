@@ -10,6 +10,7 @@ import java.security.GeneralSecurityException
 import java.security.MessageDigest
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
+import org.json.JSONObject
 
 /**
  * Clean-room Kotlin implementation of the DroidForge Companion & Mirroring Protocol (DFCP v1).
@@ -51,6 +52,13 @@ object CompanionProtocol {
     const val CONTROL_TEXT: Byte = 0x03
     const val CONTROL_SET_CLIPBOARD: Byte = 0x04
     const val CONTROL_SET_DISPLAY_POWER: Byte = 0x05
+
+    const val AUDIO_CODEC_AAC = "aac"
+    const val AUDIO_FRAMING_ADTS = "adts"
+    const val DEFAULT_AUDIO_SAMPLE_RATE = 48_000
+    const val DEFAULT_AUDIO_CHANNELS = 2
+    const val DEFAULT_AUDIO_BITS_PER_SAMPLE = 16
+    const val ADTS_HEADER_SIZE = 7
 
     private val ALLOWLISTED_RPC_METHODS: Set<String> = setOf(
         "companion.ping",
@@ -196,6 +204,108 @@ object CompanionProtocol {
             .putLong(ptsMicroseconds)
             .putInt(payloadSize)
             .array()
+    }
+
+    fun getAdtsSamplingFrequencyIndex(sampleRateHz: Int): Int = when (sampleRateHz) {
+        96_000 -> 0
+        88_200 -> 1
+        64_000 -> 2
+        48_000 -> 3
+        44_100 -> 4
+        32_000 -> 5
+        24_000 -> 6
+        22_050 -> 7
+        16_000 -> 8
+        12_000 -> 9
+        11_025 -> 10
+        8_000 -> 11
+        7_350 -> 12
+        else -> -1
+    }
+
+    fun buildAdtsHeader(
+        rawAacPayloadLength: Int,
+        sampleRateHz: Int = DEFAULT_AUDIO_SAMPLE_RATE,
+        channels: Int = DEFAULT_AUDIO_CHANNELS,
+        audioObjectType: Int = 2,
+    ): ByteArray {
+        require(rawAacPayloadLength > 0 && rawAacPayloadLength <= 8191 - ADTS_HEADER_SIZE) {
+            "Invalid ADTS raw AAC payload length: $rawAacPayloadLength"
+        }
+        require(channels in 1..7) {
+            "ADTS channel count must be in 1..7: $channels"
+        }
+        require(audioObjectType in 1..4) {
+            "ADTS audio object type must be in 1..4: $audioObjectType"
+        }
+        val freqIdx = getAdtsSamplingFrequencyIndex(sampleRateHz)
+        require(freqIdx >= 0) {
+            "Unsupported ADTS sample rate: $sampleRateHz"
+        }
+
+        val frameLen = ADTS_HEADER_SIZE + rawAacPayloadLength
+        val profile = audioObjectType - 1
+        return byteArrayOf(
+            0xFF.toByte(),
+            0xF1.toByte(),
+            (((profile and 0x03) shl 6) or ((freqIdx and 0x0F) shl 2) or ((channels ushr 2) and 0x01)).toByte(),
+            (((channels and 0x03) shl 6) or ((frameLen ushr 11) and 0x03)).toByte(),
+            ((frameLen ushr 3) and 0xFF).toByte(),
+            (((frameLen and 0x07) shl 5) or 0x1F).toByte(),
+            0xFC.toByte(),
+        )
+    }
+
+    fun encodeAudioConfigJson(
+        available: Boolean,
+        codec: String = AUDIO_CODEC_AAC,
+        framing: String = AUDIO_FRAMING_ADTS,
+        sampleRateHz: Int = DEFAULT_AUDIO_SAMPLE_RATE,
+        channels: Int = DEFAULT_AUDIO_CHANNELS,
+        bitsPerSample: Int = DEFAULT_AUDIO_BITS_PER_SAMPLE,
+        reason: String? = null,
+    ): ByteArray {
+        val json = JSONObject().apply {
+            put("available", available)
+            put("codec", codec)
+            put("framing", framing)
+            put("sampleRate", sampleRateHz)
+            put("channels", channels)
+            put("bitsPerSample", bitsPerSample)
+            if (!reason.isNullOrBlank()) {
+                put("reason", reason)
+            }
+        }
+        return json.toString().toByteArray(Charsets.UTF_8)
+    }
+
+    @Throws(IOException::class)
+    fun writeMirrorMediaPacket(
+        out: OutputStream,
+        outLock: Any,
+        kind: Byte,
+        flags: Byte,
+        ptsMicroseconds: Long,
+        payload: ByteArray,
+        prefix: ByteArray? = null,
+    ) {
+        val prefixSize = prefix?.size ?: 0
+        val totalPayloadSizeLong = prefixSize.toLong() + payload.size.toLong()
+        require(totalPayloadSizeLong <= MAX_MEDIA_PACKET_BYTES.toLong()) {
+            "Media packet size exceeds limit: $totalPayloadSizeLong"
+        }
+        val totalPayloadSize = totalPayloadSizeLong.toInt()
+        val header = encodeMirrorMediaHeader(kind, flags, ptsMicroseconds, totalPayloadSize)
+        synchronized(outLock) {
+            out.write(header)
+            if (prefix != null && prefix.isNotEmpty()) {
+                out.write(prefix)
+            }
+            if (payload.isNotEmpty()) {
+                out.write(payload)
+            }
+            out.flush()
+        }
     }
 
     fun toLowerHex(bytes: ByteArray): String = buildString(bytes.size * 2) {
