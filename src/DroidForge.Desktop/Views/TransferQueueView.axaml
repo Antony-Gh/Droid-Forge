@@ -1,5 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:loc="using:DroidForge.Desktop.Localization"
              xmlns:vm="using:DroidForge.Desktop.ViewModels"
              x:Class="DroidForge.Desktop.Views.TransferQueueView"
              x:DataType="vm:TransferQueueViewModel">
@@ -8,68 +9,82 @@
 
       <!-- Compact Collapsible Queue Header Bar with Vector Icon & Live Status Pills -->
       <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
-        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+        <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
           <Button Classes="secondary"
+                  Margin="0,2,8,2"
                   Padding="6,3"
                   FontSize="11"
                   Content="{Binding ExpandToggleGlyph}"
                   Command="{Binding ToggleExpandedCommand}"
                   IsVisible="{Binding HasJobs}"
-                  AutomationProperties.Name="Toggle transfer queue panel"
+                  AutomationProperties.Name="{loc:Localize TransferQueueHeader}"
                   ToolTip.Tip="{Binding ExpandToggleLabel}" />
           <PathIcon Data="{StaticResource IconTransferQueue}"
                     Width="14"
                     Height="14"
+                    Margin="0,2,8,2"
                     Foreground="{DynamicResource PrimaryBlueBrush}"
                     VerticalAlignment="Center" />
-          <TextBlock Classes="section-header" Text="TRANSFER QUEUE" VerticalAlignment="Center" />
+          <TextBlock Classes="section-header" Margin="0,2,8,2" Text="{loc:Localize TransferQueueHeader}" VerticalAlignment="Center" />
 
-          <Border Classes="badge-purple" Padding="7,1" IsVisible="{Binding HasRunningJobs}">
+          <Border Classes="badge-purple" Padding="7,1" Margin="0,2,8,2" IsVisible="{Binding HasRunningJobs}">
             <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
               <Ellipse Classes="fm-pulse-dot" Fill="{DynamicResource SecondaryPurpleBrush}" VerticalAlignment="Center" />
-              <TextBlock FontSize="10.5" FontWeight="SemiBold" Text="{Binding RunningCount, StringFormat='{}{0} running'}" />
+              <StackPanel Orientation="Horizontal" Spacing="3">
+                <TextBlock FontSize="10.5" FontWeight="SemiBold" Text="{Binding RunningCount}" />
+                <TextBlock FontSize="10.5" FontWeight="SemiBold" Text="{loc:Localize TransferRunningSuffix}" />
+              </StackPanel>
             </StackPanel>
           </Border>
-          <Border Classes="badge-warning" Padding="7,1" IsVisible="{Binding HasAttentionJobs}">
-            <TextBlock FontSize="10.5" FontWeight="SemiBold" Text="{Binding AttentionCount, StringFormat='{}{0} attention'}" />
+          <Border Classes="badge-warning" Padding="7,1" Margin="0,2,8,2" IsVisible="{Binding HasAttentionJobs}">
+            <StackPanel Orientation="Horizontal" Spacing="3">
+              <TextBlock FontSize="10.5" FontWeight="SemiBold" Text="{Binding AttentionCount}" />
+              <TextBlock FontSize="10.5" FontWeight="SemiBold" Text="{loc:Localize TransferAttentionSuffix}" />
+            </StackPanel>
           </Border>
-          <Border Classes="badge-success" Padding="7,1" IsVisible="{Binding HasCompletedJobs}">
-            <TextBlock FontSize="10.5" FontWeight="SemiBold" Text="{Binding CompletedCount, StringFormat='{}{0} done'}" />
+          <Border Classes="badge-success" Padding="7,1" Margin="0,2,8,2" IsVisible="{Binding HasCompletedJobs}">
+            <StackPanel Orientation="Horizontal" Spacing="3">
+              <TextBlock FontSize="10.5" FontWeight="SemiBold" Text="{Binding CompletedCount}" />
+              <TextBlock FontSize="10.5" FontWeight="SemiBold" Text="{loc:Localize TransferDoneSuffix}" />
+            </StackPanel>
           </Border>
 
-          <TextBlock Classes="muted" Text="{Binding QueueSummaryText}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-        </StackPanel>
+          <TextBlock Classes="muted" Margin="0,2,0,2" Text="{Binding QueueSummaryText}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+        </WrapPanel>
 
-        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+        <WrapPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right">
           <CheckBox IsChecked="{Binding ShowSelectedDeviceOnly, Mode=TwoWay}"
-                    Content="Selected device only"
+                    Margin="0,2,8,2"
+                    Content="{loc:Localize TransferSelectedDeviceOnly}"
                     FontSize="11.5"
                     VerticalAlignment="Center"
-                    AutomationProperties.Name="Filter transfer queue to selected device only" />
+                    AutomationProperties.Name="{loc:Localize TransferSelectedDeviceOnly}" />
           <Button Classes="primary"
-                  Content="Start Queued"
+                  Margin="0,2,8,2"
+                  Content="{loc:Localize TransferStartQueued}"
                   Padding="10,4"
                   FontSize="11.5"
                   Command="{Binding StartQueuedJobsCommand}"
                   IsVisible="{Binding HasPendingQueuedJobs}"
-                  AutomationProperties.Name="Start persisted queued transfers"
-                  ToolTip.Tip="Dispatch persisted queued transfers for execution" />
+                  AutomationProperties.Name="{loc:Localize TransferStartQueued}"
+                  ToolTip.Tip="{loc:Localize TransferStartQueuedTip}" />
           <Button Classes="secondary"
-                  Content="Clear Finished"
+                  Margin="0,2,0,2"
+                  Content="{loc:Localize TransferClearFinished}"
                   Padding="10,4"
                   FontSize="11.5"
                   Command="{Binding ClearTerminalJobsCommand}"
                   IsEnabled="{Binding HasTerminalJobs}"
-                  AutomationProperties.Name="Clear finished transfer history"
-                  ToolTip.Tip="Remove completed, failed, cancelled, and interrupted jobs from transfer history" />
-        </StackPanel>
+                  AutomationProperties.Name="{loc:Localize TransferClearFinished}"
+                  ToolTip.Tip="{loc:Localize TransferClearFinishedTip}" />
+        </WrapPanel>
       </Grid>
 
       <!-- Queue Error Banner -->
       <Border Classes="banner-error fm-slide-in" Padding="10,7" Margin="0,6,0,0" IsVisible="{Binding HasQueueError}">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
           <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="{Binding QueueErrorMessage}" />
-          <Button Grid.Column="1" Classes="secondary" Padding="8,3" Content="Dismiss" Command="{Binding DismissQueueErrorCommand}" />
+          <Button Grid.Column="1" Classes="secondary" Padding="8,3" Content="{loc:Localize ActionDismiss}" Command="{Binding DismissQueueErrorCommand}" />
         </Grid>
       </Border>
 
@@ -136,7 +151,7 @@
                                 IsVisible="{Binding CanCancel}">
                           <StackPanel Orientation="Horizontal" Spacing="4">
                             <PathIcon Data="{StaticResource IconClose}" Width="10" Height="10" />
-                            <TextBlock Text="Cancel" VerticalAlignment="Center" />
+                            <TextBlock Text="{loc:Localize ActionCancel}" VerticalAlignment="Center" />
                           </StackPanel>
                         </Button>
                         <Button Classes="primary"
@@ -145,8 +160,8 @@
                                 Command="{Binding RetryCommand}"
                                 IsVisible="{Binding CanRetry}">
                           <StackPanel Orientation="Horizontal" Spacing="4">
-                            <PathIcon Data="{StaticResource IconRefresh}" Width="11" Height="11" Foreground="#FFFFFF" />
-                            <TextBlock Text="Retry" Foreground="#FFFFFF" VerticalAlignment="Center" />
+                            <PathIcon Data="{StaticResource IconRefresh}" Width="11" Height="11" />
+                            <TextBlock Text="{loc:Localize ActionRetry}" VerticalAlignment="Center" />
                           </StackPanel>
                         </Button>
                       </StackPanel>
@@ -210,8 +225,14 @@
                       </StackPanel>
 
                       <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                        <TextBlock Classes="muted" FontSize="10.5" Text="{Binding CreatedAtDisplay, StringFormat='Created: {0}'}" />
-                        <TextBlock Classes="muted" FontSize="10.5" Text="{Binding CompletedAtDisplay, StringFormat='Ended: {0}'}" IsVisible="{Binding HasCompletedAt}" />
+                        <StackPanel Orientation="Horizontal" Spacing="4">
+                          <TextBlock Classes="muted" FontSize="10.5" Text="{loc:Localize TransferCreatedPrefix}" />
+                          <TextBlock Classes="muted" FontSize="10.5" Text="{Binding CreatedAtDisplay}" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding HasCompletedAt}">
+                          <TextBlock Classes="muted" FontSize="10.5" Text="{loc:Localize TransferEndedPrefix}" />
+                          <TextBlock Classes="muted" FontSize="10.5" Text="{Binding CompletedAtDisplay}" />
+                        </StackPanel>
                       </StackPanel>
                     </Grid>
 

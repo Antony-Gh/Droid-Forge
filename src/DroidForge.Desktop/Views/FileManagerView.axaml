@@ -1,5 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:loc="using:DroidForge.Desktop.Localization"
              xmlns:vm="using:DroidForge.Desktop.ViewModels"
              xmlns:views="using:DroidForge.Desktop.Views"
              x:Name="FileManagerRoot"
@@ -20,32 +21,32 @@
                       Padding="7,5"
                       Command="{Binding NavigateBackCommand}"
                       IsEnabled="{Binding CanNavigateBack}"
-                      AutomationProperties.Name="Navigate back"
-                      ToolTip.Tip="Back (Alt+Left)">
+                      AutomationProperties.Name="{loc:Localize FileMgrNavBackTip}"
+                      ToolTip.Tip="{loc:Localize FileMgrNavBackTip}">
                 <PathIcon Data="{StaticResource IconArrowLeft}" Width="13" Height="13" />
               </Button>
               <Button Classes="secondary"
                       Padding="7,5"
                       Command="{Binding NavigateForwardCommand}"
                       IsEnabled="{Binding CanNavigateForward}"
-                      AutomationProperties.Name="Navigate forward"
-                      ToolTip.Tip="Forward (Alt+Right)">
+                      AutomationProperties.Name="{loc:Localize FileMgrNavForwardTip}"
+                      ToolTip.Tip="{loc:Localize FileMgrNavForwardTip}">
                 <PathIcon Data="{StaticResource IconArrowRight}" Width="13" Height="13" />
               </Button>
               <Button Classes="secondary"
                       Padding="7,5"
                       Command="{Binding NavigateUpCommand}"
                       IsEnabled="{Binding CanNavigateUp}"
-                      AutomationProperties.Name="Navigate to parent directory"
-                      ToolTip.Tip="Up one level (Alt+Up)">
+                      AutomationProperties.Name="{loc:Localize FileMgrNavUpTip}"
+                      ToolTip.Tip="{loc:Localize FileMgrNavUpTip}">
                 <PathIcon Data="{StaticResource IconArrowUp}" Width="13" Height="13" />
               </Button>
               <Button Classes="secondary"
                       Padding="7,5"
                       Command="{Binding RefreshCommand}"
                       IsEnabled="{Binding CanRefresh}"
-                      AutomationProperties.Name="Refresh directory listing"
-                      ToolTip.Tip="Refresh (F5)">
+                      AutomationProperties.Name="{loc:Localize FileMgrNavRefreshTip}"
+                      ToolTip.Tip="{loc:Localize FileMgrNavRefreshTip}">
                 <PathIcon Data="{StaticResource IconRefresh}" Width="13" Height="13" />
               </Button>
             </StackPanel>
@@ -58,11 +59,11 @@
                   <ScrollViewer Grid.Column="0" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
                     <StackPanel Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
                       <TextBlock Classes="muted"
-                                 Text="No directory loaded"
+                                 Text="{loc:Localize FileMgrNoDirLoaded}"
                                  IsVisible="{Binding !HasLoadedDirectory}"
                                  VerticalAlignment="Center"
                                  Margin="6,3" />
-                      <ItemsControl ItemsSource="{Binding Breadcrumbs}" IsVisible="{Binding HasLoadedDirectory}">
+                      <ItemsControl ItemsSource="{Binding Breadcrumbs}" IsVisible="{Binding HasLoadedDirectory}" FlowDirection="LeftToRight">
                         <ItemsControl.ItemsPanel>
                           <ItemsPanelTemplate>
                             <StackPanel Orientation="Horizontal" Spacing="2" />
@@ -103,8 +104,8 @@
                           Command="{Binding BeginEditAddressBarCommand}"
                           IsEnabled="{Binding IsDeviceBrowsable}"
                           VerticalAlignment="Center"
-                          AutomationProperties.Name="Edit remote path directly"
-                          ToolTip.Tip="Type Android path directly (Ctrl+L)">
+                          AutomationProperties.Name="{loc:Localize FileMgrEditAddressTip}"
+                          ToolTip.Tip="{loc:Localize FileMgrEditAddressTip}">
                     <PathIcon Data="{StaticResource IconRename}" Width="12" Height="12" Foreground="{DynamicResource TextMutedBrush}" />
                   </Button>
                 </Grid>
@@ -114,6 +115,7 @@
                   <TextBox Grid.Column="0"
                            x:Name="AddressBarTextBox"
                            Classes="mono"
+                           FlowDirection="LeftToRight"
                            Text="{Binding AddressBarInput, Mode=TwoWay}"
                            Watermark="/storage/emulated/0"
                            Background="Transparent"
@@ -123,8 +125,8 @@
                            VerticalAlignment="Center"
                            KeyDown="OnAddressBarKeyDown"
                            LostFocus="OnAddressBarLostFocus" />
-                  <Button Grid.Column="1" Classes="primary" Padding="8,3" FontSize="11.5" Content="Go" Command="{Binding SubmitAddressBarCommand}" />
-                  <Button Grid.Column="2" Classes="secondary" Padding="7,3" FontSize="11.5" Content="Cancel" Command="{Binding CancelEditAddressBarCommand}" />
+                  <Button Grid.Column="1" Classes="primary" Padding="8,3" FontSize="11.5" Content="{loc:Localize FileMgrGoButton}" Command="{Binding SubmitAddressBarCommand}" />
+                  <Button Grid.Column="2" Classes="secondary" Padding="7,3" FontSize="11.5" Content="{loc:Localize ActionCancel}" Command="{Binding CancelEditAddressBarCommand}" />
                 </Grid>
               </Panel>
             </Border>
@@ -149,22 +151,22 @@
                 <TextBox Grid.Column="1"
                          x:Name="SearchFilterTextBox"
                          Text="{Binding SearchQuery, Mode=TwoWay}"
-                         Watermark="Search folder (Ctrl+F)..."
+                         Watermark="{loc:Localize FileMgrSearchWatermark}"
                          Background="Transparent"
                          BorderThickness="0"
                          Padding="2,5"
                          FontSize="12"
                          VerticalAlignment="Center"
-                         AutomationProperties.Name="Filter entries in current directory"
-                         ToolTip.Tip="Instantly filter files and folders in the current directory (Ctrl+F)" />
+                         AutomationProperties.Name="{loc:Localize FileMgrSearchTip}"
+                         ToolTip.Tip="{loc:Localize FileMgrSearchTip}" />
                 <Button Grid.Column="2"
                         Classes="fm-sort-header"
                         Padding="4"
                         Command="{Binding ClearSearchCommand}"
                         IsVisible="{Binding HasSearchQuery}"
                         VerticalAlignment="Center"
-                        AutomationProperties.Name="Clear directory filter"
-                        ToolTip.Tip="Clear search filter">
+                        AutomationProperties.Name="{loc:Localize FileMgrClearFilter}"
+                        ToolTip.Tip="{loc:Localize FileMgrClearFilter}">
                   <PathIcon Data="{StaticResource IconClose}" Width="11" Height="11" Foreground="{DynamicResource TextMutedBrush}" />
                 </Button>
               </Grid>
@@ -175,7 +177,7 @@
               <Button Classes="secondary"
                       Padding="8,5"
                       Command="{Binding ToggleViewModeCommand}"
-                      AutomationProperties.Name="Switch between Details and Icons view"
+                      AutomationProperties.Name="{Binding ViewModeToolTip}"
                       ToolTip.Tip="{Binding ViewModeToolTip}">
                 <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
                   <Panel>
@@ -189,15 +191,15 @@
               <Button Classes="secondary"
                       Padding="8,5"
                       Command="{Binding ToggleDetailsPaneCommand}"
-                      AutomationProperties.Name="Toggle item properties panel"
-                      ToolTip.Tip="Toggle Properties / Details inspector pane (Alt+Enter)">
+                      AutomationProperties.Name="{loc:Localize FileMgrTogglePropertiesTip}"
+                      ToolTip.Tip="{loc:Localize FileMgrTogglePropertiesTip}">
                 <PathIcon Data="{StaticResource IconInfo}" Width="14" Height="14" />
               </Button>
 
               <Button Classes="secondary"
                       Padding="8,5"
                       Command="{Binding ToggleEnlargeCommand}"
-                      AutomationProperties.Name="Enlarge or restore File Manager view"
+                      AutomationProperties.Name="{Binding EnlargeButtonToolTip}"
                       ToolTip.Tip="{Binding EnlargeButtonToolTip}">
                 <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
                   <Panel>
@@ -218,8 +220,8 @@
                       IsEnabled="{Binding CanOpenSelected}"
                       Padding="9,5"
                       Margin="0,3,6,3"
-                      AutomationProperties.Name="Open selected file or folder"
-                      ToolTip.Tip="Open selected folder or open file with host viewer (Double-click / Enter)">
+                      AutomationProperties.Name="{loc:Localize FileMgrOpenSelectedTip}"
+                      ToolTip.Tip="{loc:Localize FileMgrOpenSelectedTip}">
                 <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
                   <PathIcon Data="{StaticResource IconOpenExternal}" Width="13" Height="13" />
                   <TextBlock FontSize="12" Text="{Binding OpenSelectedLabel}" VerticalAlignment="Center" />
@@ -231,11 +233,11 @@
                       IsEnabled="{Binding CanUpload}"
                       Padding="10,5"
                       Margin="0,3,6,3"
-                      AutomationProperties.Name="Upload local files to current directory"
-                      ToolTip.Tip="Queue one or more local files for upload (or drag files from Windows Explorer)">
+                      AutomationProperties.Name="{loc:Localize FileMgrUploadButton}"
+                      ToolTip.Tip="{loc:Localize FileMgrUploadTip}">
                 <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
-                  <PathIcon Data="{StaticResource IconUpload}" Width="13" Height="13" Foreground="#FFFFFF" />
-                  <TextBlock FontSize="12" Text="Upload..." Foreground="#FFFFFF" VerticalAlignment="Center" />
+                  <PathIcon Data="{StaticResource IconUpload}" Width="13" Height="13" />
+                  <TextBlock FontSize="12" Text="{loc:Localize FileMgrUploadButton}" VerticalAlignment="Center" />
                 </StackPanel>
               </Button>
 
@@ -244,8 +246,8 @@
                       IsEnabled="{Binding CanDownload}"
                       Padding="9,5"
                       Margin="0,3,6,3"
-                      AutomationProperties.Name="Download selected remote files"
-                      ToolTip.Tip="Queue selected remote file(s) for atomic download to a local folder">
+                      AutomationProperties.Name="{loc:Localize FileMgrDownloadTip}"
+                      ToolTip.Tip="{loc:Localize FileMgrDownloadTip}">
                 <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
                   <PathIcon Data="{StaticResource IconDownload}" Width="13" Height="13" />
                   <TextBlock FontSize="12" Text="{Binding DownloadButtonLabel}" VerticalAlignment="Center" />
@@ -257,11 +259,11 @@
                       IsEnabled="{Binding CanCreateDirectory}"
                       Padding="9,5"
                       Margin="0,3,6,3"
-                      AutomationProperties.Name="Create new remote folder"
-                      ToolTip.Tip="Create a new subdirectory in the current path">
+                      AutomationProperties.Name="{loc:Localize FileMgrNewFolder}"
+                      ToolTip.Tip="{loc:Localize FileMgrNewFolderTip}">
                 <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
                   <PathIcon Data="{StaticResource IconFolderPlus}" Width="13" Height="13" />
-                  <TextBlock FontSize="12" Text="New Folder" VerticalAlignment="Center" />
+                  <TextBlock FontSize="12" Text="{loc:Localize FileMgrNewFolder}" VerticalAlignment="Center" />
                 </StackPanel>
               </Button>
 
@@ -270,11 +272,11 @@
                       IsEnabled="{Binding CanCreateDirectory}"
                       Padding="9,5"
                       Margin="0,3,6,3"
-                      AutomationProperties.Name="Create new empty file"
-                      ToolTip.Tip="Create a new empty file in the current path">
+                      AutomationProperties.Name="{loc:Localize FileMgrNewFile}"
+                      ToolTip.Tip="{loc:Localize FileMgrNewFileTip}">
                 <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
                   <PathIcon Data="{StaticResource IconFilePlus}" Width="13" Height="13" />
-                  <TextBlock FontSize="12" Text="New File" VerticalAlignment="Center" />
+                  <TextBlock FontSize="12" Text="{loc:Localize FileMgrNewFile}" VerticalAlignment="Center" />
                 </StackPanel>
               </Button>
 
@@ -283,8 +285,8 @@
                       IsEnabled="{Binding CanCutOrCopy}"
                       Padding="8,5"
                       Margin="0,3,5,3"
-                      AutomationProperties.Name="Cut selected items"
-                      ToolTip.Tip="Cut selected file(s) or folder(s) (Ctrl+X)">
+                      AutomationProperties.Name="{loc:Localize FileMgrCutTip}"
+                      ToolTip.Tip="{loc:Localize FileMgrCutTip}">
                 <PathIcon Data="{StaticResource IconCut}" Width="13" Height="13" />
               </Button>
 
@@ -293,8 +295,8 @@
                       IsEnabled="{Binding CanCutOrCopy}"
                       Padding="8,5"
                       Margin="0,3,5,3"
-                      AutomationProperties.Name="Copy selected items"
-                      ToolTip.Tip="Copy selected file(s) or folder(s) (Ctrl+C)">
+                      AutomationProperties.Name="{loc:Localize FileMgrCopyTip}"
+                      ToolTip.Tip="{loc:Localize FileMgrCopyTip}">
                 <PathIcon Data="{StaticResource IconCopy}" Width="13" Height="13" />
               </Button>
 
@@ -303,11 +305,11 @@
                       IsEnabled="{Binding CanPaste}"
                       Padding="9,5"
                       Margin="0,3,6,3"
-                      AutomationProperties.Name="Paste clipboard items into current directory"
-                      ToolTip.Tip="Paste cut or copied items here (Ctrl+V)">
+                      AutomationProperties.Name="{loc:Localize FileMgrPaste}"
+                      ToolTip.Tip="{loc:Localize FileMgrPasteTip}">
                 <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
                   <PathIcon Data="{StaticResource IconPaste}" Width="13" Height="13" />
-                  <TextBlock FontSize="12" Text="Paste" VerticalAlignment="Center" />
+                  <TextBlock FontSize="12" Text="{loc:Localize FileMgrPaste}" VerticalAlignment="Center" />
                 </StackPanel>
               </Button>
 
@@ -316,11 +318,11 @@
                       IsEnabled="{Binding CanRename}"
                       Padding="9,5"
                       Margin="0,3,6,3"
-                      AutomationProperties.Name="Rename selected remote item"
-                      ToolTip.Tip="Rename selected item (F2)">
+                      AutomationProperties.Name="{loc:Localize FileMgrRename}"
+                      ToolTip.Tip="{loc:Localize FileMgrRenameTip}">
                 <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
                   <PathIcon Data="{StaticResource IconRename}" Width="13" Height="13" />
-                  <TextBlock FontSize="12" Text="Rename" VerticalAlignment="Center" />
+                  <TextBlock FontSize="12" Text="{loc:Localize FileMgrRename}" VerticalAlignment="Center" />
                 </StackPanel>
               </Button>
 
@@ -329,11 +331,11 @@
                       IsEnabled="{Binding CanSelectAll}"
                       Padding="9,5"
                       Margin="0,3,6,3"
-                      AutomationProperties.Name="Toggle multi-selection checkboxes"
-                      ToolTip.Tip="Show or hide selection checkboxes (or long-click any file or folder)">
+                      AutomationProperties.Name="{loc:Localize FileMgrSelect}"
+                      ToolTip.Tip="{loc:Localize FileMgrSelectTip}">
                 <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
                   <PathIcon Data="{StaticResource IconCheckAll}" Width="13" Height="13" />
-                  <TextBlock FontSize="12" Text="Select" VerticalAlignment="Center" />
+                  <TextBlock FontSize="12" Text="{loc:Localize FileMgrSelect}" VerticalAlignment="Center" />
                 </StackPanel>
               </Button>
 
@@ -341,7 +343,7 @@
                       Command="{Binding ToggleShowHiddenFilesCommand}"
                       Padding="8,5"
                       Margin="0,3,6,3"
-                      AutomationProperties.Name="Toggle hidden dotfiles visibility"
+                      AutomationProperties.Name="{Binding HiddenFilesToolTip}"
                       ToolTip.Tip="{Binding HiddenFilesToolTip}">
                 <PathIcon Data="{StaticResource IconEye}" Width="13" Height="13" />
               </Button>
@@ -351,8 +353,8 @@
                       IsEnabled="{Binding CanDelete}"
                       Padding="9,5"
                       Margin="0,3,0,3"
-                      AutomationProperties.Name="Delete selected remote items"
-                      ToolTip.Tip="Permanently delete selected remote file(s) or folder(s) (requires confirmation)">
+                      AutomationProperties.Name="{loc:Localize FileMgrDeleteTip}"
+                      ToolTip.Tip="{loc:Localize FileMgrDeleteTip}">
                 <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
                   <PathIcon Data="{StaticResource IconTrash}" Width="13" Height="13" />
                   <TextBlock FontSize="12" Text="{Binding DeleteButtonLabel}" VerticalAlignment="Center" />
@@ -363,14 +365,14 @@
             <!-- Right-aligned Conflict Policy & Compact Device/Access Status (never cramped beneath Upload!) -->
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
               <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                <TextBlock Classes="muted" FontSize="11.5" Text="Conflict:" VerticalAlignment="Center" />
+                <TextBlock Classes="muted" FontSize="11.5" Text="{loc:Localize FileMgrConflictLabel}" VerticalAlignment="Center" />
                 <ComboBox ItemsSource="{Binding ConflictPolicies}"
                           SelectedItem="{Binding SelectedConflictPolicyOption, Mode=TwoWay}"
                           MinWidth="142"
                           Padding="8,4"
                           FontSize="12"
-                          AutomationProperties.Name="Transfer conflict policy"
-                          ToolTip.Tip="Explicit conflict handling for uploads, downloads, moves, and copies." />
+                          AutomationProperties.Name="{loc:Localize FileMgrConflictTip}"
+                          ToolTip.Tip="{loc:Localize FileMgrConflictTip}" />
               </StackPanel>
 
               <Border Classes="badge-success" VerticalAlignment="Center" IsVisible="{Binding IsDeviceBrowsable}" Padding="8,4" ToolTip.Tip="{Binding SelectedDeviceSubtitle}">
@@ -383,16 +385,16 @@
                 <TextBlock FontSize="11" FontWeight="SemiBold" Text="{Binding DeviceConnectionBadge}" VerticalAlignment="Center" />
               </Border>
 
-              <Border Classes="badge-success" VerticalAlignment="Center" IsVisible="{Binding IsAccessAccessible}" Padding="8,4" ToolTip.Tip="Directory is verified accessible.">
+              <Border Classes="badge-success" VerticalAlignment="Center" IsVisible="{Binding IsAccessAccessible}" Padding="8,4" ToolTip.Tip="{loc:Localize FileMgrAccessAccessibleTip}">
                 <TextBlock FontSize="11" FontWeight="SemiBold" Text="{Binding AccessBadgeText}" VerticalAlignment="Center" />
               </Border>
-              <Border Classes="badge-warning" VerticalAlignment="Center" IsVisible="{Binding IsAccessReadOnly}" Padding="8,4" ToolTip.Tip="Read-only mount or system partition.">
+              <Border Classes="badge-warning" VerticalAlignment="Center" IsVisible="{Binding IsAccessReadOnly}" Padding="8,4" ToolTip.Tip="{loc:Localize FileMgrAccessReadOnlyTip}">
                 <TextBlock FontSize="11" FontWeight="SemiBold" Text="{Binding AccessBadgeText}" VerticalAlignment="Center" />
               </Border>
-              <Border Classes="badge-error" VerticalAlignment="Center" IsVisible="{Binding IsAccessRestricted}" Padding="8,4" ToolTip.Tip="Access restricted by Android permissions or scoped storage.">
+              <Border Classes="badge-error" VerticalAlignment="Center" IsVisible="{Binding IsAccessRestricted}" Padding="8,4" ToolTip.Tip="{loc:Localize FileMgrAccessRestrictedTip}">
                 <TextBlock FontSize="11" FontWeight="SemiBold" Text="{Binding AccessBadgeText}" VerticalAlignment="Center" />
               </Border>
-              <Border Classes="badge" VerticalAlignment="Center" IsVisible="{Binding IsAccessUnverified}" Padding="8,4" ToolTip.Tip="Mount capabilities could not be verified.">
+              <Border Classes="badge" VerticalAlignment="Center" IsVisible="{Binding IsAccessUnverified}" Padding="8,4" ToolTip.Tip="{loc:Localize FileMgrAccessUnverifiedTip}">
                 <TextBlock FontSize="11" Classes="muted" Text="{Binding AccessBadgeText}" VerticalAlignment="Center" />
               </Border>
             </StackPanel>
@@ -404,7 +406,7 @@
       <StackPanel Grid.Row="1" Spacing="6">
         <!-- Animated Contextual Multi-Select Action Bar (Revealed in long-click selection mode) -->
         <Border Classes="fm-selection-bar" IsVisible="{Binding ShowSelectionActionBar}">
-          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
             <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
               <Border Background="{DynamicResource PrimaryBlueBrush}" CornerRadius="10" Padding="8,2">
                 <TextBlock FontSize="11" FontWeight="Bold" Foreground="#FFFFFF" Text="{Binding SelectedCount}" />
@@ -412,8 +414,9 @@
               <TextBlock Classes="h3" Text="{Binding SelectionBarHeadline}" VerticalAlignment="Center" />
             </StackPanel>
 
-            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <WrapPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
               <Button Classes="secondary"
+                      Margin="0,2,6,2"
                       Padding="9,4"
                       FontSize="12"
                       Command="{Binding OpenSelectedCommand}"
@@ -425,37 +428,41 @@
                 </StackPanel>
               </Button>
               <Button Classes="primary"
+                      Margin="0,2,6,2"
                       Padding="9,4"
                       FontSize="12"
                       Command="{Binding DownloadSelectedCommand}"
                       IsEnabled="{Binding CanDownload}"
                       IsVisible="{Binding HasDownloadableSelection}">
                 <StackPanel Orientation="Horizontal" Spacing="5">
-                  <PathIcon Data="{StaticResource IconDownload}" Width="12" Height="12" Foreground="#FFFFFF" />
-                  <TextBlock Text="{Binding DownloadButtonLabel}" Foreground="#FFFFFF" VerticalAlignment="Center" />
+                  <PathIcon Data="{StaticResource IconDownload}" Width="12" Height="12" />
+                  <TextBlock Text="{Binding DownloadButtonLabel}" VerticalAlignment="Center" />
                 </StackPanel>
               </Button>
               <Button Classes="secondary"
+                      Margin="0,2,6,2"
                       Padding="9,4"
                       FontSize="12"
                       Command="{Binding CutSelectedCommand}"
                       IsVisible="{Binding HasSelection}">
                 <StackPanel Orientation="Horizontal" Spacing="4">
                   <PathIcon Data="{StaticResource IconCut}" Width="12" Height="12" />
-                  <TextBlock Text="Cut" VerticalAlignment="Center" />
+                  <TextBlock Text="{loc:Localize FileMgrCut}" VerticalAlignment="Center" />
                 </StackPanel>
               </Button>
               <Button Classes="secondary"
+                      Margin="0,2,6,2"
                       Padding="9,4"
                       FontSize="12"
                       Command="{Binding CopySelectedCommand}"
                       IsVisible="{Binding HasSelection}">
                 <StackPanel Orientation="Horizontal" Spacing="4">
                   <PathIcon Data="{StaticResource IconCopy}" Width="12" Height="12" />
-                  <TextBlock Text="Copy" VerticalAlignment="Center" />
+                  <TextBlock Text="{loc:Localize ActionCopy}" VerticalAlignment="Center" />
                 </StackPanel>
               </Button>
               <Button Classes="danger"
+                      Margin="0,2,6,2"
                       Padding="9,4"
                       FontSize="12"
                       Command="{Binding DeleteSelectedCommand}"
@@ -467,6 +474,7 @@
                 </StackPanel>
               </Button>
               <Button Classes="secondary"
+                      Margin="0,2,6,2"
                       Padding="9,4"
                       FontSize="11.5"
                       Command="{Binding SelectAllCommand}"
@@ -474,16 +482,17 @@
                       IsVisible="{Binding !AllVisibleSelected}">
                 <StackPanel Orientation="Horizontal" Spacing="4">
                   <PathIcon Data="{StaticResource IconCheckAll}" Width="12" Height="12" />
-                  <TextBlock Text="Select All" VerticalAlignment="Center" />
+                  <TextBlock Text="{loc:Localize FileMgrSelectAll}" VerticalAlignment="Center" />
                 </StackPanel>
               </Button>
               <Button Classes="secondary"
+                      Margin="0,2,0,2"
                       Padding="9,4"
                       FontSize="11.5"
-                      Content="Done"
+                      Content="{loc:Localize ActionDone}"
                       Command="{Binding ClearSelectionCommand}"
-                      ToolTip.Tip="Exit selection mode and clear selection (Esc)" />
-            </StackPanel>
+                      ToolTip.Tip="{loc:Localize FileMgrDoneTip}" />
+            </WrapPanel>
           </Grid>
         </Border>
 
@@ -495,8 +504,8 @@
               <TextBlock Classes="secondary" Text="{Binding ClipboardSummaryText}" VerticalAlignment="Center" />
             </StackPanel>
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-              <Button Classes="primary" Padding="10,4" FontSize="11.5" Content="Paste Here (Ctrl+V)" Command="{Binding PasteCommand}" IsEnabled="{Binding CanPaste}" />
-              <Button Classes="secondary" Padding="9,4" FontSize="11.5" Content="Clear" Command="{Binding ClearClipboardCommand}" />
+              <Button Classes="primary" Padding="10,4" FontSize="11.5" Content="{loc:Localize FileMgrPasteHereShortcut}" Command="{Binding PasteCommand}" IsEnabled="{Binding CanPaste}" />
+              <Button Classes="secondary" Padding="9,4" FontSize="11.5" Content="{loc:Localize ActionClear}" Command="{Binding ClearClipboardCommand}" />
             </StackPanel>
           </Grid>
         </Border>
@@ -508,16 +517,16 @@
             <TextBox Grid.Column="1"
                      x:Name="InlineEditorTextBox"
                      Text="{Binding InlineNameInput, Mode=TwoWay}"
-                     Watermark="Enter valid Android file or folder name"
+                     Watermark="{loc:Localize FileMgrInlineNameWatermark}"
                      KeyDown="OnInlineEditorKeyDown" />
             <Button Grid.Column="2"
                     Classes="primary"
-                    Content="Apply"
+                    Content="{loc:Localize ActionApply}"
                     Command="{Binding SubmitInlineEditorCommand}"
                     IsEnabled="{Binding !IsOperationRunning}" />
             <Button Grid.Column="3"
                     Classes="secondary"
-                    Content="Cancel"
+                    Content="{loc:Localize ActionCancel}"
                     Command="{Binding CancelInlineEditorCommand}" />
           </Grid>
         </Border>
@@ -526,39 +535,39 @@
         <Border Classes="banner-info fm-slide-in" Padding="12,7" IsVisible="{Binding IsOperationFeedbackInfo}">
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
             <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="{Binding OperationFeedback}" />
-            <Button Grid.Column="1" Classes="secondary" Padding="9,3" FontSize="11.5" Content="Dismiss" Command="{Binding DismissOperationFeedbackCommand}" />
+            <Button Grid.Column="1" Classes="secondary" Padding="9,3" FontSize="11.5" Content="{loc:Localize ActionDismiss}" Command="{Binding DismissOperationFeedbackCommand}" />
           </Grid>
         </Border>
         <Border Classes="banner-success fm-slide-in" Padding="12,7" IsVisible="{Binding IsOperationFeedbackSuccess}">
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
             <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="{Binding OperationFeedback}" />
-            <Button Grid.Column="1" Classes="secondary" Padding="9,3" FontSize="11.5" Content="Dismiss" Command="{Binding DismissOperationFeedbackCommand}" />
+            <Button Grid.Column="1" Classes="secondary" Padding="9,3" FontSize="11.5" Content="{loc:Localize ActionDismiss}" Command="{Binding DismissOperationFeedbackCommand}" />
           </Grid>
         </Border>
         <Border Classes="banner-warning fm-slide-in" Padding="12,7" IsVisible="{Binding IsOperationFeedbackWarning}">
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
             <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="{Binding OperationFeedback}" />
-            <Button Grid.Column="1" Classes="secondary" Padding="9,3" FontSize="11.5" Content="Dismiss" Command="{Binding DismissOperationFeedbackCommand}" />
+            <Button Grid.Column="1" Classes="secondary" Padding="9,3" FontSize="11.5" Content="{loc:Localize ActionDismiss}" Command="{Binding DismissOperationFeedbackCommand}" />
           </Grid>
         </Border>
         <Border Classes="banner-error fm-slide-in" Padding="12,7" IsVisible="{Binding IsOperationFeedbackError}">
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
             <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="{Binding OperationFeedback}" />
-            <Button Grid.Column="1" Classes="secondary" Padding="9,3" FontSize="11.5" Content="Dismiss" Command="{Binding DismissOperationFeedbackCommand}" />
+            <Button Grid.Column="1" Classes="secondary" Padding="9,3" FontSize="11.5" Content="{loc:Localize ActionDismiss}" Command="{Binding DismissOperationFeedbackCommand}" />
           </Grid>
         </Border>
 
         <!-- Explicit Partial-Upload & Access Notices -->
         <Border Classes="banner-warning fm-slide-in" Padding="12,7" IsVisible="{Binding HasPartialUploadNotice}">
           <StackPanel Spacing="2">
-            <TextBlock FontWeight="SemiBold" Text="Remote Partial-Upload Notice" />
+            <TextBlock FontWeight="SemiBold" Text="{loc:Localize FileMgrPartialUploadNotice}" />
             <TextBlock Classes="secondary" TextWrapping="Wrap" Text="{Binding PartialUploadNotice}" />
           </StackPanel>
         </Border>
 
         <Border Classes="banner-warning fm-slide-in" Padding="12,7" IsVisible="{Binding HasRestrictionNotice}">
           <StackPanel Spacing="2">
-            <TextBlock FontWeight="SemiBold" Text="Access &amp; Storage Notice" />
+            <TextBlock FontWeight="SemiBold" Text="{loc:Localize FileMgrRestrictionNotice}" />
             <TextBlock Classes="secondary" TextWrapping="Wrap" Text="{Binding RestrictionNotice}" />
           </StackPanel>
         </Border>
@@ -566,7 +575,7 @@
         <Border Classes="banner-error fm-slide-in" Padding="12,7" IsVisible="{Binding HasError}">
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
             <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="{Binding ErrorMessage}" />
-            <Button Grid.Column="1" Classes="secondary" Content="Retry" Command="{Binding RetryCommand}" IsEnabled="{Binding IsDeviceBrowsable}" />
+            <Button Grid.Column="1" Classes="secondary" Content="{loc:Localize ActionRetry}" Command="{Binding RetryCommand}" IsEnabled="{Binding IsDeviceBrowsable}" />
           </Grid>
         </Border>
       </StackPanel>
@@ -593,7 +602,7 @@
                           IsVisible="{Binding IsRootsPaneExpanded}"
                           Margin="4,0,0,0">
                 <PathIcon Data="{StaticResource IconStorage}" Width="13" Height="13" Foreground="{DynamicResource TextMutedBrush}" />
-                <TextBlock Classes="section-header" Text="STORAGE ROOTS" VerticalAlignment="Center" />
+                <TextBlock Classes="section-header" Text="{loc:Localize FileMgrStorageRootsHeader}" VerticalAlignment="Center" />
               </StackPanel>
 
               <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" HorizontalAlignment="Center">
@@ -602,14 +611,14 @@
                         Command="{Binding LoadStorageRootsCommand}"
                         IsEnabled="{Binding CanRefresh}"
                         IsVisible="{Binding IsRootsPaneExpanded}"
-                        AutomationProperties.Name="Reload storage roots"
-                        ToolTip.Tip="Reload storage roots">
+                        AutomationProperties.Name="{loc:Localize FileMgrReloadRootsTip}"
+                        ToolTip.Tip="{loc:Localize FileMgrReloadRootsTip}">
                   <PathIcon Data="{StaticResource IconRefresh}" Width="12" Height="12" />
                 </Button>
                 <Button Classes="secondary"
                         Padding="7,5"
                         Command="{Binding ToggleRootsPaneCommand}"
-                        AutomationProperties.Name="Toggle storage roots panel"
+                        AutomationProperties.Name="{loc:Localize FileMgrStorageRootsHeader}"
                         ToolTip.Tip="{Binding RootsPaneToggleToolTip}">
                   <Panel>
                     <PathIcon Data="{StaticResource IconChevronRight}" Width="13" Height="13" IsVisible="{Binding !IsRootsPaneExpanded}" />
@@ -662,13 +671,13 @@
               <StackPanel Spacing="8" Margin="2,0">
                 <StackPanel Spacing="6" IsVisible="{Binding IsLoadingRoots}" Margin="0,4">
                   <ProgressBar IsIndeterminate="True" Height="3" />
-                  <TextBlock Classes="secondary" FontSize="12" Text="Discovering storage roots..." />
+                  <TextBlock Classes="secondary" FontSize="12" Text="{loc:Localize FileMgrDiscoveringRoots}" TextWrapping="Wrap" />
                 </StackPanel>
 
                 <TextBlock Classes="secondary"
                            TextWrapping="Wrap"
                            IsVisible="{Binding !HasStorageRoots}"
-                           Text="No storage roots loaded. Select an online ADB device to browse available Android storage." />
+                           Text="{loc:Localize FileMgrNoStorageRoots}" />
 
                 <ItemsControl ItemsSource="{Binding StorageRoots}" IsVisible="{Binding HasStorageRoots}">
                   <ItemsControl.ItemTemplate>
@@ -722,7 +731,7 @@
                     Command="{Binding LoadStorageRootsCommand}"
                     IsEnabled="{Binding CanRefresh}"
                     IsVisible="{Binding !IsRootsPaneExpanded}"
-                    ToolTip.Tip="Reload storage roots">
+                    ToolTip.Tip="{loc:Localize FileMgrReloadRootsTip}">
               <PathIcon Data="{StaticResource IconRefresh}" Width="13" Height="13" />
             </Button>
 
@@ -730,7 +739,7 @@
               <TextBlock Classes="muted"
                          FontSize="11"
                          TextWrapping="Wrap"
-                         Text="Drop items onto any storage root or folder to copy/move. Toggle Advanced Mode for system roots." />
+                         Text="{loc:Localize FileMgrRootsDropHint}" />
             </Border>
           </Grid>
         </Border>
@@ -749,10 +758,10 @@
               <Grid>
                 <Grid.ColumnDefinitions>
                   <ColumnDefinition Width="Auto" />
-                  <ColumnDefinition Width="*" MinWidth="180" />
-                  <ColumnDefinition Width="114" />
-                  <ColumnDefinition Width="114" />
-                  <ColumnDefinition Width="164" />
+                  <ColumnDefinition Width="*" MinWidth="140" />
+                  <ColumnDefinition Width="96" />
+                  <ColumnDefinition Width="86" />
+                  <ColumnDefinition Width="136" />
                 </Grid.ColumnDefinitions>
 
                 <Border Grid.Column="0"
@@ -765,20 +774,20 @@
                             HorizontalAlignment="Center"
                             MinWidth="0"
                             Padding="0"
-                            AutomationProperties.Name="Select or deselect all visible items"
-                            ToolTip.Tip="Select or deselect all visible items (Ctrl+A)" />
+                            AutomationProperties.Name="{loc:Localize FileMgrSelectAllTip}"
+                            ToolTip.Tip="{loc:Localize FileMgrSelectAllTip}" />
                 </Border>
 
                 <Button Grid.Column="1" Classes="fm-sort-header" HorizontalAlignment="Left" Margin="0,0,10,0" Command="{Binding SortByCommand}" CommandParameter="Name">
                   <StackPanel Orientation="Horizontal" Spacing="5">
-                    <TextBlock Classes="section-header" Text="NAME" />
+                    <TextBlock Classes="section-header" Text="{loc:Localize FileMgrColName}" />
                     <TextBlock Classes="section-header" Foreground="{DynamicResource PrimaryBlueBrush}" Text="{Binding NameSortGlyph}" />
                   </StackPanel>
                 </Button>
 
                 <Button Grid.Column="2" Classes="fm-sort-header" HorizontalAlignment="Left" Margin="0,0,10,0" Command="{Binding SortByCommand}" CommandParameter="Type">
                   <StackPanel Orientation="Horizontal" Spacing="5">
-                    <TextBlock Classes="section-header" Text="TYPE" />
+                    <TextBlock Classes="section-header" Text="{loc:Localize FileMgrColType}" />
                     <TextBlock Classes="section-header" Foreground="{DynamicResource PrimaryBlueBrush}" Text="{Binding TypeSortGlyph}" />
                   </StackPanel>
                 </Button>
@@ -786,13 +795,13 @@
                 <Button Grid.Column="3" Classes="fm-sort-header" HorizontalAlignment="Right" Margin="0,0,10,0" Command="{Binding SortByCommand}" CommandParameter="Size">
                   <StackPanel Orientation="Horizontal" Spacing="5">
                     <TextBlock Classes="section-header" Foreground="{DynamicResource PrimaryBlueBrush}" Text="{Binding SizeSortGlyph}" />
-                    <TextBlock Classes="section-header" Text="SIZE" />
+                    <TextBlock Classes="section-header" Text="{loc:Localize FileMgrColSize}" />
                   </StackPanel>
                 </Button>
 
                 <Button Grid.Column="4" Classes="fm-sort-header" HorizontalAlignment="Left" Command="{Binding SortByCommand}" CommandParameter="Modified">
                   <StackPanel Orientation="Horizontal" Spacing="5">
-                    <TextBlock Classes="section-header" Text="MODIFIED" />
+                    <TextBlock Classes="section-header" Text="{loc:Localize FileMgrColModified}" />
                     <TextBlock Classes="section-header" Foreground="{DynamicResource PrimaryBlueBrush}" Text="{Binding ModifiedSortGlyph}" />
                   </StackPanel>
                 </Button>
@@ -807,16 +816,16 @@
                           Spacing="10"
                           Margin="24"
                           IsVisible="{Binding !IsDeviceBrowsable}">
-                <Viewbox Width="92" Height="74" HorizontalAlignment="Center">
+                <Viewbox Width="92" Height="74" HorizontalAlignment="Center" FlowDirection="LeftToRight">
                   <Canvas Width="120" Height="96">
                     <Border Canvas.Left="24" Canvas.Top="8" Width="46" Height="78" CornerRadius="9"
-                            Background="#1B273A" BorderBrush="#2997FF" BorderThickness="2" />
+                            Background="{DynamicResource IllustrationSurfaceBrush}" BorderBrush="{DynamicResource PrimaryBlueBrush}" BorderThickness="2" />
                     <Border Canvas.Left="30" Canvas.Top="17" Width="34" Height="54" CornerRadius="4"
-                            Background="#101826" />
-                    <Ellipse Canvas.Left="44" Canvas.Top="75" Width="6" Height="6" Fill="#22D3EE" />
-                    <Path Data="M76,48 H92 M92,38 L106,48 L92,58 Z" Stroke="#FBBF24" StrokeThickness="3" Fill="#FBBF24" />
-                    <Ellipse Canvas.Left="84" Canvas.Top="20" Width="22" Height="22" Fill="#24FBBF24" Stroke="#FBBF24" StrokeThickness="2" />
-                    <Path Data="M95,25 V32 M95,35 V37" Stroke="#FBBF24" StrokeThickness="2.4" StrokeLineCap="Round" />
+                            Background="{DynamicResource IllustrationScreenBrush}" />
+                    <Ellipse Canvas.Left="44" Canvas.Top="75" Width="6" Height="6" Fill="{DynamicResource AccentCyanBrush}" />
+                    <Path Data="M76,48 H92 M92,38 L106,48 L92,58 Z" Stroke="{DynamicResource WarningBrush}" StrokeThickness="3" Fill="{DynamicResource WarningBrush}" />
+                    <Ellipse Canvas.Left="84" Canvas.Top="20" Width="22" Height="22" Fill="{DynamicResource WarningTintBrush}" Stroke="{DynamicResource WarningBrush}" StrokeThickness="2" />
+                    <Path Data="M95,25 V32 M95,35 V37" Stroke="{DynamicResource WarningBrush}" StrokeThickness="2.4" StrokeLineCap="Round" />
                   </Canvas>
                 </Viewbox>
                 <TextBlock Classes="h2" HorizontalAlignment="Center" Text="{Binding SelectedDeviceTitle}" />
@@ -846,38 +855,38 @@
                           Spacing="10"
                           Margin="24"
                           IsVisible="{Binding IsEmptyDirectory}">
-                <Viewbox Width="96" Height="76" HorizontalAlignment="Center">
+                <Viewbox Width="96" Height="76" HorizontalAlignment="Center" FlowDirection="LeftToRight">
                   <Canvas Width="120" Height="96">
                     <Path Data="M16,24 C16,18.5 20.5,14 26,14 H50 L60,24 H96 C101.5,24 106,28.5 106,34 V74 C106,79.5 101.5,84 96,84 H26 C20.5,84 16,79.5 16,74 Z"
-                          Fill="#1D2E47" Stroke="#2997FF" StrokeThickness="2" />
+                          Fill="{DynamicResource IllustrationFolderFillBrush}" Stroke="{DynamicResource PrimaryBlueBrush}" StrokeThickness="2" />
                     <Path Data="M16,38 H106 V74 C106,79.5 101.5,84 96,84 H26 C20.5,84 16,79.5 16,74 Z"
-                          Fill="#222997FF" />
-                    <Ellipse Canvas.Left="76" Canvas.Top="52" Width="26" Height="26" Fill="#0F172A" Stroke="#22D3EE" StrokeThickness="2" />
-                    <Path Data="M89,59 V71 M83,65 H95" Stroke="#22D3EE" StrokeThickness="2.5" StrokeLineCap="Round" />
+                          Fill="{DynamicResource PrimaryBlueTintBrush}" />
+                    <Ellipse Canvas.Left="76" Canvas.Top="52" Width="26" Height="26" Fill="{DynamicResource IllustrationScreenBrush}" Stroke="{DynamicResource AccentCyanBrush}" StrokeThickness="2" />
+                    <Path Data="M89,59 V71 M83,65 H95" Stroke="{DynamicResource AccentCyanBrush}" StrokeThickness="2.5" StrokeLineCap="Round" />
                   </Canvas>
                 </Viewbox>
-                <TextBlock Classes="h2" HorizontalAlignment="Center" Text="This directory is empty" />
-                <TextBlock Classes="secondary" HorizontalAlignment="Center" Text="Drop files from Windows Explorer here or create a new folder or file." />
-                <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" Margin="0,4,0,0">
-                  <Button Classes="primary" Command="{Binding UploadFileCommand}" IsVisible="{Binding CanUpload}">
+                <TextBlock Classes="h2" HorizontalAlignment="Center" Text="{loc:Localize FileMgrEmptyDirTitle}" />
+                <TextBlock Classes="secondary" HorizontalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center" Text="{loc:Localize FileMgrEmptyDirHint}" />
+                <WrapPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,4,0,0">
+                  <Button Classes="primary" Margin="0,0,8,6" Command="{Binding UploadFileCommand}" IsVisible="{Binding CanUpload}">
                     <StackPanel Orientation="Horizontal" Spacing="6">
-                      <PathIcon Data="{StaticResource IconUpload}" Width="14" Height="14" Foreground="#FFFFFF" />
-                      <TextBlock Text="Upload Files..." Foreground="#FFFFFF" VerticalAlignment="Center" />
+                      <PathIcon Data="{StaticResource IconUpload}" Width="14" Height="14" />
+                      <TextBlock Text="{loc:Localize FileMgrUploadFiles}" VerticalAlignment="Center" />
                     </StackPanel>
                   </Button>
-                  <Button Classes="secondary" Command="{Binding BeginCreateFolderCommand}" IsVisible="{Binding CanCreateDirectory}">
+                  <Button Classes="secondary" Margin="0,0,8,6" Command="{Binding BeginCreateFolderCommand}" IsVisible="{Binding CanCreateDirectory}">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                       <PathIcon Data="{StaticResource IconFolderPlus}" Width="14" Height="14" />
-                      <TextBlock Text="New Folder" VerticalAlignment="Center" />
+                      <TextBlock Text="{loc:Localize FileMgrNewFolder}" VerticalAlignment="Center" />
                     </StackPanel>
                   </Button>
-                  <Button Classes="secondary" Command="{Binding BeginCreateFileCommand}" IsVisible="{Binding CanCreateDirectory}">
+                  <Button Classes="secondary" Margin="0,0,0,6" Command="{Binding BeginCreateFileCommand}" IsVisible="{Binding CanCreateDirectory}">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                       <PathIcon Data="{StaticResource IconFilePlus}" Width="14" Height="14" />
-                      <TextBlock Text="New File" VerticalAlignment="Center" />
+                      <TextBlock Text="{loc:Localize FileMgrNewFile}" VerticalAlignment="Center" />
                     </StackPanel>
                   </Button>
-                </StackPanel>
+                </WrapPanel>
               </StackPanel>
 
               <!-- Filtered Empty Illustration -->
@@ -886,19 +895,19 @@
                           Spacing="10"
                           Margin="24"
                           IsVisible="{Binding IsFilteredEmpty}">
-                <Viewbox Width="88" Height="74" HorizontalAlignment="Center">
+                <Viewbox Width="88" Height="74" HorizontalAlignment="Center" FlowDirection="LeftToRight">
                   <Canvas Width="112" Height="94">
                     <Border Canvas.Left="20" Canvas.Top="14" Width="54" Height="64" CornerRadius="8"
-                            Background="#1B273A" BorderBrush="#475569" BorderThickness="2" />
-                    <Line StartPoint="30,30" EndPoint="62,30" Stroke="#475569" StrokeThickness="3" StrokeLineCap="Round" />
-                    <Line StartPoint="30,42" EndPoint="56,42" Stroke="#475569" StrokeThickness="3" StrokeLineCap="Round" />
-                    <Ellipse Canvas.Left="54" Canvas.Top="36" Width="34" Height="34" Fill="#2222D3EE" Stroke="#22D3EE" StrokeThickness="3" />
-                    <Line StartPoint="83,65" EndPoint="96,78" Stroke="#22D3EE" StrokeThickness="4" StrokeLineCap="Round" />
+                            Background="{DynamicResource IllustrationSurfaceBrush}" BorderBrush="{DynamicResource IllustrationStrokeBrush}" BorderThickness="2" />
+                    <Line StartPoint="30,30" EndPoint="62,30" Stroke="{DynamicResource IllustrationStrokeBrush}" StrokeThickness="3" StrokeLineCap="Round" />
+                    <Line StartPoint="30,42" EndPoint="56,42" Stroke="{DynamicResource IllustrationStrokeBrush}" StrokeThickness="3" StrokeLineCap="Round" />
+                    <Ellipse Canvas.Left="54" Canvas.Top="36" Width="34" Height="34" Fill="#2222D3EE" Stroke="{DynamicResource AccentCyanBrush}" StrokeThickness="3" />
+                    <Line StartPoint="83,65" EndPoint="96,78" Stroke="{DynamicResource AccentCyanBrush}" StrokeThickness="4" StrokeLineCap="Round" />
                   </Canvas>
                 </Viewbox>
-                <TextBlock Classes="h2" HorizontalAlignment="Center" Text="No matching items" />
-                <TextBlock Classes="secondary" HorizontalAlignment="Center" Text="No files or folders in this directory match your current filter." />
-                <Button Classes="secondary" Content="Clear Filter" Command="{Binding ClearSearchCommand}" HorizontalAlignment="Center" Margin="0,4,0,0" />
+                <TextBlock Classes="h2" HorizontalAlignment="Center" Text="{loc:Localize FileMgrNoMatchTitle}" />
+                <TextBlock Classes="secondary" HorizontalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center" Text="{loc:Localize FileMgrNoMatchHint}" />
+                <Button Classes="secondary" Content="{loc:Localize FileMgrClearFilter}" Command="{Binding ClearSearchCommand}" HorizontalAlignment="Center" Margin="0,4,0,0" />
               </StackPanel>
 
               <!-- Restricted Directory Illustration -->
@@ -907,23 +916,23 @@
                           Spacing="10"
                           Margin="24"
                           IsVisible="{Binding IsAccessRestricted}">
-                <Viewbox Width="84" Height="76" HorizontalAlignment="Center">
+                <Viewbox Width="84" Height="76" HorizontalAlignment="Center" FlowDirection="LeftToRight">
                   <Canvas Width="108" Height="96">
                     <Path Data="M54,10 L18,24 V50 C18,70 33,84 54,90 C75,84 90,70 90,50 V24 Z"
-                          Fill="#24F87171" Stroke="#F87171" StrokeThickness="2.5" />
-                    <Border Canvas.Left="40" Canvas.Top="44" Width="28" Height="22" CornerRadius="5" Background="#F87171" />
+                          Fill="{DynamicResource ErrorTintBrush}" Stroke="{DynamicResource ErrorBrush}" StrokeThickness="2.5" />
+                    <Border Canvas.Left="40" Canvas.Top="44" Width="28" Height="22" CornerRadius="5" Background="{DynamicResource ErrorBrush}" />
                     <Path Data="M46,44 V38 C46,33.5 49.5,30 54,30 C58.5,30 62,33.5 62,38 V44"
-                          Stroke="#F87171" StrokeThickness="3" Fill="Transparent" />
-                    <Ellipse Canvas.Left="51" Canvas.Top="52" Width="6" Height="6" Fill="#0F172A" />
+                          Stroke="{DynamicResource ErrorBrush}" StrokeThickness="3" Fill="Transparent" />
+                    <Ellipse Canvas.Left="51" Canvas.Top="52" Width="6" Height="6" Fill="{DynamicResource IllustrationScreenBrush}" />
                   </Canvas>
                 </Viewbox>
-                <TextBlock Classes="h2" HorizontalAlignment="Center" Text="Directory access restricted" />
+                <TextBlock Classes="h2" HorizontalAlignment="Center" Text="{loc:Localize FileMgrRestrictedTitle}" />
                 <TextBlock Classes="secondary"
                            HorizontalAlignment="Center"
                            TextWrapping="Wrap"
                            MaxWidth="440"
                            TextAlignment="Center"
-                           Text="Android denied access to this directory under scoped-storage, app-sandbox, or SELinux rules." />
+                           Text="{loc:Localize FileMgrRestrictedHint}" />
               </StackPanel>
 
               <!-- DETAILS VIEW ListBox -->
@@ -938,7 +947,7 @@
                          Background="Transparent"
                          BorderThickness="0"
                          Padding="6"
-                         AutomationProperties.Name="Remote directory entries"
+                         AutomationProperties.Name="{loc:Localize ModuleTitleFileManager}"
                          SelectionChanged="OnEntriesSelectionChanged"
                          DoubleTapped="OnEntriesDoubleTapped"
                          KeyDown="OnEntriesKeyDown">
@@ -946,25 +955,25 @@
                   <ContextMenu>
                     <MenuItem Header="{Binding OpenSelectedLabel}" Command="{Binding OpenSelectedCommand}" IsVisible="{Binding CanOpenSelected}" IsEnabled="{Binding CanOpenSelected}" />
                     <MenuItem Header="{Binding DownloadButtonLabel}" Command="{Binding DownloadSelectedCommand}" IsVisible="{Binding HasDownloadableSelection}" IsEnabled="{Binding CanDownload}" />
-                    <MenuItem Header="Upload Files Here..." Command="{Binding UploadFileCommand}" IsEnabled="{Binding CanUpload}" />
+                    <MenuItem Header="{loc:Localize FileMgrCtxUploadHere}" Command="{Binding UploadFileCommand}" IsEnabled="{Binding CanUpload}" />
                     <Separator />
-                    <MenuItem Header="Cut (Ctrl+X)" Command="{Binding CutSelectedCommand}" IsVisible="{Binding HasSelection}" IsEnabled="{Binding CanCutOrCopy}" />
-                    <MenuItem Header="Copy (Ctrl+C)" Command="{Binding CopySelectedCommand}" IsVisible="{Binding HasSelection}" IsEnabled="{Binding CanCutOrCopy}" />
-                    <MenuItem Header="Paste Here (Ctrl+V)" Command="{Binding PasteCommand}" IsVisible="{Binding HasClipboardItems}" IsEnabled="{Binding CanPaste}" />
-                    <MenuItem Header="Copy Path (Ctrl+Shift+C)" Command="{Binding CopyPathCommand}" />
+                    <MenuItem Header="{loc:Localize FileMgrCtxCut}" Command="{Binding CutSelectedCommand}" IsVisible="{Binding HasSelection}" IsEnabled="{Binding CanCutOrCopy}" />
+                    <MenuItem Header="{loc:Localize FileMgrCtxCopy}" Command="{Binding CopySelectedCommand}" IsVisible="{Binding HasSelection}" IsEnabled="{Binding CanCutOrCopy}" />
+                    <MenuItem Header="{loc:Localize FileMgrCtxPasteHere}" Command="{Binding PasteCommand}" IsVisible="{Binding HasClipboardItems}" IsEnabled="{Binding CanPaste}" />
+                    <MenuItem Header="{loc:Localize FileMgrCtxCopyPath}" Command="{Binding CopyPathCommand}" />
                     <Separator />
-                    <MenuItem Header="New Folder..." Command="{Binding BeginCreateFolderCommand}" IsEnabled="{Binding CanCreateDirectory}" />
-                    <MenuItem Header="New File..." Command="{Binding BeginCreateFileCommand}" IsEnabled="{Binding CanCreateDirectory}" />
-                    <MenuItem Header="Rename... (F2)" Command="{Binding BeginRenameCommand}" IsVisible="{Binding CanRename}" IsEnabled="{Binding CanRename}" />
+                    <MenuItem Header="{loc:Localize FileMgrCtxNewFolder}" Command="{Binding BeginCreateFolderCommand}" IsEnabled="{Binding CanCreateDirectory}" />
+                    <MenuItem Header="{loc:Localize FileMgrCtxNewFile}" Command="{Binding BeginCreateFileCommand}" IsEnabled="{Binding CanCreateDirectory}" />
+                    <MenuItem Header="{loc:Localize FileMgrCtxRename}" Command="{Binding BeginRenameCommand}" IsVisible="{Binding CanRename}" IsEnabled="{Binding CanRename}" />
                     <Separator />
-                    <MenuItem Header="Select Items..." Command="{Binding ToggleSelectionModeCommand}" IsVisible="{Binding !IsSelectionMode}" IsEnabled="{Binding CanSelectAll}" />
-                    <MenuItem Header="Select All (Ctrl+A)" Command="{Binding SelectAllCommand}" IsEnabled="{Binding CanSelectAll}" />
-                    <MenuItem Header="Exit Selection Mode" Command="{Binding ClearSelectionCommand}" IsVisible="{Binding IsSelectionMode}" />
+                    <MenuItem Header="{loc:Localize FileMgrCtxSelectItems}" Command="{Binding ToggleSelectionModeCommand}" IsVisible="{Binding !IsSelectionMode}" IsEnabled="{Binding CanSelectAll}" />
+                    <MenuItem Header="{loc:Localize FileMgrCtxSelectAll}" Command="{Binding SelectAllCommand}" IsEnabled="{Binding CanSelectAll}" />
+                    <MenuItem Header="{loc:Localize FileMgrCtxExitSelection}" Command="{Binding ClearSelectionCommand}" IsVisible="{Binding IsSelectionMode}" />
                     <Separator IsVisible="{Binding HasSelection}" />
                     <MenuItem Header="{Binding DeleteButtonLabel}" Command="{Binding DeleteSelectedCommand}" IsVisible="{Binding HasSelection}" IsEnabled="{Binding CanDelete}" />
                     <Separator />
-                    <MenuItem Header="Properties (Alt+Enter)" Command="{Binding ToggleDetailsPaneCommand}" />
-                    <MenuItem Header="Refresh (F5)" Command="{Binding RefreshCommand}" IsEnabled="{Binding CanRefresh}" />
+                    <MenuItem Header="{loc:Localize FileMgrCtxProperties}" Command="{Binding ToggleDetailsPaneCommand}" />
+                    <MenuItem Header="{loc:Localize FileMgrCtxRefresh}" Command="{Binding RefreshCommand}" IsEnabled="{Binding CanRefresh}" />
                   </ContextMenu>
                 </ListBox.ContextMenu>
                 <ListBox.ItemTemplate>
@@ -977,10 +986,10 @@
                       <Grid Margin="0,1">
                         <Grid.ColumnDefinitions>
                           <ColumnDefinition Width="Auto" />
-                          <ColumnDefinition Width="*" MinWidth="180" />
-                          <ColumnDefinition Width="114" />
-                          <ColumnDefinition Width="114" />
-                          <ColumnDefinition Width="164" />
+                          <ColumnDefinition Width="*" MinWidth="140" />
+                          <ColumnDefinition Width="96" />
+                          <ColumnDefinition Width="86" />
+                          <ColumnDefinition Width="136" />
                         </Grid.ColumnDefinitions>
 
                         <Border Grid.Column="0"
@@ -992,7 +1001,7 @@
                                     HorizontalAlignment="Center"
                                     MinWidth="0"
                                     Padding="0"
-                                    AutomationProperties.Name="{Binding Name, StringFormat='Select {0}'}" />
+                                    AutomationProperties.Name="{Binding Name}" />
                         </Border>
 
                         <Grid Grid.Column="1" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10" Margin="0,0,10,0" VerticalAlignment="Center">
@@ -1071,7 +1080,7 @@
                          BorderThickness="0"
                          Padding="8"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                         AutomationProperties.Name="Remote directory entries grid view"
+                         AutomationProperties.Name="{loc:Localize ModuleTitleFileManager}"
                          SelectionChanged="OnGridEntriesSelectionChanged"
                          DoubleTapped="OnEntriesDoubleTapped"
                          KeyDown="OnEntriesKeyDown">
@@ -1084,23 +1093,23 @@
                     <ContextMenu>
                       <MenuItem Header="{Binding OpenSelectedLabel}" Command="{Binding OpenSelectedCommand}" IsVisible="{Binding CanOpenSelected}" IsEnabled="{Binding CanOpenSelected}" />
                       <MenuItem Header="{Binding DownloadButtonLabel}" Command="{Binding DownloadSelectedCommand}" IsVisible="{Binding HasDownloadableSelection}" IsEnabled="{Binding CanDownload}" />
-                      <MenuItem Header="Upload Files Here..." Command="{Binding UploadFileCommand}" IsEnabled="{Binding CanUpload}" />
+                      <MenuItem Header="{loc:Localize FileMgrCtxUploadHere}" Command="{Binding UploadFileCommand}" IsEnabled="{Binding CanUpload}" />
                       <Separator />
-                      <MenuItem Header="Cut (Ctrl+X)" Command="{Binding CutSelectedCommand}" IsVisible="{Binding HasSelection}" IsEnabled="{Binding CanCutOrCopy}" />
-                      <MenuItem Header="Copy (Ctrl+C)" Command="{Binding CopySelectedCommand}" IsVisible="{Binding HasSelection}" IsEnabled="{Binding CanCutOrCopy}" />
-                      <MenuItem Header="Paste Here (Ctrl+V)" Command="{Binding PasteCommand}" IsVisible="{Binding HasClipboardItems}" IsEnabled="{Binding CanPaste}" />
-                      <MenuItem Header="Copy Path (Ctrl+Shift+C)" Command="{Binding CopyPathCommand}" />
+                      <MenuItem Header="{loc:Localize FileMgrCtxCut}" Command="{Binding CutSelectedCommand}" IsVisible="{Binding HasSelection}" IsEnabled="{Binding CanCutOrCopy}" />
+                      <MenuItem Header="{loc:Localize FileMgrCtxCopy}" Command="{Binding CopySelectedCommand}" IsVisible="{Binding HasSelection}" IsEnabled="{Binding CanCutOrCopy}" />
+                      <MenuItem Header="{loc:Localize FileMgrCtxPasteHere}" Command="{Binding PasteCommand}" IsVisible="{Binding HasClipboardItems}" IsEnabled="{Binding CanPaste}" />
+                      <MenuItem Header="{loc:Localize FileMgrCtxCopyPath}" Command="{Binding CopyPathCommand}" />
                       <Separator />
-                      <MenuItem Header="New Folder..." Command="{Binding BeginCreateFolderCommand}" IsEnabled="{Binding CanCreateDirectory}" />
-                      <MenuItem Header="New File..." Command="{Binding BeginCreateFileCommand}" IsEnabled="{Binding CanCreateDirectory}" />
-                      <MenuItem Header="Rename... (F2)" Command="{Binding BeginRenameCommand}" IsVisible="{Binding CanRename}" IsEnabled="{Binding CanRename}" />
+                      <MenuItem Header="{loc:Localize FileMgrCtxNewFolder}" Command="{Binding BeginCreateFolderCommand}" IsEnabled="{Binding CanCreateDirectory}" />
+                      <MenuItem Header="{loc:Localize FileMgrCtxNewFile}" Command="{Binding BeginCreateFileCommand}" IsEnabled="{Binding CanCreateDirectory}" />
+                      <MenuItem Header="{loc:Localize FileMgrCtxRename}" Command="{Binding BeginRenameCommand}" IsVisible="{Binding CanRename}" IsEnabled="{Binding CanRename}" />
                       <Separator />
-                      <MenuItem Header="Select All (Ctrl+A)" Command="{Binding SelectAllCommand}" IsEnabled="{Binding CanSelectAll}" />
-                      <MenuItem Header="Exit Selection Mode" Command="{Binding ClearSelectionCommand}" IsVisible="{Binding IsSelectionMode}" />
+                      <MenuItem Header="{loc:Localize FileMgrCtxSelectAll}" Command="{Binding SelectAllCommand}" IsEnabled="{Binding CanSelectAll}" />
+                      <MenuItem Header="{loc:Localize FileMgrCtxExitSelection}" Command="{Binding ClearSelectionCommand}" IsVisible="{Binding IsSelectionMode}" />
                       <Separator IsVisible="{Binding HasSelection}" />
                       <MenuItem Header="{Binding DeleteButtonLabel}" Command="{Binding DeleteSelectedCommand}" IsVisible="{Binding HasSelection}" IsEnabled="{Binding CanDelete}" />
                       <Separator />
-                      <MenuItem Header="Properties (Alt+Enter)" Command="{Binding ToggleDetailsPaneCommand}" />
+                      <MenuItem Header="{loc:Localize FileMgrCtxProperties}" Command="{Binding ToggleDetailsPaneCommand}" />
                     </ContextMenu>
                   </ListBox.ContextMenu>
                   <ListBox.ItemTemplate>
@@ -1201,9 +1210,9 @@
               <Grid ColumnDefinitions="*,Auto">
                 <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                   <PathIcon Data="{StaticResource IconInfo}" Width="14" Height="14" Foreground="{DynamicResource PrimaryBlueBrush}" />
-                  <TextBlock Classes="section-header" Text="PROPERTIES" VerticalAlignment="Center" />
+                  <TextBlock Classes="section-header" Text="{loc:Localize FileMgrPropertiesHeader}" VerticalAlignment="Center" />
                 </StackPanel>
-                <Button Grid.Column="1" Classes="fm-sort-header" Padding="4" Command="{Binding ToggleDetailsPaneCommand}" ToolTip.Tip="Close Properties pane">
+                <Button Grid.Column="1" Classes="fm-sort-header" Padding="4" Command="{Binding ToggleDetailsPaneCommand}" ToolTip.Tip="{loc:Localize FileMgrClosePropertiesTip}">
                   <PathIcon Data="{StaticResource IconClose}" Width="12" Height="12" Foreground="{DynamicResource TextMutedBrush}" />
                 </Button>
               </Grid>
@@ -1241,23 +1250,23 @@
                   <Border Classes="elevated-card" Padding="9,8">
                     <StackPanel Spacing="6">
                       <StackPanel Spacing="1">
-                        <TextBlock Classes="muted" FontSize="10.5" Text="TYPE" />
+                        <TextBlock Classes="muted" FontSize="10.5" Text="{loc:Localize FileMgrColType}" />
                         <TextBlock FontSize="12" Text="{Binding TypeLabel}" />
                       </StackPanel>
                       <StackPanel Spacing="1">
-                        <TextBlock Classes="muted" FontSize="10.5" Text="SIZE" />
+                        <TextBlock Classes="muted" FontSize="10.5" Text="{loc:Localize FileMgrColSize}" />
                         <TextBlock Classes="mono" FontSize="11.5" Text="{Binding ExactSizeDisplay}" TextWrapping="Wrap" />
                       </StackPanel>
                       <StackPanel Spacing="1">
-                        <TextBlock Classes="muted" FontSize="10.5" Text="MODIFIED" />
+                        <TextBlock Classes="muted" FontSize="10.5" Text="{loc:Localize FileMgrColModified}" />
                         <TextBlock Classes="mono" FontSize="11.5" Text="{Binding ModifiedDisplay}" />
                       </StackPanel>
                       <StackPanel Spacing="1">
-                        <TextBlock Classes="muted" FontSize="10.5" Text="POSIX PERMISSIONS" />
+                        <TextBlock Classes="muted" FontSize="10.5" Text="{loc:Localize FileMgrPosixPermissions}" />
                         <TextBlock Classes="mono" FontSize="11.5" Text="{Binding PermissionsDisplay}" />
                       </StackPanel>
                       <StackPanel Spacing="1">
-                        <TextBlock Classes="muted" FontSize="10.5" Text="ANDROID PATH" />
+                        <TextBlock Classes="muted" FontSize="10.5" Text="{loc:Localize FileMgrAndroidPath}" />
                         <TextBlock Classes="mono secondary" FontSize="11" Text="{Binding FullPath}" TextWrapping="Wrap" />
                       </StackPanel>
                     </StackPanel>
@@ -1271,8 +1280,11 @@
                 <TextBlock Classes="mono secondary" FontSize="11.5" Text="{Binding InspectorSubtitle}" TextWrapping="Wrap" />
                 <Border Classes="elevated-card" Padding="9,8">
                   <StackPanel Spacing="5">
-                    <TextBlock Classes="muted" FontSize="10.5" Text="DIRECTORY SUMMARY" />
-                    <TextBlock FontSize="12" Text="{Binding TotalDirectoryEntryCount, StringFormat='{}{0} items in directory'}" />
+                    <TextBlock Classes="muted" FontSize="10.5" Text="{loc:Localize FileMgrDirectorySummary}" />
+                    <WrapPanel Orientation="Horizontal">
+                      <TextBlock FontSize="12" Text="{Binding TotalDirectoryEntryCount}" Margin="0,0,4,0" />
+                      <TextBlock FontSize="12" Text="{loc:Localize FileMgrItemsInDirectorySuffix}" />
+                    </WrapPanel>
                     <TextBlock Classes="mono muted" FontSize="11" Text="{Binding CurrentMountSummary}" IsVisible="{Binding HasMountSummary}" TextWrapping="Wrap" />
                   </StackPanel>
                 </Border>
@@ -1284,7 +1296,7 @@
                       Command="{Binding CopyPathCommand}">
                 <StackPanel Orientation="Horizontal" Spacing="6">
                   <PathIcon Data="{StaticResource IconCopy}" Width="13" Height="13" />
-                  <TextBlock Text="Copy Remote Path" VerticalAlignment="Center" />
+                  <TextBlock Text="{loc:Localize FileMgrCopyRemotePath}" VerticalAlignment="Center" />
                 </StackPanel>
               </Button>
             </StackPanel>
@@ -1301,7 +1313,7 @@
           <TextBlock Grid.Column="0" Classes="muted" Text="{Binding StatusSummary}" TextTrimming="CharacterEllipsis" />
           <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10">
             <TextBlock Classes="muted"
-                       Text="Double-click to open • Long-click to select • Drag onto folder to Copy/Move"
+                       Text="{loc:Localize FileMgrFooterHints}"
                        IsVisible="{Binding !IsSelectionMode}"
                        TextTrimming="CharacterEllipsis" />
             <TextBlock Classes="muted"
@@ -1338,7 +1350,7 @@
 
           <Border Classes="elevated-card" Padding="10,8">
             <StackPanel Spacing="4">
-              <TextBlock Classes="muted" FontSize="10.5" Text="ITEMS" />
+              <TextBlock Classes="muted" FontSize="10.5" Text="{loc:Localize FileMgrDropItemsHeader}" />
               <ItemsControl ItemsSource="{Binding DragDropSourcePreview}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="x:String">
@@ -1351,23 +1363,23 @@
 
           <Border Classes="elevated-card" Padding="10,8">
             <StackPanel Spacing="2">
-              <TextBlock Classes="muted" FontSize="10.5" Text="DESTINATION FOLDER" />
+              <TextBlock Classes="muted" FontSize="10.5" Text="{loc:Localize FileMgrDropDestinationHeader}" />
               <TextBlock Classes="mono" FontSize="12" Text="{Binding DragDropTargetPathDisplay}" TextWrapping="Wrap" />
             </StackPanel>
           </Border>
 
           <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,4,0,0">
-            <Button Classes="secondary" Content="Cancel" Command="{Binding CancelDragDropChoiceCommand}" />
+            <Button Classes="secondary" Content="{loc:Localize ActionCancel}" Command="{Binding CancelDragDropChoiceCommand}" />
             <Button Classes="secondary" Command="{Binding ConfirmDragDropCopyCommand}">
               <StackPanel Orientation="Horizontal" Spacing="6">
                 <PathIcon Data="{StaticResource IconCopy}" Width="13" Height="13" />
-                <TextBlock Text="Copy Here" VerticalAlignment="Center" />
+                <TextBlock Text="{loc:Localize FileMgrCopyHere}" VerticalAlignment="Center" />
               </StackPanel>
             </Button>
             <Button Classes="primary" Command="{Binding ConfirmDragDropMoveCommand}">
               <StackPanel Orientation="Horizontal" Spacing="6">
-                <PathIcon Data="{StaticResource IconMove}" Width="13" Height="13" Foreground="#FFFFFF" />
-                <TextBlock Text="Move Here" Foreground="#FFFFFF" VerticalAlignment="Center" />
+                <PathIcon Data="{StaticResource IconMove}" Width="13" Height="13" />
+                <TextBlock Text="{loc:Localize FileMgrMoveHere}" VerticalAlignment="Center" />
               </StackPanel>
             </Button>
           </StackPanel>

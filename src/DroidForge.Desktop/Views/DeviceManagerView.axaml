@@ -1,22 +1,23 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:loc="using:DroidForge.Desktop.Localization"
              xmlns:vm="using:DroidForge.Desktop.ViewModels"
              xmlns:models="using:DroidForge.Core.Models"
              x:Class="DroidForge.Desktop.Views.DeviceManagerView"
              x:DataType="vm:DeviceManagerViewModel">
   <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-    <Grid ColumnDefinitions="340,*" ColumnSpacing="16" Margin="0,0,4,16">
+    <Grid ColumnDefinitions="1*,2.1*" ColumnSpacing="16" Margin="0,0,4,16">
 
       <!-- Left: Device Selector List -->
-      <Border Grid.Column="0" Classes="card">
+      <Border Grid.Column="0" Classes="card" MinWidth="240">
         <StackPanel Spacing="12">
-          <Grid ColumnDefinitions="*,Auto">
-            <TextBlock Classes="h2" Text="Detected Devices" VerticalAlignment="Center" />
-            <Button Grid.Column="1" Classes="secondary" Content="Scan" Command="{Binding RefreshCommand}" AutomationProperties.Name="Scan for connected devices" />
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+            <TextBlock Classes="h2" Text="{loc:Localize DevMgrDetectedDevices}" TextWrapping="Wrap" VerticalAlignment="Center" />
+            <Button Grid.Column="1" Classes="secondary" Content="{loc:Localize ActionScan}" Command="{Binding RefreshCommand}" AutomationProperties.Name="{loc:Localize ActionScan}" />
           </Grid>
 
           <TextBlock Classes="secondary" IsVisible="{Binding !HasDevices}" TextWrapping="Wrap"
-                     Text="No connected devices. Connect a device via USB (ADB or Fastboot) or Wireless Debugging and click Scan." />
+                     Text="{loc:Localize DevMgrNoConnectedDevices}" />
 
           <ItemsControl ItemsSource="{Binding Devices}" IsVisible="{Binding HasDevices}">
             <ItemsControl.ItemTemplate>
@@ -47,7 +48,7 @@
       <!-- Right: Detailed Hardware, Bootloader, Build, Telemetry & System Properties -->
       <StackPanel Grid.Column="1" Spacing="16">
         <Border Classes="card" IsVisible="{Binding !HasSelectedDevice}">
-          <TextBlock Classes="secondary" Text="Select a connected ADB or Fastboot device to inspect its hardware identity, bootloader state, battery, storage, and properties." />
+          <TextBlock Classes="secondary" TextWrapping="Wrap" Text="{loc:Localize DevMgrNoSelectedDevice}" />
         </Border>
 
         <StackPanel Spacing="16" IsVisible="{Binding HasSelectedDevice}">
@@ -67,7 +68,10 @@
                         <TextBlock FontSize="11.5" Text="{Binding ModeDisplay}" />
                       </Border>
                     </StackPanel>
-                    <TextBlock Classes="secondary" Text="{Binding FirstSeenDisplay, StringFormat='First recorded: {0}'}" />
+                    <StackPanel Orientation="Horizontal" Spacing="4">
+                      <TextBlock Classes="secondary" Text="{loc:Localize DevMgrFirstRecordedPrefix}" />
+                      <TextBlock Classes="secondary" Text="{Binding FirstSeenDisplay}" />
+                    </StackPanel>
                   </StackPanel>
                 </Panel>
 
@@ -77,94 +81,94 @@
                         IsEnabled="{Binding HasSelectedDevice}"
                         VerticalAlignment="Top"
                         Padding="10,6"
-                        AutomationProperties.Name="Copy selected device information"
-                        ToolTip.Tip="Copy selected device hardware, build, battery, and storage summary to clipboard">
+                        AutomationProperties.Name="{loc:Localize DevMgrCopyDeviceInfo}"
+                        ToolTip.Tip="{loc:Localize DevMgrCopyDeviceInfoTip}">
                   <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                     <PathIcon Data="{StaticResource IconCopy}" Width="13" Height="13" />
-                    <TextBlock Text="Copy Device Info" VerticalAlignment="Center" />
+                    <TextBlock Text="{loc:Localize DevMgrCopyDeviceInfo}" VerticalAlignment="Center" />
                   </StackPanel>
                 </Button>
               </Grid>
 
               <UniformGrid Columns="3">
                 <StackPanel Spacing="2" Margin="0,0,12,10">
-                  <TextBlock Classes="muted" Text="Market Name" />
+                  <TextBlock Classes="muted" TextWrapping="Wrap" Text="{loc:Localize DevMgrFieldMarketName}" />
                   <TextBlock Text="{Binding MarketName}" />
                 </StackPanel>
                 <StackPanel Spacing="2" Margin="0,0,12,10">
-                  <TextBlock Classes="muted" Text="User Device Name" />
+                  <TextBlock Classes="muted" TextWrapping="Wrap" Text="{loc:Localize DevMgrFieldUserDeviceName}" />
                   <TextBlock Text="{Binding UserDeviceName}" />
                 </StackPanel>
                 <StackPanel Spacing="2" Margin="0,0,0,10">
-                  <TextBlock Classes="muted" Text="Codename / Product" />
+                  <TextBlock Classes="muted" TextWrapping="Wrap" Text="{loc:Localize DevMgrFieldCodename}" />
                   <TextBlock Classes="mono" Text="{Binding Codename}" />
                 </StackPanel>
 
                 <StackPanel Spacing="2" Margin="0,0,12,10">
-                  <TextBlock Classes="muted" Text="Variant / Product Name" />
+                  <TextBlock Classes="muted" TextWrapping="Wrap" Text="{loc:Localize DevMgrFieldVariant}" />
                   <TextBlock Classes="mono" Text="{Binding ProductName}" />
                 </StackPanel>
                 <StackPanel Spacing="2" Margin="0,0,12,10">
-                  <TextBlock Classes="muted" Text="Bootloader Lock State" />
+                  <TextBlock Classes="muted" TextWrapping="Wrap" Text="{loc:Localize DevMgrFieldBootloaderLock}" />
                   <TextBlock Text="{Binding BootloaderLockDisplay}" />
                 </StackPanel>
                 <StackPanel Spacing="2" Margin="0,0,0,10">
-                  <TextBlock Classes="muted" Text="Active A/B Slot" />
+                  <TextBlock Classes="muted" TextWrapping="Wrap" Text="{loc:Localize DevMgrFieldActiveSlot}" />
                   <TextBlock Classes="mono" Text="{Binding SlotDisplay}" />
                 </StackPanel>
 
                 <StackPanel Spacing="2" Margin="0,0,12,10">
-                  <TextBlock Classes="muted" Text="CPU ABI" />
+                  <TextBlock Classes="muted" TextWrapping="Wrap" Text="{loc:Localize DevMgrFieldCpuAbi}" />
                   <TextBlock Classes="mono" Text="{Binding CpuAbi}" />
                 </StackPanel>
                 <StackPanel Spacing="2" Margin="0,0,12,10">
-                  <TextBlock Classes="muted" Text="Hardware Platform" />
+                  <TextBlock Classes="muted" TextWrapping="Wrap" Text="{loc:Localize DevMgrFieldHardwarePlatform}" />
                   <TextBlock Classes="mono" Text="{Binding Hardware}" />
                 </StackPanel>
                 <StackPanel Spacing="2" Margin="0,0,0,10">
-                  <TextBlock Classes="muted" Text="Baseband / Radio" />
+                  <TextBlock Classes="muted" TextWrapping="Wrap" Text="{loc:Localize DevMgrFieldBaseband}" />
                   <TextBlock Classes="mono" Text="{Binding BasebandDisplay}" TextTrimming="CharacterEllipsis" />
                 </StackPanel>
 
                 <StackPanel Spacing="2" Margin="0,0,12,10">
-                  <TextBlock Classes="muted" Text="Build ID" />
+                  <TextBlock Classes="muted" TextWrapping="Wrap" Text="{loc:Localize DevMgrFieldBuildId}" />
                   <TextBlock Classes="mono" Text="{Binding BuildId}" />
                 </StackPanel>
                 <StackPanel Spacing="2" Margin="0,0,12,10">
-                  <TextBlock Classes="muted" Text="Kernel / Bootloader" />
+                  <TextBlock Classes="muted" TextWrapping="Wrap" Text="{loc:Localize DevMgrFieldKernelBootloader}" />
                   <TextBlock Classes="mono" Text="{Binding KernelOrBootloaderDisplay}" TextTrimming="CharacterEllipsis" />
                 </StackPanel>
                 <StackPanel Spacing="2" Margin="0,0,0,10">
-                  <TextBlock Classes="muted" Text="Security Patch" />
+                  <TextBlock Classes="muted" TextWrapping="Wrap" Text="{loc:Localize DevMgrFieldSecurityPatch}" />
                   <TextBlock Classes="mono" Text="{Binding SecurityPatch}" />
                 </StackPanel>
 
                 <StackPanel Spacing="2" Margin="0,0,12,0">
-                  <TextBlock Classes="muted" Text="Battery Temp" />
+                  <TextBlock Classes="muted" TextWrapping="Wrap" Text="{loc:Localize DevMgrFieldBatteryTemp}" />
                   <TextBlock Text="{Binding BatteryTemperature}" />
                 </StackPanel>
                 <StackPanel Spacing="2" Margin="0,0,12,0">
-                  <TextBlock Classes="muted" Text="Battery Voltage" />
+                  <TextBlock Classes="muted" TextWrapping="Wrap" Text="{loc:Localize DevMgrFieldBatteryVoltage}" />
                   <TextBlock Text="{Binding BatteryVoltage}" />
                 </StackPanel>
                 <StackPanel Spacing="2">
-                  <TextBlock Classes="muted" Text="Battery Chemistry" />
+                  <TextBlock Classes="muted" TextWrapping="Wrap" Text="{loc:Localize DevMgrFieldBatteryChemistry}" />
                   <TextBlock Text="{Binding BatteryTechnology}" />
                 </StackPanel>
               </UniformGrid>
 
               <StackPanel Spacing="2">
-                <TextBlock Classes="muted" Text="Internal User Data Partition (/data)" />
+                <TextBlock Classes="muted" Text="{loc:Localize DevMgrFieldInternalData}" />
                 <TextBlock Classes="mono" Text="{Binding StorageBreakdown}" />
               </StackPanel>
 
               <StackPanel Spacing="2">
-                <TextBlock Classes="muted" Text="Shared Media Storage (/storage/emulated)" />
+                <TextBlock Classes="muted" Text="{loc:Localize DevMgrFieldSharedMedia}" />
                 <TextBlock Classes="mono" Text="{Binding SharedStorageBreakdown}" />
               </StackPanel>
 
               <StackPanel Spacing="2">
-                <TextBlock Classes="muted" Text="Build Fingerprint" />
+                <TextBlock Classes="muted" Text="{loc:Localize DevMgrFieldBuildFingerprint}" />
                 <SelectableTextBlock Classes="mono" Text="{Binding BuildFingerprint}" TextWrapping="Wrap" />
               </StackPanel>
 
@@ -185,7 +189,7 @@
             <StackPanel Spacing="10">
               <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
                 <StackPanel Spacing="2">
-                  <TextBlock Classes="h2" Text="Screen Mirroring, Screenshot &amp; Bugreport" />
+                  <TextBlock Classes="h2" Text="{loc:Localize DevMgrMirrorSectionTitle}" TextWrapping="Wrap" />
                   <TextBlock Classes="muted" FontSize="11" Text="{Binding ScrcpyStatusText}" TextWrapping="Wrap" />
                 </StackPanel>
                 <Border Grid.Column="1" Classes="badge-success" Padding="8,3" VerticalAlignment="Center" IsVisible="{Binding IsMirroringActive}">
@@ -196,156 +200,198 @@
               <WrapPanel Orientation="Horizontal">
                 <Button Classes="primary"
                         Margin="0,0,8,8"
+                        Content="{loc:Localize DevMgrSaveScreenshot}"
                         Command="{Binding CaptureScreenshotCommand}"
                         IsEnabled="{Binding CanExecuteQuickAction}"
-                        AutomationProperties.Name="Save device screenshot as PNG"
-                        ToolTip.Tip="Capture a lossless PNG screenshot via adb exec-out screencap -p">
-                  <TextBlock Text="Save Screenshot (.png)..." Foreground="#FFFFFF" />
-                </Button>
+                        AutomationProperties.Name="{loc:Localize DevMgrSaveScreenshot}"
+                        ToolTip.Tip="{loc:Localize DevMgrSaveScreenshotTip}" />
                 <Button Classes="secondary"
-                        Content="Collect Bugreport (.zip)..."
+                        Content="{loc:Localize DevMgrCollectBugreport}"
                         Margin="0,0,8,8"
                         Command="{Binding CollectBugreportCommand}"
                         IsEnabled="{Binding CanExecuteQuickAction}"
-                        AutomationProperties.Name="Collect device bugreport archive"
-                        ToolTip.Tip="Run adb bugreport into a diagnostic .zip archive" />
+                        AutomationProperties.Name="{loc:Localize DevMgrCollectBugreport}"
+                        ToolTip.Tip="{loc:Localize DevMgrCollectBugreportTip}" />
                 <Button Classes="secondary"
-                        Content="Mirror Screen (scrcpy)"
+                        Content="{loc:Localize DevMgrMirrorScreen}"
                         Margin="0,0,8,8"
                         Command="{Binding StartMirroringCommand}"
                         IsEnabled="{Binding CanStartMirroring}"
-                        AutomationProperties.Name="Mirror screen with scrcpy"
-                        ToolTip.Tip="Launch external scrcpy window bound to this device serial" />
+                        AutomationProperties.Name="{loc:Localize DevMgrMirrorScreen}"
+                        ToolTip.Tip="{loc:Localize DevMgrMirrorScreenTip}" />
                 <Button Classes="secondary"
-                        Content="Mirror &amp; Record (.mp4)..."
+                        Content="{loc:Localize DevMgrMirrorRecord}"
                         Margin="0,0,8,8"
                         Command="{Binding RecordMirroringCommand}"
                         IsEnabled="{Binding CanStartMirroring}"
-                        AutomationProperties.Name="Mirror and record screen with scrcpy"
-                        ToolTip.Tip="Mirror display and record screen video locally via external scrcpy" />
+                        AutomationProperties.Name="{loc:Localize DevMgrMirrorRecord}"
+                        ToolTip.Tip="{loc:Localize DevMgrMirrorRecordTip}" />
                 <Button Classes="danger"
-                        Content="Stop Mirroring"
+                        Content="{loc:Localize DevMgrStopMirroring}"
                         Margin="0,0,8,8"
                         Command="{Binding StopMirroringCommand}"
                         IsVisible="{Binding IsMirroringActive}"
-                        AutomationProperties.Name="Stop scrcpy screen mirroring" />
+                        AutomationProperties.Name="{loc:Localize DevMgrStopMirroring}" />
                 <Button Classes="secondary"
-                        Content="Open Last Capture"
+                        Content="{loc:Localize DevMgrOpenLastCapture}"
                         Margin="0,0,0,8"
                         Command="{Binding OpenLastCapturedArtifactCommand}"
                         IsVisible="{Binding HasLastCapturedArtifact}"
-                        AutomationProperties.Name="Open last captured screenshot or recording" />
+                        AutomationProperties.Name="{loc:Localize DevMgrOpenLastCapture}" />
               </WrapPanel>
 
               <WrapPanel Orientation="Horizontal">
                 <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,14,4" VerticalAlignment="Center">
-                  <TextBlock Classes="muted" FontSize="11.5" Text="Max Size" VerticalAlignment="Center" />
-                  <NumericUpDown Minimum="0" Maximum="4096" Increment="128" FormatString="0" Width="92" Value="{Binding ScrcpyMaxSize}" AutomationProperties.Name="scrcpy maximum resolution" />
+                  <TextBlock Classes="muted" FontSize="11.5" Text="{loc:Localize DevMgrOptMaxSize}" VerticalAlignment="Center" />
+                  <NumericUpDown Minimum="0" Maximum="4096" Increment="128" FormatString="0" Width="92" Value="{Binding ScrcpyMaxSize}" AutomationProperties.Name="{loc:Localize DevMgrOptMaxSize}" />
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,14,4" VerticalAlignment="Center">
-                  <TextBlock Classes="muted" FontSize="11.5" Text="Max FPS" VerticalAlignment="Center" />
-                  <NumericUpDown Minimum="0" Maximum="240" Increment="15" FormatString="0" Width="82" Value="{Binding ScrcpyMaxFps}" AutomationProperties.Name="scrcpy maximum frame rate" />
+                  <TextBlock Classes="muted" FontSize="11.5" Text="{loc:Localize DevMgrOptMaxFps}" VerticalAlignment="Center" />
+                  <NumericUpDown Minimum="0" Maximum="240" Increment="15" FormatString="0" Width="82" Value="{Binding ScrcpyMaxFps}" AutomationProperties.Name="{loc:Localize DevMgrOptMaxFps}" />
                 </StackPanel>
-                <CheckBox IsChecked="{Binding ScrcpyStayAwake, Mode=TwoWay}" Content="Stay Awake" FontSize="11.5" Margin="0,0,12,4" AutomationProperties.Name="Keep device awake while mirroring" />
-                <CheckBox IsChecked="{Binding ScrcpyTurnScreenOff, Mode=TwoWay}" Content="Screen Off" FontSize="11.5" Margin="0,0,12,4" AutomationProperties.Name="Turn device screen off while mirroring" />
-                <CheckBox IsChecked="{Binding ScrcpyReadOnly, Mode=TwoWay}" Content="View Only (--no-control)" FontSize="11.5" Margin="0,0,12,4" AutomationProperties.Name="View-only mirroring without touch input" />
-                <CheckBox IsChecked="{Binding ScrcpyAlwaysOnTop, Mode=TwoWay}" Content="Always on Top" FontSize="11.5" Margin="0,0,12,4" AutomationProperties.Name="Keep mirroring window always on top" />
+                <CheckBox IsChecked="{Binding ScrcpyStayAwake, Mode=TwoWay}" Content="{loc:Localize DevMgrOptStayAwake}" FontSize="11.5" Margin="0,0,12,4" AutomationProperties.Name="{loc:Localize DevMgrOptStayAwake}" />
+                <CheckBox IsChecked="{Binding ScrcpyTurnScreenOff, Mode=TwoWay}" Content="{loc:Localize DevMgrOptScreenOff}" FontSize="11.5" Margin="0,0,12,4" AutomationProperties.Name="{loc:Localize DevMgrOptScreenOff}" />
+                <CheckBox IsChecked="{Binding ScrcpyReadOnly, Mode=TwoWay}" Content="{loc:Localize DevMgrOptViewOnly}" FontSize="11.5" Margin="0,0,12,4" AutomationProperties.Name="{loc:Localize DevMgrOptViewOnly}" />
+                <CheckBox IsChecked="{Binding ScrcpyAlwaysOnTop, Mode=TwoWay}" Content="{loc:Localize DevMgrOptAlwaysOnTop}" FontSize="11.5" Margin="0,0,12,4" AutomationProperties.Name="{loc:Localize DevMgrOptAlwaysOnTop}" />
                 <CheckBox IsChecked="{Binding ScrcpyDisableAudio, Mode=TwoWay}"
-                          Content="Mute Audio (--no-audio)"
+                          Content="{loc:Localize DevMgrOptMuteAudio}"
                           FontSize="11.5"
                           Margin="0,0,12,4"
                           IsEnabled="{Binding IsScrcpyNoAudioSupported}"
-                          AutomationProperties.Name="Disable scrcpy audio forwarding"
-                          ToolTip.Tip="Requires scrcpy 2.0+" />
+                          AutomationProperties.Name="{loc:Localize DevMgrOptMuteAudio}"
+                          ToolTip.Tip="{loc:Localize DevMgrOptMuteAudioTip}" />
                 <CheckBox IsChecked="{Binding ScrcpyVirtualDisplay, Mode=TwoWay}"
-                          Content="Virtual Display (--new-display)"
+                          Content="{loc:Localize DevMgrOptVirtualDisplay}"
                           FontSize="11.5"
                           Margin="0,0,8,4"
                           IsEnabled="{Binding IsScrcpyVirtualDisplaySupported}"
-                          AutomationProperties.Name="Mirror inside an isolated virtual display"
-                          ToolTip.Tip="Requires scrcpy 3.0+" />
+                          AutomationProperties.Name="{loc:Localize DevMgrOptVirtualDisplay}"
+                          ToolTip.Tip="{loc:Localize DevMgrOptVirtualDisplayTip}" />
                 <TextBox Width="136"
+                         Classes="mono"
+                         FlowDirection="LeftToRight"
                          FontSize="11.5"
-                         Watermark="1920x1080 (auto)"
+                         Watermark="{loc:Localize DevMgrOptVirtualDisplayWatermark}"
                          Text="{Binding ScrcpyVirtualDisplaySpec, Mode=TwoWay}"
                          IsVisible="{Binding ScrcpyVirtualDisplay}"
                          Margin="0,0,0,4"
-                         AutomationProperties.Name="Optional virtual display resolution and DPI" />
+                         AutomationProperties.Name="{loc:Localize DevMgrOptVirtualDisplay}" />
               </WrapPanel>
               <TextBlock Classes="caption" Text="{Binding ScrcpyCompatibilityHint}" TextWrapping="Wrap" />
 
               <!-- Clean-Room Embedded Mirroring (DroidForge Companion + LGPL FFmpeg) -->
               <Border Classes="elevated-card" Padding="10" Margin="0,6,0,0">
                 <StackPanel Spacing="8">
-                  <Grid ColumnDefinitions="*,Auto">
-                    <StackPanel Spacing="2">
-                      <TextBlock FontWeight="SemiBold" FontSize="12.5" Text="Embedded Clean-Room Mirroring (DroidForge Companion)" />
-                      <TextBlock Classes="caption" Text="{Binding EmbeddedMirrorStatusText}" TextWrapping="Wrap" />
-                    </StackPanel>
-                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                      <TextBlock Classes="muted" FontSize="11.5" Text="Codec" VerticalAlignment="Center" IsVisible="{Binding !IsEmbeddedMirrorActive}" />
+                  <StackPanel Spacing="4">
+                    <TextBlock FontWeight="SemiBold" FontSize="12.5" Text="{loc:Localize DevMgrEmbeddedTitle}" TextWrapping="Wrap" />
+                    <TextBlock Classes="caption" Text="{Binding EmbeddedMirrorStatusText}" TextWrapping="Wrap" />
+                    <Border x:Name="EmbeddedAudioStatusChip"
+                            Classes="chip"
+                            Classes.active="{Binding IsEmbeddedAudioActive}"
+                            HorizontalAlignment="Left">
+                      <TextBlock Classes="caption" Text="{Binding EmbeddedAudioStatusText}" TextWrapping="Wrap" />
+                    </Border>
+                  </StackPanel>
+
+                  <WrapPanel Orientation="Horizontal">
+                    <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,10,4" VerticalAlignment="Center" IsVisible="{Binding !IsEmbeddedMirrorActive}">
+                      <TextBlock Classes="muted" FontSize="11.5" Text="{loc:Localize DevMgrEmbeddedCodec}" VerticalAlignment="Center" />
                       <ComboBox Width="84"
                                 ItemsSource="{Binding EmbeddedMirrorCodecs}"
                                 SelectedItem="{Binding EmbeddedMirrorCodec, Mode=TwoWay}"
-                                IsVisible="{Binding !IsEmbeddedMirrorActive}"
-                                AutomationProperties.Name="Embedded mirror video codec" />
-                      <TextBlock Classes="muted" FontSize="11.5" Text="Mbps" VerticalAlignment="Center" IsVisible="{Binding !IsEmbeddedMirrorActive}" />
+                                AutomationProperties.Name="{loc:Localize DevMgrEmbeddedCodec}" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,10,4" VerticalAlignment="Center" IsVisible="{Binding !IsEmbeddedMirrorActive}">
+                      <TextBlock Classes="muted" FontSize="11.5" Text="{loc:Localize DevMgrEmbeddedMbps}" VerticalAlignment="Center" />
                       <NumericUpDown Minimum="1" Maximum="50" Increment="2" FormatString="0" Width="76"
                                      Value="{Binding EmbeddedMirrorBitrateMbps}"
-                                     IsVisible="{Binding !IsEmbeddedMirrorActive}"
-                                     AutomationProperties.Name="Embedded mirror bitrate in megabits per second" />
-                      <Button Classes="primary"
-                              Content="Start Embedded Mirror"
-                              Command="{Binding StartEmbeddedMirrorCommand}"
-                              IsEnabled="{Binding CanStartEmbeddedMirror}"
-                              IsVisible="{Binding !IsEmbeddedMirrorActive}"
-                              AutomationProperties.Name="Start clean-room embedded mirroring" />
-                      <Button Classes="danger"
-                              Content="Stop Embedded"
-                              Command="{Binding StopEmbeddedMirrorCommand}"
-                              IsEnabled="{Binding CanStopEmbeddedMirror}"
-                              IsVisible="{Binding IsEmbeddedMirrorActive}"
-                              AutomationProperties.Name="Stop clean-room embedded mirroring" />
+                                     AutomationProperties.Name="{loc:Localize DevMgrEmbeddedMbps}" />
                     </StackPanel>
-                  </Grid>
+                    <Button Classes="primary"
+                            Content="{loc:Localize DevMgrStartEmbedded}"
+                            Margin="0,0,8,4"
+                            Command="{Binding StartEmbeddedMirrorCommand}"
+                            IsEnabled="{Binding CanStartEmbeddedMirror}"
+                            IsVisible="{Binding !IsEmbeddedMirrorActive}"
+                            AutomationProperties.Name="{loc:Localize DevMgrStartEmbedded}" />
+                    <Button Classes="danger"
+                            Content="{loc:Localize DevMgrStopEmbedded}"
+                            Margin="0,0,0,4"
+                            Command="{Binding StopEmbeddedMirrorCommand}"
+                            IsEnabled="{Binding CanStopEmbeddedMirror}"
+                            IsVisible="{Binding IsEmbeddedMirrorActive}"
+                            AutomationProperties.Name="{loc:Localize DevMgrStopEmbedded}" />
+                  </WrapPanel>
 
                   <Border IsVisible="{Binding IsEmbeddedMirrorActive}"
                           CornerRadius="8"
-                          Background="#05080F"
+                          Background="{DynamicResource MirrorViewportBgBrush}"
+                          BorderBrush="{DynamicResource BorderSubtleBrush}"
                           BorderThickness="1"
                           Padding="6"
                           MaxHeight="540">
                     <StackPanel Spacing="8">
                       <WrapPanel Orientation="Horizontal">
-                        <Button Classes="secondary" Content="Back" Margin="0,0,6,4" Command="{Binding SendEmbeddedHardwareKeyCommand}" CommandParameter="4" />
-                        <Button Classes="secondary" Content="Home" Margin="0,0,6,4" Command="{Binding SendEmbeddedHardwareKeyCommand}" CommandParameter="3" />
-                        <Button Classes="secondary" Content="Recents" Margin="0,0,6,4" Command="{Binding SendEmbeddedHardwareKeyCommand}" CommandParameter="187" />
-                        <Button Classes="secondary" Content="Power" Margin="0,0,6,4" Command="{Binding SendEmbeddedHardwareKeyCommand}" CommandParameter="26" />
-                        <Button Classes="secondary" Content="Screen Off" Margin="0,0,6,4" Command="{Binding SetEmbeddedDisplayPowerCommand}" CommandParameter="off" />
-                        <Button Classes="secondary" Content="Screen On" Margin="0,0,6,4" Command="{Binding SetEmbeddedDisplayPowerCommand}" CommandParameter="on" />
+                        <Button Classes="secondary" Content="{loc:Localize DevMgrKeyBack}" Margin="0,0,6,4" Command="{Binding SendEmbeddedHardwareKeyCommand}" CommandParameter="4" />
+                        <Button Classes="secondary" Content="{loc:Localize DevMgrKeyHome}" Margin="0,0,6,4" Command="{Binding SendEmbeddedHardwareKeyCommand}" CommandParameter="3" />
+                        <Button Classes="secondary" Content="{loc:Localize DevMgrKeyRecents}" Margin="0,0,6,4" Command="{Binding SendEmbeddedHardwareKeyCommand}" CommandParameter="187" />
+                        <Button Classes="secondary" Content="{loc:Localize DevMgrKeyPower}" Margin="0,0,6,4" Command="{Binding SendEmbeddedHardwareKeyCommand}" CommandParameter="26" />
+                        <Button Classes="secondary" Content="{loc:Localize DevMgrScreenOff}" Margin="0,0,6,4" Command="{Binding SetEmbeddedDisplayPowerCommand}" CommandParameter="off" />
+                        <Button Classes="secondary" Content="{loc:Localize DevMgrScreenOn}" Margin="0,0,6,4" Command="{Binding SetEmbeddedDisplayPowerCommand}" CommandParameter="on" />
                         <TextBox Width="150"
-                                 Watermark="Type or paste to device..."
+                                 Watermark="{loc:Localize DevMgrEmbeddedInputWatermark}"
                                  Text="{Binding EmbeddedMirrorInputText, Mode=TwoWay}"
                                  Margin="0,0,6,4"
-                                 AutomationProperties.Name="Type or paste text to mirrored Android device" />
-                        <Button Classes="secondary" Content="Send Text" Margin="0,0,6,4" Command="{Binding SendEmbeddedTextCommand}" AutomationProperties.Name="Send text to mirrored device" />
-                        <Button Classes="secondary" Content="Set &amp; Paste" Margin="0,0,0,4" Command="{Binding SendEmbeddedClipboardCommand}" AutomationProperties.Name="Sync clipboard and paste on mirrored device" />
+                                 AutomationProperties.Name="{loc:Localize DevMgrEmbeddedInputWatermark}" />
+                        <Button Classes="secondary" Content="{loc:Localize DevMgrSendText}" Margin="0,0,6,4" Command="{Binding SendEmbeddedTextCommand}" AutomationProperties.Name="{loc:Localize DevMgrSendText}" />
+                        <Button Classes="secondary" Content="{loc:Localize DevMgrSetAndPaste}" Margin="0,0,6,4" Command="{Binding SendEmbeddedClipboardCommand}" AutomationProperties.Name="{loc:Localize DevMgrSetAndPaste}" />
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                          <Button x:Name="EmbeddedAudioMuteButton"
+                                  Classes="secondary"
+                                  Classes.primary="{Binding IsEmbeddedAudioMuted}"
+                                  Command="{Binding ToggleEmbeddedAudioMuteCommand}"
+                                  Margin="0,0,6,4"
+                                  AutomationProperties.Name="{loc:Localize DevMgrAudioMuteTip}"
+                                  ToolTip.Tip="{loc:Localize DevMgrAudioMuteTip}">
+                            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                              <PathIcon Data="{StaticResource IconVolumeHigh}" Width="14" Height="14" IsVisible="{Binding !IsEmbeddedAudioMuted}" />
+                              <PathIcon Data="{StaticResource IconVolumeMuted}" Width="14" Height="14" IsVisible="{Binding IsEmbeddedAudioMuted}" />
+                              <TextBlock Text="{loc:Localize DevMgrAudioMute}" IsVisible="{Binding !IsEmbeddedAudioMuted}" VerticalAlignment="Center" />
+                              <TextBlock Text="{loc:Localize DevMgrAudioUnmute}" IsVisible="{Binding IsEmbeddedAudioMuted}" VerticalAlignment="Center" />
+                            </StackPanel>
+                          </Button>
+                          <Slider x:Name="EmbeddedAudioVolumeSlider"
+                                  Minimum="0"
+                                  Maximum="100"
+                                  Width="110"
+                                  Value="{Binding EmbeddedAudioVolume, Mode=TwoWay}"
+                                  IsEnabled="{Binding !ScrcpyDisableAudio}"
+                                  VerticalAlignment="Center"
+                                  Margin="0,0,4,4"
+                                  AutomationProperties.Name="{loc:Localize DevMgrAudioVolumeLabel}" />
+                          <TextBlock Classes="mono muted"
+                                     VerticalAlignment="Center"
+                                     Margin="0,0,8,4"
+                                     Text="{Binding EmbeddedAudioVolume, StringFormat='{}{0:0}%'}" />
+                        </StackPanel>
                       </WrapPanel>
                       <Border x:Name="EmbeddedMirrorViewportFocusHost"
                               Focusable="True"
+                              FlowDirection="LeftToRight"
                               Background="Transparent"
                               KeyDown="OnMirrorKeyDown"
                               KeyUp="OnMirrorKeyUp"
                               PointerWheelChanged="OnMirrorPointerWheelChanged"
-                              AutomationProperties.Name="Focusable mirror keyboard and scroll surface">
+                              AutomationProperties.Name="{loc:Localize DevMgrEmbeddedTitle}">
                         <Image x:Name="EmbeddedMirrorImage"
+                               FlowDirection="LeftToRight"
                                Source="{Binding EmbeddedMirrorBitmap}"
                                Stretch="Uniform"
                                MaxHeight="460"
                                PointerPressed="OnMirrorPointerPressed"
                                PointerMoved="OnMirrorPointerMoved"
                                PointerReleased="OnMirrorPointerReleased"
-                               AutomationProperties.Name="Interactive clean-room device mirror viewport" />
+                               AutomationProperties.Name="{loc:Localize DevMgrEmbeddedTitle}" />
                       </Border>
                     </StackPanel>
                   </Border>
@@ -357,27 +403,33 @@
           <!-- Developer Quick Toggles & Window/Layout Inspector -->
           <Border Classes="card">
             <StackPanel Spacing="10">
-              <Grid ColumnDefinitions="*,Auto">
-                <TextBlock Classes="h2" Text="Developer Quick Toggles &amp; Window Inspector" />
-                <Button Grid.Column="1" Classes="secondary" Content="Inspect Active Window"
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <TextBlock Classes="h2" Text="{loc:Localize DevMgrDevTogglesTitle}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                <Button Grid.Column="1" Classes="secondary" Content="{loc:Localize DevMgrInspectActiveWindow}"
                         Command="{Binding RefreshDeveloperQuickStateCommand}"
                         IsEnabled="{Binding CanExecuteQuickAction}"
-                        AutomationProperties.Name="Inspect active device window" />
+                        AutomationProperties.Name="{loc:Localize DevMgrInspectActiveWindow}" />
               </Grid>
               <TextBlock Classes="secondary" Text="{Binding DeveloperQuickStateSummary}" TextWrapping="Wrap" />
               <StackPanel Spacing="4">
-                <SelectableTextBlock Classes="mono muted" Text="{Binding DeveloperDisplayGeometry, StringFormat='Display: {0}'}" TextWrapping="Wrap" />
-                <SelectableTextBlock Classes="mono muted" Text="{Binding DeveloperTopActivity, StringFormat='Top Activity: {0}'}" TextWrapping="Wrap" />
+                <WrapPanel Orientation="Horizontal">
+                  <TextBlock Classes="muted" Text="{loc:Localize DevMgrDisplayPrefix}" Margin="0,0,6,0" VerticalAlignment="Center" />
+                  <SelectableTextBlock Classes="mono muted" Text="{Binding DeveloperDisplayGeometry}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                </WrapPanel>
+                <WrapPanel Orientation="Horizontal">
+                  <TextBlock Classes="muted" Text="{loc:Localize DevMgrTopActivityPrefix}" Margin="0,0,6,0" VerticalAlignment="Center" />
+                  <SelectableTextBlock Classes="mono muted" Text="{Binding DeveloperTopActivity}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                </WrapPanel>
               </StackPanel>
               <WrapPanel Orientation="Horizontal">
-                <Button Classes="secondary" Content="Stay Awake ON" Command="{Binding SetStayAwakeCommand}" CommandParameter="{x:True}" IsEnabled="{Binding CanExecuteQuickAction}" Margin="0,0,8,8" AutomationProperties.Name="Turn Stay Awake on" />
-                <Button Classes="secondary" Content="Stay Awake OFF" Command="{Binding SetStayAwakeCommand}" CommandParameter="{x:False}" IsEnabled="{Binding CanExecuteQuickAction}" Margin="0,0,8,8" AutomationProperties.Name="Turn Stay Awake off" />
-                <Button Classes="secondary" Content="Animations 0x" Command="{Binding SetAnimationScaleCommand}" CommandParameter="Off" IsEnabled="{Binding CanExecuteQuickAction}" Margin="0,0,8,8" AutomationProperties.Name="Set animations scale to 0x" />
-                <Button Classes="secondary" Content="Animations 0.5x" Command="{Binding SetAnimationScaleCommand}" CommandParameter="Half" IsEnabled="{Binding CanExecuteQuickAction}" Margin="0,0,8,8" AutomationProperties.Name="Set animations scale to 0.5x" />
-                <Button Classes="secondary" Content="Animations 1x" Command="{Binding SetAnimationScaleCommand}" CommandParameter="Normal" IsEnabled="{Binding CanExecuteQuickAction}" Margin="0,0,8,8" AutomationProperties.Name="Set animations scale to 1x" />
-                <Button Classes="secondary" Content="Layout Bounds ON" Command="{Binding SetLayoutBoundsCommand}" CommandParameter="{x:True}" IsEnabled="{Binding CanExecuteQuickAction}" Margin="0,0,8,8" AutomationProperties.Name="Show layout bounds" />
-                <Button Classes="secondary" Content="Layout Bounds OFF" Command="{Binding SetLayoutBoundsCommand}" CommandParameter="{x:False}" IsEnabled="{Binding CanExecuteQuickAction}" Margin="0,0,8,8" AutomationProperties.Name="Hide layout bounds" />
-                <Button Classes="secondary" Content="Reset wm size / density" Command="{Binding ResetDisplayOverridesCommand}" IsEnabled="{Binding CanExecuteQuickAction}" Margin="0,0,0,8" AutomationProperties.Name="Reset display size and density overrides" />
+                <Button Classes="secondary" Content="{loc:Localize DevMgrStayAwakeOn}" Command="{Binding SetStayAwakeCommand}" CommandParameter="{x:True}" IsEnabled="{Binding CanExecuteQuickAction}" Margin="0,0,8,8" AutomationProperties.Name="{loc:Localize DevMgrStayAwakeOn}" />
+                <Button Classes="secondary" Content="{loc:Localize DevMgrStayAwakeOff}" Command="{Binding SetStayAwakeCommand}" CommandParameter="{x:False}" IsEnabled="{Binding CanExecuteQuickAction}" Margin="0,0,8,8" AutomationProperties.Name="{loc:Localize DevMgrStayAwakeOff}" />
+                <Button Classes="secondary" Content="{loc:Localize DevMgrAnimations0x}" Command="{Binding SetAnimationScaleCommand}" CommandParameter="Off" IsEnabled="{Binding CanExecuteQuickAction}" Margin="0,0,8,8" AutomationProperties.Name="{loc:Localize DevMgrAnimations0x}" />
+                <Button Classes="secondary" Content="{loc:Localize DevMgrAnimations05x}" Command="{Binding SetAnimationScaleCommand}" CommandParameter="Half" IsEnabled="{Binding CanExecuteQuickAction}" Margin="0,0,8,8" AutomationProperties.Name="{loc:Localize DevMgrAnimations05x}" />
+                <Button Classes="secondary" Content="{loc:Localize DevMgrAnimations1x}" Command="{Binding SetAnimationScaleCommand}" CommandParameter="Normal" IsEnabled="{Binding CanExecuteQuickAction}" Margin="0,0,8,8" AutomationProperties.Name="{loc:Localize DevMgrAnimations1x}" />
+                <Button Classes="secondary" Content="{loc:Localize DevMgrLayoutBoundsOn}" Command="{Binding SetLayoutBoundsCommand}" CommandParameter="{x:True}" IsEnabled="{Binding CanExecuteQuickAction}" Margin="0,0,8,8" AutomationProperties.Name="{loc:Localize DevMgrLayoutBoundsOn}" />
+                <Button Classes="secondary" Content="{loc:Localize DevMgrLayoutBoundsOff}" Command="{Binding SetLayoutBoundsCommand}" CommandParameter="{x:False}" IsEnabled="{Binding CanExecuteQuickAction}" Margin="0,0,8,8" AutomationProperties.Name="{loc:Localize DevMgrLayoutBoundsOff}" />
+                <Button Classes="secondary" Content="{loc:Localize DevMgrResetWmOverrides}" Command="{Binding ResetDisplayOverridesCommand}" IsEnabled="{Binding CanExecuteQuickAction}" Margin="0,0,0,8" AutomationProperties.Name="{loc:Localize DevMgrResetWmOverrides}" />
               </WrapPanel>
             </StackPanel>
           </Border>
@@ -385,17 +437,17 @@
           <!-- Authorized Reboot Maintenance -->
           <Border Classes="card">
             <StackPanel Spacing="10">
-              <TextBlock Classes="h2" Text="Authorized Power &amp; Mode Transitions" />
+              <TextBlock Classes="h2" Text="{loc:Localize DevMgrRebootTitle}" TextWrapping="Wrap" />
               <TextBlock Classes="muted" Text="{Binding RebootHint}" TextWrapping="Wrap" />
               <WrapPanel Orientation="Horizontal">
-                <Button Classes="secondary" Content="Reboot System" Command="{Binding RebootSystemCommand}"
-                        IsEnabled="{Binding CanReboot}" Margin="0,0,8,8" AutomationProperties.Name="Reboot device to system" />
-                <Button Classes="secondary" Content="Reboot to Bootloader" Command="{Binding RebootBootloaderCommand}"
-                        IsEnabled="{Binding CanReboot}" Margin="0,0,8,8" AutomationProperties.Name="Reboot device to Bootloader" />
-                <Button Classes="secondary" Content="Reboot to Recovery" Command="{Binding RebootRecoveryCommand}"
-                        IsEnabled="{Binding CanRebootRecoveryOrSideload}" Margin="0,0,8,8" AutomationProperties.Name="Reboot device to Recovery" />
-                <Button Classes="secondary" Content="Reboot to Sideload" Command="{Binding RebootSideloadCommand}"
-                        IsEnabled="{Binding CanRebootRecoveryOrSideload}" Margin="0,0,8,8" AutomationProperties.Name="Reboot device to Sideload" />
+                <Button Classes="secondary" Content="{loc:Localize DevMgrRebootSystem}" Command="{Binding RebootSystemCommand}"
+                        IsEnabled="{Binding CanReboot}" Margin="0,0,8,8" AutomationProperties.Name="{loc:Localize DevMgrRebootSystem}" />
+                <Button Classes="secondary" Content="{loc:Localize DevMgrRebootBootloader}" Command="{Binding RebootBootloaderCommand}"
+                        IsEnabled="{Binding CanReboot}" Margin="0,0,8,8" AutomationProperties.Name="{loc:Localize DevMgrRebootBootloader}" />
+                <Button Classes="secondary" Content="{loc:Localize DevMgrRebootRecovery}" Command="{Binding RebootRecoveryCommand}"
+                        IsEnabled="{Binding CanRebootRecoveryOrSideload}" Margin="0,0,8,8" AutomationProperties.Name="{loc:Localize DevMgrRebootRecovery}" />
+                <Button Classes="secondary" Content="{loc:Localize DevMgrRebootSideload}" Command="{Binding RebootSideloadCommand}"
+                        IsEnabled="{Binding CanRebootRecoveryOrSideload}" Margin="0,0,8,8" AutomationProperties.Name="{loc:Localize DevMgrRebootSideload}" />
               </WrapPanel>
             </StackPanel>
           </Border>
@@ -403,20 +455,20 @@
           <!-- Reusable Profiles, Multi-Device Fleet Runner & Universal Undo Journal -->
           <Border Classes="card">
             <StackPanel Spacing="10">
-              <Grid ColumnDefinitions="*,Auto">
-                <TextBlock Classes="h2" Text="Profiles, Fleet Batch Runner &amp; Undo Journal" />
-                <Button Grid.Column="1" Classes="secondary" Content="Refresh Journal" Command="{Binding RefreshUndoJournalCommand}" AutomationProperties.Name="Refresh Undo Journal" />
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <TextBlock Classes="h2" Text="{loc:Localize DevMgrFleetTitle}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                <Button Grid.Column="1" Classes="secondary" Content="{loc:Localize DevMgrRefreshJournal}" Command="{Binding RefreshUndoJournalCommand}" AutomationProperties.Name="{loc:Localize DevMgrRefreshJournal}" />
               </Grid>
               <TextBlock Classes="muted" Text="{Binding LoadedProfileSummary}" TextWrapping="Wrap" />
               <WrapPanel Orientation="Horizontal">
-                <Button Classes="secondary" Content="Export Conservative Template..." Command="{Binding ExportConservativeProfileCommand}" Margin="0,0,8,8" AutomationProperties.Name="Export conservative profile template" />
-                <Button Classes="secondary" Content="Import Profile (.json)..." Command="{Binding ImportProfileCommand}" Margin="0,0,8,8" AutomationProperties.Name="Import profile JSON" />
-                <Button Classes="primary" Content="Run on Connected Fleet" Command="{Binding RunProfileOnFleetCommand}"
-                        IsEnabled="{Binding HasLoadedProfile}" Margin="0,0,8,8" AutomationProperties.Name="Run profile on connected fleet" />
-                <Button Classes="secondary" Content="Export Fleet Report (.json)..." Command="{Binding ExportLastFleetReportCommand}"
-                        IsVisible="{Binding HasLastFleetReport}" Margin="0,0,8,8" AutomationProperties.Name="Export fleet report JSON" />
-                <Button Classes="secondary" Content="Export Fleet CSV..." Command="{Binding ExportLastFleetReportCsvCommand}"
-                        IsVisible="{Binding HasLastFleetReport}" Margin="0,0,0,8" AutomationProperties.Name="Export fleet report CSV" />
+                <Button Classes="secondary" Content="{loc:Localize DevMgrExportProfile}" Command="{Binding ExportConservativeProfileCommand}" Margin="0,0,8,8" AutomationProperties.Name="{loc:Localize DevMgrExportProfile}" />
+                <Button Classes="secondary" Content="{loc:Localize DevMgrImportProfile}" Command="{Binding ImportProfileCommand}" Margin="0,0,8,8" AutomationProperties.Name="{loc:Localize DevMgrImportProfile}" />
+                <Button Classes="primary" Content="{loc:Localize DevMgrRunFleet}" Command="{Binding RunProfileOnFleetCommand}"
+                        IsEnabled="{Binding HasLoadedProfile}" Margin="0,0,8,8" AutomationProperties.Name="{loc:Localize DevMgrRunFleet}" />
+                <Button Classes="secondary" Content="{loc:Localize DevMgrExportFleetJson}" Command="{Binding ExportLastFleetReportCommand}"
+                        IsVisible="{Binding HasLastFleetReport}" Margin="0,0,8,8" AutomationProperties.Name="{loc:Localize DevMgrExportFleetJson}" />
+                <Button Classes="secondary" Content="{loc:Localize DevMgrExportFleetCsv}" Command="{Binding ExportLastFleetReportCsvCommand}"
+                        IsVisible="{Binding HasLastFleetReport}" Margin="0,0,0,8" AutomationProperties.Name="{loc:Localize DevMgrExportFleetCsv}" />
               </WrapPanel>
               <TextBlock Classes="secondary" Text="{Binding FleetRunSummary}" TextWrapping="Wrap"
                          IsVisible="{Binding FleetRunSummary, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
@@ -430,7 +482,7 @@
                           <TextBlock Classes="mono muted" Text="{Binding SerialDisplay}" VerticalAlignment="Center" />
                           <TextBlock Grid.Column="1" Classes="secondary" Text="{Binding Summary}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                           <TextBlock Grid.Column="2" Classes="muted" Text="{Binding TimestampDisplay}" VerticalAlignment="Center" />
-                          <Button Grid.Column="3" Classes="secondary" Content="Undo"
+                          <Button Grid.Column="3" Classes="secondary" Content="{loc:Localize DevMgrUndo}"
                                   Command="{Binding RollbackCommand}"
                                   CommandParameter="{Binding}"
                                   IsEnabled="{Binding CanRollback}"
@@ -450,59 +502,60 @@
             <StackPanel Spacing="10">
               <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
                 <StackPanel Spacing="2">
-                  <TextBlock Classes="h2" Text="ADB Port Forwarding (Advanced Mode)" />
-                  <TextBlock Classes="muted" Text="Allowlisted numeric TCP port tunnels via adb forward / adb reverse (1–65535)." />
+                  <TextBlock Classes="h2" Text="{loc:Localize DevMgrPortForwardTitle}" TextWrapping="Wrap" />
+                  <TextBlock Classes="muted" Text="{loc:Localize DevMgrPortForwardHint}" TextWrapping="Wrap" />
                 </StackPanel>
                 <Button Grid.Column="1"
                         Classes="secondary"
-                        Content="Refresh Tunnels"
+                        Content="{loc:Localize DevMgrRefreshTunnels}"
                         Command="{Binding RefreshPortForwardsCommand}"
                         IsEnabled="{Binding CanManagePortForwards}"
-                        AutomationProperties.Name="Refresh active ADB port forwards" />
+                        VerticalAlignment="Top"
+                        AutomationProperties.Name="{loc:Localize DevMgrRefreshTunnels}" />
               </Grid>
 
               <WrapPanel Orientation="Horizontal">
                 <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,12,6" VerticalAlignment="Center">
-                  <TextBlock Classes="muted" Text="Mode" VerticalAlignment="Center" />
+                  <TextBlock Classes="muted" Text="{loc:Localize DevMgrForwardMode}" VerticalAlignment="Center" />
                   <ComboBox Width="125"
                             ItemsSource="{Binding ForwardDirections}"
                             SelectedItem="{Binding SelectedForwardDirection}"
-                            AutomationProperties.Name="Port forwarding direction" />
+                            AutomationProperties.Name="{loc:Localize DevMgrForwardMode}" />
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,12,6" VerticalAlignment="Center">
-                  <TextBlock Classes="muted" Text="Host Port" VerticalAlignment="Center" />
+                  <TextBlock Classes="muted" Text="{loc:Localize DevMgrForwardHostPort}" VerticalAlignment="Center" />
                   <NumericUpDown Minimum="1" Maximum="65535" Increment="1" FormatString="0" Width="108"
                                  Value="{Binding ForwardHostPort}"
-                                 AutomationProperties.Name="Host TCP port" />
+                                 AutomationProperties.Name="{loc:Localize DevMgrForwardHostPort}" />
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,12,6" VerticalAlignment="Center">
-                  <TextBlock Classes="muted" Text="Device Port" VerticalAlignment="Center" />
+                  <TextBlock Classes="muted" Text="{loc:Localize DevMgrForwardDevicePort}" VerticalAlignment="Center" />
                   <NumericUpDown Minimum="1" Maximum="65535" Increment="1" FormatString="0" Width="108"
                                  Value="{Binding ForwardDevicePort}"
-                                 AutomationProperties.Name="Device TCP port" />
+                                 AutomationProperties.Name="{loc:Localize DevMgrForwardDevicePort}" />
                 </StackPanel>
                 <Button Classes="primary"
-                        Content="Add Tunnel"
+                        Content="{loc:Localize DevMgrAddTunnel}"
                         Command="{Binding AddPortForwardCommand}"
                         IsEnabled="{Binding CanManagePortForwards}"
                         Margin="0,0,8,6"
-                        AutomationProperties.Name="Add ADB port forward tunnel" />
+                        AutomationProperties.Name="{loc:Localize DevMgrAddTunnel}" />
                 <TextBox Width="130"
-                         Watermark="Preset label..."
+                         Watermark="{loc:Localize DevMgrPresetWatermark}"
                          Text="{Binding ForwardPresetLabelInput, Mode=TwoWay}"
                          IsEnabled="{Binding CanSavePortForwardPreset}"
                          Margin="0,0,6,6"
-                         AutomationProperties.Name="Port forwarding preset label" />
+                         AutomationProperties.Name="{loc:Localize DevMgrPresetWatermark}" />
                 <Button Classes="secondary"
-                        Content="Save Preset"
+                        Content="{loc:Localize DevMgrSavePreset}"
                         Command="{Binding SavePortForwardPresetCommand}"
                         IsEnabled="{Binding CanSavePortForwardPreset}"
                         Margin="0,0,0,6"
-                        AutomationProperties.Name="Save current port forwarding rule as preset" />
+                        AutomationProperties.Name="{loc:Localize DevMgrSavePreset}" />
               </WrapPanel>
 
               <StackPanel Spacing="6">
-                <TextBlock Classes="caption" Text="Quick Presets &amp; Saved Rules (click to apply)" />
+                <TextBlock Classes="caption" Text="{loc:Localize DevMgrPresetsHint}" />
                 <ItemsControl ItemsSource="{Binding PortForwardPresets}">
                   <ItemsControl.ItemsPanel>
                     <ItemsPanelTemplate>
@@ -528,14 +581,14 @@
                                 Command="{Binding DeleteCommand}"
                                 CommandParameter="{Binding}"
                                 IsEnabled="{Binding $parent[UserControl].((vm:DeviceManagerViewModel)DataContext).CanSavePortForwardPreset}"
-                                AutomationProperties.Name="Delete saved port forwarding preset" />
+                                AutomationProperties.Name="{loc:Localize DevMgrDeletePresetAutoName}" />
                       </StackPanel>
                     </DataTemplate>
                   </ItemsControl.ItemTemplate>
                 </ItemsControl>
               </StackPanel>
 
-              <TextBlock Classes="muted" IsVisible="{Binding !HasPortForwardRules}" Text="No active ADB forward or reverse TCP rules queried yet." />
+              <TextBlock Classes="muted" IsVisible="{Binding !HasPortForwardRules}" Text="{loc:Localize DevMgrNoPortForwardRules}" TextWrapping="Wrap" />
 
               <Border Classes="elevated-card" MaxHeight="160" IsVisible="{Binding HasPortForwardRules}">
                 <ScrollViewer>
@@ -549,7 +602,7 @@
                           <TextBlock Grid.Column="1" Classes="mono" Text="{Binding MappingSummary}" VerticalAlignment="Center" />
                           <Button Grid.Column="2"
                                   Classes="danger"
-                                  Content="Remove"
+                                  Content="{loc:Localize ActionRemove}"
                                   Padding="8,3"
                                   Command="{Binding RemoveCommand}"
                                   CommandParameter="{Binding}"
@@ -567,12 +620,16 @@
           <!-- Advanced Mode: Searchable getprop / getvar Inspector -->
           <Border Classes="card" IsVisible="{Binding IsAdvancedMode}">
             <StackPanel Spacing="10">
-              <Grid ColumnDefinitions="*,260" ColumnSpacing="12">
+              <Grid ColumnDefinitions="*,190" ColumnSpacing="12">
                 <StackPanel Spacing="2">
-                  <TextBlock Classes="h2" Text="{Binding PropertyInspectorTitle}" />
-                  <TextBlock Classes="muted" Text="{Binding TotalPropertyCount, StringFormat='Total entries retrieved: {0} (showing up to 400 matching rows)'}" />
+                  <TextBlock Classes="h2" Text="{Binding PropertyInspectorTitle}" TextWrapping="Wrap" />
+                  <WrapPanel Orientation="Horizontal">
+                    <TextBlock Classes="muted" Text="{loc:Localize DevMgrPropEntriesPrefix}" Margin="0,0,4,0" />
+                    <TextBlock Classes="muted" Text="{Binding TotalPropertyCount}" Margin="0,0,4,0" />
+                    <TextBlock Classes="muted" Text="{loc:Localize DevMgrPropEntriesSuffix}" />
+                  </WrapPanel>
                 </StackPanel>
-                <TextBox Grid.Column="1" Watermark="Filter key or value..." Text="{Binding PropertySearchText}" VerticalAlignment="Center" AutomationProperties.Name="Filter device properties by key or value" />
+                <TextBox Grid.Column="1" Watermark="{loc:Localize DevMgrPropFilterWatermark}" Text="{Binding PropertySearchText}" VerticalAlignment="Center" AutomationProperties.Name="{loc:Localize DevMgrPropFilterWatermark}" />
               </Grid>
 
               <Border Classes="elevated-card" MaxHeight="360">
@@ -580,7 +637,7 @@
                   <ItemsControl ItemsSource="{Binding FilteredProperties}">
                     <ItemsControl.ItemTemplate>
                       <DataTemplate x:DataType="models:DeviceProperty">
-                        <Grid ColumnDefinitions="280,*" ColumnSpacing="12" Margin="0,0,0,4">
+                        <Grid ColumnDefinitions="1*,1.4*" ColumnSpacing="12" Margin="0,0,0,4">
                           <SelectableTextBlock Grid.Column="0" Classes="mono" Foreground="{DynamicResource TextSecondaryBrush}" Text="{Binding Key}" />
                           <SelectableTextBlock Grid.Column="1" Classes="mono" Text="{Binding Value}" TextWrapping="Wrap" />
                         </Grid>

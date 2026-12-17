@@ -1,5 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:loc="using:DroidForge.Desktop.Localization"
              xmlns:vm="using:DroidForge.Desktop.ViewModels"
              x:Class="DroidForge.Desktop.Views.LogsHistoryView"
              x:DataType="vm:LogsHistoryViewModel">
@@ -8,25 +9,28 @@
 
       <!-- Toolbar -->
       <Border Classes="card">
-        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-          <StackPanel Spacing="2">
-            <TextBlock Classes="h2" Text="Operation Audit Trail &amp; Diagnostic Logs" />
-            <SelectableTextBlock Classes="mono muted" Text="{Binding LogDirectoryPath, StringFormat='Log directory: {0}'}" />
+        <Grid ColumnDefinitions="1.15*,1*" ColumnSpacing="12">
+          <StackPanel Spacing="4" VerticalAlignment="Center">
+            <TextBlock Classes="h2" Text="{loc:Localize LogsTitle}" TextWrapping="Wrap" />
+            <WrapPanel Orientation="Horizontal">
+              <TextBlock Classes="muted" Text="{loc:Localize LogsDirectoryPrefix}" Margin="0,0,6,0" VerticalAlignment="Center" />
+              <SelectableTextBlock Classes="mono muted" Text="{Binding LogDirectoryPath}" TextWrapping="Wrap" VerticalAlignment="Center" />
+            </WrapPanel>
           </StackPanel>
-          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-            <Button Classes="primary" Content="Export Log Bundle (.zip)" Command="{Binding ExportLogsCommand}" AutomationProperties.Name="Export Log Bundle (.zip)" />
-            <Button Classes="danger" Content="Clear Completed History" Command="{Binding ClearHistoryCommand}"
-                    IsEnabled="{Binding HasOperations}" AutomationProperties.Name="Clear Completed History" />
-          </StackPanel>
+          <WrapPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+            <Button Classes="primary" Margin="0,2,8,2" Content="{loc:Localize LogsExportBundle}" Command="{Binding ExportLogsCommand}" AutomationProperties.Name="{loc:Localize LogsExportBundle}" />
+            <Button Classes="danger" Margin="0,2,0,2" Content="{loc:Localize LogsClearHistory}" Command="{Binding ClearHistoryCommand}"
+                    IsEnabled="{Binding HasOperations}" AutomationProperties.Name="{loc:Localize LogsClearHistory}" />
+          </WrapPanel>
         </Grid>
       </Border>
 
       <!-- Master / Detail Operation History -->
-      <Grid ColumnDefinitions="1.15*,1*" ColumnSpacing="16">
+      <Grid ColumnDefinitions="1.1*,1*" ColumnSpacing="12">
         <Border Grid.Column="0" Classes="card">
           <StackPanel Spacing="10">
-            <TextBlock Classes="h2" Text="Recorded Operations" />
-            <TextBlock Classes="muted" IsVisible="{Binding !HasOperations}" Text="No operations recorded yet." />
+            <TextBlock Classes="h2" Text="{loc:Localize LogsRecordedOperations}" TextWrapping="Wrap" />
+            <TextBlock Classes="muted" IsVisible="{Binding !HasOperations}" Text="{loc:Localize LogsNoOperations}" TextWrapping="Wrap" />
 
             <ListBox ItemsSource="{Binding Operations}"
                      SelectedItem="{Binding SelectedOperation}"
@@ -37,8 +41,8 @@
                 <DataTemplate x:DataType="vm:OperationItemViewModel">
                   <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10" Margin="2,4">
                     <StackPanel Spacing="2">
-                      <TextBlock Classes="h3" Text="{Binding Name}" />
-                      <TextBlock Classes="muted" Text="{Binding TimestampDisplay}" />
+                      <TextBlock Classes="h3" Text="{Binding Name}" TextWrapping="Wrap" />
+                      <TextBlock Classes="muted" Text="{Binding TimestampDisplay}" TextTrimming="CharacterEllipsis" />
                       <TextBlock Classes="secondary" FontSize="12" Text="{Binding StatusSummary}" TextTrimming="CharacterEllipsis" />
                     </StackPanel>
                     <StackPanel Grid.Column="1" HorizontalAlignment="Right" Spacing="2">
@@ -55,17 +59,21 @@
 
         <Border Grid.Column="1" Classes="card">
           <StackPanel Spacing="10">
-            <TextBlock Classes="h2" Text="Selected Operation Audit Log" />
-            <TextBlock Classes="muted" IsVisible="{Binding !HasSelectedOperation}" Text="Select an operation to inspect its lifecycle log." />
+            <TextBlock Classes="h2" Text="{loc:Localize LogsSelectedAuditLog}" TextWrapping="Wrap" />
+            <TextBlock Classes="muted" IsVisible="{Binding !HasSelectedOperation}" Text="{loc:Localize LogsSelectPrompt}" TextWrapping="Wrap" />
 
             <Panel IsVisible="{Binding HasSelectedOperation}">
               <StackPanel Spacing="8" DataContext="{Binding SelectedOperation}" x:DataType="vm:OperationItemViewModel">
                 <StackPanel Spacing="3">
-                  <TextBlock Classes="h3" Text="{Binding Name}" />
-                  <TextBlock Classes="mono muted"
-                             Text="{Binding IdShort, StringFormat='ID: {0}'}" />
-                  <TextBlock Classes="muted"
-                             Text="{Binding Risk, StringFormat='Risk classification: {0}'}" />
+                  <TextBlock Classes="h3" Text="{Binding Name}" TextWrapping="Wrap" />
+                  <StackPanel Orientation="Horizontal" Spacing="4">
+                    <TextBlock Classes="mono muted" Text="{loc:Localize LogsIdPrefix}" />
+                    <TextBlock Classes="mono muted" Text="{Binding IdShort}" />
+                  </StackPanel>
+                  <StackPanel Orientation="Horizontal" Spacing="4">
+                    <TextBlock Classes="muted" Text="{loc:Localize LogsRiskPrefix}" />
+                    <TextBlock Classes="muted" Text="{Binding Risk}" />
+                  </StackPanel>
                 </StackPanel>
 
                 <Border Classes="banner-error" IsVisible="{Binding HasTechnicalError}">
@@ -92,20 +100,20 @@
       <!-- Persistent Device Session History -->
       <Border Classes="card">
         <StackPanel Spacing="10">
-          <Grid ColumnDefinitions="*,Auto">
-            <TextBlock Classes="h2" Text="Device Session History" />
-            <Button Grid.Column="1" Classes="secondary" Content="Refresh" Command="{Binding RefreshSessionsCommand}" AutomationProperties.Name="Refresh device session history" />
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+            <TextBlock Classes="h2" Text="{loc:Localize LogsSessionHistoryTitle}" TextWrapping="Wrap" VerticalAlignment="Center" />
+            <Button Grid.Column="1" Classes="secondary" Content="{loc:Localize ActionRefresh}" Command="{Binding RefreshSessionsCommand}" AutomationProperties.Name="{loc:Localize ActionRefresh}" />
           </Grid>
-          <TextBlock Classes="muted" IsVisible="{Binding !HasSessions}" Text="No device sessions recorded yet." />
+          <TextBlock Classes="muted" IsVisible="{Binding !HasSessions}" Text="{loc:Localize LogsNoSessions}" TextWrapping="Wrap" />
           <Border Classes="elevated-card" MaxHeight="200" IsVisible="{Binding HasSessions}">
             <ScrollViewer>
               <ItemsControl ItemsSource="{Binding DeviceSessions}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:DeviceSessionItemViewModel">
                     <Grid ColumnDefinitions="1.1*,0.8*,1.1*,Auto" ColumnSpacing="12" Margin="0,0,0,6">
-                      <TextBlock Classes="mono" Text="{Binding SerialDisplay}" />
-                      <TextBlock Grid.Column="1" Classes="muted" Text="{Binding TransportDisplay}" />
-                      <TextBlock Grid.Column="2" Classes="muted" Text="{Binding TimeWindowDisplay}" />
+                      <TextBlock Classes="mono" Text="{Binding SerialDisplay}" TextTrimming="CharacterEllipsis" />
+                      <TextBlock Grid.Column="1" Classes="muted" Text="{Binding TransportDisplay}" TextTrimming="CharacterEllipsis" />
+                      <TextBlock Grid.Column="2" Classes="muted" Text="{Binding TimeWindowDisplay}" TextTrimming="CharacterEllipsis" />
                       <TextBlock Grid.Column="3" Classes="mono" Text="{Binding StatusDisplay}" />
                     </Grid>
                   </DataTemplate>
@@ -119,9 +127,9 @@
       <!-- Live Structured Log Stream -->
       <Border Classes="card">
         <StackPanel Spacing="10">
-          <Grid ColumnDefinitions="*,Auto">
-            <TextBlock Classes="h2" Text="Live Application Log Buffer" />
-            <Button Grid.Column="1" Classes="secondary" Content="Clear Buffer" Command="{Binding ClearLiveLogViewCommand}" AutomationProperties.Name="Clear live log buffer" />
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+            <TextBlock Classes="h2" Text="{loc:Localize LogsLiveBufferTitle}" TextWrapping="Wrap" VerticalAlignment="Center" />
+            <Button Grid.Column="1" Classes="secondary" Content="{loc:Localize LogsClearBuffer}" Command="{Binding ClearLiveLogViewCommand}" AutomationProperties.Name="{loc:Localize LogsClearBuffer}" />
           </Grid>
 
           <Border Classes="elevated-card" MaxHeight="240">

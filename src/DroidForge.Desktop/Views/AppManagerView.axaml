@@ -1,5 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:loc="using:DroidForge.Desktop.Localization"
              xmlns:models="using:DroidForge.Core.Models"
              xmlns:vm="using:DroidForge.Desktop.ViewModels"
              x:Class="DroidForge.Desktop.Views.AppManagerView"
@@ -10,120 +11,141 @@
     <!-- Top Application Manager Toolbar -->
     <Border Grid.Row="0" Classes="card" Padding="12,10">
       <Grid RowDefinitions="Auto,Auto" RowSpacing="8">
-        <!-- Row 0: Scope Filter Pills, Search Box & Primary Actions -->
-        <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+        <!-- Row 0: Responsive Scope Filter Pills + Search Box & Primary Actions -->
+        <Grid Grid.Row="0" RowDefinitions="Auto,Auto" RowSpacing="8">
           <!-- Scope Filter Buttons -->
-          <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-            <Button Classes="secondary" Classes.primary="{Binding IsScopeUser}" Padding="11,5" Command="{Binding SelectScopeCommand}" CommandParameter="User" AutomationProperties.Name="Show User apps">
-              <TextBlock FontSize="12" Text="{Binding UserAppCount, StringFormat='User ({0})'}" />
-            </Button>
-            <Button Classes="secondary" Classes.primary="{Binding IsScopeSystem}" Padding="11,5" Command="{Binding SelectScopeCommand}" CommandParameter="System" AutomationProperties.Name="Show System apps">
-              <TextBlock FontSize="12" Text="{Binding SystemAppCount, StringFormat='System ({0})'}" />
-            </Button>
-            <Button Classes="secondary" Classes.primary="{Binding IsScopeDisabled}" Padding="11,5" Command="{Binding SelectScopeCommand}" CommandParameter="Disabled" AutomationProperties.Name="Show Disabled apps">
-              <TextBlock FontSize="12" Text="{Binding DisabledAppCount, StringFormat='Disabled ({0})'}" />
-            </Button>
-            <Button Classes="secondary" Classes.primary="{Binding IsScopeArchived}" Padding="11,5" Command="{Binding SelectScopeCommand}" CommandParameter="Archived" ToolTip.Tip="Android 15+ archived apps (data kept on device, APK offloaded)" AutomationProperties.Name="Show Archived apps">
-              <TextBlock FontSize="12" Text="{Binding ArchivedAppCount, StringFormat='Archived ({0})'}" />
-            </Button>
-            <Button Classes="secondary" Classes.primary="{Binding IsScopeAll}" Padding="11,5" Command="{Binding SelectScopeCommand}" CommandParameter="All" AutomationProperties.Name="Show All apps">
-              <TextBlock FontSize="12" Text="{Binding TotalPackageCount, StringFormat='All ({0})'}" />
-            </Button>
-            <Button Classes="secondary" Classes.primary="{Binding FilterCatalogOnly}" Padding="11,5" Command="{Binding ToggleCatalogFilterCommand}"
-                    AutomationProperties.Name="Filter OEM Debloater Catalog apps"
-                    ToolTip.Tip="Filter to packages recognized in DroidForge's conservative OEM Debloater Catalog">
-              <TextBlock FontSize="12" Text="{Binding CatalogAppCount, StringFormat='Catalog ({0})'}" />
-            </Button>
-            <Button Classes="secondary" Padding="10,5" Command="{Binding SelectSafeCatalogPackagesCommand}"
-                    IsVisible="{Binding IsDeviceAvailable}"
-                    AutomationProperties.Name="Select Safe OEM catalog packages"
-                    ToolTip.Tip="Check all enabled Safe-tier OEM catalog packages for batch debloat or profile export">
-              <TextBlock FontSize="12" Text="Select Safe" />
-            </Button>
-          </StackPanel>
-
-          <!-- Instant Search -->
-          <Border Grid.Column="1"
-                  Background="{DynamicResource ElevatedBgBrush}"
-                  BorderBrush="{DynamicResource BorderSubtleBrush}"
-                  BorderThickness="1"
-                  CornerRadius="7"
-                  Padding="8,0,4,0"
-                  MinWidth="210"
-                  MaxWidth="360"
-                  HorizontalAlignment="Right"
-                  VerticalAlignment="Center">
-            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
-              <PathIcon Grid.Column="0" Data="{StaticResource IconSearch}" Width="13" Height="13" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
-              <TextBox Grid.Column="1"
-                       Text="{Binding SearchQuery, Mode=TwoWay}"
-                       Watermark="Search app name, package ID, or installer..."
-                       Background="Transparent"
-                       BorderThickness="0"
-                       Padding="2,5"
-                       FontSize="12"
-                       VerticalAlignment="Center"
-                       AutomationProperties.Name="Search installed packages" />
-              <Button Grid.Column="2" Classes="fm-sort-header" Padding="4" Command="{Binding ClearSearchCommand}" IsVisible="{Binding HasSearchQuery}" AutomationProperties.Name="Clear package search">
-                <PathIcon Data="{StaticResource IconClose}" Width="11" Height="11" Foreground="{DynamicResource TextMutedBrush}" />
-              </Button>
-            </Grid>
-          </Border>
-
-          <!-- Primary Install & Refresh -->
-          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
-            <Button Classes="primary"
-                    Padding="11,6"
-                    Command="{Binding InstallApkCommand}"
-                    IsEnabled="{Binding CanInstallApk}"
-                    AutomationProperties.Name="Install APK or bundle"
-                    ToolTip.Tip="Inspect and install .apk, split .apk sets, or .apks / .xapk / .apkm bundles">
-              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                <PathIcon Data="{StaticResource IconUpload}" Width="14" Height="14" Foreground="#FFFFFF" />
-                <TextBlock Text="Install APK / Bundle..." Foreground="#FFFFFF" VerticalAlignment="Center" />
+          <WrapPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center">
+            <Button Classes="secondary" Classes.primary="{Binding IsScopeUser}" Margin="0,2,6,2" Padding="11,5" Command="{Binding SelectScopeCommand}" CommandParameter="User" AutomationProperties.Name="{loc:Localize AppMgrScopeUserPrefix}">
+              <StackPanel Orientation="Horizontal" Spacing="4">
+                <TextBlock FontSize="12" Text="{loc:Localize AppMgrScopeUserPrefix}" />
+                <TextBlock FontSize="12" Text="{Binding UserAppCount, StringFormat='({0})'}" />
               </StackPanel>
             </Button>
-            <Button Classes="secondary"
-                    Padding="9,6"
-                    Command="{Binding RefreshPackagesCommand}"
-                    IsEnabled="{Binding CanRefresh}"
-                    AutomationProperties.Name="Refresh installed packages"
-                    ToolTip.Tip="Reload installed packages">
-              <PathIcon Data="{StaticResource IconRefresh}" Width="14" Height="14" />
+            <Button Classes="secondary" Classes.primary="{Binding IsScopeSystem}" Margin="0,2,6,2" Padding="11,5" Command="{Binding SelectScopeCommand}" CommandParameter="System" AutomationProperties.Name="{loc:Localize AppMgrScopeSystemPrefix}">
+              <StackPanel Orientation="Horizontal" Spacing="4">
+                <TextBlock FontSize="12" Text="{loc:Localize AppMgrScopeSystemPrefix}" />
+                <TextBlock FontSize="12" Text="{Binding SystemAppCount, StringFormat='({0})'}" />
+              </StackPanel>
             </Button>
-          </StackPanel>
+            <Button Classes="secondary" Classes.primary="{Binding IsScopeDisabled}" Margin="0,2,6,2" Padding="11,5" Command="{Binding SelectScopeCommand}" CommandParameter="Disabled" AutomationProperties.Name="{loc:Localize AppMgrScopeDisabledPrefix}">
+              <StackPanel Orientation="Horizontal" Spacing="4">
+                <TextBlock FontSize="12" Text="{loc:Localize AppMgrScopeDisabledPrefix}" />
+                <TextBlock FontSize="12" Text="{Binding DisabledAppCount, StringFormat='({0})'}" />
+              </StackPanel>
+            </Button>
+            <Button Classes="secondary" Classes.primary="{Binding IsScopeArchived}" Margin="0,2,6,2" Padding="11,5" Command="{Binding SelectScopeCommand}" CommandParameter="Archived" ToolTip.Tip="{loc:Localize AppMgrScopeArchivedTip}" AutomationProperties.Name="{loc:Localize AppMgrScopeArchivedPrefix}">
+              <StackPanel Orientation="Horizontal" Spacing="4">
+                <TextBlock FontSize="12" Text="{loc:Localize AppMgrScopeArchivedPrefix}" />
+                <TextBlock FontSize="12" Text="{Binding ArchivedAppCount, StringFormat='({0})'}" />
+              </StackPanel>
+            </Button>
+            <Button Classes="secondary" Classes.primary="{Binding IsScopeAll}" Margin="0,2,6,2" Padding="11,5" Command="{Binding SelectScopeCommand}" CommandParameter="All" AutomationProperties.Name="{loc:Localize AppMgrScopeAllPrefix}">
+              <StackPanel Orientation="Horizontal" Spacing="4">
+                <TextBlock FontSize="12" Text="{loc:Localize AppMgrScopeAllPrefix}" />
+                <TextBlock FontSize="12" Text="{Binding TotalPackageCount, StringFormat='({0})'}" />
+              </StackPanel>
+            </Button>
+            <Button Classes="secondary" Classes.primary="{Binding FilterCatalogOnly}" Margin="0,2,6,2" Padding="11,5" Command="{Binding ToggleCatalogFilterCommand}"
+                    AutomationProperties.Name="{loc:Localize AppMgrScopeCatalogPrefix}"
+                    ToolTip.Tip="{loc:Localize AppMgrScopeCatalogTip}">
+              <StackPanel Orientation="Horizontal" Spacing="4">
+                <TextBlock FontSize="12" Text="{loc:Localize AppMgrScopeCatalogPrefix}" />
+                <TextBlock FontSize="12" Text="{Binding CatalogAppCount, StringFormat='({0})'}" />
+              </StackPanel>
+            </Button>
+            <Button Classes="secondary" Margin="0,2,0,2" Padding="10,5" Command="{Binding SelectSafeCatalogPackagesCommand}"
+                    IsVisible="{Binding IsDeviceAvailable}"
+                    AutomationProperties.Name="{loc:Localize AppMgrSelectSafe}"
+                    ToolTip.Tip="{loc:Localize AppMgrSelectSafeTip}">
+              <TextBlock FontSize="12" Text="{loc:Localize AppMgrSelectSafe}" />
+            </Button>
+          </WrapPanel>
+
+          <!-- Instant Search & Primary Actions -->
+          <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="10">
+            <Border Grid.Column="0"
+                    Background="{DynamicResource ElevatedBgBrush}"
+                    BorderBrush="{DynamicResource BorderSubtleBrush}"
+                    BorderThickness="1"
+                    CornerRadius="7"
+                    Padding="8,0,4,0"
+                    MinWidth="180"
+                    HorizontalAlignment="Stretch"
+                    VerticalAlignment="Center">
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
+                <PathIcon Grid.Column="0" Data="{StaticResource IconSearch}" Width="13" Height="13" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
+                <TextBox Grid.Column="1"
+                         Text="{Binding SearchQuery, Mode=TwoWay}"
+                         Watermark="{loc:Localize AppMgrSearchWatermark}"
+                         Background="Transparent"
+                         BorderThickness="0"
+                         Padding="2,5"
+                         FontSize="12"
+                         VerticalAlignment="Center"
+                         AutomationProperties.Name="{loc:Localize AppMgrSearchWatermark}" />
+                <Button Grid.Column="2" Classes="fm-sort-header" Padding="4" Command="{Binding ClearSearchCommand}" IsVisible="{Binding HasSearchQuery}" AutomationProperties.Name="{loc:Localize ActionClear}">
+                  <PathIcon Data="{StaticResource IconClose}" Width="11" Height="11" Foreground="{DynamicResource TextMutedBrush}" />
+                </Button>
+              </Grid>
+            </Border>
+
+            <!-- Primary Install & Refresh -->
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+              <Button Classes="primary"
+                      Padding="11,6"
+                      Command="{Binding InstallApkCommand}"
+                      IsEnabled="{Binding CanInstallApk}"
+                      AutomationProperties.Name="{loc:Localize AppMgrInstallApk}"
+                      ToolTip.Tip="{loc:Localize AppMgrInstallApkTip}">
+                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                  <PathIcon Data="{StaticResource IconUpload}" Width="14" Height="14" />
+                  <TextBlock Text="{loc:Localize AppMgrInstallApk}" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+              <Button Classes="secondary"
+                      Padding="9,6"
+                      Command="{Binding RefreshPackagesCommand}"
+                      IsEnabled="{Binding CanRefresh}"
+                      AutomationProperties.Name="{loc:Localize AppMgrRefreshTip}"
+                      ToolTip.Tip="{loc:Localize AppMgrRefreshTip}">
+                <PathIcon Data="{StaticResource IconRefresh}" Width="14" Height="14" />
+              </Button>
+            </StackPanel>
+          </Grid>
         </Grid>
 
         <!-- Row 1: Install Options & Device Pill -->
         <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="10">
           <WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-            <CheckBox IsChecked="{Binding ReplaceExistingOnInstall, Mode=TwoWay}" Content="Replace existing (-r)" FontSize="11.5" Margin="0,0,14,0" AutomationProperties.Name="Replace existing app on install" />
-            <CheckBox IsChecked="{Binding GrantPermissionsOnInstall, Mode=TwoWay}" Content="Grant permissions (-g)" FontSize="11.5" Margin="0,0,14,0" AutomationProperties.Name="Grant runtime permissions on install" />
-            <CheckBox IsChecked="{Binding KeepDataOnUninstall, Mode=TwoWay}" Content="Keep data on uninstall (-k)" FontSize="11.5" Margin="0,0,14,0" AutomationProperties.Name="Keep app data on uninstall" />
-            <CheckBox IsChecked="{Binding AllowDowngradeOnInstall, Mode=TwoWay}" Content="Allow downgrade (-d)" FontSize="11.5" Margin="0,0,14,0" IsVisible="{Binding IsAdvancedMode}" AutomationProperties.Name="Allow version downgrade on install" />
-            <CheckBox IsChecked="{Binding AllowTestApksOnInstall, Mode=TwoWay}" Content="Allow test APKs (-t)" FontSize="11.5" Margin="0,0,14,0" IsVisible="{Binding IsAdvancedMode}" AutomationProperties.Name="Allow test APKs on install" />
+            <CheckBox IsChecked="{Binding ReplaceExistingOnInstall, Mode=TwoWay}" Content="{loc:Localize AppMgrFlagReplaceExisting}" FontSize="11.5" Margin="0,0,14,0" AutomationProperties.Name="{loc:Localize AppMgrFlagReplaceExisting}" />
+            <CheckBox IsChecked="{Binding GrantPermissionsOnInstall, Mode=TwoWay}" Content="{loc:Localize AppMgrFlagGrantPermissions}" FontSize="11.5" Margin="0,0,14,0" AutomationProperties.Name="{loc:Localize AppMgrFlagGrantPermissions}" />
+            <CheckBox IsChecked="{Binding KeepDataOnUninstall, Mode=TwoWay}" Content="{loc:Localize AppMgrFlagKeepData}" FontSize="11.5" Margin="0,0,14,0" AutomationProperties.Name="{loc:Localize AppMgrFlagKeepData}" />
+            <CheckBox IsChecked="{Binding AllowDowngradeOnInstall, Mode=TwoWay}" Content="{loc:Localize AppMgrFlagAllowDowngrade}" FontSize="11.5" Margin="0,0,14,0" IsVisible="{Binding IsAdvancedMode}" AutomationProperties.Name="{loc:Localize AppMgrFlagAllowDowngrade}" />
+            <CheckBox IsChecked="{Binding AllowTestApksOnInstall, Mode=TwoWay}" Content="{loc:Localize AppMgrFlagAllowTestApks}" FontSize="11.5" Margin="0,0,14,0" IsVisible="{Binding IsAdvancedMode}" AutomationProperties.Name="{loc:Localize AppMgrFlagAllowTestApks}" />
             <CheckBox IsChecked="{Binding BypassLowTargetSdkBlockOnInstall, Mode=TwoWay}"
-                      Content="Bypass low targetSdk block (Android 14+)"
+                      Content="{loc:Localize AppMgrBypassLowTargetSdk}"
                       FontSize="11.5"
                       Margin="0,0,14,0"
                       IsVisible="{Binding IsAdvancedMode}"
-                      AutomationProperties.Name="Bypass low targetSdk block on Android 14 or newer"
-                      ToolTip.Tip="Passes --bypass-low-target-sdk-block for trusted legacy APKs (&lt; API 23/24) on Android 14+; requires confirmation." />
+                      AutomationProperties.Name="{loc:Localize AppMgrBypassLowTargetSdk}"
+                      ToolTip.Tip="{loc:Localize AppMgrBypassLowTargetSdkTip}" />
             <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding IsAdvancedMode}" Margin="0,2,0,0">
               <TextBox Width="220"
+                       Classes="mono"
+                       FlowDirection="LeftToRight"
                        FontSize="11.5"
                        Padding="7,4"
-                       Watermark="System pkg ID to restore..."
+                       Watermark="{loc:Localize AppMgrRestorePkgWatermark}"
                        Text="{Binding RestoreSystemPackageIdInput, Mode=TwoWay}"
-                       AutomationProperties.Name="System package ID to restore" />
+                       AutomationProperties.Name="{loc:Localize AppMgrRestorePkgWatermark}" />
               <Button Classes="secondary"
                       Padding="9,4"
                       FontSize="11.5"
-                      Content="Restore System App"
+                      Content="{loc:Localize AppMgrRestoreSystemApp}"
                       Command="{Binding RestoreSystemPackageCommand}"
                       IsEnabled="{Binding CanRestoreSystemPackage}"
-                      AutomationProperties.Name="Restore system package for user 0"
-                      ToolTip.Tip="Re-install a system package removed for user 0 (adb shell cmd package install-existing)" />
+                      AutomationProperties.Name="{loc:Localize AppMgrRestoreSystemApp}"
+                      ToolTip.Tip="{loc:Localize AppMgrRestoreSystemAppTip}" />
             </StackPanel>
           </WrapPanel>
 
@@ -134,7 +156,7 @@
             </StackPanel>
           </Border>
           <Border Grid.Column="1" Classes="badge-warning" VerticalAlignment="Center" Padding="8,4" IsVisible="{Binding !IsDeviceAvailable}">
-            <TextBlock FontSize="11" FontWeight="SemiBold" Text="ADB Device Required" VerticalAlignment="Center" />
+            <TextBlock FontSize="11" FontWeight="SemiBold" Text="{loc:Localize AppMgrAdbDeviceRequired}" VerticalAlignment="Center" />
           </Border>
         </Grid>
       </Grid>
@@ -145,57 +167,59 @@
       <Border Classes="banner-info fm-slide-in" Padding="12,7" IsVisible="{Binding IsFeedbackInfo}">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
           <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="{Binding FeedbackMessage}" />
-          <Button Grid.Column="1" Classes="secondary" Padding="9,3" FontSize="11.5" Content="Dismiss" Command="{Binding DismissFeedbackCommand}" AutomationProperties.Name="Dismiss feedback banner" />
+          <Button Grid.Column="1" Classes="secondary" Padding="9,3" FontSize="11.5" Content="{loc:Localize ActionDismiss}" Command="{Binding DismissFeedbackCommand}" AutomationProperties.Name="{loc:Localize ActionDismiss}" />
         </Grid>
       </Border>
       <Border Classes="banner-success fm-slide-in" Padding="12,7" IsVisible="{Binding IsFeedbackSuccess}">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
           <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="{Binding FeedbackMessage}" />
-          <Button Grid.Column="1" Classes="secondary" Padding="9,3" FontSize="11.5" Content="Dismiss" Command="{Binding DismissFeedbackCommand}" AutomationProperties.Name="Dismiss feedback banner" />
+          <Button Grid.Column="1" Classes="secondary" Padding="9,3" FontSize="11.5" Content="{loc:Localize ActionDismiss}" Command="{Binding DismissFeedbackCommand}" AutomationProperties.Name="{loc:Localize ActionDismiss}" />
         </Grid>
       </Border>
       <Border Classes="banner-warning fm-slide-in" Padding="12,7" IsVisible="{Binding IsFeedbackWarning}">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
           <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="{Binding FeedbackMessage}" />
-          <Button Grid.Column="1" Classes="secondary" Padding="9,3" FontSize="11.5" Content="Dismiss" Command="{Binding DismissFeedbackCommand}" AutomationProperties.Name="Dismiss feedback banner" />
+          <Button Grid.Column="1" Classes="secondary" Padding="9,3" FontSize="11.5" Content="{loc:Localize ActionDismiss}" Command="{Binding DismissFeedbackCommand}" AutomationProperties.Name="{loc:Localize ActionDismiss}" />
         </Grid>
       </Border>
       <Border Classes="banner-error fm-slide-in" Padding="12,7" IsVisible="{Binding IsFeedbackError}">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
           <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="{Binding FeedbackMessage}" />
-          <Button Grid.Column="1" Classes="secondary" Padding="9,3" FontSize="11.5" Content="Dismiss" Command="{Binding DismissFeedbackCommand}" AutomationProperties.Name="Dismiss feedback banner" />
+          <Button Grid.Column="1" Classes="secondary" Padding="9,3" FontSize="11.5" Content="{loc:Localize ActionDismiss}" Command="{Binding DismissFeedbackCommand}" AutomationProperties.Name="{loc:Localize ActionDismiss}" />
         </Grid>
       </Border>
 
       <Border Classes="banner-error fm-slide-in" Padding="12,7" IsVisible="{Binding HasError}">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
           <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="{Binding ErrorMessage}" />
-          <Button Grid.Column="1" Classes="secondary" Content="Retry" Command="{Binding RefreshPackagesCommand}" IsEnabled="{Binding CanRefresh}" AutomationProperties.Name="Retry loading packages" />
+          <Button Grid.Column="1" Classes="secondary" Content="{loc:Localize ActionRetry}" Command="{Binding RefreshPackagesCommand}" IsEnabled="{Binding CanRefresh}" AutomationProperties.Name="{loc:Localize ActionRetry}" />
         </Grid>
       </Border>
       <Border Classes="elevated-card fm-slide-in" Padding="12,7" IsVisible="{Binding HasBatchSelection}">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
-          <TextBlock VerticalAlignment="Center" FontWeight="SemiBold"
-                     Text="{Binding BatchSelectedCount, StringFormat='{}{0} package(s) selected for batch debloat / profile export'}" />
-          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-            <Button Classes="danger" Padding="10,4" Content="Disable Selected..."
+          <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <TextBlock FontWeight="SemiBold" Text="{Binding BatchSelectedCount}" Margin="0,0,4,0" />
+            <TextBlock FontWeight="SemiBold" Text="{loc:Localize AppMgrBatchSelectedSuffix}" />
+          </WrapPanel>
+          <WrapPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+            <Button Classes="danger" Margin="0,0,8,0" Padding="10,4" Content="{loc:Localize AppMgrDisableSelected}"
                     Command="{Binding DisableBatchSelectedCommand}"
                     IsEnabled="{Binding CanBatchDebloat}"
-                    AutomationProperties.Name="Disable selected batch packages" />
-            <Button Classes="secondary" Padding="10,4" Content="Save as Profile..."
+                    AutomationProperties.Name="{loc:Localize AppMgrDisableSelected}" />
+            <Button Classes="secondary" Margin="0,0,8,0" Padding="10,4" Content="{loc:Localize AppMgrSaveAsProfile}"
                     Command="{Binding SaveBatchAsProfileCommand}"
                     IsEnabled="{Binding CanBatchDebloat}"
-                    AutomationProperties.Name="Save selected packages as profile" />
-            <Button Classes="secondary" Padding="10,4" Content="Clear"
+                    AutomationProperties.Name="{loc:Localize AppMgrSaveAsProfile}" />
+            <Button Classes="secondary" Padding="10,4" Content="{loc:Localize ActionClear}"
                     Command="{Binding ClearBatchSelectionCommand}"
-                    AutomationProperties.Name="Clear batch selection" />
-          </StackPanel>
+                    AutomationProperties.Name="{loc:Localize ActionClear}" />
+          </WrapPanel>
         </Grid>
       </Border>
     </StackPanel>
 
     <!-- Main Split Workspace: Package List (Left) + Detailed Package Inspector (Right) -->
-    <Grid Grid.Row="2" ColumnDefinitions="*,400" ColumnSpacing="10">
+    <Grid Grid.Row="2" ColumnDefinitions="1.35*,1*" ColumnSpacing="10">
 
       <!-- Left: Installed Packages List with Sortable Column Headers & App Icons -->
       <Border Grid.Column="0" Classes="card" Padding="0">
@@ -206,28 +230,28 @@
                   BorderThickness="0,0,0,1"
                   CornerRadius="10,10,0,0"
                   Padding="14,7">
-            <Grid ColumnDefinitions="*,180,86,90" ColumnSpacing="10">
-              <Button Grid.Column="0" Classes="fm-sort-header" HorizontalAlignment="Left" Command="{Binding SortByCommand}" CommandParameter="Name" AutomationProperties.Name="Sort packages by application name">
+            <Grid ColumnDefinitions="*,135,76,84" ColumnSpacing="10">
+              <Button Grid.Column="0" Classes="fm-sort-header" HorizontalAlignment="Left" Command="{Binding SortByCommand}" CommandParameter="Name" AutomationProperties.Name="{loc:Localize AppMgrColApplication}">
                 <StackPanel Orientation="Horizontal" Spacing="5">
-                  <TextBlock Classes="section-header" Text="APPLICATION" />
+                  <TextBlock Classes="section-header" Text="{loc:Localize AppMgrColApplication}" />
                   <TextBlock Classes="section-header" Foreground="{DynamicResource PrimaryBlueBrush}" Text="{Binding NameSortGlyph}" />
                 </StackPanel>
               </Button>
-              <Button Grid.Column="1" Classes="fm-sort-header" HorizontalAlignment="Left" Command="{Binding SortByCommand}" CommandParameter="Installer" AutomationProperties.Name="Sort packages by installer">
+              <Button Grid.Column="1" Classes="fm-sort-header" HorizontalAlignment="Left" Command="{Binding SortByCommand}" CommandParameter="Installer" AutomationProperties.Name="{loc:Localize AppMgrColInstaller}">
                 <StackPanel Orientation="Horizontal" Spacing="5">
-                  <TextBlock Classes="section-header" Text="INSTALLER" />
+                  <TextBlock Classes="section-header" Text="{loc:Localize AppMgrColInstaller}" />
                   <TextBlock Classes="section-header" Foreground="{DynamicResource PrimaryBlueBrush}" Text="{Binding InstallerSortGlyph}" />
                 </StackPanel>
               </Button>
-              <Button Grid.Column="2" Classes="fm-sort-header" HorizontalAlignment="Left" Command="{Binding SortByCommand}" CommandParameter="Type" AutomationProperties.Name="Sort packages by type">
+              <Button Grid.Column="2" Classes="fm-sort-header" HorizontalAlignment="Left" Command="{Binding SortByCommand}" CommandParameter="Type" AutomationProperties.Name="{loc:Localize AppMgrColType}">
                 <StackPanel Orientation="Horizontal" Spacing="5">
-                  <TextBlock Classes="section-header" Text="TYPE" />
+                  <TextBlock Classes="section-header" Text="{loc:Localize AppMgrColType}" />
                   <TextBlock Classes="section-header" Foreground="{DynamicResource PrimaryBlueBrush}" Text="{Binding TypeSortGlyph}" />
                 </StackPanel>
               </Button>
-              <Button Grid.Column="3" Classes="fm-sort-header" HorizontalAlignment="Left" Command="{Binding SortByCommand}" CommandParameter="State" AutomationProperties.Name="Sort packages by state">
+              <Button Grid.Column="3" Classes="fm-sort-header" HorizontalAlignment="Left" Command="{Binding SortByCommand}" CommandParameter="State" AutomationProperties.Name="{loc:Localize AppMgrColState}">
                 <StackPanel Orientation="Horizontal" Spacing="5">
-                  <TextBlock Classes="section-header" Text="STATE" />
+                  <TextBlock Classes="section-header" Text="{loc:Localize AppMgrColState}" />
                   <TextBlock Classes="section-header" Foreground="{DynamicResource PrimaryBlueBrush}" Text="{Binding StateSortGlyph}" />
                 </StackPanel>
               </Button>
@@ -245,15 +269,15 @@
             <Border VerticalAlignment="Center" HorizontalAlignment="Center" Classes="elevated-card fm-slide-in" Padding="24,18" IsVisible="{Binding IsLoadingPackages}">
               <StackPanel Spacing="10" HorizontalAlignment="Center">
                 <ProgressBar IsIndeterminate="True" Width="220" Height="4" />
-                <TextBlock Classes="secondary" HorizontalAlignment="Center" Text="Loading installed packages..." />
+                <TextBlock Classes="secondary" HorizontalAlignment="Center" Text="{loc:Localize AppMgrLoadingPackages}" />
               </StackPanel>
             </Border>
 
             <!-- Empty Filter State -->
             <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="8" Margin="24" IsVisible="{Binding IsFilteredEmpty}">
-              <TextBlock Classes="h2" HorizontalAlignment="Center" Text="No matching packages" />
-              <TextBlock Classes="secondary" HorizontalAlignment="Center" Text="Try clearing the search query or switching to All packages." />
-              <Button Classes="secondary" Content="Clear Search" Command="{Binding ClearSearchCommand}" HorizontalAlignment="Center" AutomationProperties.Name="Clear package search" />
+              <TextBlock Classes="h2" HorizontalAlignment="Center" Text="{loc:Localize AppMgrNoMatchingPackages}" />
+              <TextBlock Classes="secondary" HorizontalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center" Text="{loc:Localize AppMgrNoMatchingHint}" />
+              <Button Classes="secondary" Content="{loc:Localize AppMgrClearSearch}" Command="{Binding ClearSearchCommand}" HorizontalAlignment="Center" AutomationProperties.Name="{loc:Localize AppMgrClearSearch}" />
             </StackPanel>
 
             <!-- Packages List -->
@@ -267,7 +291,7 @@
                      Padding="6">
               <ListBox.ItemTemplate>
                 <DataTemplate x:DataType="vm:PackageItemViewModel">
-                  <Grid ColumnDefinitions="*,180,86,90" ColumnSpacing="10" Margin="4,3">
+                  <Grid ColumnDefinitions="*,135,76,84" ColumnSpacing="10" Margin="4,3">
                     <Grid Grid.Column="0" ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="10" VerticalAlignment="Center">
                       <CheckBox Grid.Column="0"
                                 IsChecked="{Binding IsSelectedForBatch, Mode=TwoWay}"
@@ -277,7 +301,7 @@
                                 MinWidth="20"
                                 VerticalAlignment="Center"
                                 AutomationProperties.Name="{Binding PackageName}"
-                                ToolTip.Tip="Select package for batch debloat or DeviceProfile export" />
+                                ToolTip.Tip="{Binding PackageName}" />
                       <!-- Real Extracted Launcher Icon OR Vibrant Monogram Squircle -->
                       <Border Grid.Column="1"
                               Width="36"
@@ -299,7 +323,7 @@
                           <Border Classes="fm-thumb-fade" IsVisible="{Binding HasIcon}">
                             <Image Source="{Binding Icon}" Stretch="UniformToFill" />
                           </Border>
-                          <Border Background="#99090D14" IsVisible="{Binding IsLoadingIcon}" ToolTip.Tip="Loading application icon...">
+                          <Border Background="#99090D14" IsVisible="{Binding IsLoadingIcon}" ToolTip.Tip="{loc:Localize AppMgrLoadingIcon}">
                             <ProgressBar IsIndeterminate="True" Width="26" Height="3" VerticalAlignment="Bottom" Margin="0,0,0,4" />
                           </Border>
                         </Panel>
@@ -326,29 +350,29 @@
                                 Foreground="{DynamicResource WarningBrush}"
                                 VerticalAlignment="Center"
                                 IsVisible="{Binding IsProtectedSystemPackage}"
-                                ToolTip.Tip="Protected Android OS component" />
+                                ToolTip.Tip="{loc:Localize AppMgrProtectedOsTip}" />
                     </Grid>
 
                     <TextBlock Grid.Column="1" Classes="secondary" FontSize="11.5" Text="{Binding InstallerDisplay}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding InstallerDisplay}" />
 
                     <Border Grid.Column="2" Classes="badge" VerticalAlignment="Center" HorizontalAlignment="Left" Padding="8,3" IsVisible="{Binding IsUserApp}">
-                      <TextBlock FontSize="10.5" Text="User" VerticalAlignment="Center" />
+                      <TextBlock FontSize="10.5" Text="{loc:Localize AppMgrTypeUser}" VerticalAlignment="Center" />
                     </Border>
                     <Border Grid.Column="2" Classes="badge-purple" VerticalAlignment="Center" HorizontalAlignment="Left" Padding="8,3" IsVisible="{Binding IsSystemApp}">
-                      <TextBlock FontSize="10.5" Text="System" VerticalAlignment="Center" />
+                      <TextBlock FontSize="10.5" Text="{loc:Localize AppMgrTypeSystem}" VerticalAlignment="Center" />
                     </Border>
 
                     <Border Grid.Column="3" Classes="badge-success" VerticalAlignment="Center" HorizontalAlignment="Left" Padding="8,3" IsVisible="{Binding IsEnabled}">
-                      <TextBlock FontSize="10.5" FontWeight="SemiBold" Text="Enabled" VerticalAlignment="Center" />
+                      <TextBlock FontSize="10.5" FontWeight="SemiBold" Text="{loc:Localize AppMgrStateEnabled}" VerticalAlignment="Center" />
                     </Border>
-                    <Border Grid.Column="3" Classes="badge" VerticalAlignment="Center" HorizontalAlignment="Left" Padding="8,3" IsVisible="{Binding IsArchived}" ToolTip.Tip="Android 15+ Archived — APK offloaded while user data remains">
-                      <TextBlock FontSize="10.5" FontWeight="SemiBold" Text="Archived" VerticalAlignment="Center" />
+                    <Border Grid.Column="3" Classes="badge" VerticalAlignment="Center" HorizontalAlignment="Left" Padding="8,3" IsVisible="{Binding IsArchived}" ToolTip.Tip="{loc:Localize AppMgrStateArchivedTip}">
+                      <TextBlock FontSize="10.5" FontWeight="SemiBold" Text="{loc:Localize AppMgrStateArchived}" VerticalAlignment="Center" />
                     </Border>
-                    <Border Grid.Column="3" Classes="badge-purple" VerticalAlignment="Center" HorizontalAlignment="Left" Padding="8,3" IsVisible="{Binding IsSleeping}" ToolTip.Tip="Deep Sleeping / Disabled-Until-Used — launches and wakes automatically when opened">
-                      <TextBlock FontSize="10.5" FontWeight="SemiBold" Text="Sleeping" VerticalAlignment="Center" />
+                    <Border Grid.Column="3" Classes="badge-purple" VerticalAlignment="Center" HorizontalAlignment="Left" Padding="8,3" IsVisible="{Binding IsSleeping}" ToolTip.Tip="{loc:Localize AppMgrStateSleepingTip}">
+                      <TextBlock FontSize="10.5" FontWeight="SemiBold" Text="{loc:Localize AppMgrStateSleeping}" VerticalAlignment="Center" />
                     </Border>
                     <Border Grid.Column="3" Classes="badge-warning" VerticalAlignment="Center" HorizontalAlignment="Left" Padding="8,3" IsVisible="{Binding IsDisabled}">
-                      <TextBlock FontSize="10.5" FontWeight="SemiBold" Text="Disabled" VerticalAlignment="Center" />
+                      <TextBlock FontSize="10.5" FontWeight="SemiBold" Text="{loc:Localize AppMgrStateDisabled}" VerticalAlignment="Center" />
                     </Border>
                   </Grid>
                 </DataTemplate>
@@ -359,13 +383,13 @@
       </Border>
 
       <!-- Right: Rich Selected Package Inspector & Actions -->
-      <Border Grid.Column="1" Classes="card" Padding="14">
+      <Border Grid.Column="1" MinWidth="310" Classes="card" Padding="14">
         <ScrollViewer HorizontalScrollBarVisibility="Disabled">
           <Panel>
             <StackPanel VerticalAlignment="Center" Spacing="8" Margin="12" IsVisible="{Binding !HasSelectedPackage}">
-              <TextBlock Classes="h3" Text="Package Inspector" />
+              <TextBlock Classes="h3" Text="{loc:Localize AppMgrInspectorEmptyTitle}" />
               <TextBlock Classes="secondary" TextWrapping="Wrap"
-                         Text="Select any installed application on the left to inspect its icon, APK size, SDK targets, CPU ABI, signing version, paths, permissions, export its APK, or manage its lifecycle." />
+                         Text="{loc:Localize AppMgrInspectorEmptyHint}" />
             </StackPanel>
 
             <StackPanel Spacing="12" IsVisible="{Binding HasSelectedPackage}">
@@ -391,7 +415,7 @@
                                    VerticalAlignment="Center" />
                       </Border>
                       <Image Source="{Binding SelectedPackage.Icon}" Stretch="UniformToFill" IsVisible="{Binding SelectedPackage.HasIcon}" />
-                      <Border Background="#AA090D14" IsVisible="{Binding IsSelectedIconLoading}" ToolTip.Tip="Extracting application icon...">
+                      <Border Background="#AA090D14" IsVisible="{Binding IsSelectedIconLoading}" ToolTip.Tip="{loc:Localize AppMgrLoadingIcon}">
                         <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="3">
                           <ProgressBar IsIndeterminate="True" Width="34" Height="3" />
                         </StackPanel>
@@ -407,31 +431,31 @@
                         <TextBlock FontSize="10" Text="{Binding DetailsApkSizeDisplay}" />
                       </Border>
                       <Border Classes="badge" Padding="6,2" Margin="0,0,5,3" IsVisible="{Binding IsSelectedIconLoading}">
-                        <TextBlock FontSize="10" Classes="muted" Text="Loading icon..." />
+                        <TextBlock FontSize="10" Classes="muted" Text="{loc:Localize AppMgrLoadingIcon}" />
                       </Border>
                       <Border Classes="badge-warning" Padding="6,2" Margin="0,0,5,3" IsVisible="{Binding IsSelectedStopped}">
-                        <TextBlock FontSize="10" FontWeight="SemiBold" Text="Stopped" />
+                        <TextBlock FontSize="10" FontWeight="SemiBold" Text="{loc:Localize AppMgrBadgeStopped}" />
                       </Border>
                       <Border Classes="badge-purple" Padding="6,2" Margin="0,0,5,3" IsVisible="{Binding IsSelectedDebuggable}">
-                        <TextBlock FontSize="10" FontWeight="SemiBold" Text="Debuggable" />
+                        <TextBlock FontSize="10" FontWeight="SemiBold" Text="{loc:Localize AppMgrBadgeDebuggable}" />
                       </Border>
                       <Border Classes="badge-error" Padding="6,2" Margin="0,0,5,3" IsVisible="{Binding IsSelectedSuspended}">
-                        <TextBlock FontSize="10" FontWeight="SemiBold" Text="Suspended" />
+                        <TextBlock FontSize="10" FontWeight="SemiBold" Text="{loc:Localize AppMgrBadgeSuspended}" />
                       </Border>
                       <Border Classes="badge" Padding="6,2" Margin="0,0,5,3" IsVisible="{Binding IsSelectedArchived}">
-                        <TextBlock FontSize="10" FontWeight="SemiBold" Text="Archived" />
+                        <TextBlock FontSize="10" FontWeight="SemiBold" Text="{loc:Localize AppMgrStateArchived}" />
                       </Border>
                       <Border Classes="badge-warning" Padding="6,2" Margin="0,0,5,3" IsVisible="{Binding IsSelectedProtected}">
-                        <TextBlock FontSize="10" FontWeight="SemiBold" Text="Protected OS" />
+                        <TextBlock FontSize="10" FontWeight="SemiBold" Text="{loc:Localize AppMgrBadgeProtectedOs}" />
                       </Border>
                     </WrapPanel>
                   </StackPanel>
 
                   <StackPanel Grid.Column="2" Spacing="4" VerticalAlignment="Top">
-                    <Button Classes="secondary" Padding="7,5" Command="{Binding CopyPackageNameCommand}" ToolTip.Tip="Copy package ID" AutomationProperties.Name="Copy selected package ID">
+                    <Button Classes="secondary" Padding="7,5" Command="{Binding CopyPackageNameCommand}" ToolTip.Tip="{loc:Localize AppMgrCopyPackageIdTip}" AutomationProperties.Name="{loc:Localize AppMgrCopyPackageIdTip}">
                       <PathIcon Data="{StaticResource IconCopy}" Width="12" Height="12" />
                     </Button>
-                    <Button Classes="secondary" Padding="7,5" Command="{Binding CopyAppInfoCommand}" ToolTip.Tip="Copy full app diagnostic info" AutomationProperties.Name="Copy full application diagnostic info">
+                    <Button Classes="secondary" Padding="7,5" Command="{Binding CopyAppInfoCommand}" ToolTip.Tip="{loc:Localize AppMgrCopyAppInfoTip}" AutomationProperties.Name="{loc:Localize AppMgrCopyAppInfoTip}">
                       <PathIcon Data="{StaticResource IconInfo}" Width="12" Height="12" />
                     </Button>
                   </StackPanel>
@@ -445,21 +469,21 @@
                         Margin="0,0,6,6"
                         Command="{Binding OpenSelectedAppCommand}"
                         IsEnabled="{Binding CanOpenSelectedApp}"
-                        AutomationProperties.Name="Open selected application"
-                        ToolTip.Tip="Launch the selected application on the connected Android device">
+                        AutomationProperties.Name="{loc:Localize AppMgrOpenApp}"
+                        ToolTip.Tip="{loc:Localize AppMgrOpenAppTip}">
                   <StackPanel Orientation="Horizontal" Spacing="5">
-                    <PathIcon Data="{StaticResource IconOpenExternal}" Width="13" Height="13" Foreground="#FFFFFF" />
-                    <TextBlock FontSize="12" Text="Open App" Foreground="#FFFFFF" VerticalAlignment="Center" />
+                    <PathIcon Data="{StaticResource IconOpenExternal}" Width="13" Height="13" />
+                    <TextBlock FontSize="12" Text="{loc:Localize AppMgrOpenApp}" VerticalAlignment="Center" />
                   </StackPanel>
                 </Button>
-                <Button Classes="secondary" Padding="10,5" Margin="0,0,6,6" Command="{Binding ExportSelectedApkCommand}" IsEnabled="{Binding CanExportApk}" AutomationProperties.Name="Export selected APK or split bundle">
+                <Button Classes="secondary" Padding="10,5" Margin="0,0,6,6" Command="{Binding ExportSelectedApkCommand}" IsEnabled="{Binding CanExportApk}" AutomationProperties.Name="{loc:Localize AppMgrExportApk}">
                   <StackPanel Orientation="Horizontal" Spacing="5">
                     <PathIcon Data="{StaticResource IconDownload}" Width="13" Height="13" />
-                    <TextBlock FontSize="12" Text="Export APK" VerticalAlignment="Center" />
+                    <TextBlock FontSize="12" Text="{loc:Localize AppMgrExportApk}" VerticalAlignment="Center" />
                   </StackPanel>
                 </Button>
-                <Button Classes="secondary" Padding="10,5" Margin="0,0,6,6" Command="{Binding ForceStopSelectedCommand}" IsEnabled="{Binding CanForceStop}" AutomationProperties.Name="Force stop selected application">
-                  <TextBlock FontSize="12" Text="Force Stop" />
+                <Button Classes="secondary" Padding="10,5" Margin="0,0,6,6" Command="{Binding ForceStopSelectedCommand}" IsEnabled="{Binding CanForceStop}" AutomationProperties.Name="{loc:Localize AppMgrForceStop}">
+                  <TextBlock FontSize="12" Text="{loc:Localize AppMgrForceStop}" />
                 </Button>
                 <Button Classes="secondary" Padding="10,5" Margin="0,0,6,6" Command="{Binding ToggleEnableSelectedCommand}" IsEnabled="{Binding CanToggleEnableSelected}" AutomationProperties.Name="{Binding ToggleEnableLabel}">
                   <TextBlock FontSize="12" Text="{Binding ToggleEnableLabel}" />
@@ -469,9 +493,9 @@
                         Margin="0,0,6,6"
                         Command="{Binding ClearSelectedDataCommand}"
                         IsEnabled="{Binding CanClearDataSelected}"
-                        AutomationProperties.Name="Clear application storage and cache"
-                        ToolTip.Tip="Wipe all local app storage and cache (adb shell pm clear)">
-                  <TextBlock FontSize="12" Text="Clear Data" />
+                        AutomationProperties.Name="{loc:Localize AppMgrClearData}"
+                        ToolTip.Tip="{loc:Localize AppMgrClearDataTip}">
+                  <TextBlock FontSize="12" Text="{loc:Localize AppMgrClearData}" />
                 </Button>
                 <Button Classes="danger" Padding="10,5" Margin="0,0,0,6" Command="{Binding UninstallSelectedCommand}" IsEnabled="{Binding CanUninstallSelected}" AutomationProperties.Name="{Binding UninstallLabel}">
                   <StackPanel Orientation="Horizontal" Spacing="5">
@@ -488,55 +512,55 @@
                 <StackPanel Spacing="8">
                   <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
                     <StackPanel Grid.Column="0" Spacing="1">
-                      <TextBlock Classes="muted" FontSize="10" Text="VERSION" />
+                      <TextBlock Classes="muted" FontSize="10" Text="{loc:Localize AppMgrMetaVersion}" />
                       <TextBlock Classes="mono" FontSize="11.5" Text="{Binding DetailsVersionDisplay}" TextWrapping="Wrap" />
                     </StackPanel>
                     <StackPanel Grid.Column="1" Spacing="1">
-                      <TextBlock Classes="muted" FontSize="10" Text="CPU ABI / UID" />
+                      <TextBlock Classes="muted" FontSize="10" Text="{loc:Localize AppMgrMetaCpuAbiUid}" />
                       <TextBlock Classes="mono" FontSize="11.5" Text="{Binding DetailsCpuAbiDisplay}" TextWrapping="Wrap" />
                       <TextBlock Classes="mono muted" FontSize="10.5" Text="{Binding DetailsUidDisplay}" />
                     </StackPanel>
                   </Grid>
 
                   <StackPanel Spacing="1">
-                    <TextBlock Classes="muted" FontSize="10" Text="ANDROID SDK TARGETS" />
+                    <TextBlock Classes="muted" FontSize="10" Text="{loc:Localize AppMgrMetaSdkTargets}" />
                     <TextBlock Classes="mono" FontSize="11.5" Text="{Binding DetailsSdkDisplay}" TextWrapping="Wrap" />
                   </StackPanel>
 
                   <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
                     <StackPanel Grid.Column="0" Spacing="1">
-                      <TextBlock Classes="muted" FontSize="10" Text="SIGNING" />
+                      <TextBlock Classes="muted" FontSize="10" Text="{loc:Localize AppMgrMetaSigning}" />
                       <TextBlock Classes="mono" FontSize="11.5" Text="{Binding DetailsSigningDisplay}" />
                     </StackPanel>
                     <StackPanel Grid.Column="1" Spacing="1">
-                      <TextBlock Classes="muted" FontSize="10" Text="PACKAGE LAYOUT" />
+                      <TextBlock Classes="muted" FontSize="10" Text="{loc:Localize AppMgrMetaPackageLayout}" />
                       <TextBlock FontSize="11.5" Text="{Binding DetailsSplitSummary}" />
                     </StackPanel>
                   </Grid>
 
                   <StackPanel Spacing="1">
-                    <TextBlock Classes="muted" FontSize="10" Text="INSTALLER SOURCE" />
+                    <TextBlock Classes="muted" FontSize="10" Text="{loc:Localize AppMgrMetaInstallerSource}" />
                     <TextBlock Classes="mono secondary" FontSize="11" Text="{Binding DetailsInstallerDisplay}" TextWrapping="Wrap" />
                   </StackPanel>
 
                   <StackPanel Spacing="1">
-                    <TextBlock Classes="muted" FontSize="10" Text="FIRST INSTALLED / LAST UPDATED" />
+                    <TextBlock Classes="muted" FontSize="10" Text="{loc:Localize AppMgrMetaFirstLastUpdated}" />
                     <TextBlock Classes="mono muted" FontSize="10.5" Text="{Binding DetailsFirstInstallDisplay}" />
                     <TextBlock Classes="mono muted" FontSize="10.5" Text="{Binding DetailsLastUpdateDisplay}" />
                   </StackPanel>
 
                   <StackPanel Spacing="1">
-                    <TextBlock Classes="muted" FontSize="10" Text="CODE PATH" />
+                    <TextBlock Classes="muted" FontSize="10" Text="{loc:Localize AppMgrMetaCodePath}" />
                     <TextBlock Classes="mono secondary" FontSize="10.5" Text="{Binding DetailsCodePathDisplay}" TextWrapping="Wrap" />
                   </StackPanel>
 
                   <StackPanel Spacing="1">
-                    <TextBlock Classes="muted" FontSize="10" Text="DATA DIRECTORY" />
+                    <TextBlock Classes="muted" FontSize="10" Text="{loc:Localize AppMgrMetaDataDir}" />
                     <TextBlock Classes="mono secondary" FontSize="10.5" Text="{Binding DetailsDataDirDisplay}" TextWrapping="Wrap" />
                   </StackPanel>
 
                   <StackPanel Spacing="1">
-                    <TextBlock Classes="muted" FontSize="10" Text="NATIVE LIBRARIES" />
+                    <TextBlock Classes="muted" FontSize="10" Text="{loc:Localize AppMgrMetaNativeLibs}" />
                     <TextBlock Classes="mono muted" FontSize="10.5" Text="{Binding DetailsNativeLibDisplay}" TextWrapping="Wrap" />
                   </StackPanel>
                 </StackPanel>
@@ -545,7 +569,7 @@
               <!-- APK Paths (Base + Splits) -->
               <Border Classes="elevated-card" Padding="10,8" IsVisible="{Binding HasSelectedApkPaths}">
                 <StackPanel Spacing="4">
-                  <TextBlock Classes="muted" FontSize="10" Text="APK PATHS (BASE &amp; SPLITS)" />
+                  <TextBlock Classes="muted" FontSize="10" Text="{loc:Localize AppMgrMetaApkPaths}" />
                   <ItemsControl ItemsSource="{Binding SelectedApkPaths}">
                     <ItemsControl.ItemTemplate>
                       <DataTemplate x:DataType="x:String">
@@ -560,14 +584,14 @@
               <Border Classes="elevated-card" Padding="10,8">
                 <StackPanel Spacing="6">
                   <Grid ColumnDefinitions="*,Auto">
-                    <TextBlock Grid.Column="0" Classes="muted" FontSize="10" Text="PERMISSIONS" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="0" Classes="muted" FontSize="10" Text="{loc:Localize AppMgrMetaPermissions}" VerticalAlignment="Center" />
                     <TextBlock Grid.Column="1" Classes="mono muted" FontSize="10.5" Text="{Binding DetailsPermissionsSummary}" />
                   </Grid>
                   <TextBox Text="{Binding PermissionSearchQuery, Mode=TwoWay}"
-                           Watermark="Filter permissions (e.g. CAMERA, STORAGE)..."
+                           Watermark="{loc:Localize AppMgrFilterPermissionsWatermark}"
                            FontSize="11"
                            Padding="7,4"
-                           AutomationProperties.Name="Filter package permissions" />
+                           AutomationProperties.Name="{loc:Localize AppMgrFilterPermissionsWatermark}" />
                   <ItemsControl ItemsSource="{Binding SelectedPermissionItems}" IsVisible="{Binding HasSelectedPermissions}">
                     <ItemsControl.ItemTemplate>
                       <DataTemplate x:DataType="vm:PackagePermissionItemViewModel">
@@ -580,10 +604,10 @@
                                      ToolTip.Tip="{Binding Name}"
                                      VerticalAlignment="Center" />
                           <Border Grid.Column="1" Classes="badge-success" Padding="5,1" VerticalAlignment="Center" IsVisible="{Binding IsGranted}">
-                            <TextBlock FontSize="9.5" Text="Granted" />
+                            <TextBlock FontSize="9.5" Text="{loc:Localize AppMgrPermGranted}" />
                           </Border>
                           <Border Grid.Column="1" Classes="badge" Padding="5,1" VerticalAlignment="Center" IsVisible="{Binding !IsGranted}">
-                            <TextBlock FontSize="9.5" Classes="muted" Text="Denied" />
+                            <TextBlock FontSize="9.5" Classes="muted" Text="{loc:Localize AppMgrPermDenied}" />
                           </Border>
                           <Button Grid.Column="2"
                                   Classes="secondary"
@@ -594,7 +618,7 @@
                                   CommandParameter="{Binding}"
                                   IsEnabled="{Binding !$parent[UserControl].((vm:AppManagerViewModel)DataContext).IsOperationRunning}"
                                   AutomationProperties.Name="{Binding Name}"
-                                  ToolTip.Tip="Toggle runtime permission via adb shell pm grant/revoke" />
+                                  ToolTip.Tip="{loc:Localize AppMgrPermToggleTip}" />
                         </Grid>
                       </DataTemplate>
                     </ItemsControl.ItemTemplate>
@@ -606,15 +630,15 @@
               <Border Classes="elevated-card" Padding="10,8">
                 <StackPanel Spacing="6">
                   <Grid ColumnDefinitions="*,Auto">
-                    <TextBlock Grid.Column="0" Classes="muted" FontSize="10" Text="APP OPS (READ-ONLY)" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="0" Classes="muted" FontSize="10" Text="{loc:Localize AppMgrMetaAppOps}" VerticalAlignment="Center" />
                     <TextBlock Grid.Column="1" Classes="mono muted" FontSize="10.5" Text="{Binding DetailsAppOpsSummary}" />
                   </Grid>
                   <TextBox Text="{Binding AppOpsSearchQuery, Mode=TwoWay}"
-                           Watermark="Filter app ops or mode (allow/ignore)..."
+                           Watermark="{loc:Localize AppMgrFilterAppOpsWatermark}"
                            FontSize="11"
                            Padding="7,4"
                            IsVisible="{Binding HasAnySelectedAppOps}"
-                           AutomationProperties.Name="Filter package app operations" />
+                           AutomationProperties.Name="{loc:Localize AppMgrFilterAppOpsWatermark}" />
                   <ItemsControl ItemsSource="{Binding SelectedAppOps}" IsVisible="{Binding HasSelectedAppOps}">
                     <ItemsControl.ItemTemplate>
                       <DataTemplate x:DataType="models:PackageAppOpEntry">
@@ -637,9 +661,9 @@
 
     <!-- Bottom Status Bar -->
     <Border Grid.Row="3" Classes="elevated-card" Padding="12,5">
-      <Grid ColumnDefinitions="*,Auto">
+      <Grid ColumnDefinitions="*,1.2*" ColumnSpacing="12">
         <TextBlock Grid.Column="0" Classes="muted" Text="{Binding StatusSummary}" TextTrimming="CharacterEllipsis" />
-        <TextBlock Grid.Column="1" Classes="muted" Text="Critical Android OS packages are protected • System changes require Advanced Mode" />
+        <TextBlock Grid.Column="1" Classes="muted" HorizontalAlignment="Right" Text="{loc:Localize AppMgrFooterPolicy}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{loc:Localize AppMgrFooterPolicy}" />
       </Grid>
     </Border>
   </Grid>
@@ -678,7 +702,7 @@
               </StackPanel>
               <TextBlock Classes="mono secondary" FontSize="11.5" Text="{Binding PendingInstallPackageDisplay}" TextTrimming="CharacterEllipsis" />
             </StackPanel>
-            <Button Grid.Column="2" Classes="secondary" Padding="6,5" VerticalAlignment="Top" Command="{Binding CancelPendingInstallCommand}" AutomationProperties.Name="Close APK install inspector">
+            <Button Grid.Column="2" Classes="secondary" Padding="6,5" VerticalAlignment="Top" Command="{Binding CancelPendingInstallCommand}" AutomationProperties.Name="{loc:Localize ActionClose}">
               <PathIcon Data="{StaticResource IconClose}" Width="12" Height="12" />
             </Button>
           </Grid>
@@ -700,26 +724,26 @@
                 <StackPanel Spacing="8">
                   <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
                     <StackPanel Grid.Column="0" Spacing="1">
-                      <TextBlock Classes="muted" FontSize="10" Text="VERSION" />
+                      <TextBlock Classes="muted" FontSize="10" Text="{loc:Localize AppMgrMetaVersion}" />
                       <TextBlock Classes="mono" FontSize="12" Text="{Binding PendingInstallVersionDisplay}" TextWrapping="Wrap" />
                     </StackPanel>
                     <StackPanel Grid.Column="1" Spacing="1">
-                      <TextBlock Classes="muted" FontSize="10" Text="PAYLOAD SIZE" />
+                      <TextBlock Classes="muted" FontSize="10" Text="{loc:Localize AppMgrModalPayloadSize}" />
                       <TextBlock Classes="mono" FontSize="12" Text="{Binding PendingInstallSizeDisplay}" />
                     </StackPanel>
                   </Grid>
                   <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
                     <StackPanel Grid.Column="0" Spacing="1">
-                      <TextBlock Classes="muted" FontSize="10" Text="ANDROID SDK TARGETS" />
+                      <TextBlock Classes="muted" FontSize="10" Text="{loc:Localize AppMgrMetaSdkTargets}" />
                       <TextBlock Classes="mono" FontSize="11.5" Text="{Binding PendingInstallSdkDisplay}" TextWrapping="Wrap" />
                     </StackPanel>
                     <StackPanel Grid.Column="1" Spacing="1">
-                      <TextBlock Classes="muted" FontSize="10" Text="NATIVE ABIS" />
+                      <TextBlock Classes="muted" FontSize="10" Text="{loc:Localize AppMgrModalNativeAbis}" />
                       <TextBlock Classes="mono" FontSize="11.5" Text="{Binding PendingInstallAbiDisplay}" TextWrapping="Wrap" />
                     </StackPanel>
                   </Grid>
                   <StackPanel Spacing="1">
-                    <TextBlock Classes="muted" FontSize="10" Text="SIGNING CERTIFICATE" />
+                    <TextBlock Classes="muted" FontSize="10" Text="{loc:Localize AppMgrModalSigningCert}" />
                     <TextBlock Classes="mono" FontSize="11.5" Text="{Binding PendingInstallSigningDisplay}" TextWrapping="Wrap" />
                     <TextBlock Classes="mono muted" FontSize="10.5" Text="{Binding PendingInstallSigningSubjectDisplay}" TextWrapping="Wrap" />
                   </StackPanel>
@@ -728,7 +752,7 @@
 
               <Border Classes="elevated-card" Padding="10,8" IsVisible="{Binding HasPendingInstallSplits}">
                 <StackPanel Spacing="4">
-                  <TextBlock Classes="muted" FontSize="10" Text="INCLUDED APK COMPONENTS" />
+                  <TextBlock Classes="muted" FontSize="10" Text="{loc:Localize AppMgrModalIncludedSplits}" />
                   <ItemsControl ItemsSource="{Binding PendingInstallSplits}">
                     <ItemsControl.ItemTemplate>
                       <DataTemplate x:DataType="models:LocalApkSplitEntry">
@@ -742,14 +766,14 @@
               <Border Classes="elevated-card" Padding="10,8">
                 <StackPanel Spacing="6">
                   <Grid ColumnDefinitions="*,Auto">
-                    <TextBlock Grid.Column="0" Classes="muted" FontSize="10" Text="REQUESTED PERMISSIONS" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="0" Classes="muted" FontSize="10" Text="{loc:Localize AppMgrModalRequestedPermissions}" VerticalAlignment="Center" />
                     <TextBlock Grid.Column="1" Classes="mono muted" FontSize="10.5" Text="{Binding PendingInstallPermissionsSummary}" />
                   </Grid>
                   <TextBox Text="{Binding PendingInspectorPermissionFilter, Mode=TwoWay}"
-                           Watermark="Filter requested permissions..."
+                           Watermark="{loc:Localize AppMgrModalFilterRequestedWatermark}"
                            FontSize="11"
                            Padding="7,4"
-                           AutomationProperties.Name="Filter requested APK permissions" />
+                           AutomationProperties.Name="{loc:Localize AppMgrModalFilterRequestedWatermark}" />
                   <ItemsControl ItemsSource="{Binding PendingInstallPermissions}" IsVisible="{Binding HasPendingInstallPermissions}">
                     <ItemsControl.ItemTemplate>
                       <DataTemplate x:DataType="x:String">
@@ -764,11 +788,11 @@
 
           <!-- Inspector Footer Actions -->
           <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-            <Button Classes="secondary" Content="Cancel" Command="{Binding CancelPendingInstallCommand}" AutomationProperties.Name="Cancel pending APK installation" />
-            <Button Classes="primary" Command="{Binding ConfirmPendingInstallCommand}" AutomationProperties.Name="Install inspected APK now">
+            <Button Classes="secondary" Content="{loc:Localize ActionCancel}" Command="{Binding CancelPendingInstallCommand}" AutomationProperties.Name="{loc:Localize ActionCancel}" />
+            <Button Classes="primary" Command="{Binding ConfirmPendingInstallCommand}" AutomationProperties.Name="{loc:Localize AppMgrModalInstallNow}">
               <StackPanel Orientation="Horizontal" Spacing="6">
-                <PathIcon Data="{StaticResource IconUpload}" Width="13" Height="13" Foreground="#FFFFFF" />
-                <TextBlock Text="Install Now" Foreground="#FFFFFF" VerticalAlignment="Center" />
+                <PathIcon Data="{StaticResource IconUpload}" Width="13" Height="13" />
+                <TextBlock Text="{loc:Localize AppMgrModalInstallNow}" VerticalAlignment="Center" />
               </StackPanel>
             </Button>
           </StackPanel>

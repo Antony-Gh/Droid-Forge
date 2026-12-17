@@ -1,5 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:loc="using:DroidForge.Desktop.Localization"
              xmlns:vm="using:DroidForge.Desktop.ViewModels"
              x:Class="DroidForge.Desktop.Views.DashboardView"
              x:DataType="vm:DashboardViewModel">
@@ -14,8 +15,8 @@
             <TextBlock Classes="secondary" TextWrapping="Wrap" Text="{Binding AdbBannerMessage}" />
           </StackPanel>
           <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-            <Button Classes="secondary" Content="Re-detect Tools" Command="{Binding RedetectToolsCommand}" AutomationProperties.Name="Re-detect ADB and Fastboot tools" />
-            <Button Classes="primary" Content="Configure in Settings" Command="{Binding OpenSettingsCommand}" AutomationProperties.Name="Configure tools in Settings" />
+            <Button Classes="secondary" Content="{loc:Localize DashRedetectTools}" Command="{Binding RedetectToolsCommand}" AutomationProperties.Name="{loc:Localize DashRedetectTools}" />
+            <Button Classes="primary" Content="{loc:Localize DashConfigureInSettings}" Command="{Binding OpenSettingsCommand}" AutomationProperties.Name="{loc:Localize DashConfigureInSettings}" />
           </StackPanel>
         </Grid>
       </Border>
@@ -24,10 +25,10 @@
       <Border Classes="banner-error" IsVisible="{Binding ShowScanErrorBanner}">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
           <StackPanel Spacing="2">
-            <TextBlock Classes="h3" Text="ADB Enumeration Error" />
+            <TextBlock Classes="h3" Text="{loc:Localize DashAdbEnumerationError}" />
             <TextBlock Classes="secondary" TextWrapping="Wrap" Text="{Binding ScanErrorMessage}" />
           </StackPanel>
-          <Button Grid.Column="1" Classes="secondary" Content="Connection Center" Command="{Binding OpenConnectionCenterCommand}" VerticalAlignment="Center" AutomationProperties.Name="Open Connection Center" />
+          <Button Grid.Column="1" Classes="secondary" Content="{loc:Localize DashConnectionCenter}" Command="{Binding OpenConnectionCenterCommand}" VerticalAlignment="Center" AutomationProperties.Name="{loc:Localize DashConnectionCenter}" />
         </Grid>
       </Border>
 
@@ -35,10 +36,10 @@
       <Border Classes="banner-warning" IsVisible="{Binding ShowAttentionBanner}">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
           <StackPanel Spacing="2">
-            <TextBlock Classes="h3" Text="Device Attention Required" />
+            <TextBlock Classes="h3" Text="{loc:Localize DashDeviceAttentionRequired}" />
             <TextBlock Classes="secondary" TextWrapping="Wrap" Text="{Binding AttentionBannerMessage}" />
           </StackPanel>
-          <Button Grid.Column="1" Classes="secondary" Content="Troubleshooting" Command="{Binding OpenConnectionCenterCommand}" VerticalAlignment="Center" AutomationProperties.Name="Open connection troubleshooting" />
+          <Button Grid.Column="1" Classes="secondary" Content="{loc:Localize DashTroubleshooting}" Command="{Binding OpenConnectionCenterCommand}" VerticalAlignment="Center" AutomationProperties.Name="{loc:Localize DashTroubleshooting}" />
         </Grid>
       </Border>
 
@@ -46,36 +47,36 @@
       <UniformGrid Columns="4" Rows="1">
         <Border Classes="card" Margin="0,0,8,0">
           <StackPanel Spacing="6">
-            <TextBlock Classes="section-header" Text="CONNECTED DEVICES" />
+            <TextBlock Classes="section-header" TextWrapping="Wrap" Text="{loc:Localize DashKpiConnectedDevices}" />
             <TextBlock Classes="kpi-value" Text="{Binding ConnectedCount}" />
-            <TextBlock Classes="muted" Text="{Binding ConnectionSummaryText}" />
+            <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding ConnectionSummaryText}" />
           </StackPanel>
         </Border>
 
         <Border Classes="card" Margin="4,0,4,0">
           <StackPanel Spacing="6">
-            <TextBlock Classes="section-header" Text="AUTHORIZED / READY" />
+            <TextBlock Classes="section-header" TextWrapping="Wrap" Text="{loc:Localize DashKpiAuthorizedReady}" />
             <TextBlock Classes="kpi-value" Foreground="{DynamicResource SuccessBrush}" Text="{Binding AuthorizedCount}" />
-            <TextBlock Classes="muted" Text="USB debugging verified" />
+            <TextBlock Classes="muted" TextWrapping="Wrap" Text="{loc:Localize DashKpiUsbDebuggingVerified}" />
           </StackPanel>
         </Border>
 
         <Border Classes="card" Margin="4,0,4,0">
           <StackPanel Spacing="6">
-            <TextBlock Classes="section-header" Text="UNAUTHORIZED / OFFLINE" />
+            <TextBlock Classes="section-header" TextWrapping="Wrap" Text="{loc:Localize DashKpiUnauthorizedOffline}" />
             <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
               <TextBlock Classes="kpi-value" Foreground="{DynamicResource WarningBrush}" Text="{Binding UnauthorizedCount}" />
               <TextBlock Classes="secondary" VerticalAlignment="Center" Text="/" />
               <TextBlock Classes="kpi-value" Foreground="{DynamicResource TextSecondaryBrush}" Text="{Binding OfflineCount}" />
             </StackPanel>
-            <TextBlock Classes="muted" Text="Unauthorized / Offline count" />
+            <TextBlock Classes="muted" TextWrapping="Wrap" Text="{loc:Localize DashKpiUnauthorizedOfflineHint}" />
           </StackPanel>
         </Border>
 
         <Border Classes="card" Margin="8,0,0,0">
           <StackPanel Spacing="6">
-            <TextBlock Classes="section-header" Text="WORKSTATION HEALTH" />
-            <TextBlock Classes="h2" Text="{Binding AppHealthLabel}" />
+            <TextBlock Classes="section-header" TextWrapping="Wrap" Text="{loc:Localize DashKpiWorkstationHealth}" />
+            <TextBlock Classes="h2" Text="{Binding AppHealthLabel}" TextWrapping="Wrap" />
             <TextBlock Classes="muted" Text="{Binding AdbVersionSummary}" TextTrimming="CharacterEllipsis" />
           </StackPanel>
         </Border>
@@ -86,8 +87,8 @@
         <Border Grid.Column="0" Classes="card">
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
             <StackPanel Spacing="4">
-              <TextBlock Classes="section-header" Text="ADB ENGINE" />
-              <TextBlock Classes="h3" Text="{Binding AdbVersionSummary}" />
+              <TextBlock Classes="section-header" Text="{loc:Localize DashEngineAdb}" />
+              <TextBlock Classes="h3" Text="{Binding AdbVersionSummary}" TextWrapping="Wrap" />
             </StackPanel>
             <Border Grid.Column="1" Classes="badge" VerticalAlignment="Center">
               <TextBlock Classes="h3" Text="{Binding AdbStatusBadge}" />
@@ -98,8 +99,8 @@
         <Border Grid.Column="1" Classes="card">
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
             <StackPanel Spacing="4">
-              <TextBlock Classes="section-header" Text="FASTBOOT ENGINE" />
-              <TextBlock Classes="h3" Text="{Binding FastbootVersionSummary}" />
+              <TextBlock Classes="section-header" Text="{loc:Localize DashEngineFastboot}" />
+              <TextBlock Classes="h3" Text="{Binding FastbootVersionSummary}" TextWrapping="Wrap" />
             </StackPanel>
             <Border Grid.Column="1" Classes="badge" VerticalAlignment="Center">
               <TextBlock Classes="h3" Text="{Binding FastbootStatusBadge}" />
@@ -114,29 +115,29 @@
         <!-- Left Column: Connected Device Cards -->
         <Border Grid.Column="0" Classes="card">
           <StackPanel Spacing="12">
-            <Grid ColumnDefinitions="*,Auto">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
               <StackPanel Spacing="2">
-                <TextBlock Classes="h2" Text="Connected Android Devices" />
-                <TextBlock Classes="muted" Text="Select a device card to set the active servicing target." />
+                <TextBlock Classes="h2" Text="{loc:Localize DashConnectedDevicesTitle}" TextWrapping="Wrap" />
+                <TextBlock Classes="muted" Text="{loc:Localize DashConnectedDevicesHint}" TextWrapping="Wrap" />
               </StackPanel>
-              <Button Grid.Column="1" Classes="secondary" Content="Refresh" Command="{Binding RefreshDevicesCommand}" IsEnabled="{Binding !IsScanning}" AutomationProperties.Name="Refresh connected devices" />
+              <Button Grid.Column="1" Classes="secondary" Content="{loc:Localize ActionRefresh}" Command="{Binding RefreshDevicesCommand}" IsEnabled="{Binding !IsScanning}" VerticalAlignment="Top" AutomationProperties.Name="{loc:Localize ActionRefresh}" />
             </Grid>
 
             <!-- Loading indicator -->
             <Border Classes="elevated-card" IsVisible="{Binding IsScanning}">
-              <TextBlock Classes="secondary" Text="Scanning ADB transports and querying authorized device properties..." />
+              <TextBlock Classes="secondary" TextWrapping="Wrap" Text="{loc:Localize DashScanningMessage}" />
             </Border>
 
             <!-- Empty state -->
             <Border Classes="elevated-card" Padding="20" IsVisible="{Binding ShowEmptyState}">
               <StackPanel Spacing="8">
-                <TextBlock Classes="h3" Text="No Android Devices Detected" />
+                <TextBlock Classes="h3" Text="{loc:Localize DashEmptyTitle}" TextWrapping="Wrap" />
                 <TextBlock Classes="secondary" TextWrapping="Wrap"
-                           Text="Connect an Android phone or tablet via USB with Developer options and USB debugging enabled, then accept the RSA authorization prompt on the device screen." />
-                <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,4,0,0">
-                  <Button Classes="primary" Content="Scan Now" Command="{Binding RefreshDevicesCommand}" AutomationProperties.Name="Scan for connected devices" />
-                  <Button Classes="secondary" Content="Connection Troubleshooting" Command="{Binding OpenConnectionCenterCommand}" AutomationProperties.Name="Open connection troubleshooting" />
-                </StackPanel>
+                           Text="{loc:Localize DashEmptyDescription}" />
+                <WrapPanel Orientation="Horizontal" Margin="0,4,0,0">
+                  <Button Classes="primary" Content="{loc:Localize DashScanNow}" Margin="0,0,8,4" Command="{Binding RefreshDevicesCommand}" AutomationProperties.Name="{loc:Localize DashScanNow}" />
+                  <Button Classes="secondary" Content="{loc:Localize DashConnectionTroubleshooting}" Margin="0,0,0,4" Command="{Binding OpenConnectionCenterCommand}" AutomationProperties.Name="{loc:Localize DashConnectionTroubleshooting}" />
+                </WrapPanel>
               </StackPanel>
             </Border>
 
@@ -155,7 +156,7 @@
                                 <TextBlock FontSize="10" Classes="mono" Text="{Binding EngineBadge}" />
                               </Border>
                               <Border Classes="badge-purple" IsVisible="{Binding IsSelected}">
-                                <TextBlock FontSize="11" FontWeight="SemiBold" Text="Selected" />
+                                <TextBlock FontSize="11" FontWeight="SemiBold" Text="{loc:Localize DashBadgeSelected}" />
                               </Border>
                             </StackPanel>
                             <TextBlock Classes="secondary" Text="{Binding Manufacturer}" />
@@ -168,32 +169,35 @@
 
                         <UniformGrid Columns="3" Rows="2">
                           <StackPanel Spacing="1" Margin="0,0,8,6">
-                            <TextBlock Classes="muted" Text="Model" />
+                            <TextBlock Classes="muted" Text="{loc:Localize DashFieldModel}" />
                             <TextBlock Text="{Binding Model}" TextTrimming="CharacterEllipsis" />
                           </StackPanel>
                           <StackPanel Spacing="1" Margin="0,0,8,6">
-                            <TextBlock Classes="muted" Text="Android" />
+                            <TextBlock Classes="muted" Text="{loc:Localize DashFieldAndroid}" />
                             <TextBlock Text="{Binding AndroidVersionDisplay}" TextTrimming="CharacterEllipsis" />
                           </StackPanel>
                           <StackPanel Spacing="1" Margin="0,0,0,6">
-                            <TextBlock Classes="muted" Text="Serial" />
+                            <TextBlock Classes="muted" Text="{loc:Localize DashFieldSerial}" />
                             <TextBlock Classes="mono" Text="{Binding SerialDisplay}" TextTrimming="CharacterEllipsis" />
                           </StackPanel>
                           <StackPanel Spacing="1" Margin="0,0,8,0">
-                            <TextBlock Classes="muted" Text="Transport" />
+                            <TextBlock Classes="muted" Text="{loc:Localize DashFieldTransport}" />
                             <TextBlock Text="{Binding ConnectionDisplay}" />
                           </StackPanel>
                           <StackPanel Spacing="1" Margin="0,0,8,0">
-                            <TextBlock Classes="muted" Text="Mode" />
+                            <TextBlock Classes="muted" Text="{loc:Localize DashFieldMode}" />
                             <TextBlock Text="{Binding ModeDisplay}" />
                           </StackPanel>
                           <StackPanel Spacing="1">
-                            <TextBlock Classes="muted" Text="Battery" />
+                            <TextBlock Classes="muted" Text="{loc:Localize DashFieldBattery}" />
                             <TextBlock Text="{Binding BatteryDisplay}" TextTrimming="CharacterEllipsis" />
                           </StackPanel>
                         </UniformGrid>
 
-                        <TextBlock Classes="muted" Text="{Binding LastSeenDisplay, StringFormat='Last seen: {0}'}" />
+                        <StackPanel Orientation="Horizontal" Spacing="4">
+                          <TextBlock Classes="muted" Text="{loc:Localize DashLastSeenPrefix}" />
+                          <TextBlock Classes="muted" Text="{Binding LastSeenDisplay}" />
+                        </StackPanel>
                         <TextBlock Classes="mono muted" IsVisible="{Binding ShowAdvanced}" Text="{Binding TechnicalSummary}" TextWrapping="Wrap" />
                       </StackPanel>
                     </Border>
@@ -208,10 +212,10 @@
         <StackPanel Grid.Column="1" Spacing="16">
           <Border Classes="card">
             <StackPanel Spacing="12">
-              <TextBlock Classes="h2" Text="Selected Device Context" />
+              <TextBlock Classes="h2" Text="{loc:Localize DashSelectedDeviceContext}" TextWrapping="Wrap" />
 
               <TextBlock Classes="secondary" IsVisible="{Binding !HasSelectedDevice}" TextWrapping="Wrap"
-                         Text="No device is currently selected. Once an Android device is detected, its live hardware and software profile appears here." />
+                         Text="{loc:Localize DashNoSelectedDevice}" />
 
               <Panel IsVisible="{Binding HasSelectedDevice}">
                 <StackPanel Spacing="10" DataContext="{Binding SelectedDeviceCard}" x:DataType="vm:DeviceCardViewModel">
@@ -222,32 +226,32 @@
 
                   <Border Classes="elevated-card">
                     <StackPanel Spacing="6">
-                      <Grid ColumnDefinitions="115,*">
-                        <TextBlock Classes="muted" Text="Manufacturer" />
+                      <Grid ColumnDefinitions="120,*" ColumnSpacing="8">
+                        <TextBlock Classes="muted" TextWrapping="Wrap" Text="{loc:Localize DashFieldManufacturer}" />
                         <TextBlock Grid.Column="1" Text="{Binding Manufacturer}" />
                       </Grid>
-                      <Grid ColumnDefinitions="115,*">
-                        <TextBlock Classes="muted" Text="Model" />
+                      <Grid ColumnDefinitions="120,*" ColumnSpacing="8">
+                        <TextBlock Classes="muted" TextWrapping="Wrap" Text="{loc:Localize DashFieldModel}" />
                         <TextBlock Grid.Column="1" Text="{Binding Model}" />
                       </Grid>
-                      <Grid ColumnDefinitions="115,*">
-                        <TextBlock Classes="muted" Text="Serial" />
+                      <Grid ColumnDefinitions="120,*" ColumnSpacing="8">
+                        <TextBlock Classes="muted" TextWrapping="Wrap" Text="{loc:Localize DashFieldSerial}" />
                         <TextBlock Grid.Column="1" Classes="mono" Text="{Binding SerialDisplay}" />
                       </Grid>
-                      <Grid ColumnDefinitions="115,*">
-                        <TextBlock Classes="muted" Text="Connection" />
+                      <Grid ColumnDefinitions="120,*" ColumnSpacing="8">
+                        <TextBlock Classes="muted" TextWrapping="Wrap" Text="{loc:Localize DashFieldConnection}" />
                         <TextBlock Grid.Column="1" Text="{Binding ConnectionDisplay}" />
                       </Grid>
-                      <Grid ColumnDefinitions="115,*">
-                        <TextBlock Classes="muted" Text="Battery" />
+                      <Grid ColumnDefinitions="120,*" ColumnSpacing="8">
+                        <TextBlock Classes="muted" TextWrapping="Wrap" Text="{loc:Localize DashFieldBattery}" />
                         <TextBlock Grid.Column="1" Text="{Binding BatteryDisplay}" />
                       </Grid>
-                      <Grid ColumnDefinitions="115,*">
-                        <TextBlock Classes="muted" Text="Data Storage" />
+                      <Grid ColumnDefinitions="120,*" ColumnSpacing="8">
+                        <TextBlock Classes="muted" TextWrapping="Wrap" Text="{loc:Localize DashFieldDataStorage}" />
                         <TextBlock Grid.Column="1" Text="{Binding StorageDisplay}" TextWrapping="Wrap" />
                       </Grid>
-                      <Grid ColumnDefinitions="115,*">
-                        <TextBlock Classes="muted" Text="Uptime" />
+                      <Grid ColumnDefinitions="120,*" ColumnSpacing="8">
+                        <TextBlock Classes="muted" TextWrapping="Wrap" Text="{loc:Localize DashFieldUptime}" />
                         <TextBlock Grid.Column="1" Text="{Binding UptimeDisplay}" />
                       </Grid>
                     </StackPanel>
@@ -256,12 +260,12 @@
               </Panel>
 
               <StackPanel Spacing="8" Margin="0,4,0,0">
-                <TextBlock Classes="section-header" Text="QUICK ACTIONS" />
+                <TextBlock Classes="section-header" Text="{loc:Localize DashQuickActionsHeader}" />
                 <WrapPanel Orientation="Horizontal">
-                  <Button Classes="primary" Content="Inspect Device" Command="{Binding OpenDeviceManagerCommand}" Margin="0,0,8,8" AutomationProperties.Name="Inspect selected device" />
-                  <Button Classes="secondary" Content="Connection Diagnostics" Command="{Binding OpenConnectionCenterCommand}" Margin="0,0,8,8" AutomationProperties.Name="Open connection diagnostics" />
-                  <Button Classes="secondary" Content="Reboot Device" Command="{Binding RebootSelectedSystemCommand}"
-                          IsEnabled="{Binding CanRebootSelected}" Margin="0,0,8,8" AutomationProperties.Name="Reboot selected device" />
+                  <Button Classes="primary" Content="{loc:Localize DashInspectDevice}" Command="{Binding OpenDeviceManagerCommand}" Margin="0,0,8,8" AutomationProperties.Name="{loc:Localize DashInspectDevice}" />
+                  <Button Classes="secondary" Content="{loc:Localize DashConnectionDiagnostics}" Command="{Binding OpenConnectionCenterCommand}" Margin="0,0,8,8" AutomationProperties.Name="{loc:Localize DashConnectionDiagnostics}" />
+                  <Button Classes="secondary" Content="{loc:Localize DashRebootDevice}" Command="{Binding RebootSelectedSystemCommand}"
+                          IsEnabled="{Binding CanRebootSelected}" Margin="0,0,8,8" AutomationProperties.Name="{loc:Localize DashRebootDevice}" />
                 </WrapPanel>
               </StackPanel>
             </StackPanel>
@@ -270,12 +274,12 @@
           <!-- Recent Operations -->
           <Border Classes="card">
             <StackPanel Spacing="10">
-              <Grid ColumnDefinitions="*,Auto">
-                <TextBlock Classes="h2" Text="Recent Operations" />
-                <Button Grid.Column="1" Classes="secondary" Content="View All" Command="{Binding OpenHistoryCommand}" AutomationProperties.Name="View all operation history" />
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <TextBlock Classes="h2" Text="{loc:Localize DashRecentOperations}" TextWrapping="Wrap" />
+                <Button Grid.Column="1" Classes="secondary" Content="{loc:Localize DashViewAll}" Command="{Binding OpenHistoryCommand}" VerticalAlignment="Top" AutomationProperties.Name="{loc:Localize DashViewAll}" />
               </Grid>
 
-              <TextBlock Classes="muted" IsVisible="{Binding !HasRecentOperations}" Text="No operations recorded yet in this session." />
+              <TextBlock Classes="muted" IsVisible="{Binding !HasRecentOperations}" TextWrapping="Wrap" Text="{loc:Localize DashNoRecentOperations}" />
 
               <ItemsControl ItemsSource="{Binding RecentOperations}" IsVisible="{Binding HasRecentOperations}">
                 <ItemsControl.ItemTemplate>
@@ -297,7 +301,7 @@
               </ItemsControl>
 
               <StackPanel Spacing="4" IsVisible="{Binding HasRecentErrors}">
-                <TextBlock Classes="section-header" Text="RECENT ERRORS" />
+                <TextBlock Classes="section-header" Text="{loc:Localize DashRecentErrorsHeader}" />
                 <ItemsControl ItemsSource="{Binding RecentErrors}">
                   <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="x:String">
@@ -314,28 +318,28 @@
       <!-- Advanced Mode Technical Telemetry Panel -->
       <Border Classes="card" IsVisible="{Binding IsAdvancedMode}">
         <StackPanel Spacing="10">
-          <StackPanel Orientation="Horizontal" Spacing="8">
-            <Border Classes="badge-purple">
-              <TextBlock FontSize="11" FontWeight="SemiBold" Text="ADVANCED WORKSTATION TELEMETRY" />
+          <WrapPanel Orientation="Horizontal">
+            <Border Classes="badge-purple" Margin="0,0,8,4">
+              <TextBlock FontSize="11" FontWeight="SemiBold" Text="{loc:Localize DashAdvancedTelemetryBadge}" />
             </Border>
-            <TextBlock Classes="muted" VerticalAlignment="Center" Text="{Binding LastScanMetrics}" />
-          </StackPanel>
+            <TextBlock Classes="muted" VerticalAlignment="Center" Text="{Binding LastScanMetrics}" Margin="0,0,0,4" />
+          </WrapPanel>
 
-          <Grid ColumnDefinitions="160,*" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="4">
-            <TextBlock Grid.Row="0" Grid.Column="0" Classes="muted" Text="Resolved ADB Binary" />
-            <SelectableTextBlock Grid.Row="0" Grid.Column="1" Classes="mono" Text="{Binding AdbExecutablePath}" />
+          <Grid ColumnDefinitions="180,*" ColumnSpacing="12" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="4">
+            <TextBlock Grid.Row="0" Grid.Column="0" Classes="muted" TextWrapping="Wrap" Text="{loc:Localize DashResolvedAdbBinary}" />
+            <SelectableTextBlock Grid.Row="0" Grid.Column="1" Classes="mono" Text="{Binding AdbExecutablePath}" TextWrapping="Wrap" />
 
-            <TextBlock Grid.Row="1" Grid.Column="0" Classes="muted" Text="ADB Protocol Version" />
+            <TextBlock Grid.Row="1" Grid.Column="0" Classes="muted" TextWrapping="Wrap" Text="{loc:Localize DashAdbProtocolVersion}" />
             <SelectableTextBlock Grid.Row="1" Grid.Column="1" Classes="mono" Text="{Binding AdbProtocolVersion}" />
 
-            <TextBlock Grid.Row="2" Grid.Column="0" Classes="muted" Text="USB Hot-Plug Monitor" />
-            <SelectableTextBlock Grid.Row="2" Grid.Column="1" Classes="mono" Text="{Binding UsbMonitorSummary}" />
+            <TextBlock Grid.Row="2" Grid.Column="0" Classes="muted" TextWrapping="Wrap" Text="{loc:Localize DashUsbHotPlugMonitor}" />
+            <SelectableTextBlock Grid.Row="2" Grid.Column="1" Classes="mono" Text="{Binding UsbMonitorSummary}" TextWrapping="Wrap" />
 
-            <TextBlock Grid.Row="3" Grid.Column="0" Classes="muted" Text="Selected Build Fingerprint" />
-            <SelectableTextBlock Grid.Row="3" Grid.Column="1" Classes="mono" Text="{Binding SelectedBuildFingerprint}" />
+            <TextBlock Grid.Row="3" Grid.Column="0" Classes="muted" TextWrapping="Wrap" Text="{loc:Localize DashSelectedBuildFingerprint}" />
+            <SelectableTextBlock Grid.Row="3" Grid.Column="1" Classes="mono" Text="{Binding SelectedBuildFingerprint}" TextWrapping="Wrap" />
           </Grid>
 
-          <TextBlock Classes="section-header" Text="LIVE STRUCTURED LOG STREAM" Margin="0,4,0,0" />
+          <TextBlock Classes="section-header" Text="{loc:Localize DashLiveLogStreamHeader}" Margin="0,4,0,0" />
           <Border Classes="elevated-card">
             <ItemsControl ItemsSource="{Binding LiveLogPreview}">
               <ItemsControl.ItemTemplate>

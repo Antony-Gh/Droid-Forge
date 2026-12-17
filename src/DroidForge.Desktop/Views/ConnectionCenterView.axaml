@@ -1,5 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:loc="using:DroidForge.Desktop.Localization"
              xmlns:vm="using:DroidForge.Desktop.ViewModels"
              xmlns:models="using:DroidForge.Core.Models"
              xmlns:app="using:DroidForge.Application.Services"
@@ -12,62 +13,62 @@
       <Grid ColumnDefinitions="*,*" ColumnSpacing="16">
         <Border Grid.Column="0" Classes="card">
           <StackPanel Spacing="10">
-            <Grid ColumnDefinitions="*,Auto">
-              <TextBlock Classes="h2" Text="Android Debug Bridge (ADB)" />
-              <Border Grid.Column="1" Classes="badge">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+              <TextBlock Classes="h2" Text="{loc:Localize ConnAdbTitle}" TextWrapping="Wrap" />
+              <Border Grid.Column="1" Classes="badge" VerticalAlignment="Top">
                 <TextBlock FontWeight="SemiBold" Text="{Binding AdbStatus}" />
               </Border>
             </Grid>
             <StackPanel Spacing="4">
-              <TextBlock Classes="muted" Text="Version" />
+              <TextBlock Classes="muted" Text="{loc:Localize ConnVersionLabel}" />
               <TextBlock Classes="mono" Text="{Binding AdbVersion}" />
-              <TextBlock Classes="muted" Text="Discovery Source" />
+              <TextBlock Classes="muted" Text="{loc:Localize ConnDiscoverySourceLabel}" />
               <TextBlock Text="{Binding AdbSource}" />
-              <TextBlock Classes="muted" Text="Executable Path" />
+              <TextBlock Classes="muted" Text="{loc:Localize ConnExecutablePathLabel}" />
               <SelectableTextBlock Classes="mono" Text="{Binding AdbPath}" TextWrapping="Wrap" />
             </StackPanel>
             <WrapPanel Orientation="Horizontal" Margin="0,4,0,0">
-              <Button Classes="primary" Content="Re-detect Tools" Command="{Binding RedetectToolsCommand}" Margin="0,0,8,8" AutomationProperties.Name="Re-detect ADB and Fastboot tools" />
-              <Button Classes="secondary" Content="Start Server" Command="{Binding StartAdbServerCommand}"
-                      IsEnabled="{Binding IsAdbAvailable}" Margin="0,0,8,8" AutomationProperties.Name="Start ADB server" />
-              <Button Classes="secondary" Content="Restart Server" Command="{Binding RestartAdbServerCommand}"
-                      IsEnabled="{Binding IsAdbAvailable}" Margin="0,0,8,8" AutomationProperties.Name="Restart ADB server" />
-              <Button Classes="secondary" Content="Configure Path" Command="{Binding OpenSettingsCommand}" Margin="0,0,8,8" AutomationProperties.Name="Configure ADB path in Settings" />
-              <Button Classes="secondary" Content="Install Official Platform-Tools..." Command="{Binding DownloadPlatformToolsCommand}"
+              <Button Classes="primary" Content="{loc:Localize DashRedetectTools}" Command="{Binding RedetectToolsCommand}" Margin="0,0,8,8" AutomationProperties.Name="{loc:Localize DashRedetectTools}" />
+              <Button Classes="secondary" Content="{loc:Localize ConnStartServer}" Command="{Binding StartAdbServerCommand}"
+                      IsEnabled="{Binding IsAdbAvailable}" Margin="0,0,8,8" AutomationProperties.Name="{loc:Localize ConnStartServer}" />
+              <Button Classes="secondary" Content="{loc:Localize ConnRestartServer}" Command="{Binding RestartAdbServerCommand}"
+                      IsEnabled="{Binding IsAdbAvailable}" Margin="0,0,8,8" AutomationProperties.Name="{loc:Localize ConnRestartServer}" />
+              <Button Classes="secondary" Content="{loc:Localize ConnConfigurePath}" Command="{Binding OpenSettingsCommand}" Margin="0,0,8,8" AutomationProperties.Name="{loc:Localize ConnConfigurePath}" />
+              <Button Classes="secondary" Content="{loc:Localize ConnInstallPlatformTools}" Command="{Binding DownloadPlatformToolsCommand}"
                       IsEnabled="{Binding !IsDownloadingPlatformTools}" Margin="0,0,0,8"
-                      AutomationProperties.Name="Install Official Android Platform-Tools"
-                      ToolTip.Tip="Fetch Google's official Android SDK Platform-Tools over HTTPS, verify checksum, and extract atomically after license acceptance" />
+                      AutomationProperties.Name="{loc:Localize ConnInstallPlatformTools}"
+                      ToolTip.Tip="{loc:Localize ConnInstallPlatformToolsTip}" />
             </WrapPanel>
           </StackPanel>
         </Border>
 
         <Border Grid.Column="1" Classes="card">
           <StackPanel Spacing="10">
-            <Grid ColumnDefinitions="*,Auto">
-              <TextBlock Classes="h2" Text="Fastboot Engine" />
-              <Border Grid.Column="1" Classes="badge">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+              <TextBlock Classes="h2" Text="{loc:Localize ConnFastbootTitle}" TextWrapping="Wrap" />
+              <Border Grid.Column="1" Classes="badge" VerticalAlignment="Top">
                 <TextBlock FontWeight="SemiBold" Text="{Binding FastbootStatus}" />
               </Border>
             </Grid>
             <StackPanel Spacing="4">
-              <TextBlock Classes="muted" Text="Version" />
+              <TextBlock Classes="muted" Text="{loc:Localize ConnVersionLabel}" />
               <TextBlock Classes="mono" Text="{Binding FastbootVersion}" />
-              <TextBlock Classes="muted" Text="Discovery Source" />
+              <TextBlock Classes="muted" Text="{loc:Localize ConnDiscoverySourceLabel}" />
               <TextBlock Text="{Binding FastbootSource}" />
-              <TextBlock Classes="muted" Text="Executable Path" />
+              <TextBlock Classes="muted" Text="{loc:Localize ConnExecutablePathLabel}" />
               <SelectableTextBlock Classes="mono" Text="{Binding FastbootPath}" TextWrapping="Wrap" />
             </StackPanel>
             <Grid ColumnDefinitions="*,*,*" ColumnSpacing="12" Margin="0,4,0,0">
               <StackPanel Spacing="2">
-                <TextBlock Classes="muted" Text="USB Hot-Plug Monitor" />
+                <TextBlock Classes="muted" TextWrapping="Wrap" Text="{loc:Localize ConnUsbMonitorLabel}" />
                 <TextBlock FontSize="12" Text="{Binding UsbMonitorSummary}" TextWrapping="Wrap" />
               </StackPanel>
               <StackPanel Grid.Column="1" Spacing="2">
-                <TextBlock Classes="muted" Text="Wireless mDNS Engine" />
+                <TextBlock Classes="muted" TextWrapping="Wrap" Text="{loc:Localize ConnMdnsEngineLabel}" />
                 <TextBlock FontSize="12" Text="{Binding MdnsSummary}" TextWrapping="Wrap" />
               </StackPanel>
               <StackPanel Grid.Column="2" Spacing="2">
-                <TextBlock Classes="muted" Text="External scrcpy" />
+                <TextBlock Classes="muted" TextWrapping="Wrap" Text="{loc:Localize ConnExternalScrcpyLabel}" />
                 <TextBlock FontSize="12" Text="{Binding ScrcpySummary}" TextWrapping="Wrap" />
               </StackPanel>
             </Grid>
@@ -78,30 +79,33 @@
       <!-- Wireless Debugging & Network ADB Center -->
       <Border Classes="card">
         <StackPanel Spacing="14">
-          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+          <Grid ColumnDefinitions="1.35*,1*" ColumnSpacing="12">
             <StackPanel Spacing="2">
-              <TextBlock Classes="h2" Text="Wireless Debugging &amp; Network ADB" />
+              <TextBlock Classes="h2" Text="{loc:Localize ConnWirelessTitle}" TextWrapping="Wrap" />
               <TextBlock Classes="muted" TextWrapping="Wrap"
-                         Text="Pair Android 11+ devices using a one-time pairing code (Settings &gt; Developer options &gt; Wireless debugging &gt; Pair device with pairing code), or connect to an already paired host:port endpoint. Pairing codes are never stored." />
+                         Text="{loc:Localize ConnWirelessDescription}" />
             </StackPanel>
-            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+            <WrapPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
               <Button Classes="primary"
-                      Content="Pair via QR Code"
+                      Margin="0,0,8,6"
+                      Content="{loc:Localize ConnPairViaQr}"
                       Command="{Binding StartQrPairingCommand}"
                       IsEnabled="{Binding IsAdbAvailable}"
-                      AutomationProperties.Name="Pair wireless device via QR code" />
+                      AutomationProperties.Name="{loc:Localize ConnPairViaQr}" />
               <Button Classes="secondary"
-                      Content="Scan LAN (mDNS)"
+                      Margin="0,0,0,6"
+                      Content="{loc:Localize ConnScanLanMdns}"
                       Command="{Binding DiscoverWirelessCommand}"
                       IsEnabled="{Binding IsAdbAvailable}"
-                      AutomationProperties.Name="Scan LAN for wireless ADB mDNS services" />
-            </StackPanel>
+                      AutomationProperties.Name="{loc:Localize ConnScanLanMdns}" />
+            </WrapPanel>
           </Grid>
 
           <!-- Interactive Ephemeral QR Pairing Panel -->
           <Border Classes="elevated-card fm-slide-in" IsVisible="{Binding IsQrPairingActive}">
             <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="16">
               <Border Grid.Column="0"
+                      FlowDirection="LeftToRight"
                       Background="#FFFFFF"
                       CornerRadius="10"
                       Padding="8"
@@ -109,20 +113,23 @@
                       Height="172"
                       VerticalAlignment="Center">
                 <Viewbox Stretch="Uniform">
-                  <Canvas Width="{Binding QrCanvasSize}" Height="{Binding QrCanvasSize}">
+                  <Canvas FlowDirection="LeftToRight" Width="{Binding QrCanvasSize}" Height="{Binding QrCanvasSize}">
                     <Path Data="{Binding QrCodeGeometry}" Fill="#000000" />
                   </Canvas>
                 </Viewbox>
               </Border>
               <StackPanel Grid.Column="1" Spacing="6" VerticalAlignment="Center">
-                <TextBlock Classes="h3" Text="Scan with Android Wireless Debugging" />
+                <TextBlock Classes="h3" Text="{loc:Localize ConnQrScanTitle}" TextWrapping="Wrap" />
                 <TextBlock Classes="secondary" FontSize="12" Text="{Binding QrPairingStatusText}" TextWrapping="Wrap" />
-                <TextBlock Classes="mono muted" FontSize="11" Text="{Binding QrPairingServiceLabel, StringFormat='Service ID: {0}'}" />
-                <TextBlock Classes="muted" FontSize="11" Text="Ephemeral QR password is never written to disk or logs and auto-expires after 3 minutes." TextWrapping="Wrap" />
+                <WrapPanel Orientation="Horizontal">
+                  <TextBlock Classes="muted" FontSize="11" Text="{loc:Localize ConnQrServiceIdPrefix}" Margin="0,0,6,0" VerticalAlignment="Center" />
+                  <TextBlock Classes="mono muted" FontSize="11" Text="{Binding QrPairingServiceLabel}" VerticalAlignment="Center" />
+                </WrapPanel>
+                <TextBlock Classes="muted" FontSize="11" Text="{loc:Localize ConnQrSecurityHint}" TextWrapping="Wrap" />
               </StackPanel>
               <StackPanel Grid.Column="2" Spacing="8" VerticalAlignment="Center">
-                <Button Classes="secondary" Content="Regenerate QR" Command="{Binding StartQrPairingCommand}" AutomationProperties.Name="Regenerate wireless pairing QR code" />
-                <Button Classes="secondary" Content="Stop QR" Command="{Binding StopQrPairingCommand}" AutomationProperties.Name="Stop wireless pairing QR code" />
+                <Button Classes="secondary" Content="{loc:Localize ConnRegenerateQr}" Command="{Binding StartQrPairingCommand}" AutomationProperties.Name="{loc:Localize ConnRegenerateQr}" />
+                <Button Classes="secondary" Content="{loc:Localize ConnStopQr}" Command="{Binding StopQrPairingCommand}" AutomationProperties.Name="{loc:Localize ConnStopQr}" />
               </StackPanel>
             </Grid>
           </Border>
@@ -131,47 +138,47 @@
             <!-- Left: Android 11+ Pairing Workflow -->
             <Border Grid.Column="0" Classes="elevated-card">
               <StackPanel Spacing="10">
-                <TextBlock Classes="h3" Text="1. Pair New Device (Android 11+)" />
+                <TextBlock Classes="h3" Text="{loc:Localize ConnPairStep1Title}" TextWrapping="Wrap" />
                 <StackPanel Spacing="4">
-                  <TextBlock Classes="muted" Text="Pairing IP:Port (from phone pairing dialog)" />
-                  <TextBox Watermark="e.g. 192.168.1.42:37123" Text="{Binding PairingEndpointInput}" AutomationProperties.Name="Wireless pairing IP and port" />
+                  <TextBlock Classes="muted" Text="{loc:Localize ConnPairingEndpointLabel}" TextWrapping="Wrap" />
+                  <TextBox Classes="mono" FlowDirection="LeftToRight" Watermark="{loc:Localize ConnPairingEndpointWatermark}" Text="{Binding PairingEndpointInput}" AutomationProperties.Name="{loc:Localize ConnPairingEndpointLabel}" />
                 </StackPanel>
                 <StackPanel Spacing="4">
-                  <TextBlock Classes="muted" Text="6-Digit Pairing Code (ephemeral)" />
-                  <TextBox Watermark="e.g. 482910" PasswordChar="•" Text="{Binding PairingCodeInput}" AutomationProperties.Name="6-digit wireless pairing code" />
+                  <TextBlock Classes="muted" Text="{loc:Localize ConnPairingCodeLabel}" TextWrapping="Wrap" />
+                  <TextBox Classes="mono" FlowDirection="LeftToRight" Watermark="{loc:Localize ConnPairingCodeWatermark}" PasswordChar="•" Text="{Binding PairingCodeInput}" AutomationProperties.Name="{loc:Localize ConnPairingCodeLabel}" />
                 </StackPanel>
                 <Button Classes="primary"
-                        Content="Pair Wireless Device"
+                        Content="{loc:Localize ConnPairWirelessButton}"
                         Command="{Binding PairWirelessCommand}"
                         IsEnabled="{Binding !IsWirelessBusy}"
-                        AutomationProperties.Name="Pair Wireless Device" />
+                        AutomationProperties.Name="{loc:Localize ConnPairWirelessButton}" />
               </StackPanel>
             </Border>
 
             <!-- Right: Connect / Disconnect Endpoint -->
             <Border Grid.Column="1" Classes="elevated-card">
               <StackPanel Spacing="10">
-                <TextBlock Classes="h3" Text="2. Connect or Disconnect Endpoint" />
+                <TextBlock Classes="h3" Text="{loc:Localize ConnPairStep2Title}" TextWrapping="Wrap" />
                 <StackPanel Spacing="4">
-                  <TextBlock Classes="muted" Text="Connection IP:Port (from main Wireless debugging screen)" />
-                  <TextBox Watermark="e.g. 192.168.1.42:41555" Text="{Binding ConnectEndpointInput}" AutomationProperties.Name="Wireless connection IP and port" />
+                  <TextBlock Classes="muted" Text="{loc:Localize ConnConnectEndpointLabel}" TextWrapping="Wrap" />
+                  <TextBox Classes="mono" FlowDirection="LeftToRight" Watermark="{loc:Localize ConnConnectEndpointWatermark}" Text="{Binding ConnectEndpointInput}" AutomationProperties.Name="{loc:Localize ConnConnectEndpointLabel}" />
                 </StackPanel>
                 <WrapPanel Orientation="Horizontal" Margin="0,4,0,0">
                   <Button Classes="primary"
-                          Content="Connect Endpoint"
+                          Content="{loc:Localize ConnConnectEndpointButton}"
                           Command="{Binding ConnectWirelessCommand}"
                           IsEnabled="{Binding !IsWirelessBusy}"
                           Margin="0,0,8,8"
-                          AutomationProperties.Name="Connect wireless endpoint" />
+                          AutomationProperties.Name="{loc:Localize ConnConnectEndpointButton}" />
                   <Button Classes="secondary"
-                          Content="Disconnect Endpoint"
+                          Content="{loc:Localize ConnDisconnectEndpointButton}"
                           Command="{Binding DisconnectTypedEndpointCommand}"
                           IsEnabled="{Binding !IsWirelessBusy}"
                           Margin="0,0,0,8"
-                          AutomationProperties.Name="Disconnect typed wireless endpoint" />
+                          AutomationProperties.Name="{loc:Localize ConnDisconnectEndpointButton}" />
                 </WrapPanel>
                 <TextBlock Classes="muted" TextWrapping="Wrap"
-                           Text="Requirement: Host and phone must be on the same trusted Wi-Fi/LAN without AP client isolation." />
+                           Text="{loc:Localize ConnLanRequirementHint}" />
               </StackPanel>
             </Border>
           </Grid>
@@ -180,33 +187,35 @@
           <Border Classes="elevated-card">
             <StackPanel Spacing="8">
               <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                <TextBlock Classes="h3" Text="3. Legacy USB-to-Wi-Fi Bridge (Android 8–10 · adb tcpip)" VerticalAlignment="Center" />
-                <Border Grid.Column="1" Classes="chip">
-                  <TextBlock Classes="caption" Text="Unencrypted LAN · Trusted Wi-Fi Only" />
+                <TextBlock Classes="h3" Text="{loc:Localize ConnLegacyBridgeTitle}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                <Border Grid.Column="1" Classes="chip" VerticalAlignment="Top">
+                  <TextBlock Classes="caption" Text="{loc:Localize ConnLegacyBridgeChip}" />
                 </Border>
               </Grid>
               <TextBlock Classes="muted" TextWrapping="Wrap"
-                         Text="For older Android 8–10 devices without Wireless Debugging mDNS pairing: enable TCP/IP mode over USB, connect via &lt;phone-ip&gt;:5555 above, and revert to USB ('adb usb') or reboot when finished." />
+                         Text="{loc:Localize ConnLegacyBridgeHint}" />
               <TextBlock Classes="caption" Text="{Binding TcpIpTargetSummary}" />
               <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <TextBlock Classes="muted" Text="Port:" VerticalAlignment="Center" Margin="0,0,6,6" />
+                <TextBlock Classes="muted" Text="{loc:Localize ConnPortLabel}" VerticalAlignment="Center" Margin="0,0,6,6" />
                 <TextBox Width="88"
+                         Classes="mono"
+                         FlowDirection="LeftToRight"
                          Text="{Binding TcpIpPortInput, Mode=TwoWay}"
                          Watermark="5555"
                          Margin="0,0,10,6"
-                         AutomationProperties.Name="ADB TCP/IP port number" />
+                         AutomationProperties.Name="{loc:Localize ConnPortLabel}" />
                 <Button Classes="secondary"
-                        Content="Enable TCP/IP Mode..."
+                        Content="{loc:Localize ConnEnableTcpIp}"
                         Command="{Binding EnableTcpIpModeCommand}"
                         IsEnabled="{Binding CanEnableTcpIp}"
                         Margin="0,0,8,6"
-                        AutomationProperties.Name="Enable legacy ADB TCP/IP over Wi-Fi" />
+                        AutomationProperties.Name="{loc:Localize ConnEnableTcpIp}" />
                 <Button Classes="secondary"
-                        Content="Revert to USB (adb usb)"
+                        Content="{loc:Localize ConnRevertToUsb}"
                         Command="{Binding RevertAdbToUsbCommand}"
                         IsEnabled="{Binding CanRevertToUsb}"
                         Margin="0,0,0,6"
-                        AutomationProperties.Name="Revert ADB back to USB mode" />
+                        AutomationProperties.Name="{loc:Localize ConnRevertToUsb}" />
               </WrapPanel>
               <TextBlock Classes="caption" TextWrapping="Wrap" Text="{Binding TcpIpStatusText}" IsVisible="{Binding HasTcpIpStatus}" />
             </StackPanel>
@@ -214,7 +223,7 @@
 
           <!-- Discovered mDNS Services -->
           <StackPanel Spacing="6" IsVisible="{Binding HasMdnsServices}">
-            <TextBlock Classes="section-header" Text="DISCOVERED MDNS WIRELESS SERVICES" />
+            <TextBlock Classes="section-header" Text="{loc:Localize ConnMdnsHeader}" />
             <ItemsControl ItemsSource="{Binding DiscoveredServices}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="vm:MdnsServiceItemViewModel">
@@ -227,7 +236,7 @@
                       <Border Grid.Column="1" Classes="badge" VerticalAlignment="Center">
                         <TextBlock FontSize="11" Text="{Binding KindLabel}" />
                       </Border>
-                      <Button Grid.Column="2" Classes="secondary" Content="Use Endpoint" Command="{Binding UseEndpointCommand}" VerticalAlignment="Center" AutomationProperties.Name="Use discovered mDNS endpoint" />
+                      <Button Grid.Column="2" Classes="secondary" Content="{loc:Localize ConnUseEndpoint}" Command="{Binding UseEndpointCommand}" VerticalAlignment="Center" AutomationProperties.Name="{loc:Localize ConnUseEndpoint}" />
                     </Grid>
                   </Border>
                 </DataTemplate>
@@ -237,7 +246,7 @@
 
           <!-- Active Wireless Devices -->
           <StackPanel Spacing="6" IsVisible="{Binding HasActiveWirelessDevices}">
-            <TextBlock Classes="section-header" Text="ACTIVE WIRELESS CONNECTIONS" />
+            <TextBlock Classes="section-header" Text="{loc:Localize ConnActiveWirelessHeader}" />
             <ItemsControl ItemsSource="{Binding ActiveWirelessDevices}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="vm:DeviceCardViewModel">
@@ -248,7 +257,7 @@
                         <TextBlock Classes="mono muted" Text="{Binding SerialDisplay}" />
                       </StackPanel>
                       <TextBlock Grid.Column="1" Classes="secondary" VerticalAlignment="Center" Text="{Binding ConnectionDisplay}" />
-                      <Button Grid.Column="2" Classes="danger" Content="Disconnect" Command="{Binding DisconnectCommand}" VerticalAlignment="Center" AutomationProperties.Name="Disconnect wireless device" />
+                      <Button Grid.Column="2" Classes="danger" Content="{loc:Localize ActionDisconnect}" Command="{Binding DisconnectCommand}" VerticalAlignment="Center" AutomationProperties.Name="{loc:Localize ActionDisconnect}" />
                     </Grid>
                   </Border>
                 </DataTemplate>
@@ -261,7 +270,7 @@
       <!-- OEM & Transport Quirk Hints -->
       <Border Classes="card" IsVisible="{Binding HasQuirkHints}">
         <StackPanel Spacing="10">
-          <TextBlock Classes="h2" Text="OEM &amp; Transport Quirk Hints" />
+          <TextBlock Classes="h2" Text="{loc:Localize ConnQuirkHintsTitle}" TextWrapping="Wrap" />
           <ItemsControl ItemsSource="{Binding QuirkHints}">
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="app:DeviceQuirkHint">
@@ -287,7 +296,7 @@
         <StackPanel Spacing="10">
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
             <StackPanel Spacing="2">
-              <TextBlock Classes="h2" Text="Optional Companion Helper (Host-Only Detection)" />
+              <TextBlock Classes="h2" Text="{loc:Localize ConnCompanionTitle}" TextWrapping="Wrap" />
               <TextBlock Classes="caption" Text="{Binding CompanionProfileLabel}" />
             </StackPanel>
             <Border Grid.Column="1" Classes="chip" VerticalAlignment="Top">
@@ -297,22 +306,25 @@
 
           <TextBlock Classes="muted" Text="{Binding CompanionSummaryText}" TextWrapping="Wrap" />
 
-          <StackPanel Orientation="Horizontal" Spacing="8">
+          <WrapPanel Orientation="Horizontal">
             <Button Classes="primary"
-                    Content="Inspect Companion"
-                    AutomationProperties.Name="Inspect optional companion helper"
+                    Margin="0,0,8,6"
+                    Content="{loc:Localize ConnInspectCompanion}"
+                    AutomationProperties.Name="{loc:Localize ConnInspectCompanion}"
                     Command="{Binding InspectCompanionCommand}"
                     IsEnabled="{Binding CanInspectCompanion}" />
             <Button Classes="secondary"
-                    Content="Install Companion APK..."
-                    AutomationProperties.Name="Select, install, and pin an optional companion APK"
+                    Margin="0,0,8,6"
+                    Content="{loc:Localize ConnInstallCompanionApk}"
+                    AutomationProperties.Name="{loc:Localize ConnInstallCompanionApk}"
                     Command="{Binding InstallCompanionApkCommand}"
                     IsEnabled="{Binding CanInstallCompanionApk}" />
             <Button Classes="secondary"
-                    Content="Configure in Settings"
-                    AutomationProperties.Name="Configure optional companion helper in Settings"
+                    Margin="0,0,0,6"
+                    Content="{loc:Localize DashConfigureInSettings}"
+                    AutomationProperties.Name="{loc:Localize DashConfigureInSettings}"
                     Command="{Binding OpenSettingsCommand}" />
-          </StackPanel>
+          </WrapPanel>
 
           <ItemsControl ItemsSource="{Binding CompanionDetails}" IsVisible="{Binding HasCompanionDetails}">
             <ItemsControl.ItemTemplate>
@@ -327,7 +339,7 @@
       <!-- Structured Diagnostics -->
       <Border Classes="card">
         <StackPanel Spacing="10">
-          <TextBlock Classes="h2" Text="Live Connection Diagnostics" />
+          <TextBlock Classes="h2" Text="{loc:Localize ConnLiveDiagnosticsTitle}" TextWrapping="Wrap" />
           <TextBlock Classes="muted" Text="{Binding HostOsSummary}" />
 
           <ItemsControl ItemsSource="{Binding Diagnostics}">
@@ -354,7 +366,7 @@
       <Grid ColumnDefinitions="*,*" ColumnSpacing="16">
         <Border Grid.Column="0" Classes="card">
           <StackPanel Spacing="8">
-            <TextBlock Classes="h2" Text="USB &amp; Driver Troubleshooting" />
+            <TextBlock Classes="h2" Text="{loc:Localize ConnUsbTroubleshootingTitle}" TextWrapping="Wrap" />
             <ItemsControl ItemsSource="{Binding TroubleshootingHints}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="x:String">
@@ -367,7 +379,7 @@
 
         <Border Grid.Column="1" Classes="card">
           <StackPanel Spacing="8">
-            <TextBlock Classes="h2" Text="Platform Notes &amp; Limitations" />
+            <TextBlock Classes="h2" Text="{loc:Localize ConnPlatformNotesTitle}" TextWrapping="Wrap" />
             <ItemsControl ItemsSource="{Binding PlatformLimitations}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="x:String">
@@ -382,7 +394,7 @@
       <!-- Advanced Mode: Tool Search Locations -->
       <Border Classes="card" IsVisible="{Binding IsAdvancedMode}">
         <StackPanel Spacing="8">
-          <TextBlock Classes="h2" Text="Evaluated Tool Search Directories (Priority Order)" />
+          <TextBlock Classes="h2" Text="{loc:Localize ConnSearchedLocationsTitle}" TextWrapping="Wrap" />
           <Border Classes="elevated-card">
             <ItemsControl ItemsSource="{Binding SearchedLocations}">
               <ItemsControl.ItemTemplate>

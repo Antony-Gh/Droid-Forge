@@ -5,7 +5,7 @@
              x:Class="DroidForge.Desktop.Views.SettingsView"
              x:DataType="vm:SettingsViewModel">
   <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-    <StackPanel Spacing="16" MaxWidth="920" HorizontalAlignment="Left" Margin="0,0,4,16">
+    <StackPanel Spacing="16" MaxWidth="920" HorizontalAlignment="Stretch" Margin="0,0,4,16">
 
       <Border Classes="banner-error" IsVisible="{Binding HasValidationError}">
         <TextBlock Text="{Binding ValidationError}" TextWrapping="Wrap" />
@@ -16,29 +16,29 @@
         <StackPanel Spacing="12">
           <TextBlock Classes="h2" Text="{loc:Localize SettingsPlatformToolsTitle}" />
           <TextBlock Classes="secondary" TextWrapping="Wrap"
-                     Text="Leave blank to let DroidForge discover official ADB and Fastboot binaries automatically across bundled, Android SDK, and PATH directories. When an explicit path is set, only that path is used." />
+                     Text="{loc:Localize SettingsPlatformToolsDescription}" />
 
           <StackPanel Spacing="4">
-            <TextBlock Classes="h3" Text="ADB Executable Path Override" />
+            <TextBlock Classes="h3" Text="{loc:Localize SettingsAdbOverrideLabel}" />
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-              <TextBox Watermark="Absolute path to adb / adb.exe (optional)" Text="{Binding AdbPathOverride}" AutomationProperties.Name="ADB executable path override" />
-              <Button Grid.Column="1" Classes="secondary" Content="{loc:Localize ActionClear}" Command="{Binding ClearAdbOverrideCommand}" AutomationProperties.Name="Clear ADB path override" />
+              <TextBox Classes="mono" Watermark="{loc:Localize SettingsAdbOverrideWatermark}" Text="{Binding AdbPathOverride}" AutomationProperties.Name="{loc:Localize SettingsAdbOverrideAutoName}" />
+              <Button Grid.Column="1" Classes="secondary" Content="{loc:Localize ActionClear}" Command="{Binding ClearAdbOverrideCommand}" AutomationProperties.Name="{loc:Localize SettingsClearAdbOverrideAutoName}" />
             </Grid>
           </StackPanel>
 
           <StackPanel Spacing="4">
-            <TextBlock Classes="h3" Text="Fastboot Executable Path Override" />
+            <TextBlock Classes="h3" Text="{loc:Localize SettingsFastbootOverrideLabel}" />
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-              <TextBox Watermark="Absolute path to fastboot / fastboot.exe (optional)" Text="{Binding FastbootPathOverride}" AutomationProperties.Name="Fastboot executable path override" />
-              <Button Grid.Column="1" Classes="secondary" Content="{loc:Localize ActionClear}" Command="{Binding ClearFastbootOverrideCommand}" AutomationProperties.Name="Clear Fastboot path override" />
+              <TextBox Classes="mono" Watermark="{loc:Localize SettingsFastbootOverrideWatermark}" Text="{Binding FastbootPathOverride}" AutomationProperties.Name="{loc:Localize SettingsFastbootOverrideAutoName}" />
+              <Button Grid.Column="1" Classes="secondary" Content="{loc:Localize ActionClear}" Command="{Binding ClearFastbootOverrideCommand}" AutomationProperties.Name="{loc:Localize SettingsClearFastbootOverrideAutoName}" />
             </Grid>
           </StackPanel>
 
           <StackPanel Spacing="4">
-            <TextBlock Classes="h3" Text="External scrcpy Path Override (Optional Companion Tool)" />
+            <TextBlock Classes="h3" Text="{loc:Localize SettingsScrcpyOverrideLabel}" />
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-              <TextBox Watermark="Absolute path to scrcpy / scrcpy.exe (optional — never bundled)" Text="{Binding ScrcpyPathOverride}" AutomationProperties.Name="scrcpy executable path override" />
-              <Button Grid.Column="1" Classes="secondary" Content="{loc:Localize ActionClear}" Command="{Binding ClearScrcpyOverrideCommand}" AutomationProperties.Name="Clear scrcpy path override" />
+              <TextBox Classes="mono" Watermark="{loc:Localize SettingsScrcpyOverrideWatermark}" Text="{Binding ScrcpyPathOverride}" AutomationProperties.Name="{loc:Localize SettingsScrcpyOverrideAutoName}" />
+              <Button Grid.Column="1" Classes="secondary" Content="{loc:Localize ActionClear}" Command="{Binding ClearScrcpyOverrideCommand}" AutomationProperties.Name="{loc:Localize SettingsClearScrcpyOverrideAutoName}" />
             </Grid>
           </StackPanel>
         </StackPanel>
@@ -49,48 +49,56 @@
         <StackPanel Spacing="14">
           <TextBlock Classes="h2" Text="{loc:Localize SettingsPreferencesTitle}" />
 
-          <CheckBox IsChecked="{Binding AutoRefreshEnabled}" Content="Enable periodic background ADB device scanning" AutomationProperties.Name="Enable periodic background ADB device scanning" />
+          <CheckBox IsChecked="{Binding AutoRefreshEnabled}" AutomationProperties.Name="{loc:Localize SettingsAutoRefreshCheck}">
+            <TextBlock Text="{loc:Localize SettingsAutoRefreshCheck}" TextWrapping="Wrap" />
+          </CheckBox>
 
-          <Grid ColumnDefinitions="260,160,*" ColumnSpacing="12">
-            <TextBlock VerticalAlignment="Center" Text="Auto-refresh interval (seconds)" />
+          <Grid ColumnDefinitions="1*,170,1.2*" ColumnSpacing="12">
+            <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="{loc:Localize SettingsAutoRefreshIntervalLabel}" />
             <NumericUpDown Grid.Column="1" Minimum="2" Maximum="300" Increment="1" FormatString="0"
+                           HorizontalAlignment="Stretch"
                            Value="{Binding AutoRefreshIntervalSeconds}"
-                           AutomationProperties.Name="Auto-refresh interval in seconds" />
-            <TextBlock Grid.Column="2" Classes="muted" VerticalAlignment="Center" Text="2–300 seconds" />
+                           AutomationProperties.Name="{loc:Localize SettingsAutoRefreshIntervalAutoName}" />
+            <TextBlock Grid.Column="2" Classes="muted" VerticalAlignment="Center" TextWrapping="Wrap" Text="{loc:Localize SettingsAutoRefreshIntervalHint}" />
           </Grid>
 
-          <Grid ColumnDefinitions="260,160,*" ColumnSpacing="12">
-            <TextBlock VerticalAlignment="Center" Text="ADB command timeout (seconds)" />
+          <Grid ColumnDefinitions="1*,170,1.2*" ColumnSpacing="12">
+            <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="{loc:Localize SettingsCommandTimeoutLabel}" />
             <NumericUpDown Grid.Column="1" Minimum="3" Maximum="300" Increment="1" FormatString="0"
+                           HorizontalAlignment="Stretch"
                            Value="{Binding CommandTimeoutSeconds}"
-                           AutomationProperties.Name="ADB command timeout in seconds" />
-            <TextBlock Grid.Column="2" Classes="muted" VerticalAlignment="Center" Text="3–300 seconds" />
+                           AutomationProperties.Name="{loc:Localize SettingsCommandTimeoutAutoName}" />
+            <TextBlock Grid.Column="2" Classes="muted" VerticalAlignment="Center" TextWrapping="Wrap" Text="{loc:Localize SettingsCommandTimeoutHint}" />
           </Grid>
 
           <CheckBox IsChecked="{Binding MaskSerialNumbers}"
-                    AutomationProperties.Name="Mask device serial numbers in UI cards and headers"
-                    Content="Mask device serial numbers in UI cards and headers (recommended for screen sharing)" />
+                    AutomationProperties.Name="{loc:Localize SettingsMaskSerialsCheck}">
+            <TextBlock Text="{loc:Localize SettingsMaskSerialsCheck}" TextWrapping="Wrap" />
+          </CheckBox>
 
           <CheckBox IsChecked="{Binding StartInAdvancedMode}"
-                    AutomationProperties.Name="Start DroidForge in Advanced Mode by default"
-                    Content="Start DroidForge in Advanced Mode by default" />
+                    AutomationProperties.Name="{loc:Localize SettingsStartAdvancedCheck}">
+            <TextBlock Text="{loc:Localize SettingsStartAdvancedCheck}" TextWrapping="Wrap" />
+          </CheckBox>
 
-          <Grid ColumnDefinitions="260,160,*" ColumnSpacing="12">
-            <TextBlock VerticalAlignment="Center" Text="{loc:Localize SettingsAppearanceTheme}" />
+          <Grid ColumnDefinitions="1*,170,1.2*" ColumnSpacing="12">
+            <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="{loc:Localize SettingsAppearanceTheme}" />
             <ComboBox Grid.Column="1"
+                      HorizontalAlignment="Stretch"
                       ItemsSource="{Binding ThemeModes}"
                       SelectedItem="{Binding ThemeMode}"
-                      AutomationProperties.Name="Appearance theme" />
-            <TextBlock Grid.Column="2" Classes="muted" VerticalAlignment="Center" Text="{loc:Localize SettingsAppearanceThemeHint}" />
+                      AutomationProperties.Name="{loc:Localize SettingsAppearanceTheme}" />
+            <TextBlock Grid.Column="2" Classes="muted" VerticalAlignment="Center" TextWrapping="Wrap" Text="{loc:Localize SettingsAppearanceThemeHint}" />
           </Grid>
 
-          <Grid ColumnDefinitions="260,180,*" ColumnSpacing="12">
-            <TextBlock VerticalAlignment="Center" Text="UI Language" />
+          <Grid ColumnDefinitions="1*,170,1.2*" ColumnSpacing="12">
+            <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="{loc:Localize SettingsLanguageLabel}" />
             <ComboBox Grid.Column="1"
+                      HorizontalAlignment="Stretch"
                       ItemsSource="{Binding AvailableUiLanguages}"
                       SelectedItem="{Binding SelectedUiLanguage}"
-                      AutomationProperties.Name="UI language selector" />
-            <TextBlock Grid.Column="2" Classes="muted" VerticalAlignment="Center" Text="System default, English, Español, Français, Deutsch, or العربية (applied to newly opened views)" />
+                      AutomationProperties.Name="{loc:Localize SettingsLanguageAutoName}" />
+            <TextBlock Grid.Column="2" Classes="muted" VerticalAlignment="Center" TextWrapping="Wrap" Text="{loc:Localize SettingsLanguageHint}" />
           </Grid>
         </StackPanel>
       </Border>
@@ -98,72 +106,75 @@
       <!-- Data Retention -->
       <Border Classes="card">
         <StackPanel Spacing="12">
-          <TextBlock Classes="h2" Text="Local Retention Policy" />
+          <TextBlock Classes="h2" Text="{loc:Localize SettingsRetentionPolicyTitle}" />
 
-          <Grid ColumnDefinitions="260,160,*" ColumnSpacing="12">
-            <TextBlock VerticalAlignment="Center" Text="Log file retention (days)" />
+          <Grid ColumnDefinitions="1*,170,1.2*" ColumnSpacing="12">
+            <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="{loc:Localize SettingsLogRetentionLabel}" />
             <NumericUpDown Grid.Column="1" Minimum="1" Maximum="365" Increment="1" FormatString="0"
+                           HorizontalAlignment="Stretch"
                            Value="{Binding LogRetentionDays}"
-                           AutomationProperties.Name="Log file retention days" />
-            <TextBlock Grid.Column="2" Classes="muted" VerticalAlignment="Center" Text="1–365 days" />
+                           AutomationProperties.Name="{loc:Localize SettingsLogRetentionAutoName}" />
+            <TextBlock Grid.Column="2" Classes="muted" VerticalAlignment="Center" TextWrapping="Wrap" Text="{loc:Localize SettingsLogRetentionHint}" />
           </Grid>
 
-          <Grid ColumnDefinitions="260,160,*" ColumnSpacing="12">
-            <TextBlock VerticalAlignment="Center" Text="Operation history retention (days)" />
+          <Grid ColumnDefinitions="1*,170,1.2*" ColumnSpacing="12">
+            <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="{loc:Localize SettingsHistoryRetentionLabel}" />
             <NumericUpDown Grid.Column="1" Minimum="1" Maximum="3650" Increment="5" FormatString="0"
+                           HorizontalAlignment="Stretch"
                            Value="{Binding HistoryRetentionDays}"
-                           AutomationProperties.Name="Operation history retention days" />
-            <TextBlock Grid.Column="2" Classes="muted" VerticalAlignment="Center" Text="1–3650 days" />
+                           AutomationProperties.Name="{loc:Localize SettingsHistoryRetentionAutoName}" />
+            <TextBlock Grid.Column="2" Classes="muted" VerticalAlignment="Center" TextWrapping="Wrap" Text="{loc:Localize SettingsHistoryRetentionHint}" />
           </Grid>
 
-          <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,6,0,0">
-            <Button Classes="primary" Content="Save &amp; Apply Settings" Command="{Binding SaveSettingsCommand}" AutomationProperties.Name="Save and apply settings" />
-            <Button Classes="secondary" Content="Reset Form to Defaults" Command="{Binding ResetDefaultsCommand}" AutomationProperties.Name="Reset settings form to defaults" />
-          </StackPanel>
+          <WrapPanel Orientation="Horizontal" Margin="0,6,0,0">
+            <Button Classes="primary" Margin="0,0,10,6" Content="{loc:Localize SettingsSaveAndApply}" Command="{Binding SaveSettingsCommand}" AutomationProperties.Name="{loc:Localize SettingsSaveAndApplyAutoName}" />
+            <Button Classes="secondary" Margin="0,0,0,6" Content="{loc:Localize SettingsResetForm}" Command="{Binding ResetDefaultsCommand}" AutomationProperties.Name="{loc:Localize SettingsResetFormAutoName}" />
+          </WrapPanel>
         </StackPanel>
       </Border>
 
       <!-- Optional Companion Helper Profile (DF-REQ-08 Option B) -->
       <Border Classes="card">
         <StackPanel Spacing="12">
-          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+          <Grid ColumnDefinitions="1.15*,1*" ColumnSpacing="12">
             <StackPanel Spacing="2">
-              <TextBlock Classes="h2" Text="Optional Companion Helper Profile (Provider-Agnostic)" />
+              <TextBlock Classes="h2" Text="{loc:Localize SettingsCompanionCardTitle}" TextWrapping="Wrap" />
               <TextBlock Classes="secondary" TextWrapping="Wrap"
-                         Text="Optional metadata for detecting an independently installed Android helper APK. DroidForge never requires or bundles a companion APK." />
+                         Text="{loc:Localize SettingsCompanionCardDescription}" />
             </StackPanel>
-            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-              <Button Classes="secondary" Content="Use DroidForge ID" Command="{Binding UseDroidForgeCompanionPresetCommand}" AutomationProperties.Name="Fill DroidForge Companion package ID" />
-              <Button Classes="secondary" Content="Pin from APK..." Command="{Binding PinCompanionFromApkCommand}" IsEnabled="{Binding CanPinCompanionFromApk}" AutomationProperties.Name="Extract and pin companion signer SHA-256 from local APK" />
-              <Button Classes="secondary" Content="Clear Profile" Command="{Binding ClearCompanionProfileCommand}" AutomationProperties.Name="Clear optional companion helper profile" />
-            </StackPanel>
+            <WrapPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+              <Button Classes="secondary" Margin="6,0,0,6" Content="{loc:Localize SettingsCompanionUsePreset}" Command="{Binding UseDroidForgeCompanionPresetCommand}" AutomationProperties.Name="{loc:Localize SettingsCompanionUsePresetAutoName}" />
+              <Button Classes="secondary" Margin="6,0,0,6" Content="{loc:Localize SettingsCompanionPinApk}" Command="{Binding PinCompanionFromApkCommand}" IsEnabled="{Binding CanPinCompanionFromApk}" AutomationProperties.Name="{loc:Localize SettingsCompanionPinApkAutoName}" />
+              <Button Classes="secondary" Margin="6,0,0,6" Content="{loc:Localize SettingsCompanionClearProfile}" Command="{Binding ClearCompanionProfileCommand}" AutomationProperties.Name="{loc:Localize SettingsCompanionClearProfileAutoName}" />
+            </WrapPanel>
           </Grid>
 
           <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
             <StackPanel Spacing="4">
-              <TextBlock Classes="muted" Text="Display Name (optional)" />
-              <TextBox Watermark="e.g. Custom Helper" Text="{Binding CompanionDisplayName}" AutomationProperties.Name="Companion helper display name" />
+              <TextBlock Classes="muted" TextWrapping="Wrap" Text="{loc:Localize SettingsCompanionDisplayNameLabel}" />
+              <TextBox Watermark="{loc:Localize SettingsCompanionDisplayNameWatermark}" Text="{Binding CompanionDisplayName}" AutomationProperties.Name="{loc:Localize SettingsCompanionDisplayNameAutoName}" />
             </StackPanel>
             <StackPanel Grid.Column="1" Spacing="4">
-              <TextBlock Classes="muted" Text="Android Package ID (leave blank to disable)" />
-              <TextBox Watermark="e.g. org.example.helper" Text="{Binding CompanionPackageName}" AutomationProperties.Name="Companion helper Android package ID" />
+              <TextBlock Classes="muted" TextWrapping="Wrap" Text="{loc:Localize SettingsCompanionPackageIdLabel}" />
+              <TextBox Classes="mono" Watermark="{loc:Localize SettingsCompanionPackageIdWatermark}" Text="{Binding CompanionPackageName}" AutomationProperties.Name="{loc:Localize SettingsCompanionPackageIdAutoName}" />
             </StackPanel>
           </Grid>
 
           <Grid ColumnDefinitions="*,180" ColumnSpacing="12">
             <StackPanel Spacing="4">
-              <TextBlock Classes="muted" Text="Expected Signer Certificate SHA-256 (optional 64-hex fingerprint)" />
-              <TextBox Watermark="64 hexadecimal characters (without bundling keys)" Text="{Binding CompanionExpectedSha256}" AutomationProperties.Name="Expected companion signer SHA-256 fingerprint" />
+              <TextBlock Classes="muted" TextWrapping="Wrap" Text="{loc:Localize SettingsCompanionSha256Label}" />
+              <TextBox Classes="mono" Watermark="{loc:Localize SettingsCompanionSha256Watermark}" Text="{Binding CompanionExpectedSha256}" AutomationProperties.Name="{loc:Localize SettingsCompanionSha256AutoName}" />
             </StackPanel>
             <StackPanel Grid.Column="1" Spacing="4">
-              <TextBlock Classes="muted" Text="Min Version Code" />
-              <TextBox Watermark="Optional integer" Text="{Binding CompanionMinVersionCodeText}" AutomationProperties.Name="Companion minimum version code" />
+              <TextBlock Classes="muted" TextWrapping="Wrap" Text="{loc:Localize SettingsCompanionMinVersionLabel}" />
+              <TextBox Classes="mono" Watermark="{loc:Localize SettingsCompanionMinVersionWatermark}" Text="{Binding CompanionMinVersionCodeText}" AutomationProperties.Name="{loc:Localize SettingsCompanionMinVersionAutoName}" />
             </StackPanel>
           </Grid>
 
           <CheckBox IsChecked="{Binding CompanionAllowBaseApkPullFallback}"
-                    AutomationProperties.Name="Allow opt-in base.apk pull fallback for companion signature verification"
-                    Content="Allow opt-in base.apk pull + local X.509 verification when ADB dumpsys omits certificate bytes" />
+                    AutomationProperties.Name="{loc:Localize SettingsCompanionPullFallbackCheck}">
+            <TextBlock Text="{loc:Localize SettingsCompanionPullFallbackCheck}" TextWrapping="Wrap" />
+          </CheckBox>
         </StackPanel>
       </Border>
 
@@ -172,64 +183,70 @@
         <StackPanel Spacing="12">
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
             <StackPanel Spacing="2">
-              <TextBlock Classes="h2" Text="Clean-Room Mirror Decoder (On-Demand LGPL-2.1 FFmpeg)" />
+              <TextBlock Classes="h2" Text="{loc:Localize SettingsFfmpegTitle}" TextWrapping="Wrap" />
               <TextBlock Classes="secondary" TextWrapping="Wrap"
-                         Text="DroidForge never bundles FFmpeg. Embedded mirroring uses FFmpeg on PATH or downloads a user-verified LGPL-2.1 archive by HTTPS + 64-hex SHA-256." />
+                         Text="{loc:Localize SettingsFfmpegDescription}" />
             </StackPanel>
-            <Button Grid.Column="1" Classes="secondary" Content="Re-check FFmpeg"
+            <Button Grid.Column="1" Classes="secondary" Content="{loc:Localize SettingsFfmpegRecheck}"
                     Command="{Binding RefreshFfmpegStatusCommand}"
                     VerticalAlignment="Center"
-                    AutomationProperties.Name="Re-check installed FFmpeg binary" />
+                    AutomationProperties.Name="{loc:Localize SettingsFfmpegRecheckAutoName}" />
           </Grid>
 
           <SelectableTextBlock Classes="mono" Text="{Binding FfmpegStatusText}" TextWrapping="Wrap" />
-          <SelectableTextBlock Classes="caption mono" Text="{Binding FfmpegInstallDirectory, StringFormat='Managed Tool Directory: {0}'}" TextWrapping="Wrap" />
+          <WrapPanel Orientation="Horizontal">
+            <TextBlock Classes="caption" Text="{loc:Localize SettingsFfmpegManagedDirLabel}" Margin="0,0,6,0" VerticalAlignment="Center" />
+            <SelectableTextBlock Classes="caption mono" Text="{Binding FfmpegInstallDirectory}" TextWrapping="Wrap" VerticalAlignment="Center" />
+          </WrapPanel>
 
           <Grid ColumnDefinitions="140,*" ColumnSpacing="12">
             <StackPanel Spacing="4">
-              <TextBlock Classes="muted" Text="Version Label" />
-              <TextBox Watermark="7.1-lgpl" Text="{Binding FfmpegReleaseVersion}" AutomationProperties.Name="FFmpeg release version label" />
+              <TextBlock Classes="muted" TextWrapping="Wrap" Text="{loc:Localize SettingsFfmpegVersionLabel}" />
+              <TextBox Classes="mono" Watermark="{loc:Localize SettingsFfmpegVersionWatermark}" Text="{Binding FfmpegReleaseVersion}" AutomationProperties.Name="{loc:Localize SettingsFfmpegVersionAutoName}" />
             </StackPanel>
             <StackPanel Grid.Column="1" Spacing="4">
-              <TextBlock Classes="muted" Text="LGPL-2.1 Zip Archive HTTPS URL" />
-              <TextBox Watermark="https://.../ffmpeg-lgpl.zip" Text="{Binding FfmpegDownloadUrl}" AutomationProperties.Name="HTTPS download URL for LGPL FFmpeg archive" />
+              <TextBlock Classes="muted" TextWrapping="Wrap" Text="{loc:Localize SettingsFfmpegUrlLabel}" />
+              <TextBox Classes="mono" Watermark="{loc:Localize SettingsFfmpegUrlWatermark}" Text="{Binding FfmpegDownloadUrl}" AutomationProperties.Name="{loc:Localize SettingsFfmpegUrlAutoName}" />
             </StackPanel>
           </Grid>
 
           <StackPanel Spacing="4">
-            <TextBlock Classes="muted" Text="Expected Archive SHA-256 (64 hex chars — mandatory)" />
-            <TextBox Watermark="64 hexadecimal SHA-256 characters" Text="{Binding FfmpegSha256Hex}" AutomationProperties.Name="Expected 64-hex SHA-256 checksum for FFmpeg archive" />
+            <TextBlock Classes="muted" TextWrapping="Wrap" Text="{loc:Localize SettingsFfmpegSha256Label}" />
+            <TextBox Classes="mono" Watermark="{loc:Localize SettingsFfmpegSha256Watermark}" Text="{Binding FfmpegSha256Hex}" AutomationProperties.Name="{loc:Localize SettingsFfmpegSha256AutoName}" />
           </StackPanel>
 
           <CheckBox IsChecked="{Binding FfmpegLgplAccepted}"
-                    AutomationProperties.Name="Accept FFmpeg LGPL-2.1 license terms before downloading"
-                    Content="I explicitly acknowledge the FFmpeg LGPL-2.1 license notice and request downloading into DroidForge's managed tools directory." />
+                    AutomationProperties.Name="{loc:Localize SettingsFfmpegLgplCheck}">
+            <TextBlock Text="{loc:Localize SettingsFfmpegLgplCheck}" TextWrapping="Wrap" />
+          </CheckBox>
 
-          <StackPanel Orientation="Horizontal" Spacing="10">
-            <Button Classes="primary" Content="Download &amp; Verify LGPL FFmpeg"
+          <WrapPanel Orientation="Horizontal">
+            <Button Classes="primary"
+                    Margin="0,0,10,4"
+                    Content="{loc:Localize SettingsFfmpegDownload}"
                     Command="{Binding InstallFfmpegCommand}"
                     IsEnabled="{Binding CanInstallFfmpeg}"
-                    AutomationProperties.Name="Download, SHA-256 verify, and install LGPL FFmpeg" />
+                    AutomationProperties.Name="{loc:Localize SettingsFfmpegDownloadAutoName}" />
             <TextBlock Classes="caption" VerticalAlignment="Center" Text="{Binding FfmpegInstallProgressText}" TextWrapping="Wrap" />
-          </StackPanel>
+          </WrapPanel>
         </StackPanel>
       </Border>
 
       <!-- Storage Locations -->
       <Border Classes="card">
         <StackPanel Spacing="6">
-          <TextBlock Classes="h2" Text="Local Data Locations" />
+          <TextBlock Classes="h2" Text="{loc:Localize SettingsLocalDataLocationsTitle}" />
           <Border Classes="banner-warning" IsVisible="{Binding UsingLegacyStorageFallback}" Margin="0,2,0,4">
             <TextBlock Classes="secondary" TextWrapping="Wrap"
-                       Text="Running in legacy compatibility mode: DroidForge is safely using existing DroidLab data in place." />
+                       Text="{loc:Localize SettingsLegacyStorageBanner}" />
           </Border>
-          <TextBlock Classes="muted" Text="Application Data Directory" />
+          <TextBlock Classes="muted" Text="{loc:Localize SettingsAppDataDirLabel}" />
           <SelectableTextBlock Classes="mono" Text="{Binding DataDirectoryPath}" />
-          <TextBlock Classes="muted" Text="SQLite Database" />
+          <TextBlock Classes="muted" Text="{loc:Localize SettingsSqliteDbLabel}" />
           <SelectableTextBlock Classes="mono" Text="{Binding DatabaseFilePath}" />
-          <TextBlock Classes="muted" Text="Settings File" />
+          <TextBlock Classes="muted" Text="{loc:Localize SettingsSettingsFileLabel}" />
           <SelectableTextBlock Classes="mono" Text="{Binding SettingsFilePath}" />
-          <TextBlock Classes="muted" Text="Diagnostic Logs" />
+          <TextBlock Classes="muted" Text="{loc:Localize SettingsDiagnosticLogsLabel}" />
           <SelectableTextBlock Classes="mono" Text="{Binding LogsDirectoryPath}" />
         </StackPanel>
       </Border>
@@ -238,7 +255,10 @@
       <Border Classes="card">
         <Grid ColumnDefinitions="Auto,*" ColumnSpacing="16">
           <Border Grid.Column="0" Width="56" Height="56" CornerRadius="14"
-                  Background="#0E1624" BorderBrush="#23344E" BorderThickness="1.5"
+                  FlowDirection="LeftToRight"
+                  Background="{DynamicResource BrandMedallionBgBrush}"
+                  BorderBrush="{DynamicResource BrandMedallionBorderBrush}"
+                  BorderThickness="1.5"
                   Padding="8" VerticalAlignment="Top">
             <Viewbox Stretch="Uniform">
               <Canvas Width="256" Height="256">
@@ -258,8 +278,11 @@
               </Border>
             </StackPanel>
             <TextBlock Classes="secondary" TextWrapping="Wrap" Text="{Binding ProductDescription}" />
-            <TextBlock Classes="mono muted" Text="{Binding ProvisionalAppId, StringFormat='Application ID: {0}'}" />
-            <TextBlock Classes="muted" Text="License: MIT — Built with .NET 10, Avalonia UI, SQLite, and official Android Platform-Tools." />
+            <WrapPanel Orientation="Horizontal">
+              <TextBlock Classes="muted" Text="{loc:Localize SettingsApplicationIdLabel}" Margin="0,0,6,0" VerticalAlignment="Center" />
+              <TextBlock Classes="mono muted" Text="{Binding ProvisionalAppId}" VerticalAlignment="Center" />
+            </WrapPanel>
+            <TextBlock Classes="muted" TextWrapping="Wrap" Text="{loc:Localize SettingsAboutLicense}" />
           </StackPanel>
         </Grid>
       </Border>

@@ -1,5 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:loc="using:DroidForge.Desktop.Localization"
              xmlns:vm="using:DroidForge.Desktop.ViewModels"
              xmlns:models="using:DroidForge.Core.Models"
              x:Class="DroidForge.Desktop.Views.FirmwareCenterView"
@@ -9,48 +10,63 @@
     <!-- Header & Safety Policy Banner -->
     <Border Grid.Row="0" Classes="card" Padding="14,10">
       <StackPanel Spacing="3">
-        <TextBlock Classes="h3" Text="{Binding DeviceBannerText}" />
+        <TextBlock Classes="h3" Text="{Binding DeviceBannerText}" TextWrapping="Wrap" />
         <TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap"
-                   Text="Local firmware library with SHA-256 verification and 11-point pre-flash compatibility checks. DroidForge never downloads untrusted firmware and never bypasses OEM signatures, Secure Boot, or anti-rollback protections." />
+                   Text="{loc:Localize FirmwarePolicyNote}" />
       </StackPanel>
     </Border>
 
-    <Border Grid.Row="1" Classes="card" Padding="10,7" IsVisible="{Binding HasFeedback}" BorderBrush="{DynamicResource PrimaryBlueBrush}">
+    <Border Grid.Row="1" Classes="banner-info fm-slide-in" Padding="10,7" IsVisible="{Binding HasFeedback}">
       <TextBlock Text="{Binding FeedbackMessage}" FontSize="12" TextWrapping="Wrap" />
     </Border>
 
-    <Grid Grid.Row="2" ColumnDefinitions="430,*" ColumnSpacing="10">
+    <Grid Grid.Row="2" ColumnDefinitions="1*,1.35*" ColumnSpacing="10">
 
       <!-- Left Column: Import Local Firmware + Library -->
       <Grid Grid.Column="0" RowDefinitions="Auto,*" RowSpacing="10">
         <Border Grid.Row="0" Classes="card" Padding="12">
           <StackPanel Spacing="7">
-            <TextBlock Classes="h2" Text="Import Local Firmware" />
+            <TextBlock Classes="h2" Text="{loc:Localize FirmwareImportTitle}" TextWrapping="Wrap" />
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
-              <TextBox Text="{Binding ImportArchivePath, Mode=TwoWay}" Watermark="Local .zip or .img path..." FontSize="11" AutomationProperties.Name="Firmware archive path" />
-              <Button Grid.Column="1" Classes="secondary" Padding="10,5" Command="{Binding BrowseArchiveCommand}" Content="Browse..." AutomationProperties.Name="Browse for firmware archive" />
+              <TextBox Classes="mono" Text="{Binding ImportArchivePath, Mode=TwoWay}"
+                       Watermark="{loc:Localize FirmwarePathWatermark}" FontSize="11"
+                       AutomationProperties.Name="{loc:Localize FirmwarePathWatermark}" />
+              <Button Grid.Column="1" Classes="secondary" Padding="10,5" Command="{Binding BrowseArchiveCommand}"
+                      Content="{loc:Localize ActionBrowse}" AutomationProperties.Name="{loc:Localize ActionBrowse}" />
             </Grid>
             <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
-              <TextBox Grid.Column="0" Text="{Binding ImportManufacturer, Mode=TwoWay}" Watermark="Manufacturer (e.g. Google)" FontSize="12" AutomationProperties.Name="Firmware manufacturer" />
-              <TextBox Grid.Column="1" Text="{Binding ImportModel, Mode=TwoWay}" Watermark="Model / Board (e.g. shiba)" FontSize="12" AutomationProperties.Name="Firmware model or board" />
+              <TextBox Grid.Column="0" Text="{Binding ImportManufacturer, Mode=TwoWay}"
+                       Watermark="{loc:Localize FirmwareManufacturerWatermark}" FontSize="12"
+                       AutomationProperties.Name="{loc:Localize FirmwareManufacturerWatermark}" />
+              <TextBox Grid.Column="1" Text="{Binding ImportModel, Mode=TwoWay}"
+                       Watermark="{loc:Localize FirmwareModelWatermark}" FontSize="12"
+                       AutomationProperties.Name="{loc:Localize FirmwareModelWatermark}" />
             </Grid>
             <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
-              <TextBox Grid.Column="0" Text="{Binding ImportVariant, Mode=TwoWay}" Watermark="Variant (optional)" FontSize="12" AutomationProperties.Name="Firmware variant" />
-              <TextBox Grid.Column="1" Text="{Binding ImportRegion, Mode=TwoWay}" Watermark="Region / SKU (optional)" FontSize="12" AutomationProperties.Name="Firmware region or SKU" />
+              <TextBox Grid.Column="0" Text="{Binding ImportVariant, Mode=TwoWay}"
+                       Watermark="{loc:Localize FirmwareVariantWatermark}" FontSize="12"
+                       AutomationProperties.Name="{loc:Localize FirmwareVariantWatermark}" />
+              <TextBox Grid.Column="1" Text="{Binding ImportRegion, Mode=TwoWay}"
+                       Watermark="{loc:Localize FirmwareRegionWatermark}" FontSize="12"
+                       AutomationProperties.Name="{loc:Localize FirmwareRegionWatermark}" />
             </Grid>
-            <TextBox Text="{Binding ImportBuildNumber, Mode=TwoWay}" Watermark="Build Number (auto-detected if blank)" FontSize="12" AutomationProperties.Name="Firmware build number" />
-            <TextBox Text="{Binding ImportExpectedSha256, Mode=TwoWay}" Watermark="Expected SHA-256 checksum (optional strict check)" FontSize="11" AutomationProperties.Name="Expected firmware SHA-256 checksum" />
+            <TextBox Text="{Binding ImportBuildNumber, Mode=TwoWay}"
+                     Watermark="{loc:Localize FirmwareBuildWatermark}" FontSize="12"
+                     AutomationProperties.Name="{loc:Localize FirmwareBuildWatermark}" />
+            <TextBox Classes="mono" Text="{Binding ImportExpectedSha256, Mode=TwoWay}"
+                     Watermark="{loc:Localize FirmwareSha256Watermark}" FontSize="11"
+                     AutomationProperties.Name="{loc:Localize FirmwareSha256Watermark}" />
             <Button Classes="primary" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="10,7"
                     Command="{Binding ImportPackageCommand}" IsEnabled="{Binding CanImport}"
-                    AutomationProperties.Name="Import and verify firmware SHA-256">
-              <TextBlock Text="Import &amp; Verify SHA-256" Foreground="#FFFFFF" FontWeight="SemiBold" />
+                    AutomationProperties.Name="{loc:Localize FirmwareImportVerifyButton}">
+              <TextBlock Text="{loc:Localize FirmwareImportVerifyButton}" FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Center" />
             </Button>
           </StackPanel>
         </Border>
 
         <Border Grid.Row="1" Classes="card" Padding="12">
           <Grid RowDefinitions="Auto,*" RowSpacing="6">
-            <TextBlock Classes="h3" Text="Local Firmware Library" />
+            <TextBlock Classes="h3" Text="{loc:Localize FirmwareLibraryTitle}" TextWrapping="Wrap" />
             <ListBox Grid.Row="1" ItemsSource="{Binding Packages}" SelectedItem="{Binding SelectedPackage, Mode=TwoWay}" Background="Transparent">
               <ListBox.ItemTemplate>
                 <DataTemplate x:DataType="models:FirmwarePackageRecord">
@@ -75,26 +91,29 @@
       <!-- Right Column: 11-Point Compatibility Validator, Partition Inspector & Audited Flash -->
       <Border Grid.Column="1" Classes="card" Padding="14">
         <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="10">
-          <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+          <StackPanel Grid.Row="0" Spacing="8">
             <StackPanel Spacing="2">
-              <TextBlock Classes="h2" Text="11-Point Pre-Flash Compatibility &amp; Audit" />
+              <TextBlock Classes="h2" Text="{loc:Localize FirmwareCompatTitle}" TextWrapping="Wrap" />
               <TextBlock Classes="muted" FontSize="12" Text="{Binding CompatibilitySummary}" TextWrapping="Wrap" />
             </StackPanel>
-            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Top">
-              <Button Classes="secondary" Padding="10,6" Command="{Binding InspectSelectedPackageCommand}" IsEnabled="{Binding HasSelectedPackage}" Content="Verify &amp; Inspect" AutomationProperties.Name="Verify and inspect selected firmware" />
-              <Button Classes="primary" Padding="11,6" Command="{Binding RunCompatibilityCheckCommand}" IsEnabled="{Binding CanValidate}" AutomationProperties.Name="Run 11-point pre-flash check">
-                <TextBlock Text="Run 11-Point Check" Foreground="#FFFFFF" />
+            <WrapPanel Orientation="Horizontal">
+              <Button Classes="secondary" Margin="0,2,6,2" Padding="10,6" Command="{Binding InspectSelectedPackageCommand}" IsEnabled="{Binding HasSelectedPackage}"
+                      Content="{loc:Localize FirmwareVerifyInspect}" AutomationProperties.Name="{loc:Localize FirmwareVerifyInspect}" />
+              <Button Classes="primary" Margin="0,2,6,2" Padding="11,6" Command="{Binding RunCompatibilityCheckCommand}" IsEnabled="{Binding CanValidate}"
+                      AutomationProperties.Name="{loc:Localize FirmwareRun11PointCheck}">
+                <TextBlock Text="{loc:Localize FirmwareRun11PointCheck}" />
               </Button>
-              <Button Classes="danger" Padding="11,6" Command="{Binding FlashSelectedPackageCommand}" IsEnabled="{Binding CanFlash}"
-                      AutomationProperties.Name="Flash firmware via Fastboot"
-                      ToolTip.Tip="Enabled only after 11-point check passes with 0 blockers AND Advanced Mode is active">
-                <TextBlock Text="Flash (Fastboot)" Foreground="#FFFFFF" FontWeight="SemiBold" />
+              <Button Classes="danger" Margin="0,2,6,2" Padding="11,6" Command="{Binding FlashSelectedPackageCommand}" IsEnabled="{Binding CanFlash}"
+                      AutomationProperties.Name="{loc:Localize FirmwareFlashFastboot}"
+                      ToolTip.Tip="{loc:Localize FirmwareFlashFastbootTip}">
+                <TextBlock Text="{loc:Localize FirmwareFlashFastboot}" FontWeight="SemiBold" />
               </Button>
-              <Button Classes="secondary" Padding="8,6" Command="{Binding RemoveSelectedPackageCommand}" IsEnabled="{Binding HasSelectedPackage}" ToolTip.Tip="Remove from library" AutomationProperties.Name="Remove selected firmware from library">
+              <Button Classes="secondary" Margin="0,2,0,2" Padding="8,6" Command="{Binding RemoveSelectedPackageCommand}" IsEnabled="{Binding HasSelectedPackage}"
+                      ToolTip.Tip="{loc:Localize FirmwareRemoveLibraryTip}" AutomationProperties.Name="{loc:Localize FirmwareRemoveLibraryTip}">
                 <PathIcon Data="{StaticResource IconTrash}" Width="14" Height="14" />
               </Button>
-            </StackPanel>
-          </Grid>
+            </WrapPanel>
+          </StackPanel>
 
           <!-- Partition Manifest Summary -->
           <ItemsControl Grid.Row="1" ItemsSource="{Binding InspectedPartitions}">
@@ -122,7 +141,7 @@
                     <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
                       <TextBlock Grid.Column="0" Classes="mono muted" FontSize="11" VerticalAlignment="Center" Text="{Binding Index, StringFormat='#{0:00}'}" />
                       <StackPanel Grid.Column="1" Spacing="1">
-                        <TextBlock FontWeight="SemiBold" FontSize="12" Text="{Binding Name}" />
+                        <TextBlock FontWeight="SemiBold" FontSize="12" Text="{Binding Name}" TextWrapping="Wrap" />
                         <TextBlock Classes="muted" FontSize="11" Text="{Binding Detail}" TextWrapping="Wrap" />
                       </StackPanel>
                       <Border Grid.Column="2" Padding="8,2" CornerRadius="8" VerticalAlignment="Center"
@@ -139,7 +158,7 @@
           <!-- Recent Firmware Audit History -->
           <Border Grid.Row="3" Background="{DynamicResource ElevatedBgBrush}" CornerRadius="7" Padding="10,7" MaxHeight="110">
             <Grid RowDefinitions="Auto,*" RowSpacing="4">
-              <TextBlock Classes="muted" FontSize="11" FontWeight="SemiBold" Text="Audit Trail" />
+              <TextBlock Classes="muted" FontSize="11" FontWeight="SemiBold" Text="{loc:Localize FirmwareAuditTrailTitle}" />
               <ScrollViewer Grid.Row="1">
                 <ItemsControl ItemsSource="{Binding AuditHistory}">
                   <ItemsControl.ItemTemplate>
