@@ -57,6 +57,12 @@ public sealed class AdbMirrorSessionClient(
             return Result<IMirrorSession>.Failure(ErrorCode.ValidationFailed, "Video codec must be 'h264' or 'h265'.");
         }
 
+        var audioCodec = (opts.AudioCodec ?? AudioCodecNames.Aac).Trim().ToLowerInvariant();
+        if (opts.IncludeAudio && audioCodec is not (AudioCodecNames.Aac or AudioCodecNames.Opus))
+        {
+            return Result<IMirrorSession>.Failure(ErrorCode.ValidationFailed, "Audio codec must be 'aac' or 'opus'.");
+        }
+
         var maxSize = Math.Clamp(opts.MaxSize, 320, 4096);
         var maxFps = Math.Clamp(opts.MaxFps, 15, 120);
         var bitrate = Math.Clamp(opts.VideoBitrateBps, 500_000, 50_000_000);
@@ -74,23 +80,35 @@ public sealed class AdbMirrorSessionClient(
         var localPort = forwardRes.Value;
         var serverCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 
+        var serverArgs = new List<string>
+        {
+            "-s", serial.Value,
+            "shell",
+            $"CLASSPATH={validatedApk.Value.Value}",
+            "app_process",
+            "/",
+            CompanionProtocolConstants.MirrorServerEntrypointClass,
+            $"--max-size={maxSize.ToString(CultureInfo.InvariantCulture)}",
+            $"--fps={maxFps.ToString(CultureInfo.InvariantCulture)}",
+            $"--bitrate={bitrate.ToString(CultureInfo.InvariantCulture)}",
+            $"--codec={codec}",
+        };
+
+        if (opts.IncludeAudio)
+        {
+            serverArgs.Add("--audio");
+            serverArgs.Add($"--audio-codec={audioCodec}");
+        }
+        else
+        {
+            serverArgs.Add("--no-audio");
+        }
+
         var serverTask = _processRunner.RunStreamingAsync(
             new ProcessRequest
             {
                 FileName = adbPath,
-                Arguments =
-                [
-                    "-s", serial.Value,
-                    "shell",
-                    $"CLASSPATH={validatedApk.Value.Value}",
-                    "app_process",
-                    "/",
-                    CompanionProtocolConstants.MirrorServerEntrypointClass,
-                    $"--max-size={maxSize.ToString(CultureInfo.InvariantCulture)}",
-                    $"--fps={maxFps.ToString(CultureInfo.InvariantCulture)}",
-                    $"--bitrate={bitrate.ToString(CultureInfo.InvariantCulture)}",
-                    $"--codec={codec}",
-                ],
+                Arguments = serverArgs,
                 StandardInputText = token.ExposeSecret() + "\n",
                 Timeout = TimeSpan.FromHours(12),
                 LogDescription = $"adb shell app_process {CompanionProtocolConstants.MirrorServerEntrypointClass} (token redacted)",

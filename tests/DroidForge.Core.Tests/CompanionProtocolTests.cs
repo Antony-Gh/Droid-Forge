@@ -167,4 +167,113 @@ public sealed class CompanionProtocolTests
         Assert.Equal(ErrorCode.MalformedOutput, MirrorControlCodec.Decode([0x05, 0x09], out _).Error?.Code);
         Assert.Equal(ErrorCode.MalformedOutput, MirrorControlCodec.Decode([], out _).Error?.Code);
     }
+
+    [Fact]
+    public void AudioStreamConfig_EncodeAndDecode_RoundTripsAvailableAndUnavailablePayloads()
+    {
+        Assert.True(AudioCodecNames.TryParse("aac", out var parsedAac));
+        Assert.Equal(AudioCodec.Aac, parsedAac);
+        Assert.True(AudioCodecNames.TryParse("audio/mp4a-latm", out var parsedAacMime));
+        Assert.Equal(AudioCodec.Aac, parsedAacMime);
+        Assert.True(AudioCodecNames.TryParse("OPUS", out var parsedOpus));
+        Assert.Equal(AudioCodec.Opus, parsedOpus);
+        Assert.True(AudioCodecNames.TryParse("audio/opus", out var parsedOpusMime));
+        Assert.Equal(AudioCodec.Opus, parsedOpusMime);
+        Assert.False(AudioCodecNames.TryParse("mp3", out _));
+        Assert.Equal("aac", AudioCodecNames.ToWireName(AudioCodec.Aac));
+        Assert.Equal("opus", AudioCodecNames.ToWireName(AudioCodec.Opus));
+
+        var available = new AudioStreamConfig(
+            Available: true,
+            Codec: AudioCodec.Aac,
+            Framing: AudioStreamConfig.AdtsFraming,
+            SampleRateHz: 48_000,
+            Channels: 2,
+            BitsPerSample: 16);
+
+        var encodedAvailable = AudioStreamConfig.EncodeConfigPayload(available);
+        Assert.True(encodedAvailable.IsSuccess);
+        var json = Encoding.UTF8.GetString(encodedAvailable.Value);
+        Assert.Contains("\"available\":true", json, StringComparison.Ordinal);
+        Assert.Contains("\"codec\":\"aac\"", json, StringComparison.Ordinal);
+        Assert.Contains("\"framing\":\"adts\"", json, StringComparison.Ordinal);
+
+        var decodedAvailable = AudioStreamConfig.DecodeConfigPayload(encodedAvailable.Value);
+        Assert.True(decodedAvailable.IsSuccess);
+        Assert.Equal(available, decodedAvailable.Value);
+
+        var unavailable = new AudioStreamConfig(
+            Available: false,
+            Codec: AudioCodec.Unknown,
+            Framing: string.Empty,
+            SampleRateHz: 0,
+            Channels: 0,
+            BitsPerSample: 0,
+            Reason: "CAPTURE_AUDIO_OUTPUT denied");
+
+        var encodedUnavailable = AudioStreamConfig.EncodeConfigPayload(unavailable);
+        Assert.True(encodedUnavailable.IsSuccess);
+        var decodedUnavailable = AudioStreamConfig.DecodeConfigPayload(encodedUnavailable.Value);
+        Assert.True(decodedUnavailable.IsSuccess);
+        Assert.False(decodedUnavailable.Value.Available);
+        Assert.Equal("CAPTURE_AUDIO_OUTPUT denied", decodedUnavailable.Value.Reason);
+
+        var minimalUnavailable = AudioStreamConfig.DecodeConfigPayload(
+            Encoding.UTF8.GetBytes("""{"available":false,"reason":"CAPTURE_AUDIO_OUTPUT denied"}"""));
+        Assert.True(minimalUnavailable.IsSuccess);
+        Assert.False(minimalUnavailable.Value.Available);
+        Assert.Equal("CAPTURE_AUDIO_OUTPUT denied", minimalUnavailable.Value.Reason);
+
+        // Malformed JSON, missing available, or invalid format when available == true
+        Assert.Equal(ErrorCode.MalformedOutput, AudioStreamConfig.DecodeConfigPayload([]).Error?.Code);
+        Assert.Equal(ErrorCode.MalformedOutput, AudioStreamConfig.DecodeConfigPayload("{not-json"u8).Error?.Code);
+        Assert.Equal(ErrorCode.MalformedOutput, AudioStreamConfig.DecodeConfigPayload("[]"u8).Error?.Code);
+        Assert.Equal(ErrorCode.MalformedOutput, AudioStreamConfig.DecodeConfigPayload("""{"codec":"aac"}"""u8).Error?.Code);
+        Assert.Equal(
+            ErrorCode.MalformedOutput,
+            AudioStreamConfig.DecodeConfigPayload("""{"available":true,"codec":"aac","framing":"adts","sampleRate":1000,"channels":2,"bitsPerSample":16}"""u8).Error?.Code);
+        Assert.Equal(
+            ErrorCode.MalformedOutput,
+            AudioStreamConfig.DecodeConfigPayload("""{"available":true,"codec":"aac","framing":"adts","sampleRate":48000,"channels":0,"bitsPerSample":16}"""u8).Error?.Code);
+
+        // MirrorMediaHeader round-trips MirrorMediaKind.Audio for config and data frames
+        var audioConfigHdr = new MirrorMediaHeader(MirrorMediaKind.Audio, MirrorMediaFlags.ConfigPacket, 0L, (uint)encodedAvailable.Value.Length);
+        var encAudioConfigHdr = MirrorMediaHeader.Encode(audioConfigHdr);
+        Assert.True(encAudioConfigHdr.IsSuccess);
+        Assert.Equal(audioConfigHdr, MirrorMediaHeader.Decode(encAudioConfigHdr.Value).Value);
+
+        var audioDataHdr = new MirrorMediaHeader(MirrorMediaKind.Audio, MirrorMediaFlags.None, 21_333L, 327u);
+        var encAudioDataHdr = MirrorMediaHeader.Encode(audioDataHdr);
+        Assert.True(encAudioDataHdr.IsSuccess);
+        Assert.Equal(audioDataHdr, MirrorMediaHeader.Decode(encAudioDataHdr.Value).Value);
+    }
+
+    [Fact]
+    public void AdtsFrameHelper_BuildsParsesAndValidatesSevenByteHeaders()
+    {
+        var headerRes = AdtsFrameHelper.BuildAdtsHeader(320, sampleRateHz: 48_000, channels: 2, audioObjectType: 2);
+        Assert.True(headerRes.IsSuccess);
+        Assert.Equal(new byte[] { 0xFF, 0xF1, 0x4C, 0x80, 0x28, 0xFF, 0xFC }, headerRes.Value);
+
+        var rawPayload = Enumerable.Range(0, 320).Select(static i => (byte)(i & 0xFF)).ToArray();
+        var wrapped = AdtsFrameHelper.WrapWithAdtsHeader(rawPayload, sampleRateHz: 48_000, channels: 2, audioObjectType: 2);
+        Assert.True(wrapped.IsSuccess);
+        Assert.Equal(327, wrapped.Value.Length);
+        Assert.Equal(headerRes.Value, wrapped.Value[..7]);
+        Assert.Equal(rawPayload, wrapped.Value[7..]);
+
+        Assert.True(AdtsFrameHelper.TryParseAdtsHeader(wrapped.Value, out var frameLen, out var sampleRateHz, out var channels));
+        Assert.Equal(327, frameLen);
+        Assert.Equal(48_000, sampleRateHz);
+        Assert.Equal(2, channels);
+
+        Assert.Equal(ErrorCode.ValidationFailed, AdtsFrameHelper.BuildAdtsHeader(0).Error?.Code);
+        Assert.Equal(ErrorCode.ValidationFailed, AdtsFrameHelper.BuildAdtsHeader(8185).Error?.Code);
+        Assert.Equal(ErrorCode.ValidationFailed, AdtsFrameHelper.BuildAdtsHeader(320, sampleRateHz: 47_999).Error?.Code);
+        Assert.Equal(ErrorCode.ValidationFailed, AdtsFrameHelper.BuildAdtsHeader(320, channels: 0).Error?.Code);
+        Assert.Equal(ErrorCode.ValidationFailed, AdtsFrameHelper.BuildAdtsHeader(320, audioObjectType: 5).Error?.Code);
+
+        Assert.False(AdtsFrameHelper.TryParseAdtsHeader([0xFF, 0xF1, 0x4C], out _, out _, out _));
+        Assert.False(AdtsFrameHelper.TryParseAdtsHeader([0x00, 0xF1, 0x4C, 0x80, 0x28, 0xFF, 0xFC], out _, out _, out _));
+    }
 }

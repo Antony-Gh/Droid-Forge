@@ -10,7 +10,8 @@ public sealed record CleanMirrorStartOptions(
     int MaxFps = 60,
     int VideoBitrateBps = 8_000_000,
     string VideoCodec = "h264",
-    bool IncludeAudio = true);
+    bool IncludeAudio = true,
+    string AudioCodec = "aac");
 
 /// <summary>Single decoded media access unit framed by <see cref="MirrorMediaHeader"/>.</summary>
 public readonly record struct MirrorMediaPacket(

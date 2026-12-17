@@ -104,7 +104,199 @@ public sealed class AdbMirrorSessionClientTests
         }
     }
 
-    private static async Task<List<MirrorControlMessage>> RunMockMirrorServerAsync(TcpListener listener, CompanionToken token)
+    [Fact]
+    public async Task OpenSessionAsync_ValidatesAudioCodecAndPassesAudioCliFlags()
+    {
+        var token = CompanionToken.Generate();
+        var invalidRunner = new FakeMirrorProcessRunner();
+        var invalidClient = new AdbMirrorSessionClient(
+            new MirrorForwardAdbStub(55501),
+            new MirrorToolRegistry(),
+            invalidRunner,
+            NullLogger<AdbMirrorSessionClient>.Instance);
+
+        var invalidCodec = await invalidClient.OpenSessionAsync(
+            DeviceSerial.Create("PIX9USB01"),
+            "/data/app/com.droidforge.companion/base.apk",
+            token,
+            new CleanMirrorStartOptions(IncludeAudio: true, AudioCodec: "mp3"));
+
+        Assert.False(invalidCodec.IsSuccess);
+        Assert.Equal(ErrorCode.ValidationFailed, invalidCodec.Error.Code);
+        Assert.Null(invalidRunner.LastRequest);
+
+        // IncludeAudio: false -> passes --no-audio and omits --audio / --audio-codec
+        {
+            var listener = new TcpListener(IPAddress.Loopback, 0);
+            listener.Start();
+            var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+            try
+            {
+                var serverTask = RunMockMirrorServerAsync(listener, token, mediaPackets: []);
+                var runner = new FakeMirrorProcessRunner();
+                var client = new AdbMirrorSessionClient(
+                    new MirrorForwardAdbStub(port),
+                    new MirrorToolRegistry(),
+                    runner,
+                    NullLogger<AdbMirrorSessionClient>.Instance);
+
+                var openRes = await client.OpenSessionAsync(
+                    DeviceSerial.Create("PIX9USB01"),
+                    "/data/app/com.droidforge.companion/base.apk",
+                    token,
+                    new CleanMirrorStartOptions(IncludeAudio: false, AudioCodec: "aac"));
+
+                Assert.True(openRes.IsSuccess, openRes.IsSuccess ? "" : openRes.Error.Message);
+                await using (openRes.Value)
+                {
+                    Assert.NotNull(runner.LastRequest);
+                    Assert.Contains("--no-audio", runner.LastRequest!.Arguments);
+                    Assert.DoesNotContain("--audio", runner.LastRequest.Arguments);
+                    Assert.DoesNotContain(runner.LastRequest.Arguments, static arg => arg.StartsWith("--audio-codec=", StringComparison.Ordinal));
+                }
+
+                await serverTask;
+            }
+            finally
+            {
+                listener.Stop();
+            }
+        }
+
+        // IncludeAudio: true, AudioCodec: "AAC" -> passes --audio and --audio-codec=aac
+        {
+            var listener = new TcpListener(IPAddress.Loopback, 0);
+            listener.Start();
+            var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+            try
+            {
+                var serverTask = RunMockMirrorServerAsync(listener, token, mediaPackets: []);
+                var runner = new FakeMirrorProcessRunner();
+                var client = new AdbMirrorSessionClient(
+                    new MirrorForwardAdbStub(port),
+                    new MirrorToolRegistry(),
+                    runner,
+                    NullLogger<AdbMirrorSessionClient>.Instance);
+
+                var openRes = await client.OpenSessionAsync(
+                    DeviceSerial.Create("PIX9USB01"),
+                    "/data/app/com.droidforge.companion/base.apk",
+                    token,
+                    new CleanMirrorStartOptions(IncludeAudio: true, AudioCodec: "AAC"));
+
+                Assert.True(openRes.IsSuccess, openRes.IsSuccess ? "" : openRes.Error.Message);
+                await using (openRes.Value)
+                {
+                    Assert.NotNull(runner.LastRequest);
+                    Assert.Contains("--audio", runner.LastRequest!.Arguments);
+                    Assert.Contains("--audio-codec=aac", runner.LastRequest.Arguments);
+                    Assert.DoesNotContain("--no-audio", runner.LastRequest.Arguments);
+                }
+
+                await serverTask;
+            }
+            finally
+            {
+                listener.Stop();
+            }
+        }
+    }
+
+    [Fact]
+    public async Task ReadMediaPacketsAsync_DemuxesInterleavedVideoAndAudioPackets()
+    {
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+
+        try
+        {
+            var token = CompanionToken.Generate();
+            var audioConfig = new AudioStreamConfig(
+                Available: true,
+                Codec: AudioCodec.Aac,
+                Framing: AudioStreamConfig.AdtsFraming,
+                SampleRateHz: 48_000,
+                Channels: 2,
+                BitsPerSample: 16);
+            var audioConfigBytes = AudioStreamConfig.EncodeConfigPayload(audioConfig).Value;
+
+            var rawAacPayload = new byte[] { 0x21, 0x10, 0x05, 0x20, 0xA4, 0x1B };
+            var adtsAudioPacket = AdtsFrameHelper.WrapWithAdtsHeader(rawAacPayload, 48_000, 2).Value;
+
+            byte[] videoConfig = [0x00, 0x00, 0x00, 0x01, 0x67, 0x64];
+            byte[] videoKeyFrame = [0x00, 0x00, 0x00, 0x01, 0x65, 0x88];
+
+            (MirrorMediaKind Kind, MirrorMediaFlags Flags, long Pts, byte[] Payload)[] expectedPackets =
+            [
+                (MirrorMediaKind.Video, MirrorMediaFlags.ConfigPacket, 0L, videoConfig),
+                (MirrorMediaKind.Audio, MirrorMediaFlags.ConfigPacket, 0L, audioConfigBytes),
+                (MirrorMediaKind.Video, MirrorMediaFlags.KeyFrame, 16_666L, videoKeyFrame),
+                (MirrorMediaKind.Audio, MirrorMediaFlags.None, 21_333L, adtsAudioPacket),
+            ];
+
+            var serverTask = RunMockMirrorServerAsync(listener, token, expectedPackets);
+            var adbStub = new MirrorForwardAdbStub(port);
+            var runner = new FakeMirrorProcessRunner();
+            var client = new AdbMirrorSessionClient(adbStub, new MirrorToolRegistry(), runner, NullLogger<AdbMirrorSessionClient>.Instance);
+
+            var openRes = await client.OpenSessionAsync(
+                DeviceSerial.Create("PIX9USB01"),
+                "/data/app/com.droidforge.companion/base.apk",
+                token,
+                new CleanMirrorStartOptions(IncludeAudio: true, AudioCodec: "aac"));
+
+            Assert.True(openRes.IsSuccess, openRes.IsSuccess ? "" : openRes.Error.Message);
+
+            await using (var session = openRes.Value)
+            {
+                var packets = new List<(MirrorMediaKind Kind, MirrorMediaFlags Flags, long Pts, byte[] Bytes)>();
+                using var readCts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                var readRes = await session.ReadMediaPacketsAsync((pkt, _) =>
+                {
+                    packets.Add((pkt.Kind, pkt.Flags, pkt.PtsMicroseconds, pkt.Payload.ToArray()));
+                    if (packets.Count == expectedPackets.Length)
+                    {
+                        readCts.Cancel();
+                    }
+
+                    return ValueTask.CompletedTask;
+                }, readCts.Token);
+
+                Assert.True(readRes.IsSuccess);
+                Assert.Equal(expectedPackets.Length, packets.Count);
+
+                for (var i = 0; i < expectedPackets.Length; i++)
+                {
+                    Assert.Equal(expectedPackets[i].Kind, packets[i].Kind);
+                    Assert.Equal(expectedPackets[i].Flags, packets[i].Flags);
+                    Assert.Equal(expectedPackets[i].Pts, packets[i].Pts);
+                    Assert.Equal(expectedPackets[i].Payload, packets[i].Bytes);
+                }
+
+                var decodedConfig = AudioStreamConfig.DecodeConfigPayload(packets[1].Bytes);
+                Assert.True(decodedConfig.IsSuccess);
+                Assert.Equal(audioConfig, decodedConfig.Value);
+
+                Assert.True(AdtsFrameHelper.TryParseAdtsHeader(packets[3].Bytes, out var frameLen, out var sr, out var ch));
+                Assert.Equal(adtsAudioPacket.Length, frameLen);
+                Assert.Equal(48_000, sr);
+                Assert.Equal(2, ch);
+            }
+
+            await serverTask;
+            Assert.True(adbStub.RemoveForwardCalled);
+        }
+        finally
+        {
+            listener.Stop();
+        }
+    }
+
+    private static async Task<List<MirrorControlMessage>> RunMockMirrorServerAsync(
+        TcpListener listener,
+        CompanionToken token,
+        IReadOnlyList<(MirrorMediaKind Kind, MirrorMediaFlags Flags, long Pts, byte[] Payload)>? mediaPackets = null)
     {
         using var client = await listener.AcceptTcpClientAsync();
         await using var stream = client.GetStream();
@@ -130,9 +322,16 @@ public sealed class AdbMirrorSessionClientTests
             serverProof = Convert.ToBase64String(serverProof),
         }));
 
-        // Emit 2 H.264 access units framed with 16-byte MirrorMediaHeader
-        await WriteMediaPacketAsync(stream, MirrorMediaKind.Video, MirrorMediaFlags.ConfigPacket, 0L, [0x00, 0x00, 0x00, 0x01, 0x67]);
-        await WriteMediaPacketAsync(stream, MirrorMediaKind.Video, MirrorMediaFlags.KeyFrame, 16_666L, [0x00, 0x00, 0x00, 0x01, 0x65]);
+        var packetsToSend = mediaPackets ??
+        [
+            (MirrorMediaKind.Video, MirrorMediaFlags.ConfigPacket, 0L, [0x00, 0x00, 0x00, 0x01, 0x67]),
+            (MirrorMediaKind.Video, MirrorMediaFlags.KeyFrame, 16_666L, [0x00, 0x00, 0x00, 0x01, 0x65]),
+        ];
+
+        foreach (var (kind, flags, pts, payload) in packetsToSend)
+        {
+            await WriteMediaPacketAsync(stream, kind, flags, pts, payload);
+        }
 
         // Read binary control messages until client closes
         var controls = new List<MirrorControlMessage>();
