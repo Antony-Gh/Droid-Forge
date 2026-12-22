@@ -35,6 +35,8 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
     private readonly IFleetExecutionService? _fleetExecutionService;
     private readonly IOemCatalogService? _oemCatalogService;
     private readonly ISettingsService? _settingsService;
+    private readonly IEmbeddedMirrorSetupService? _embeddedMirrorSetupService;
+    private readonly IConfirmationService? _confirmationService;
     private readonly ILogger<DeviceManagerViewModel> _logger;
 
     private IReadOnlyList<DeviceProperty> _allProperties = [];
@@ -244,7 +246,9 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         IOemCatalogService? oemCatalogService = null,
         ILogger<DeviceManagerViewModel>? logger = null,
         ISettingsService? settingsService = null,
-        ICleanMirrorService? cleanMirrorService = null)
+        ICleanMirrorService? cleanMirrorService = null,
+        IEmbeddedMirrorSetupService? embeddedMirrorSetupService = null,
+        IConfirmationService? confirmationService = null)
     {
         _deviceRegistry = deviceRegistry ?? throw new ArgumentNullException(nameof(deviceRegistry));
         _maintenanceService = maintenanceService ?? throw new ArgumentNullException(nameof(maintenanceService));
@@ -258,6 +262,8 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         _fleetExecutionService = fleetExecutionService;
         _oemCatalogService = oemCatalogService;
         _settingsService = settingsService;
+        _embeddedMirrorSetupService = embeddedMirrorSetupService;
+        _confirmationService = confirmationService;
         _logger = logger ?? NullLogger<DeviceManagerViewModel>.Instance;
 
         _deviceRegistry.StateChanged += OnExternalChanged;
@@ -389,6 +395,8 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
     public bool CanStopMirroring => HasSelectedDevice && IsMirroringActive && _scrcpyService is not null;
 
     public bool CanStartEmbeddedMirror => CanExecuteQuickAction && !IsEmbeddedMirrorActive && _cleanMirrorService is not null;
+
+    public bool CanSetupEmbeddedMirror => CanExecuteQuickAction && !IsEmbeddedMirrorActive && _embeddedMirrorSetupService is not null;
 
     public bool CanStopEmbeddedMirror => IsEmbeddedMirrorActive && _cleanMirrorService is not null;
 
@@ -1226,6 +1234,34 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         }
     }
 
+    [RelayCommand(CanExecute = nameof(CanSetupEmbeddedMirror))]
+    public async Task SetupEmbeddedMirrorAsync()
+    {
+        var selected = _deviceRegistry.SelectedDevice;
+        if (!CanSetupEmbeddedMirror || selected is null)
+        {
+            return;
+        }
+
+        IsBusyQuickAction = true;
+        try
+        {
+            var ready = await EnsureEmbeddedMirrorReadyAsync(selected.Serial, selected.DisplayName).ConfigureAwait(true);
+            if (ready)
+            {
+                _workspace.Notify(
+                    $"Embedded mirroring prerequisites verified and ready for {selected.DisplayName}.",
+                    NotificationTone.Success);
+            }
+
+            Synchronize();
+        }
+        finally
+        {
+            IsBusyQuickAction = false;
+        }
+    }
+
     [RelayCommand(CanExecute = nameof(CanStartEmbeddedMirror))]
     public async Task StartEmbeddedMirrorAsync()
     {
@@ -1250,6 +1286,20 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
             _cleanMirrorService.SetAudioVolume((float)Math.Clamp(EmbeddedAudioVolume / 100.0, 0.0, 1.0));
 
             var res = await _cleanMirrorService.StartAsync(selected.Serial, opts).ConfigureAwait(true);
+            if (!res.IsSuccess
+                && _embeddedMirrorSetupService is not null
+                && IsRecoverableEmbeddedPrerequisiteError(res.Error))
+            {
+                var ready = await EnsureEmbeddedMirrorReadyAsync(selected.Serial, selected.DisplayName).ConfigureAwait(true);
+                if (!ready)
+                {
+                    Synchronize();
+                    return;
+                }
+
+                res = await _cleanMirrorService.StartAsync(selected.Serial, opts).ConfigureAwait(true);
+            }
+
             if (res.IsSuccess)
             {
                 IsEmbeddedMirrorActive = true;
@@ -1267,6 +1317,173 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         {
             IsBusyQuickAction = false;
         }
+    }
+
+    private static bool IsRecoverableEmbeddedPrerequisiteError(DroidForge.Core.Results.ErrorInfo error) =>
+        error.Code is ErrorCode.ToolNotFound or ErrorCode.VerificationFailed
+        || (error.Code == ErrorCode.ValidationFailed
+            && error.Message.Contains("Companion", StringComparison.OrdinalIgnoreCase));
+
+    private async Task<bool> EnsureEmbeddedMirrorReadyAsync(string serial, string displayName)
+    {
+        if (_embeddedMirrorSetupService is null)
+        {
+            return true;
+        }
+
+        var preflightRes = await _embeddedMirrorSetupService.InspectPrerequisitesAsync(serial).ConfigureAwait(true);
+        if (!preflightRes.IsSuccess)
+        {
+            _workspace.Notify(preflightRes.Error.Message, NotificationTone.Error);
+            return false;
+        }
+
+        var preflight = preflightRes.Value;
+        switch (preflight.Action)
+        {
+            case EmbeddedMirrorSetupAction.Ready:
+                return true;
+
+            case EmbeddedMirrorSetupAction.DeviceNotReady:
+                _workspace.Notify(preflight.Summary, NotificationTone.Warning);
+                return false;
+
+            case EmbeddedMirrorSetupAction.InstallAndPinLocalApk:
+            case EmbeddedMirrorSetupAction.UpgradeAndPinLocalApk:
+            {
+                var apk = preflight.LocalApkCandidate!;
+                var details = preflight.LocalApkDetails!;
+                var confirmed = _confirmationService is null || await _confirmationService.ConfirmAsync(new ConfirmationRequest
+                {
+                    Title = preflight.Action == EmbeddedMirrorSetupAction.UpgradeAndPinLocalApk
+                        ? "Update & Pin DroidForge Companion?"
+                        : "Install & Pin DroidForge Companion?",
+                    Message = $"{preflight.Summary} Confirm to install '{Path.GetFileName(apk.FilePath)}' via ADB and pin its X.509 SHA-256 signer automatically.",
+                    Risk = RiskLevel.Low,
+                    DataLossPossible = false,
+                    ConfirmButtonText = "Install & Pin",
+                    Details =
+                    [
+                        $"Device: {displayName}",
+                        $"Package: {details.PackageName} (v{details.VersionName ?? "?"} / code {details.VersionCode?.ToString() ?? "?"})",
+                        $"APK: {apk.FilePath}",
+                        $"Signer SHA-256: {details.Signing?.Sha256Fingerprint ?? "Unavailable"}",
+                    ],
+                }).ConfigureAwait(true);
+
+                if (!confirmed)
+                {
+                    return false;
+                }
+
+                var installRes = await _embeddedMirrorSetupService.InstallAndPinCompanionAsync(serial, apk.FilePath).ConfigureAwait(true);
+                if (!installRes.IsSuccess)
+                {
+                    _workspace.Notify(installRes.Error.Message, NotificationTone.Error);
+                    return false;
+                }
+
+                if (installRes.Value.State != CompanionVerificationState.Verified)
+                {
+                    _workspace.Notify(installRes.Value.Summary, NotificationTone.Warning);
+                    return false;
+                }
+
+                _workspace.Notify("Installed and pinned DroidForge Companion APK.", NotificationTone.Success);
+                break;
+            }
+
+            case EmbeddedMirrorSetupAction.PinAlreadyInstalled:
+            {
+                var profile = preflight.ProposedProfile;
+                var confirmed = _confirmationService is null || await _confirmationService.ConfirmAsync(new ConfirmationRequest
+                {
+                    Title = "Pin Installed Companion Signer?",
+                    Message = $"{preflight.Summary} Confirm to trust and pin this X.509 SHA-256 signer fingerprint for '{displayName}'.",
+                    Risk = RiskLevel.Low,
+                    DataLossPossible = false,
+                    ConfirmButtonText = "Pin Signer",
+                    Details =
+                    [
+                        $"Package: {profile?.PackageName ?? "com.droidforge.companion"}",
+                        $"Installed versionCode: {profile?.MinVersionCode?.ToString() ?? "unknown"}",
+                        $"Signer SHA-256: {profile?.ExpectedSignerSha256 ?? "Unavailable"}",
+                    ],
+                }).ConfigureAwait(true);
+
+                if (!confirmed)
+                {
+                    return false;
+                }
+
+                var pinRes = await _embeddedMirrorSetupService.PinInstalledCompanionAsync(serial).ConfigureAwait(true);
+                if (!pinRes.IsSuccess || pinRes.Value.State != CompanionVerificationState.Verified)
+                {
+                    _workspace.Notify(pinRes.IsSuccess ? pinRes.Value.Summary : pinRes.Error.Message, NotificationTone.Warning);
+                    return false;
+                }
+
+                _workspace.Notify("Pinned installed DroidForge Companion signer identity.", NotificationTone.Success);
+                break;
+            }
+
+            case EmbeddedMirrorSetupAction.PickCompanionApk:
+            {
+                if (_filePicker is null)
+                {
+                    _workspace.Notify(preflight.Summary, NotificationTone.Warning);
+                    return false;
+                }
+
+                var picked = await _filePicker.PickFileForUploadAsync("Select DroidForge Companion APK to Install & Pin").ConfigureAwait(true);
+                if (string.IsNullOrWhiteSpace(picked))
+                {
+                    return false;
+                }
+
+                var installRes = await _embeddedMirrorSetupService.InstallAndPinCompanionAsync(serial, picked).ConfigureAwait(true);
+                if (!installRes.IsSuccess || installRes.Value.State != CompanionVerificationState.Verified)
+                {
+                    _workspace.Notify(installRes.IsSuccess ? installRes.Value.Summary : installRes.Error.Message, NotificationTone.Warning);
+                    return false;
+                }
+
+                _workspace.Notify("Installed and pinned selected DroidForge Companion APK.", NotificationTone.Success);
+                break;
+            }
+        }
+
+        // Re-check FFmpeg readiness after companion setup.
+        var postCheck = await _embeddedMirrorSetupService.InspectPrerequisitesAsync(serial).ConfigureAwait(true);
+        if (postCheck.IsSuccess && !postCheck.Value.IsFfmpegReady)
+        {
+            var openSettings = _confirmationService is not null && await _confirmationService.ConfirmAsync(new ConfirmationRequest
+            {
+                Title = "LGPL-2.1 FFmpeg Required",
+                Message = "DroidForge Companion is ready, but LGPL-2.1 FFmpeg is not installed on this computer yet. Open Settings to download and verify LGPL FFmpeg?",
+                Risk = RiskLevel.Low,
+                DataLossPossible = false,
+                ConfirmButtonText = "Open Settings",
+                Details =
+                [
+                    "Per ADR-003, FFmpeg is downloaded only with explicit LGPL-2.1 acceptance and SHA-256 checksum verification.",
+                    $"Or place ffmpeg on your system PATH / {postCheck.Value.FfmpegStatus.SourceDescription}.",
+                ],
+            }).ConfigureAwait(true);
+
+            if (openSettings)
+            {
+                _workspace.NavigateTo(Modules.NavigationSectionId.Settings);
+            }
+            else
+            {
+                _workspace.Notify("Install LGPL-2.1 FFmpeg in Settings (or on system PATH) before starting embedded mirroring.", NotificationTone.Warning);
+            }
+
+            return false;
+        }
+
+        return postCheck.IsSuccess && postCheck.Value.Action == EmbeddedMirrorSetupAction.Ready;
     }
 
     [RelayCommand(CanExecute = nameof(CanStopEmbeddedMirror))]
@@ -1930,6 +2147,7 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(CanStartMirroring));
         OnPropertyChanged(nameof(CanStopMirroring));
         OnPropertyChanged(nameof(CanStartEmbeddedMirror));
+        OnPropertyChanged(nameof(CanSetupEmbeddedMirror));
         OnPropertyChanged(nameof(CanStopEmbeddedMirror));
         OnPropertyChanged(nameof(CanManagePortForwards));
         OnPropertyChanged(nameof(CanSavePortForwardPreset));
@@ -1939,6 +2157,7 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         RecordMirroringCommand.NotifyCanExecuteChanged();
         StopMirroringCommand.NotifyCanExecuteChanged();
         StartEmbeddedMirrorCommand.NotifyCanExecuteChanged();
+        SetupEmbeddedMirrorCommand.NotifyCanExecuteChanged();
         StopEmbeddedMirrorCommand.NotifyCanExecuteChanged();
         ToggleEmbeddedAudioMuteCommand.NotifyCanExecuteChanged();
         SendEmbeddedHardwareKeyCommand.NotifyCanExecuteChanged();

@@ -309,6 +309,12 @@
           <WrapPanel Orientation="Horizontal">
             <Button Classes="primary"
                     Margin="0,0,8,6"
+                    Content="{loc:Localize ConnAutoSetupCompanion}"
+                    AutomationProperties.Name="{loc:Localize ConnAutoSetupCompanion}"
+                    Command="{Binding AutoSetupCompanionCommand}"
+                    IsEnabled="{Binding CanAutoSetupCompanion}" />
+            <Button Classes="secondary"
+                    Margin="0,0,8,6"
                     Content="{loc:Localize ConnInspectCompanion}"
                     AutomationProperties.Name="{loc:Localize ConnInspectCompanion}"
                     Command="{Binding InspectCompanionCommand}"

@@ -30,6 +30,9 @@ public sealed partial class SettingsViewModel : ViewModelBase, IDisposable
     private readonly IFfmpegToolManager? _ffmpegToolManager;
     private readonly ILocalApkInspector? _localApkInspector;
     private readonly IHostFilePicker? _filePicker;
+    private readonly ICompanionApkLocator? _companionApkLocator;
+    private readonly IEmbeddedMirrorSetupService? _embeddedMirrorSetupService;
+    private readonly IDeviceRegistry? _deviceRegistry;
 
     [ObservableProperty]
     private string _adbPathOverride = string.Empty;
@@ -147,6 +150,8 @@ public sealed partial class SettingsViewModel : ViewModelBase, IDisposable
 
     public bool CanPinCompanionFromApk => _localApkInspector is not null && _filePicker is not null;
 
+    public bool CanAutoPinCompanion => _companionApkLocator is not null || _embeddedMirrorSetupService is not null;
+
     public SettingsViewModel(
         ISettingsService settingsService,
         IDeviceMaintenanceService maintenanceService,
@@ -156,7 +161,10 @@ public sealed partial class SettingsViewModel : ViewModelBase, IDisposable
         IUiDispatcher? dispatcher = null,
         IFfmpegToolManager? ffmpegToolManager = null,
         ILocalApkInspector? localApkInspector = null,
-        IHostFilePicker? filePicker = null)
+        IHostFilePicker? filePicker = null,
+        ICompanionApkLocator? companionApkLocator = null,
+        IEmbeddedMirrorSetupService? embeddedMirrorSetupService = null,
+        IDeviceRegistry? deviceRegistry = null)
     {
         _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
         _maintenanceService = maintenanceService ?? throw new ArgumentNullException(nameof(maintenanceService));
@@ -167,6 +175,9 @@ public sealed partial class SettingsViewModel : ViewModelBase, IDisposable
         _ffmpegToolManager = ffmpegToolManager;
         _localApkInspector = localApkInspector;
         _filePicker = filePicker;
+        _companionApkLocator = companionApkLocator;
+        _embeddedMirrorSetupService = embeddedMirrorSetupService;
+        _deviceRegistry = deviceRegistry;
 
         RefreshStoragePaths();
         RefreshFfmpegStatus();
@@ -363,6 +374,41 @@ public sealed partial class SettingsViewModel : ViewModelBase, IDisposable
         CompanionAllowBaseApkPullFallback = true;
         _workspace.Notify(
             "Filled DroidForge Companion package ID. Inspect MainActivity or select your APK to pin its SHA-256 signer fingerprint.",
+            NotificationTone.Info);
+    }
+
+    [RelayCommand(CanExecute = nameof(CanAutoPinCompanion))]
+    private async Task AutoPinCompanionAsync()
+    {
+        var candidate = _companionApkLocator?.DiscoverLocalApks().FirstOrDefault();
+        if (candidate is not null && _localApkInspector is not null)
+        {
+            await PinCompanionFromApkPathAsync(candidate.FilePath).ConfigureAwait(true);
+            return;
+        }
+
+        var target = _deviceRegistry?.SelectedDevice
+            ?? _deviceRegistry?.Devices.FirstOrDefault(d =>
+                d.Engine == DeviceEngine.Adb && d.Status == DeviceStatus.Online && d.Mode == DeviceMode.System);
+        if (target is { Engine: DeviceEngine.Adb, Status: DeviceStatus.Online, Mode: DeviceMode.System }
+            && _embeddedMirrorSetupService is not null)
+        {
+            var pinRes = await _embeddedMirrorSetupService.PinInstalledCompanionAsync(target.Serial).ConfigureAwait(true);
+            if (pinRes.IsSuccess)
+            {
+                LoadFromCurrent(_settingsService.Current);
+                ValidationError = null;
+                HasValidationError = false;
+                _workspace.Notify("Auto-pinned installed companion signer from connected device.", NotificationTone.Success);
+                return;
+            }
+
+            _workspace.Notify(pinRes.Error.Message, NotificationTone.Warning);
+            return;
+        }
+
+        _workspace.Notify(
+            "No local DroidForge Companion APK or connected device with installed companion found. Use 'Pin From APK' to select an APK manually.",
             NotificationTone.Info);
     }
 

@@ -2179,4 +2179,16 @@
   <data name="LogsClearBuffer" xml:space="preserve">
     <value>Clear Buffer</value>
   </data>
+  <data name="DevMgrSetupEmbedded" xml:space="preserve">
+    <value>Setup &amp; Pin</value>
+  </data>
+  <data name="ConnAutoSetupCompanion" xml:space="preserve">
+    <value>Auto-Setup &amp; Pin</value>
+  </data>
+  <data name="SettingsCompanionAutoPin" xml:space="preserve">
+    <value>Auto-Detect &amp; Pin</value>
+  </data>
+  <data name="SettingsCompanionAutoPinAutoName" xml:space="preserve">
+    <value>Auto-detect and pin companion signer</value>
+  </data>
 </root>

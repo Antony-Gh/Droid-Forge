@@ -2133,4 +2133,16 @@
   <data name="LogsClearBuffer" xml:space="preserve">
     <value>Puffer leeren</value>
   </data>
+  <data name="DevMgrSetupEmbedded" xml:space="preserve">
+    <value>Einrichten &amp; Anheften</value>
+  </data>
+  <data name="ConnAutoSetupCompanion" xml:space="preserve">
+    <value>Auto-Setup &amp; Anheften</value>
+  </data>
+  <data name="SettingsCompanionAutoPin" xml:space="preserve">
+    <value>Auto-Erkennen &amp; Anheften</value>
+  </data>
+  <data name="SettingsCompanionAutoPinAutoName" xml:space="preserve">
+    <value>Signatur des Begleiters automatisch erkennen und anheften</value>
+  </data>
 </root>

@@ -2133,4 +2133,16 @@
   <data name="LogsClearBuffer" xml:space="preserve">
     <value>Limpiar Búfer</value>
   </data>
+  <data name="DevMgrSetupEmbedded" xml:space="preserve">
+    <value>Configurar y Fijar</value>
+  </data>
+  <data name="ConnAutoSetupCompanion" xml:space="preserve">
+    <value>Autoconfigurar y Fijar</value>
+  </data>
+  <data name="SettingsCompanionAutoPin" xml:space="preserve">
+    <value>Autodetectar y Fijar</value>
+  </data>
+  <data name="SettingsCompanionAutoPinAutoName" xml:space="preserve">
+    <value>Autodetectar y fijar firmante del asistente</value>
+  </data>
 </root>

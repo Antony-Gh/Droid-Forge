@@ -51,6 +51,7 @@ public sealed partial class ConnectionCenterViewModel : ViewModelBase, IDisposab
     private readonly IAppManagerService? _appManagerService;
     private readonly ILocalApkInspector? _localApkInspector;
     private readonly IHostFilePicker? _filePicker;
+    private readonly IEmbeddedMirrorSetupService? _embeddedMirrorSetupService;
     private CancellationTokenSource? _qrPairingCts;
     private string? _lastCompanionInspectionKey;
     private bool _disposed;
@@ -158,6 +159,9 @@ public sealed partial class ConnectionCenterViewModel : ViewModelBase, IDisposab
     private bool _canInstallCompanionApk;
 
     [ObservableProperty]
+    private bool _canAutoSetupCompanion;
+
+    [ObservableProperty]
     private bool _isCompanionBusy;
 
     [ObservableProperty]
@@ -195,7 +199,8 @@ public sealed partial class ConnectionCenterViewModel : ViewModelBase, IDisposab
         ISettingsService? settingsService = null,
         IAppManagerService? appManagerService = null,
         ILocalApkInspector? localApkInspector = null,
-        IHostFilePicker? filePicker = null)
+        IHostFilePicker? filePicker = null,
+        IEmbeddedMirrorSetupService? embeddedMirrorSetupService = null)
     {
         _deviceRegistry = deviceRegistry ?? throw new ArgumentNullException(nameof(deviceRegistry));
         _maintenanceService = maintenanceService ?? throw new ArgumentNullException(nameof(maintenanceService));
@@ -211,6 +216,7 @@ public sealed partial class ConnectionCenterViewModel : ViewModelBase, IDisposab
         _appManagerService = appManagerService;
         _localApkInspector = localApkInspector;
         _filePicker = filePicker;
+        _embeddedMirrorSetupService = embeddedMirrorSetupService;
 
         HostOsSummary = $"{_platformService.OperatingSystem} — {_platformService.OperatingSystemDescription}";
         TroubleshootingHints = _platformService.GetConnectionTroubleshootingHints();
@@ -497,6 +503,132 @@ public sealed partial class ConnectionCenterViewModel : ViewModelBase, IDisposab
     private void OpenSettings() => _workspace.NavigateTo(Modules.NavigationSectionId.Settings);
 
     [RelayCommand]
+    private async Task AutoSetupCompanionAsync()
+    {
+        if (_embeddedMirrorSetupService is null)
+        {
+            await InstallCompanionApkAsync().ConfigureAwait(true);
+            return;
+        }
+
+        var target = _deviceRegistry.SelectedDevice
+            ?? _deviceRegistry.Devices.FirstOrDefault(d =>
+                d.Engine == DeviceEngine.Adb && d.Status == DeviceStatus.Online && d.Mode == DeviceMode.System);
+        if (target is null || target.Engine != DeviceEngine.Adb || target.Status != DeviceStatus.Online || target.Mode != DeviceMode.System)
+        {
+            _workspace.Notify("Select an online ADB System device before setting up the companion APK.", NotificationTone.Warning);
+            return;
+        }
+
+        IsCompanionBusy = true;
+        SynchronizeCompanionState();
+        try
+        {
+            var preflightRes = await _embeddedMirrorSetupService.InspectPrerequisitesAsync(target.Serial).ConfigureAwait(true);
+            if (!preflightRes.IsSuccess)
+            {
+                _workspace.Notify(preflightRes.Error.Message, NotificationTone.Error);
+                return;
+            }
+
+            var preflight = preflightRes.Value;
+            if (preflight.Action is EmbeddedMirrorSetupAction.Ready or EmbeddedMirrorSetupAction.FfmpegMissing)
+            {
+                if (preflight.CompanionStatus is not null)
+                {
+                    ApplyCompanionVerificationResult(preflight.CompanionStatus);
+                }
+
+                _workspace.Notify("DroidForge Companion is already installed and verified.", NotificationTone.Success);
+                return;
+            }
+
+            if (preflight.Action is EmbeddedMirrorSetupAction.InstallAndPinLocalApk or EmbeddedMirrorSetupAction.UpgradeAndPinLocalApk)
+            {
+                var apk = preflight.LocalApkCandidate!;
+                var details = preflight.LocalApkDetails!;
+                var confirmed = _confirmationService is null || await _confirmationService.ConfirmAsync(new ConfirmationRequest
+                {
+                    Title = preflight.Action == EmbeddedMirrorSetupAction.UpgradeAndPinLocalApk
+                        ? "Update & Pin Companion APK?"
+                        : "Install & Pin Companion APK?",
+                    Message = $"{preflight.Summary} Confirm to install '{Path.GetFileName(apk.FilePath)}' onto '{target.DisplayName}' and pin its SHA-256 signer.",
+                    Risk = RiskLevel.Low,
+                    DataLossPossible = false,
+                    ConfirmButtonText = "Install & Pin",
+                    Details =
+                    [
+                        $"Package: {details.PackageName} (v{details.VersionName ?? "?"} / code {details.VersionCode?.ToString() ?? "?"})",
+                        $"APK: {apk.FilePath}",
+                        $"Signer SHA-256: {details.Signing?.Sha256Fingerprint ?? "Unavailable"}",
+                    ],
+                }).ConfigureAwait(true);
+
+                if (!confirmed)
+                {
+                    return;
+                }
+
+                var installRes = await _embeddedMirrorSetupService.InstallAndPinCompanionAsync(target.Serial, apk.FilePath).ConfigureAwait(true);
+                if (!installRes.IsSuccess)
+                {
+                    _workspace.Notify(installRes.Error.Message, NotificationTone.Error);
+                    return;
+                }
+
+                ApplyCompanionVerificationResult(installRes.Value);
+                _workspace.Notify(installRes.Value.Summary, installRes.Value.State == CompanionVerificationState.Verified ? NotificationTone.Success : NotificationTone.Info);
+                return;
+            }
+
+            if (preflight.Action == EmbeddedMirrorSetupAction.PinAlreadyInstalled)
+            {
+                var profile = preflight.ProposedProfile;
+                var confirmed = _confirmationService is null || await _confirmationService.ConfirmAsync(new ConfirmationRequest
+                {
+                    Title = "Pin Installed Companion Identity?",
+                    Message = $"{preflight.Summary} Confirm to trust and pin this X.509 SHA-256 fingerprint?",
+                    Risk = RiskLevel.Low,
+                    DataLossPossible = false,
+                    ConfirmButtonText = "Pin Signer",
+                    Details =
+                    [
+                        $"Package: {profile?.PackageName ?? "com.droidforge.companion"}",
+                        $"Signer SHA-256: {profile?.ExpectedSignerSha256 ?? "Unavailable"}",
+                    ],
+                }).ConfigureAwait(true);
+
+                if (!confirmed)
+                {
+                    return;
+                }
+
+                var pinRes = await _embeddedMirrorSetupService.PinInstalledCompanionAsync(target.Serial).ConfigureAwait(true);
+                if (!pinRes.IsSuccess)
+                {
+                    _workspace.Notify(pinRes.Error.Message, NotificationTone.Error);
+                    return;
+                }
+
+                ApplyCompanionVerificationResult(pinRes.Value);
+                _workspace.Notify(pinRes.Value.Summary, pinRes.Value.State == CompanionVerificationState.Verified ? NotificationTone.Success : NotificationTone.Info);
+                return;
+            }
+
+            if (preflight.Action == EmbeddedMirrorSetupAction.PickCompanionApk)
+            {
+                IsCompanionBusy = false;
+                await InstallCompanionApkAsync().ConfigureAwait(true);
+            }
+        }
+        finally
+        {
+            IsCompanionBusy = false;
+            Synchronize();
+        }
+    }
+
+    [RelayCommand]
     private async Task InstallCompanionApkAsync()
     {
         if (_filePicker is null)
@@ -645,30 +777,36 @@ public sealed partial class ConnectionCenterViewModel : ViewModelBase, IDisposab
                 return;
             }
 
-            var v = result.Value;
-            CompanionStatusBadge = v.State switch
-            {
-                CompanionVerificationState.NotConfigured => "Not Configured",
-                CompanionVerificationState.NotInstalled => "Not Installed",
-                CompanionVerificationState.Verified => "Verified",
-                CompanionVerificationState.PartiallyVerified => "Partially Verified",
-                CompanionVerificationState.Mismatch => "Mismatch",
-                CompanionVerificationState.Unverifiable => "Unverifiable",
-                _ => v.State.ToString(),
-            };
-            CompanionSummaryText = v.Summary;
-            foreach (var detail in v.Details)
-            {
-                CompanionDetails.Add(detail);
-            }
-
-            HasCompanionDetails = CompanionDetails.Count > 0;
+            ApplyCompanionVerificationResult(result.Value);
+            _lastCompanionInspectionKey = BuildCompanionInspectionKey(target.Serial, profile);
         }
         finally
         {
             IsCompanionBusy = false;
             Synchronize();
         }
+    }
+
+    private void ApplyCompanionVerificationResult(CompanionVerificationResult v)
+    {
+        CompanionDetails.Clear();
+        CompanionStatusBadge = v.State switch
+        {
+            CompanionVerificationState.NotConfigured => "Not Configured",
+            CompanionVerificationState.NotInstalled => "Not Installed",
+            CompanionVerificationState.Verified => "Verified",
+            CompanionVerificationState.PartiallyVerified => "Partially Verified",
+            CompanionVerificationState.Mismatch => "Mismatch",
+            CompanionVerificationState.Unverifiable => "Unverifiable",
+            _ => v.State.ToString(),
+        };
+        CompanionSummaryText = v.Summary;
+        foreach (var detail in v.Details)
+        {
+            CompanionDetails.Add(detail);
+        }
+
+        HasCompanionDetails = CompanionDetails.Count > 0;
     }
 
     [RelayCommand]
@@ -915,6 +1053,7 @@ public sealed partial class ConnectionCenterViewModel : ViewModelBase, IDisposab
         var hasOnlineAdb = target is { Engine: DeviceEngine.Adb, Status: DeviceStatus.Online, Mode: DeviceMode.System };
         CanInspectCompanion = _companionService is not null && configured && hasOnlineAdb && !IsCompanionBusy;
         CanInstallCompanionApk = _appManagerService is not null && _filePicker is not null && hasOnlineAdb && !IsCompanionBusy;
+        CanAutoSetupCompanion = _embeddedMirrorSetupService is not null && hasOnlineAdb && !IsCompanionBusy;
 
         var currentKey = configured && hasOnlineAdb ? BuildCompanionInspectionKey(target!.Serial, profile!) : null;
         if (!string.Equals(_lastCompanionInspectionKey, currentKey, StringComparison.Ordinal))

@@ -2133,4 +2133,16 @@
   <data name="LogsClearBuffer" xml:space="preserve">
     <value>Vider le Tampon</value>
   </data>
+  <data name="DevMgrSetupEmbedded" xml:space="preserve">
+    <value>Configurer et Épingler</value>
+  </data>
+  <data name="ConnAutoSetupCompanion" xml:space="preserve">
+    <value>Config. Auto et Épingler</value>
+  </data>
+  <data name="SettingsCompanionAutoPin" xml:space="preserve">
+    <value>Détecter et Épingler</value>
+  </data>
+  <data name="SettingsCompanionAutoPinAutoName" xml:space="preserve">
+    <value>Détecter et épingler le signataire du compagnon</value>
+  </data>
 </root>

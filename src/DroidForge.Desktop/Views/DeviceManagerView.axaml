@@ -314,6 +314,13 @@
                             IsEnabled="{Binding CanStartEmbeddedMirror}"
                             IsVisible="{Binding !IsEmbeddedMirrorActive}"
                             AutomationProperties.Name="{loc:Localize DevMgrStartEmbedded}" />
+                    <Button Classes="secondary"
+                            Content="{loc:Localize DevMgrSetupEmbedded}"
+                            Margin="0,0,8,4"
+                            Command="{Binding SetupEmbeddedMirrorCommand}"
+                            IsEnabled="{Binding CanSetupEmbeddedMirror}"
+                            IsVisible="{Binding !IsEmbeddedMirrorActive}"
+                            AutomationProperties.Name="{loc:Localize DevMgrSetupEmbedded}" />
                     <Button Classes="danger"
                             Content="{loc:Localize DevMgrStopEmbedded}"
                             Margin="0,0,0,4"

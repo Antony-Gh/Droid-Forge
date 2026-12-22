@@ -2133,4 +2133,16 @@
   <data name="LogsClearBuffer" xml:space="preserve">
     <value>مسح المخزن</value>
   </data>
+  <data name="DevMgrSetupEmbedded" xml:space="preserve">
+    <value>إعداد وتثبيت التوقيع</value>
+  </data>
+  <data name="ConnAutoSetupCompanion" xml:space="preserve">
+    <value>إعداد تلقائي وتثبيت</value>
+  </data>
+  <data name="SettingsCompanionAutoPin" xml:space="preserve">
+    <value>اكتشاف وتثبيت تلقائي</value>
+  </data>
+  <data name="SettingsCompanionAutoPinAutoName" xml:space="preserve">
+    <value>اكتشاف توقيع التطبيق المرافق وتثبيته تلقائيًا</value>
+  </data>
 </root>

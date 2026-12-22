@@ -5,6 +5,7 @@ using DroidForge.Core.Entities;
 using DroidForge.Core.Enums;
 using DroidForge.Core.Interfaces;
 using DroidForge.Core.Models;
+using DroidForge.Core.Protocols;
 using DroidForge.Core.Results;
 using DroidForge.Core.ValueObjects;
 using DroidForge.Desktop.Localization;
@@ -172,6 +173,229 @@ public sealed class OptionCManagementUiTests : IDisposable
         {
             Strings.Culture = previous;
         }
+    }
+
+    [Fact]
+    public async Task SettingsViewModel_AutoPinCompanion_DiscoversLocalApkWithoutFilePicker()
+    {
+        var settings = new InMemorySettingsService();
+        var sha = new string('d', 64).ToUpperInvariant();
+        var apkPath = Path.Combine(_tempDir, "app-release.apk");
+        var apkInspector = new StubLocalApkInspector(new LocalApkInspection
+        {
+            SourcePaths = [apkPath],
+            Kind = LocalApkPackageKind.SingleApk,
+            DisplayTitle = "DroidForge Companion",
+            PackageName = "com.droidforge.companion",
+            VersionCode = 3,
+            VersionName = "4.0.0",
+            Signing = new LocalApkSigningSummary("APK Sig v2", "CN=DroidForge", "CN=DroidForge", sha, null, null),
+        });
+        var locator = new StubCompanionApkLocator([new CompanionApkCandidate(apkPath, true, "Gradle R8 Release Build")]);
+
+        using var vm = new SettingsViewModel(
+            settings,
+            new StubMaintenanceService(),
+            new StubPlatformService(_tempDir),
+            new WorkspaceContext(),
+            dispatcher: new ImmediateDispatcher(),
+            localApkInspector: apkInspector,
+            companionApkLocator: locator);
+
+        Assert.True(vm.CanAutoPinCompanion);
+        await vm.AutoPinCompanionCommand.ExecuteAsync(null);
+
+        Assert.Equal("com.droidforge.companion", vm.CompanionPackageName);
+        Assert.Equal(sha, vm.CompanionExpectedSha256);
+        Assert.Equal("3", vm.CompanionMinVersionCodeText);
+    }
+
+    [Fact]
+    public async Task ConnectionCenterViewModel_AutoSetupCompanion_PinsInstalledPackageWithoutFilePicker()
+    {
+        var usbDevice = new AndroidDevice
+        {
+            Serial = "PIX9AUTO",
+            Engine = DeviceEngine.Adb,
+            Status = DeviceStatus.Online,
+            Mode = DeviceMode.System,
+            ConnectionType = ConnectionType.Usb,
+        };
+        var sha = new string('e', 64).ToUpperInvariant();
+        var setup = new StubEmbeddedMirrorSetupService(
+            new EmbeddedMirrorPreflightResult(
+                EmbeddedMirrorSetupAction.PinAlreadyInstalled,
+                true,
+                new FfmpegStatusInfo(true, "/usr/bin/ffmpeg", "Host"),
+                new CompanionVerificationResult(CompanionVerificationState.PartiallyVerified, CompanionVerificationSource.DumpsysSignatures, "Unpinned", [], 3, "4.0.0", sha),
+                null,
+                null,
+                new CompanionHelperProfile { DisplayName = "DroidForge Companion", PackageName = "com.droidforge.companion", ExpectedSignerSha256 = sha, MinVersionCode = 3, AllowBaseApkPullFallback = true },
+                "Installed companion ready to pin."),
+            new CompanionVerificationResult(CompanionVerificationState.Verified, CompanionVerificationSource.DumpsysSignatures, "Verified pinned signer.", [$"SHA-256: {sha}"], 3, "4.0.0", sha));
+
+        using var vm = new ConnectionCenterViewModel(
+            new StubDeviceRegistry([usbDevice]),
+            new StubMaintenanceService(),
+            new DiagnosticsService(),
+            new StubPlatformService(_tempDir),
+            new WorkspaceContext(),
+            new ImmediateDispatcher(),
+            new DeviceQuirkAdvisor(),
+            confirmationService: new ApproveAllConfirmationService(),
+            companionService: new StubCompanionVerifier(),
+            settingsService: new InMemorySettingsService(),
+            embeddedMirrorSetupService: setup);
+
+        Assert.True(vm.CanAutoSetupCompanion);
+        await vm.AutoSetupCompanionCommand.ExecuteAsync(null);
+
+        Assert.Equal(1, setup.PinCalls);
+        Assert.Equal("Verified", vm.CompanionStatusBadge);
+    }
+
+    [Fact]
+    public async Task DeviceManagerViewModel_StartEmbeddedMirror_AutoInstallsPinsCompanionAndStartsMirroring()
+    {
+        var usbDevice = new AndroidDevice
+        {
+            Serial = "PIX9MIR",
+            Engine = DeviceEngine.Adb,
+            Status = DeviceStatus.Online,
+            Mode = DeviceMode.System,
+            ConnectionType = ConnectionType.Usb,
+        };
+        var sha = new string('f', 64).ToUpperInvariant();
+        var apkPath = Path.Combine(_tempDir, "app-release.apk");
+        var setup = new StubEmbeddedMirrorSetupService(
+            new EmbeddedMirrorPreflightResult(
+                EmbeddedMirrorSetupAction.InstallAndPinLocalApk,
+                true,
+                new FfmpegStatusInfo(true, "/usr/bin/ffmpeg", "Host"),
+                null,
+                new CompanionApkCandidate(apkPath, true, "Gradle R8 Release Build"),
+                new LocalApkInspection
+                {
+                    SourcePaths = [apkPath],
+                    Kind = LocalApkPackageKind.SingleApk,
+                    DisplayTitle = "DroidForge Companion",
+                    PackageName = "com.droidforge.companion",
+                    VersionCode = 3,
+                    VersionName = "4.0.0",
+                    Signing = new LocalApkSigningSummary("APK Sig v2", "CN=DroidForge", "CN=DroidForge", sha, null, null),
+                },
+                new CompanionHelperProfile { DisplayName = "DroidForge Companion", PackageName = "com.droidforge.companion", ExpectedSignerSha256 = sha, MinVersionCode = 3, AllowBaseApkPullFallback = true },
+                "Ready to install & pin."),
+            new CompanionVerificationResult(CompanionVerificationState.Verified, CompanionVerificationSource.DumpsysSignatures, "Verified", [], 3, "4.0.0", sha));
+
+        var mirrorService = new StubCleanMirrorService { RequireCompanionSetupFirst = () => setup.InstallAndPinCalls == 0 };
+        using var vm = new DeviceManagerViewModel(
+            new StubDeviceRegistry([usbDevice]),
+            new StubMaintenanceService(),
+            new WorkspaceContext(),
+            new ImmediateDispatcher(),
+            cleanMirrorService: mirrorService,
+            embeddedMirrorSetupService: setup,
+            confirmationService: new ApproveAllConfirmationService());
+
+        Assert.True(vm.CanStartEmbeddedMirror);
+        await vm.StartEmbeddedMirrorCommand.ExecuteAsync(null);
+
+        Assert.Equal(1, setup.InstallAndPinCalls);
+        Assert.Equal(apkPath, setup.LastInstalledApkPath);
+        Assert.Equal(2, mirrorService.StartCalls);
+        Assert.True(vm.IsEmbeddedMirrorActive);
+    }
+
+    private sealed class StubCompanionApkLocator(IReadOnlyList<CompanionApkCandidate> candidates) : ICompanionApkLocator
+    {
+        public IReadOnlyList<CompanionApkCandidate> DiscoverLocalApks() => candidates;
+    }
+
+    private sealed class StubEmbeddedMirrorSetupService(
+        EmbeddedMirrorPreflightResult firstPreflight,
+        CompanionVerificationResult verifiedResult) : IEmbeddedMirrorSetupService
+    {
+        private bool _completed;
+        public int InstallAndPinCalls { get; private set; }
+        public int PinCalls { get; private set; }
+        public string? LastInstalledApkPath { get; private set; }
+
+        public Task<Result<EmbeddedMirrorPreflightResult>> InspectPrerequisitesAsync(string serial, CancellationToken cancellationToken = default)
+        {
+            if (!_completed)
+            {
+                return Task.FromResult(Result<EmbeddedMirrorPreflightResult>.Success(firstPreflight));
+            }
+
+            return Task.FromResult(Result<EmbeddedMirrorPreflightResult>.Success(new EmbeddedMirrorPreflightResult(
+                EmbeddedMirrorSetupAction.Ready,
+                firstPreflight.IsFfmpegReady,
+                firstPreflight.FfmpegStatus,
+                verifiedResult,
+                firstPreflight.LocalApkCandidate,
+                firstPreflight.LocalApkDetails,
+                firstPreflight.ProposedProfile,
+                "Ready.")));
+        }
+
+        public Task<Result<CompanionVerificationResult>> InstallAndPinCompanionAsync(string serial, string localApkPath, CancellationToken cancellationToken = default)
+        {
+            InstallAndPinCalls++;
+            LastInstalledApkPath = localApkPath;
+            _completed = true;
+            return Task.FromResult(Result<CompanionVerificationResult>.Success(verifiedResult));
+        }
+
+        public Task<Result<CompanionVerificationResult>> PinInstalledCompanionAsync(string serial, CancellationToken cancellationToken = default)
+        {
+            PinCalls++;
+            _completed = true;
+            return Task.FromResult(Result<CompanionVerificationResult>.Success(verifiedResult));
+        }
+    }
+
+    private sealed class StubCleanMirrorService : ICleanMirrorService
+    {
+        public Func<bool>? RequireCompanionSetupFirst { get; init; }
+        public int StartCalls { get; private set; }
+        public bool IsActive { get; private set; }
+        public string? ActiveDeviceSerial { get; private set; }
+        public MirrorAudioStatus AudioStatus => new(MirrorAudioState.Disabled, false, false, 1.0f, "Disabled");
+        public bool IsAudioMuted { get; private set; }
+        public float AudioVolume { get; private set; } = 1.0f;
+        public event EventHandler<CleanMirrorFrameEventArgs>? FrameReceived { add { } remove { } }
+        public event EventHandler<string>? SessionEnded { add { } remove { } }
+        public event EventHandler<MirrorAudioStatus>? AudioStatusChanged { add { } remove { } }
+        public FfmpegStatusInfo GetFfmpegStatus() => new(true, "/usr/bin/ffmpeg", "Host");
+        public Task<Result<FfmpegStatusInfo>> InstallFfmpegAsync(
+            bool lgplLicenseAccepted,
+            FfmpegReleaseDescriptor release,
+            IProgress<string>? progress = null,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<FfmpegStatusInfo>.Failure(ErrorCode.CommandFailed, "Not used"));
+        public Task<Result> StartAsync(string serial, CleanMirrorStartOptions? options = null, CompanionHelperProfile? profileOverride = null, CancellationToken cancellationToken = default)
+        {
+            StartCalls++;
+            if (RequireCompanionSetupFirst?.Invoke() == true)
+            {
+                return Task.FromResult(Result.Failure(ErrorCode.VerificationFailed, "Companion verification required."));
+            }
+
+            IsActive = true;
+            ActiveDeviceSerial = serial;
+            return Task.FromResult(Result.Success());
+        }
+        public Task<Result> SendControlAsync(MirrorControlMessage message, CancellationToken cancellationToken = default) => Task.FromResult(Result.Success());
+        public void SetAudioMuted(bool muted) => IsAudioMuted = muted;
+        public void SetAudioVolume(float volume) => AudioVolume = volume;
+        public Task StopAsync()
+        {
+            IsActive = false;
+            return Task.CompletedTask;
+        }
+        public void Dispose() { }
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
     private sealed class ImmediateDispatcher : IUiDispatcher

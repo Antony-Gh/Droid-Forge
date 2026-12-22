@@ -143,6 +143,7 @@
                          Text="{loc:Localize SettingsCompanionCardDescription}" />
             </StackPanel>
             <WrapPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+              <Button Classes="secondary" Margin="6,0,0,6" Content="{loc:Localize SettingsCompanionAutoPin}" Command="{Binding AutoPinCompanionCommand}" IsEnabled="{Binding CanAutoPinCompanion}" AutomationProperties.Name="{loc:Localize SettingsCompanionAutoPinAutoName}" />
               <Button Classes="secondary" Margin="6,0,0,6" Content="{loc:Localize SettingsCompanionUsePreset}" Command="{Binding UseDroidForgeCompanionPresetCommand}" AutomationProperties.Name="{loc:Localize SettingsCompanionUsePresetAutoName}" />
               <Button Classes="secondary" Margin="6,0,0,6" Content="{loc:Localize SettingsCompanionPinApk}" Command="{Binding PinCompanionFromApkCommand}" IsEnabled="{Binding CanPinCompanionFromApk}" AutomationProperties.Name="{loc:Localize SettingsCompanionPinApkAutoName}" />
               <Button Classes="secondary" Margin="6,0,0,6" Content="{loc:Localize SettingsCompanionClearProfile}" Command="{Binding ClearCompanionProfileCommand}" AutomationProperties.Name="{loc:Localize SettingsCompanionClearProfileAutoName}" />
