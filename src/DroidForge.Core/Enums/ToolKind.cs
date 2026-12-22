@@ -6,4 +6,5 @@ public enum ToolKind
     Adb = 0,
     Fastboot,
     Scrcpy,
+    Ffmpeg,
 }

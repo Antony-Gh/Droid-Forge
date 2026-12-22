@@ -57,6 +57,22 @@ public sealed class WindowsPlatformService(IPlatformEnvironment environment) : P
             // Legacy Visual Studio / Xamarin Android SDK location.
             yield return CombinePlatformPath(programFilesX86, "Android", "android-sdk", "platform-tools");
         }
+
+        var programFiles = Environment.GetFolderPath(System.Environment.SpecialFolder.ProgramFiles);
+        if (IsUsableAbsolutePath(programFiles))
+        {
+            yield return CombinePlatformPath(programFiles, "ffmpeg", "bin");
+        }
+
+        var systemDrive = Environment.GetEnvironmentVariable("SystemDrive");
+        if (!string.IsNullOrWhiteSpace(systemDrive))
+        {
+            var ffmpegRoot = CombinePlatformPath(systemDrive.Trim().TrimEnd('\\', '/') + "\\", "ffmpeg", "bin");
+            if (IsUsableAbsolutePath(ffmpegRoot))
+            {
+                yield return ffmpegRoot;
+            }
+        }
     }
 
     protected override bool IsUsableAbsolutePath(string? path)

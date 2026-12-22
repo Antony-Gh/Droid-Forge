@@ -47,7 +47,7 @@ public sealed class FfmpegToolManager : IFfmpegToolManager, IDisposable
             return new FfmpegStatusInfo(true, localCandidate, "DroidForge Managed LGPL FFmpeg");
         }
 
-        foreach (var location in _platformService.GetToolSearchLocations(ToolKind.Scrcpy))
+        foreach (var location in _platformService.GetToolSearchLocations(ToolKind.Ffmpeg))
         {
             try
             {

@@ -164,6 +164,51 @@ public sealed class PlatformServiceTests
         Assert.DoesNotContain(mixedLocations, l => string.Equals(l.Directory, "/posix/only", StringComparison.OrdinalIgnoreCase));
     }
 
+    [Fact]
+    public void PlatformServices_SearchToolKindFfmpegWithOverrideAppDataAndWellKnownLocations()
+    {
+        var winEnv = new FakePlatformEnvironment
+        {
+            ApplicationBaseDirectory = @"C:\App\DroidForge",
+            PathListSeparator = ';',
+            Variables =
+            {
+                ["DROIDFORGE_FFMPEG_PATH"] = @"D:\Tools\ffmpeg-lgpl\bin\ffmpeg.exe",
+                ["SystemDrive"] = "C:",
+            },
+            SpecialFolders =
+            {
+                [Environment.SpecialFolder.LocalApplicationData] = @"C:\Users\Test\AppData\Local",
+                [Environment.SpecialFolder.ProgramFiles] = @"C:\Program Files",
+            },
+        };
+
+        var win = new WindowsPlatformService(winEnv);
+        var winFfmpeg = win.GetToolSearchLocations(ToolKind.Ffmpeg);
+        Assert.Contains(winFfmpeg, l => l.Source == ToolSource.UserConfigured && l.Directory == @"D:\Tools\ffmpeg-lgpl\bin");
+        Assert.Contains(winFfmpeg, l => l.Source == ToolSource.DefaultSdkLocation && l.Directory == @"C:\Users\Test\AppData\Local\DroidForge\tools\ffmpeg");
+        Assert.Contains(winFfmpeg, l => l.Source == ToolSource.WellKnownLocation && l.Directory == @"C:\ffmpeg\bin");
+
+        var macEnv = new FakePlatformEnvironment
+        {
+            ApplicationBaseDirectory = "/Applications/DroidForge.app/Contents/MacOS",
+            PathListSeparator = ':',
+            Variables =
+            {
+                ["DROIDFORGE_FFMPEG_PATH"] = "/opt/custom-ffmpeg/bin",
+            },
+            SpecialFolders =
+            {
+                [Environment.SpecialFolder.UserProfile] = "/Users/alex",
+            },
+        };
+
+        var mac = new MacOSPlatformService(macEnv);
+        var macFfmpeg = mac.GetToolSearchLocations(ToolKind.Ffmpeg);
+        Assert.Contains(macFfmpeg, l => l.Source == ToolSource.UserConfigured && l.Directory == "/opt/custom-ffmpeg/bin");
+        Assert.Contains(macFfmpeg, l => l.Source == ToolSource.WellKnownLocation && l.Directory == "/opt/homebrew/bin");
+    }
+
     private sealed class FakePlatformEnvironment : IPlatformEnvironment
     {
         public Dictionary<string, string> Variables { get; } = new(StringComparer.OrdinalIgnoreCase);

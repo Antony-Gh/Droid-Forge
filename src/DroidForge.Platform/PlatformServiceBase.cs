@@ -66,6 +66,27 @@ public abstract class PlatformServiceBase : IPlatformService
         var locations = new List<ToolSearchLocation>();
         var isPlatformTools = kind is ToolKind.Adb or ToolKind.Fastboot;
 
+        if (kind == ToolKind.Ffmpeg)
+        {
+            var ffmpegOverride = Environment.GetEnvironmentVariable("DROIDFORGE_FFMPEG_PATH");
+            if (IsUsableAbsolutePath(ffmpegOverride))
+            {
+                var trimmed = ffmpegOverride!.Trim().Trim('"');
+                var fileName = Path.GetFileName(trimmed);
+                var expectedExe = GetExecutableFileName("ffmpeg");
+                var dir = PathComparer.Equals(fileName, expectedExe)
+                    ? Path.GetDirectoryName(trimmed)
+                    : trimmed;
+                if (IsUsableAbsolutePath(dir))
+                {
+                    locations.Add(new(dir!, ToolSource.UserConfigured));
+                }
+            }
+
+            locations.Add(new(CombinePlatformPath(Environment.ApplicationBaseDirectory, "tools", "ffmpeg"), ToolSource.Bundled));
+            locations.Add(new(CombinePlatformPath(ApplicationDataDirectory, "tools", "ffmpeg"), ToolSource.DefaultSdkLocation));
+        }
+
         if (isPlatformTools)
         {
             var toolFolder = kind == ToolKind.Adb ? "adb" : "fastboot";

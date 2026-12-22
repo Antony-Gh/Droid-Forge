@@ -42,6 +42,7 @@ public static class DependencyInjection
         services.AddSingleton<IAdbFileMutationClient, AdbFileMutationClient>();
         services.AddSingleton<IAdbPackageClient, AdbPackageClient>();
         services.AddSingleton<ICompanionRpcClient, AdbCompanionRpcClient>();
+        services.AddSingleton<ICompanionApkLocator, CompanionApkLocator>();
         services.AddSingleton<IMirrorSessionClient, AdbMirrorSessionClient>();
         services.AddSingleton<IFfmpegToolManager, FfmpegToolManager>();
         services.AddSingleton<IMirrorVideoDecoderFactory, FfmpegPipeVideoDecoderFactory>();
