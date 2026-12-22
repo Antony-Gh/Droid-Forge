@@ -26,6 +26,7 @@ public static class DependencyInjection
         services.AddSingleton<ILocalApkInspector, LocalApkInspector>();
         services.AddSingleton<ICompanionVerificationService, CompanionVerificationService>();
         services.AddSingleton<ICompanionSessionService, CompanionSessionService>();
+        services.AddSingleton<IEmbeddedMirrorSetupService, EmbeddedMirrorSetupService>();
         services.AddSingleton<ICleanMirrorService, CleanMirrorService>();
         services.AddSingleton<IScrcpyService, ScrcpyService>();
         services.AddSingleton<IOemCatalogService, OemCatalogService>();
