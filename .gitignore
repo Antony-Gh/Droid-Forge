@@ -49,3 +49,4 @@ tools/fastboot/*
 *.db
 *.db-shm
 *.db-wal
+**/.kotlin/**
