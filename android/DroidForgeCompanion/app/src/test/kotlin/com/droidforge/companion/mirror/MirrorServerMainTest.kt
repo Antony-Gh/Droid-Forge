@@ -271,4 +271,29 @@ class MirrorServerMainTest {
         assertEquals(16, json.getInt("bitsPerSample"))
         assertEquals("custom-rate", json.getString("reason"))
     }
+
+    @Test
+    fun resolveDisplayStrategyOrder_PrioritizesVirtualDisplayOnAndroid14PlusAndSurfaceControlEarlier() {
+        assertEquals(
+            listOf(
+                MirrorServerMain.MirrorDisplayStrategy.SURFACE_CONTROL,
+                MirrorServerMain.MirrorDisplayStrategy.VIRTUAL_DISPLAY,
+            ),
+            MirrorServerMain.resolveDisplayStrategyOrder(33),
+        )
+        assertEquals(
+            listOf(
+                MirrorServerMain.MirrorDisplayStrategy.VIRTUAL_DISPLAY,
+                MirrorServerMain.MirrorDisplayStrategy.SURFACE_CONTROL,
+            ),
+            MirrorServerMain.resolveDisplayStrategyOrder(34),
+        )
+        assertEquals(
+            listOf(
+                MirrorServerMain.MirrorDisplayStrategy.VIRTUAL_DISPLAY,
+                MirrorServerMain.MirrorDisplayStrategy.SURFACE_CONTROL,
+            ),
+            MirrorServerMain.resolveDisplayStrategyOrder(35),
+        )
+    }
 }

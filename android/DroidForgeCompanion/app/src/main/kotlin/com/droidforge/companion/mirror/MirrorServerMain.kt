@@ -4,6 +4,8 @@ import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.Context
 import android.graphics.Rect
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaCodec
@@ -16,6 +18,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Base64
+import android.util.DisplayMetrics
 import android.view.InputDevice
 import android.view.InputEvent
 import android.view.KeyCharacterMap
@@ -153,12 +156,12 @@ class MirrorServerMain private constructor(
         }
 
         val codec = MediaCodec.createEncoderByType(mime)
-        var virtualDisplay: IBinder? = null
+        var mirrorDisplay: DisplayController.MirrorDisplayHandle? = null
         var inputSurface: Surface? = null
         try {
             codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
             inputSurface = codec.createInputSurface()
-            virtualDisplay = displayController.createMirrorDisplay("droidforge-mirror", sourceSize, encodeSize, inputSurface)
+            mirrorDisplay = displayController.createMirrorDisplay("droidforge-mirror", sourceSize, encodeSize, inputSurface)
             codec.start()
 
             val info = MediaCodec.BufferInfo()
@@ -206,7 +209,7 @@ class MirrorServerMain private constructor(
             }
             codec.release()
             inputSurface?.release()
-            virtualDisplay?.let(displayController::destroyDisplay)
+            mirrorDisplay?.release()
         }
     }
 
@@ -466,6 +469,7 @@ class MirrorServerMain private constructor(
     private fun resolveSystemContextBestEffort(): Context? = try {
         val activityThreadClass = Class.forName("android.app.ActivityThread")
         val currentThread = activityThreadClass.getMethod("currentActivityThread").invoke(null)
+            ?: activityThreadClass.getMethod("systemMain").invoke(null)
         if (currentThread != null) {
             activityThreadClass.getMethod("getSystemContext").invoke(currentThread) as? Context
         } else {
@@ -661,8 +665,19 @@ class MirrorServerMain private constructor(
         }
     }
 
-    private class DisplayController {
+    private inner class DisplayController {
         private var downTimeMs: Long = 0L
+
+        inner class MirrorDisplayHandle(
+            private val onRelease: () -> Unit,
+        ) {
+            fun release() {
+                try {
+                    onRelease()
+                } catch (_: Throwable) {
+                }
+            }
+        }
 
         fun queryDisplaySize(): Size {
             try {
@@ -681,7 +696,34 @@ class MirrorServerMain private constructor(
             return Size(1080, 2400)
         }
 
-        fun createMirrorDisplay(name: String, source: Size, target: Size, surface: Surface): IBinder {
+        fun createMirrorDisplay(name: String, source: Size, target: Size, surface: Surface): MirrorDisplayHandle {
+            var firstError: Throwable? = null
+            for (strategy in resolveDisplayStrategyOrder(Build.VERSION.SDK_INT)) {
+                try {
+                    return when (strategy) {
+                        MirrorDisplayStrategy.VIRTUAL_DISPLAY -> createVirtualDisplayViaDisplayManager(name, target, surface)
+                        MirrorDisplayStrategy.SURFACE_CONTROL -> createSurfaceControlDisplay(name, source, target, surface)
+                    }
+                } catch (t: Throwable) {
+                    if (firstError == null) {
+                        firstError = t
+                    } else {
+                        firstError.addSuppressed(t)
+                    }
+                }
+            }
+            throw IllegalStateException(
+                "Unable to create mirror display (API ${Build.VERSION.SDK_INT}): ${firstError?.message}",
+                firstError,
+            )
+        }
+
+        private fun createSurfaceControlDisplay(
+            name: String,
+            source: Size,
+            target: Size,
+            surface: Surface,
+        ): MirrorDisplayHandle {
             val surfaceControl = Class.forName("android.view.SurfaceControl")
             val createDisplay = surfaceControl.getMethod("createDisplay", String::class.java, Boolean::class.javaPrimitiveType)
             val token = createDisplay.invoke(null, name, false) as IBinder
@@ -706,7 +748,36 @@ class MirrorServerMain private constructor(
             } finally {
                 surfaceControl.getMethod("closeTransaction").invoke(null)
             }
-            return token
+            return MirrorDisplayHandle { destroyDisplay(token) }
+        }
+
+        private fun createVirtualDisplayViaDisplayManager(
+            name: String,
+            target: Size,
+            surface: Surface,
+        ): MirrorDisplayHandle {
+            val sysContext = resolveSystemContextBestEffort()
+                ?: throw IllegalStateException("System Context is unavailable for DisplayManager.createVirtualDisplay.")
+            val shellContext = try {
+                sysContext.createPackageContext("com.android.shell", Context.CONTEXT_IGNORE_SECURITY)
+            } catch (_: Throwable) {
+                sysContext
+            }
+            val displayManager = shellContext.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+                ?: sysContext.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+                ?: throw IllegalStateException("DisplayManager service unavailable.")
+
+            val flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC or DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR
+            val virtualDisplay: VirtualDisplay = displayManager.createVirtualDisplay(
+                name,
+                target.width,
+                target.height,
+                DisplayMetrics.DENSITY_HIGH,
+                surface,
+                flags,
+            ) ?: throw IllegalStateException("DisplayManager.createVirtualDisplay returned null.")
+
+            return MirrorDisplayHandle { virtualDisplay.release() }
         }
 
         fun destroyDisplay(token: IBinder) {
@@ -862,7 +933,19 @@ class MirrorServerMain private constructor(
         }
     }
 
+    enum class MirrorDisplayStrategy {
+        SURFACE_CONTROL,
+        VIRTUAL_DISPLAY,
+    }
+
     companion object {
+        fun resolveDisplayStrategyOrder(sdkInt: Int): List<MirrorDisplayStrategy> =
+            if (sdkInt >= 34) {
+                listOf(MirrorDisplayStrategy.VIRTUAL_DISPLAY, MirrorDisplayStrategy.SURFACE_CONTROL)
+            } else {
+                listOf(MirrorDisplayStrategy.SURFACE_CONTROL, MirrorDisplayStrategy.VIRTUAL_DISPLAY)
+            }
+
         @Suppress("DEPRECATION")
         @JvmStatic
         fun main(args: Array<String>) {
