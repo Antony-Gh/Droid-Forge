@@ -149,7 +149,42 @@ public sealed class AdbCompanionRpcClientTests
         }
     }
 
-    private static async Task RunMockCompanionServerAsync(TcpListener listener, CompanionToken token, bool tamperMutualAuth)
+    [Fact]
+    public async Task OpenSessionAsync_RejectsOmittedServerAuthProof_AndCleansUpPortForward()
+    {
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+
+        try
+        {
+            var token = CompanionToken.Generate();
+            var serverTask = RunMockCompanionServerAsync(listener, token, tamperMutualAuth: false, omitServerProof: true);
+
+            var adbStub = new LoopbackForwardAdbStub(port);
+            var rpcClient = new AdbCompanionRpcClient(adbStub, NullLogger<AdbCompanionRpcClient>.Instance);
+            var sessionRes = await rpcClient.OpenSessionAsync(
+                DeviceSerial.Create("PIX9USB01"),
+                AndroidPackageName.Create("com.droidforge.companion"),
+                token);
+
+            Assert.False(sessionRes.IsSuccess);
+            Assert.Equal(ErrorCode.VerificationFailed, sessionRes.Error.Code);
+            Assert.True(adbStub.RemoveForwardCalled);
+
+            await serverTask;
+        }
+        finally
+        {
+            listener.Stop();
+        }
+    }
+
+    private static async Task RunMockCompanionServerAsync(
+        TcpListener listener,
+        CompanionToken token,
+        bool tamperMutualAuth,
+        bool omitServerProof = false)
     {
         using var client = await listener.AcceptTcpClientAsync();
         await using var stream = client.GetStream();
@@ -176,14 +211,16 @@ public sealed class AdbCompanionRpcClientTests
             ackProof[0] ^= 0xFF;
         }
 
-        var ack = JsonSerializer.SerializeToUtf8Bytes(new
-        {
-            authenticated = true,
-            serverProof = Convert.ToBase64String(ackProof),
-        });
+        var ack = omitServerProof
+            ? JsonSerializer.SerializeToUtf8Bytes(new { authenticated = true })
+            : JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                authenticated = true,
+                serverProof = Convert.ToBase64String(ackProof),
+            });
         await WriteFrameAsync(stream, CompanionFrameType.AuthAck, ack);
 
-        if (tamperMutualAuth)
+        if (tamperMutualAuth || omitServerProof)
         {
             return;
         }

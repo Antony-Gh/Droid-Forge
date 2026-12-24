@@ -125,6 +125,27 @@ public sealed class PimSyncServiceTests : IDisposable
         Assert.Equal(SerialMasker.Mask("PIX8USB"), jsonDoc.RootElement.GetProperty("deviceSerial").GetString());
     }
 
+    [Fact]
+    public async Task ExportUsbPimBundleAsync_RejectsReservedHostFileName()
+    {
+        var usbDevice = new AndroidDevice
+        {
+            Serial = "PIX8USB",
+            Engine = DeviceEngine.Adb,
+            Status = DeviceStatus.Online,
+            Mode = DeviceMode.System,
+            ConnectionType = ConnectionType.Usb,
+        };
+
+        var service = new PimSyncService(new StubAdbClient(), new StubRegistry([usbDevice]), new StubConfirmation { NextApprove = true });
+        var reservedPath = Path.Combine(_tempDir, "CON.json");
+
+        var res = await service.ExportUsbPimBundleAsync(usbDevice.Serial, reservedPath);
+        Assert.False(res.IsSuccess);
+        Assert.Equal(ErrorCode.ValidationFailed, res.Error.Code);
+        Assert.False(File.Exists(reservedPath));
+    }
+
     private sealed class StubConfirmation : IConfirmationService
     {
         public bool NextApprove { get; set; }

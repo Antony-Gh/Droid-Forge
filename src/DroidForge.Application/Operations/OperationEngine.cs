@@ -22,7 +22,15 @@ public sealed class OperationEngine : IOperationEngine, IDisposable
     private readonly Lock _listLock = new();
     private readonly SemaphoreSlim _persistenceGate = new(1, 1);
     private readonly List<OperationRecord> _operations = [];
-    private readonly ConcurrentDictionary<Guid, CancellationTokenSource> _activeCancellations = new();
+    private readonly ConcurrentDictionary<Guid, ActiveCancellationEntry> _activeCancellations = new();
+
+    private sealed class ActiveCancellationEntry(CancellationTokenSource cts)
+    {
+        public CancellationTokenSource Cts { get; } = cts;
+        private int _requested;
+        public bool IsRequested => Volatile.Read(ref _requested) != 0;
+        public void MarkRequested() => Volatile.Write(ref _requested, 1);
+    }
 
     private int _persistenceFailureCount;
     private OperationPersistenceFailure? _lastPersistenceFailure;
@@ -161,7 +169,8 @@ public sealed class OperationEngine : IOperationEngine, IDisposable
             linkedCts.CancelAfter(timeout);
         }
 
-        _activeCancellations[id] = linkedCts;
+        var cancelEntry = new ActiveCancellationEntry(linkedCts);
+        _activeCancellations[id] = cancelEntry;
         var timedOutFlag = false;
 
         record = await PublishAndPersistAsync(record, logs).ConfigureAwait(false);
@@ -229,13 +238,20 @@ public sealed class OperationEngine : IOperationEngine, IDisposable
                 var confirmed = await _confirmationService.ConfirmAsync(confirmationRequest, linkedCts.Token).ConfigureAwait(false);
                 if (!confirmed)
                 {
-                    AppendLog(logs, OperationLogLevel.Warning, "Operation cancelled: user declined confirmation.");
+                    lock (_listLock)
+                    {
+                        AppendLog(logs, OperationLogLevel.Warning, "Operation cancelled: user declined confirmation.");
+                    }
+
                     record = Transition(record, logs, OperationState.Cancelled, "Cancelled by user", ended: true);
                     record = await PublishAndPersistAsync(record, logs).ConfigureAwait(false);
                     return (record, Result<T>.Failure(ErrorCode.ConfirmationDeclined, "Operation was cancelled by the user."));
                 }
 
-                AppendLog(logs, OperationLogLevel.Information, "User explicitly confirmed the operation.");
+                lock (_listLock)
+                {
+                    AppendLog(logs, OperationLogLevel.Information, "User explicitly confirmed the operation.");
+                }
             }
 
             // 3. RUNNING
@@ -302,7 +318,11 @@ public sealed class OperationEngine : IOperationEngine, IDisposable
             }
 
             // 5. COMPLETED
-            AppendLog(logs, OperationLogLevel.Information, "Operation completed successfully.");
+            lock (_listLock)
+            {
+                AppendLog(logs, OperationLogLevel.Information, "Operation completed successfully.");
+            }
+
             record = Transition(
                 record with { Progress = 100.0 },
                 logs,
@@ -322,6 +342,7 @@ public sealed class OperationEngine : IOperationEngine, IDisposable
         catch (OperationCanceledException)
         {
             timedOutFlag = !cancellationToken.IsCancellationRequested
+                && !cancelEntry.IsRequested
                 && !record.CancellationRequested
                 && definition.Timeout is not null;
 
@@ -356,11 +377,12 @@ public sealed class OperationEngine : IOperationEngine, IDisposable
 
     public bool CancelOperation(Guid operationId)
     {
-        if (!_activeCancellations.TryGetValue(operationId, out var cts))
+        if (!_activeCancellations.TryGetValue(operationId, out var entry))
         {
             return false;
         }
 
+        entry.MarkRequested();
         lock (_listLock)
         {
             var idx = _operations.FindIndex(o => o.Id == operationId);
@@ -373,7 +395,7 @@ public sealed class OperationEngine : IOperationEngine, IDisposable
 
         try
         {
-            cts.Cancel();
+            entry.Cts.Cancel();
             return true;
         }
         catch (ObjectDisposedException)

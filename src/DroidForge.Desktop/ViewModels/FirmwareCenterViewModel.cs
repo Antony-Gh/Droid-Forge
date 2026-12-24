@@ -19,6 +19,7 @@ public sealed partial class FirmwareCenterViewModel : ViewModelBase, IDisposable
     private readonly IHostFilePicker _filePicker;
     private readonly IUiDispatcher _dispatcher;
     private string? _activeSerial;
+    private DeviceMode? _lastObservedMode;
     private bool _disposed;
 
     public FirmwareCenterViewModel(
@@ -338,11 +339,28 @@ public sealed partial class FirmwareCenterViewModel : ViewModelBase, IDisposable
     {
         var d = _deviceRegistry.SelectedDevice;
         var ok = d is not null && d.Status == DeviceStatus.Online;
-        _activeSerial = ok ? d!.Serial : null;
+        var nextSerial = ok ? d!.Serial : null;
+        var nextMode = ok ? d!.Mode : (DeviceMode?)null;
+        var targetChanged = !string.Equals(_activeSerial, nextSerial, StringComparison.Ordinal)
+            || _lastObservedMode != nextMode;
+
+        _activeSerial = nextSerial;
+        _lastObservedMode = nextMode;
         HasTargetDevice = ok;
+
+        if (targetChanged)
+        {
+            CompatibilityChecks.Clear();
+            CompatibilityReport = null;
+            CompatibilitySummary = SelectedPackage is null
+                ? "Select a local firmware package and run 11-Point Compatibility Validation."
+                : "Target device changed. Re-run 11-Point Compatibility Validation before flashing.";
+        }
+
         DeviceBannerText = ok
             ? $"Target Device: {d!.DisplayName} • Mode: {d.Mode} ({d.Engine}) • Bootloader: {d.FastbootInfo?.LockState.ToString() ?? "Read in Fastboot"}"
             : "No online device selected. You can still import, hash, and inspect local firmware archives offline.";
+        NotifyCommands();
     }
 
     private void NotifyCommands()

@@ -115,9 +115,14 @@ public sealed class BackupService(
             return Result<BackupRecord>.Failure(validated.Error);
         }
 
-        if (string.IsNullOrWhiteSpace(destinationRootDirectory))
+        if (!LocalDestinationGuard.TryValidateRootDirectory(destinationRootDirectory, out var validatedDestRoot, out var destRootErr))
         {
-            return Result<BackupRecord>.Failure(ErrorCode.ValidationFailed, "Choose a local destination folder for the backup archive.");
+            return Result<BackupRecord>.Failure(ErrorCode.ValidationFailed, destRootErr ?? "Choose a valid local destination folder for the backup archive.");
+        }
+
+        if (!LocalDestinationGuard.TryEnsureNoReparsePointEscape(validatedDestRoot, validatedDestRoot, out var rootReparseErr))
+        {
+            return Result<BackupRecord>.Failure(ErrorCode.ValidationFailed, rootReparseErr ?? "Backup destination root failed reparse-point safety check.");
         }
 
         var normalizedSources = new List<RemotePath>();
@@ -161,7 +166,7 @@ public sealed class BackupService(
                 var backupId = Guid.NewGuid().ToString("N");
                 var safeModel = SanitizeFolderToken(device.Info?.Model ?? device.DisplayName);
                 var baseFolderName = $"DroidForge_Backup_{safeModel}_{now:yyyyMMdd_HHmmss}";
-                var backupRoot = ReserveUniqueBackupFolder(destinationRootDirectory, baseFolderName);
+                var backupRoot = ReserveUniqueBackupFolder(validatedDestRoot, baseFolderName);
                 var filesRoot = Path.Combine(backupRoot, FilesDirectoryName);
                 var incompletePath = Path.Combine(backupRoot, IncompleteMarkerName);
 
@@ -193,92 +198,116 @@ public sealed class BackupService(
                     var entries = new List<BackupFileEntry>(discovered.Count);
                     long processedBytes = 0;
 
-                    await using var companionSession = await TryOpenVerifiedStorageCompanionAsync(validatedSerial.Value, ct)
+                    var companionSession = await TryOpenVerifiedStorageCompanionAsync(validatedSerial.Value, ct)
                         .ConfigureAwait(false);
-
-                    for (var i = 0; i < discovered.Count; i++)
+                    try
                     {
-                        ct.ThrowIfCancellationRequested();
-                        var item = discovered[i];
-                        var localDest = Path.Combine(filesRoot, item.RelativePath.Replace('/', Path.DirectorySeparatorChar));
-                        var localDir = Path.GetDirectoryName(localDest);
-                        if (!string.IsNullOrWhiteSpace(localDir))
+                        for (var i = 0; i < discovered.Count; i++)
                         {
-                            Directory.CreateDirectory(localDir);
-                        }
-
-                        var tempPart = localDest + ".part";
-                        progress?.Report(new BackupProgressInfo("Backing up", i, discovered.Count, processedBytes, totalBytes, item.RelativePath));
-                        ctx.ReportProgress(0.10 + (0.80 * i / Math.Max(1, discovered.Count)), $"Pulling {item.RelativePath}");
-
-                        if (!RemotePath.TryCreate(item.RemotePath, out var remoteFile))
-                        {
-                            continue;
-                        }
-
-                        string sha256Hex;
-                        long actualSize;
-                        try
-                        {
-                            await using (var fs = new FileStream(tempPart, FileMode.Create, FileAccess.ReadWrite, FileShare.None, 65536, useAsync: true))
+                            ct.ThrowIfCancellationRequested();
+                            var item = discovered[i];
+                            var relSegments = item.RelativePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+                            if (!LocalDestinationGuard.TryResolveContainedPath(filesRoot, relSegments, out var localDest, out var pathErr)
+                                || !LocalDestinationGuard.TryEnsureNoReparsePointEscape(filesRoot, localDest, out pathErr))
                             {
-                                var pulledViaCompanion = false;
-                                if (companionSession is not null)
+                                return Result<BackupRecord>.Failure(ErrorCode.ValidationFailed, pathErr ?? $"Unsafe backup destination path '{item.RelativePath}'.");
+                            }
+
+                            var localDir = Path.GetDirectoryName(localDest);
+                            if (!string.IsNullOrWhiteSpace(localDir))
+                            {
+                                Directory.CreateDirectory(localDir);
+                            }
+
+                            var tempPart = LocalDestinationGuard.BuildAtomicPartPath(localDest);
+                            progress?.Report(new BackupProgressInfo("Backing up", i, discovered.Count, processedBytes, totalBytes, item.RelativePath));
+                            ctx.ReportProgress(0.10 + (0.80 * i / Math.Max(1, discovered.Count)), $"Pulling {item.RelativePath}");
+
+                            if (!RemotePath.TryCreate(item.RemotePath, out var remoteFile))
+                            {
+                                continue;
+                            }
+
+                            string sha256Hex;
+                            long actualSize;
+                            try
+                            {
+                                await using (var fs = new FileStream(tempPart, FileMode.Create, FileAccess.ReadWrite, FileShare.None, 65536, useAsync: true))
                                 {
-                                    var streamRes = await companionSession.StreamBackupFileAsync(
-                                        remoteFile.Value.Value,
-                                        fs,
-                                        bytesProgress: null,
-                                        cancellationToken: ct).ConfigureAwait(false);
-                                    if (streamRes.IsSuccess)
+                                    var pulledViaCompanion = false;
+                                    if (companionSession is not null)
                                     {
-                                        pulledViaCompanion = true;
-                                    }
-                                    else
-                                    {
-                                        logger.LogDebug(
-                                            "Companion DFCP backup stream unavailable for {Path} ({Reason}); falling back to ADB sync.",
+                                        var streamRes = await companionSession.StreamBackupFileAsync(
                                             remoteFile.Value.Value,
-                                            streamRes.Error.Message);
-                                        fs.SetLength(0);
-                                        fs.Position = 0;
+                                            fs,
+                                            bytesProgress: null,
+                                            cancellationToken: ct).ConfigureAwait(false);
+                                        if (streamRes.IsSuccess)
+                                        {
+                                            pulledViaCompanion = true;
+                                        }
+                                        else
+                                        {
+                                            logger.LogDebug(
+                                                "Companion DFCP backup stream unavailable for {Path} ({Reason}); falling back to ADB sync.",
+                                                remoteFile.Value.Value,
+                                                streamRes.Error.Message);
+                                            fs.SetLength(0);
+                                            fs.Position = 0;
+
+                                            if (streamRes.Error.Code is ErrorCode.ConnectionRefused
+                                                or ErrorCode.DeviceOffline
+                                                or ErrorCode.MalformedOutput
+                                                or ErrorCode.Timeout)
+                                            {
+                                                try { await companionSession.DisposeAsync().ConfigureAwait(false); } catch { }
+                                                companionSession = null;
+                                            }
+                                        }
                                     }
-                                }
 
-                                if (!pulledViaCompanion)
-                                {
-                                    var recv = await syncClient.ReceiveFileAsync(
-                                        validatedSerial,
-                                        remoteFile.Value,
-                                        fs,
-                                        expectedTotalBytes: item.Size > 0 ? item.Size : null,
-                                        progress: null,
-                                        ct).ConfigureAwait(false);
-
-                                    if (!recv.IsSuccess)
+                                    if (!pulledViaCompanion)
                                     {
-                                        return Result<BackupRecord>.Failure(recv.Error);
+                                        var recv = await syncClient.ReceiveFileAsync(
+                                            validatedSerial,
+                                            remoteFile.Value,
+                                            fs,
+                                            expectedTotalBytes: item.Size > 0 ? item.Size : null,
+                                            progress: null,
+                                            ct).ConfigureAwait(false);
+
+                                        if (!recv.IsSuccess)
+                                        {
+                                            return Result<BackupRecord>.Failure(recv.Error);
+                                        }
                                     }
+
+                                    await fs.FlushAsync(ct).ConfigureAwait(false);
+                                    actualSize = fs.Length;
+                                    fs.Position = 0;
+                                    sha256Hex = await ComputeSha256HexAsync(fs, ct).ConfigureAwait(false);
                                 }
 
-                                await fs.FlushAsync(ct).ConfigureAwait(false);
-                                actualSize = fs.Length;
-                                fs.Position = 0;
-                                sha256Hex = await ComputeSha256HexAsync(fs, ct).ConfigureAwait(false);
+                                File.Move(tempPart, localDest, overwrite: true);
                             }
-
-                            File.Move(tempPart, localDest, overwrite: true);
-                        }
-                        finally
-                        {
-                            if (File.Exists(tempPart))
+                            finally
                             {
-                                try { File.Delete(tempPart); } catch { }
+                                if (File.Exists(tempPart))
+                                {
+                                    try { File.Delete(tempPart); } catch { }
+                                }
                             }
-                        }
 
-                        processedBytes += actualSize;
-                        entries.Add(new BackupFileEntry(item.RelativePath, item.RemotePath, actualSize, sha256Hex, item.Modified));
+                            processedBytes += actualSize;
+                            entries.Add(new BackupFileEntry(item.RelativePath, item.RemotePath, actualSize, sha256Hex, item.Modified));
+                        }
+                    }
+                    finally
+                    {
+                        if (companionSession is not null)
+                        {
+                            try { await companionSession.DisposeAsync().ConfigureAwait(false); } catch { }
+                        }
                     }
 
                     ctx.ReportProgress(0.94, "Writing SHA-256 backup manifest...");
@@ -1051,45 +1080,8 @@ public sealed class BackupService(
         }
     }
 
-    public static bool ContainsReparsePointInChain(string filesRoot, string fullTargetPath)
-    {
-        try
-        {
-            var rootFull = Path.GetFullPath(filesRoot).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-            var current = Path.GetFullPath(fullTargetPath);
-
-            while (current.Length >= rootFull.Length)
-            {
-                if (File.Exists(current) || Directory.Exists(current))
-                {
-                    if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
-                    {
-                        return true;
-                    }
-                }
-
-                if (string.Equals(current, rootFull, StringComparison.OrdinalIgnoreCase))
-                {
-                    break;
-                }
-
-                var parent = Path.GetDirectoryName(current);
-                if (string.IsNullOrEmpty(parent) || string.Equals(parent, current, StringComparison.OrdinalIgnoreCase))
-                {
-                    break;
-                }
-
-                current = parent;
-            }
-
-            return false;
-        }
-        catch
-        {
-            // Fail closed if attributes cannot be inspected
-            return true;
-        }
-    }
+    public static bool ContainsReparsePointInChain(string filesRoot, string fullTargetPath) =>
+        !LocalDestinationGuard.TryEnsureNoReparsePointEscape(filesRoot, fullTargetPath, out _);
 
     public static bool TryResolveContainedArchivePath(string filesRoot, string relativePath, out string fullPath)
     {
@@ -1117,8 +1109,11 @@ public sealed class BackupService(
             rootFull += Path.DirectorySeparatorChar;
         }
 
+        var comparison = OperatingSystem.IsWindows()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
         var candidate = Path.GetFullPath(Path.Combine(rootFull, Path.Combine(segments)));
-        if (!candidate.StartsWith(rootFull, StringComparison.OrdinalIgnoreCase))
+        if (!candidate.StartsWith(rootFull, comparison))
         {
             return false;
         }

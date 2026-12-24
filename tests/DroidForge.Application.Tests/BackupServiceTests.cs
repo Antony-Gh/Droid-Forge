@@ -164,6 +164,53 @@ public sealed class BackupServiceTests : IDisposable
         Assert.True(verify.Value.IsValid);
     }
 
+    [Fact]
+    public async Task CreateBackupAsync_RejectsReservedOrReparseDestination_AndDisposesBrokenCompanionSession()
+    {
+        var remoteFiles = new Dictionary<string, byte[]>(StringComparer.Ordinal)
+        {
+            ["/sdcard/DCIM/shot.jpg"] = "FALLBACK-JPG-BYTES"u8.ToArray(),
+        };
+
+        var sync = new FakeBackupSyncClient(remoteFiles);
+        var mutation = new FakeBackupMutationClient();
+        var repo = new InMemoryBackupRepository();
+
+        // 1. Reparse point destination root must be rejected (on Windows NTFS junction).
+        if (OperatingSystem.IsWindows())
+        {
+            var realTarget = Path.Combine(_tempRoot, "real_target");
+            var junctionPath = Path.Combine(_tempRoot, "junction_dest");
+            Directory.CreateDirectory(realTarget);
+            var mklink = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = "cmd.exe",
+                Arguments = $"/c mklink /J \"{junctionPath}\" \"{realTarget}\"",
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            });
+            mklink?.WaitForExit();
+            if (Directory.Exists(junctionPath))
+            {
+                var svcBlocked = CreateService(sync, mutation, repo, confirmAll: true);
+                var juncRes = await svcBlocked.CreateBackupAsync("DEV001", junctionPath, ["/sdcard/DCIM"]);
+                Assert.False(juncRes.IsSuccess);
+                Assert.Equal(ErrorCode.ValidationFailed, juncRes.Error.Code);
+            }
+        }
+
+        // 2. Broken companion stream returning ConnectionRefused must dispose session and fall back cleanly to sync.
+        var brokenSession = new FakeBackupCompanionSession(new Dictionary<string, byte[]>(StringComparer.Ordinal))
+        {
+            ForceTransportFailure = true,
+        };
+        var service = CreateService(sync, mutation, repo, confirmAll: true, new FakeCompanionSessionService(brokenSession));
+        var createRes = await service.CreateBackupAsync("DEV001", _tempRoot, ["/sdcard/DCIM"]);
+        Assert.True(createRes.IsSuccess);
+        Assert.True(brokenSession.Disposed);
+        Assert.Contains("/sdcard/DCIM/shot.jpg", sync.ReceivedPaths);
+    }
+
     private static BackupService CreateService(
         IAdbSyncClient sync,
         IAdbFileMutationClient mutation,
@@ -362,6 +409,8 @@ public sealed class BackupServiceTests : IDisposable
 
     private sealed class FakeBackupCompanionSession(Dictionary<string, byte[]> files) : ICompanionSession
     {
+        public bool ForceTransportFailure { get; init; }
+        public bool Disposed { get; private set; }
         public List<string> StreamedPaths { get; } = [];
         public DeviceSerial DeviceSerial { get; } = DeviceSerial.TryCreate("DEV001", out var s) ? s!.Value : throw new InvalidOperationException();
         public int LocalForwardPort => 15000;
@@ -401,6 +450,11 @@ public sealed class BackupServiceTests : IDisposable
             IProgress<long>? bytesProgress = null,
             CancellationToken cancellationToken = default)
         {
+            if (ForceTransportFailure)
+            {
+                return Result<long>.Failure(ErrorCode.ConnectionRefused, "Simulated broken socket.");
+            }
+
             if (!files.TryGetValue(remotePath, out var bytes))
             {
                 return Result<long>.Failure(ErrorCode.CommandFailed, "Not readable via companion.");
@@ -411,6 +465,10 @@ public sealed class BackupServiceTests : IDisposable
             return Result<long>.Success(bytes.Length);
         }
 
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        public ValueTask DisposeAsync()
+        {
+            Disposed = true;
+            return ValueTask.CompletedTask;
+        }
     }
 }

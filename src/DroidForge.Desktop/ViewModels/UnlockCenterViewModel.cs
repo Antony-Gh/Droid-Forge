@@ -18,6 +18,7 @@ public sealed partial class UnlockCenterViewModel : ViewModelBase, IDisposable
     private readonly IWorkspaceContext _workspace;
     private readonly IUiDispatcher _dispatcher;
     private string? _activeSerial;
+    private DeviceMode? _lastObservedMode;
     private bool _disposed;
 
     public UnlockCenterViewModel(
@@ -167,11 +168,28 @@ public sealed partial class UnlockCenterViewModel : ViewModelBase, IDisposable
     {
         var d = _deviceRegistry.SelectedDevice;
         var ok = d is not null && d.Status == DeviceStatus.Online;
-        _activeSerial = ok ? d!.Serial : null;
+        var nextSerial = ok ? d!.Serial : null;
+        var nextMode = ok ? d!.Mode : (DeviceMode?)null;
+        var targetChanged = !string.Equals(_activeSerial, nextSerial, StringComparison.Ordinal)
+            || _lastObservedMode != nextMode;
+
+        _activeSerial = nextSerial;
+        _lastObservedMode = nextMode;
         HasSelectedDevice = ok;
+
+        if (targetChanged)
+        {
+            BootloaderStatus = null;
+            AcknowledgedDataErasure = false;
+            LockStateDisplay = "Not Inspected";
+            UnlockAbilityDisplay = "Unknown";
+            StatusSummary = "Click Inspect Bootloader State to read official Fastboot lock and OEM unlock-ability variables.";
+        }
+
         DeviceBannerText = ok
             ? $"Selected Device: {d!.DisplayName} • Mode: {d.Mode} ({d.Engine}) • Bootloader: {d.FastbootInfo?.LockState.ToString() ?? "Inspect in Fastboot"}"
             : "No online device selected. Review official OEM unlock policies and prerequisites below.";
+        NotifyCommands();
     }
 
     private void NotifyCommands()

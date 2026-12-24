@@ -145,6 +145,49 @@ public sealed class ApplicationEngineAndServicesTests
     }
 
     [Fact]
+    public async Task OperationEngine_CancelOperationMarksRunningTimedOperationCancelled()
+    {
+        var repo = new InMemoryOperationRepository();
+        var confirm = new StubConfirmationService(true);
+        var engine = new OperationEngine(repo, confirm, new DeviceLockManager(), NullLogger<OperationEngine>.Instance);
+
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Guid runningOpId = Guid.Empty;
+        engine.OperationUpdated += (_, rec) =>
+        {
+            if (rec.State == OperationState.Running)
+            {
+                runningOpId = rec.Id;
+            }
+        };
+
+        var task = engine.RunAsync(new OperationDefinition
+        {
+            Name = "Cancellable Timed Read",
+            Category = OperationCategory.Diagnostics,
+            DeviceSerial = "DEV12345",
+            LockMode = DeviceLockMode.Shared,
+            Timeout = TimeSpan.FromSeconds(10),
+            ExecuteAsync = async ctx =>
+            {
+                started.TrySetResult();
+                await Task.Delay(TimeSpan.FromSeconds(10), ctx.CancellationToken);
+                return Result.Success();
+            },
+        });
+
+        await started.Task;
+        Assert.NotEqual(Guid.Empty, runningOpId);
+        Assert.True(engine.CancelOperation(runningOpId));
+
+        var (record, outcome) = await task;
+        Assert.False(outcome.IsSuccess);
+        Assert.Equal(ErrorCode.Cancelled, outcome.Error.Code);
+        Assert.Equal(OperationState.Cancelled, record.State);
+        Assert.True(record.CancellationRequested);
+    }
+
+    [Fact]
     public void DeviceInfoMapper_DoesNotFabricateUnknownOrMissingValues()
     {
         IReadOnlyList<DeviceProperty> props =

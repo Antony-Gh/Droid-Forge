@@ -120,13 +120,14 @@ public sealed class LinuxUsbMonitor(
         if (netlinkCts is not null)
         {
             await netlinkCts.CancelAsync().ConfigureAwait(false);
-            netlinkCts.Dispose();
         }
 
         if (netlinkThread is not null && netlinkThread.IsAlive)
         {
             netlinkThread.Join(TimeSpan.FromSeconds(1));
         }
+
+        netlinkCts?.Dispose();
     }
 
     public void Dispose() => StopAsync().GetAwaiter().GetResult();

@@ -584,11 +584,23 @@ public sealed partial class BackupRestoreViewModel : ViewModelBase, IDisposable
                         && device.Status == DeviceStatus.Online
                         && device.Mode == DeviceMode.System;
 
-        _activeSerial = available ? device!.Serial : null;
+        var nextSerial = available ? device!.Serial : null;
+        var targetChanged = !string.Equals(_activeSerial, nextSerial, StringComparison.Ordinal);
+
+        _activeSerial = nextSerial;
         IsDeviceAvailable = available;
+
+        if (targetChanged)
+        {
+            RestoreItems.Clear();
+            HasRestorePreview = false;
+            RestoreSummaryText = string.Empty;
+        }
+
         DeviceBannerText = available
             ? $"Active Device: {device!.DisplayName} (Android {device.Info?.AndroidVersion ?? "Unknown"}) • Selective Shared Storage Backup"
             : "Connect an authorized Android device in normal ADB System mode to create or restore backups. Offline archive verification works anytime.";
+        NotifyCommandStates();
     }
 
     private void ReportProgress(BackupProgressInfo info) =>

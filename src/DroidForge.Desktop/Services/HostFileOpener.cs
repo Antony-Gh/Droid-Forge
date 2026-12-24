@@ -7,6 +7,7 @@ using Avalonia.Platform;
 using Avalonia.Threading;
 using DroidForge.Application.Services;
 using DroidForge.Core.Enums;
+using DroidForge.Core.Interfaces;
 using DroidForge.Core.Results;
 
 namespace DroidForge.Desktop.Services;
@@ -74,7 +75,7 @@ public interface IImageThumbnailDecoder
     IImage? DecodeVideoThumbnail(string localVideoPath, int decodeWidth = 96) => null;
 }
 
-public sealed class AvaloniaImageThumbnailDecoder : IImageThumbnailDecoder
+public sealed class AvaloniaImageThumbnailDecoder(IFfmpegToolManager? ffmpegToolManager = null) : IImageThumbnailDecoder
 {
     public IImage? DecodeThumbnail(byte[] imageBytes, int decodeWidth = 96)
     {
@@ -119,7 +120,7 @@ public sealed class AvaloniaImageThumbnailDecoder : IImageThumbnailDecoder
 
         var targetWidth = Math.Clamp(decodeWidth, 32, 256);
 
-        if (OperatingSystem.IsWindows())
+        if (OperatingSystem.IsWindows() && AppContext.TryGetSwitch("System.Runtime.InteropServices.BuiltInComInterop.IsSupported", out var comSupported) && comSupported)
         {
             var shellThumb = WindowsShellThumbnailExtractor.TryExtractVideoThumbnail(localVideoPath, targetWidth);
             if (shellThumb is not null)
@@ -128,10 +129,25 @@ public sealed class AvaloniaImageThumbnailDecoder : IImageThumbnailDecoder
             }
         }
 
-        return TryExtractWithFfmpeg(localVideoPath, targetWidth);
+        var ffmpegExe = ResolveFfmpegExecutable();
+        return TryExtractWithFfmpeg(ffmpegExe, localVideoPath, targetWidth);
     }
 
-    private static IImage? TryExtractWithFfmpeg(string localVideoPath, int targetWidth)
+    private string ResolveFfmpegExecutable()
+    {
+        if (ffmpegToolManager is not null)
+        {
+            var status = ffmpegToolManager.DetectInstalled();
+            if (status.IsAvailable && !string.IsNullOrWhiteSpace(status.ExecutablePath) && File.Exists(status.ExecutablePath))
+            {
+                return status.ExecutablePath;
+            }
+        }
+
+        return OperatingSystem.IsWindows() ? "ffmpeg.exe" : "ffmpeg";
+    }
+
+    private static IImage? TryExtractWithFfmpeg(string ffmpegExecutable, string localVideoPath, int targetWidth)
     {
         try
         {
@@ -139,7 +155,7 @@ public sealed class AvaloniaImageThumbnailDecoder : IImageThumbnailDecoder
             {
                 StartInfo = new ProcessStartInfo
                 {
-                    FileName = "ffmpeg",
+                    FileName = ffmpegExecutable,
                     UseShellExecute = false,
                     RedirectStandardOutput = true,
                     RedirectStandardError = true,
@@ -168,6 +184,8 @@ public sealed class AvaloniaImageThumbnailDecoder : IImageThumbnailDecoder
                 return null;
             }
 
+            // Drain stderr concurrently to avoid pipe deadlocks on verbose decoder warnings.
+            var stderrDrain = process.StandardError.ReadToEndAsync();
             using var ms = new MemoryStream();
             process.StandardOutput.BaseStream.CopyTo(ms);
             if (!process.WaitForExit(5000))
@@ -175,6 +193,8 @@ public sealed class AvaloniaImageThumbnailDecoder : IImageThumbnailDecoder
                 try { process.Kill(entireProcessTree: true); } catch { }
                 return null;
             }
+
+            try { stderrDrain.Wait(500); } catch { }
 
             if (process.ExitCode != 0 || ms.Length == 0)
             {

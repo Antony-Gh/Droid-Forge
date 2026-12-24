@@ -158,22 +158,24 @@ internal static class DfcpSessionAuthenticator
             return Result.Failure(ErrorCode.VerificationFailed, ack?.Message ?? "Peer rejected DFCP/1 session authentication.");
         }
 
-        if (!string.IsNullOrWhiteSpace(ack.ServerProof))
+        if (string.IsNullOrWhiteSpace(ack.ServerProof))
         {
-            byte[] serverProofBytes;
-            try
-            {
-                serverProofBytes = Convert.FromBase64String(ack.ServerProof);
-            }
-            catch (FormatException)
-            {
-                return Result.Failure(ErrorCode.MalformedOutput, "Malformed Base64 server mutual-auth proof.");
-            }
+            return Result.Failure(ErrorCode.VerificationFailed, "Peer omitted required DFCP/1 mutual-authentication proof.");
+        }
 
-            if (!token.VerifyAuthProof(serverNonce, clientNonce, purpose + "-ack", serverProofBytes))
-            {
-                return Result.Failure(ErrorCode.VerificationFailed, "Peer failed mutual-authentication proof verification.");
-            }
+        byte[] serverProofBytes;
+        try
+        {
+            serverProofBytes = Convert.FromBase64String(ack.ServerProof);
+        }
+        catch (FormatException)
+        {
+            return Result.Failure(ErrorCode.MalformedOutput, "Malformed Base64 server mutual-auth proof.");
+        }
+
+        if (!token.VerifyAuthProof(serverNonce, clientNonce, purpose + "-ack", serverProofBytes))
+        {
+            return Result.Failure(ErrorCode.VerificationFailed, "Peer failed mutual-authentication proof verification.");
         }
 
         return Result.Success();

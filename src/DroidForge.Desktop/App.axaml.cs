@@ -221,37 +221,59 @@ public partial class App : Avalonia.Application
 
         if (_serviceProvider is not null && TestServiceProviderOverride is null)
         {
-            var logger = _serviceProvider.GetService<ILoggerFactory>()?.CreateLogger("DroidForge.Shutdown");
+            var provider = _serviceProvider;
+            _serviceProvider = null;
+            var logger = provider.GetService<ILoggerFactory>()?.CreateLogger("DroidForge.Shutdown");
             logger?.LogInformation("DroidForge shutting down.");
 
+            // Execute async stop/disposal off the UI SynchronizationContext so continuations cannot deadlock on exit.
             try
             {
-                _serviceProvider.GetService<IAutoRefreshCoordinator>()?.StopAsync().GetAwaiter().GetResult();
+                Task.Run(async () =>
+                {
+                    try
+                    {
+                        var autoRefresh = provider.GetService<IAutoRefreshCoordinator>();
+                        if (autoRefresh is not null)
+                        {
+                            await autoRefresh.StopAsync().ConfigureAwait(false);
+                        }
+                    }
+                    catch
+                    {
+                    }
+
+                    try
+                    {
+                        var queue = provider.GetService<ITransferQueueService>();
+                        if (queue is not null)
+                        {
+                            await queue.DisposeAsync().ConfigureAwait(false);
+                        }
+                    }
+                    catch
+                    {
+                    }
+
+                    try
+                    {
+                        var childReg = provider.GetService<IChildProcessRegistry>();
+                        if (childReg is not null)
+                        {
+                            await childReg.TerminateAllAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+                        }
+                    }
+                    catch
+                    {
+                    }
+                }).Wait(TimeSpan.FromSeconds(6));
             }
             catch
             {
-                // Ignore shutdown cancellation exceptions.
+                // Best-effort bounded shutdown drain.
             }
 
-            try
-            {
-                _serviceProvider.GetService<ITransferQueueService>()?.DisposeAsync().AsTask().GetAwaiter().GetResult();
-            }
-            catch
-            {
-                // Best-effort shutdown of active transfer queue workers.
-            }
-
-            try
-            {
-                _serviceProvider.GetService<IChildProcessRegistry>()?.TerminateAllAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();
-            }
-            catch
-            {
-                // Best-effort cleanup of any tracked child processes on exit.
-            }
-
-            _serviceProvider.Dispose();
+            provider.Dispose();
             Log.CloseAndFlush();
         }
     }

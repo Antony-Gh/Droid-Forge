@@ -6,6 +6,7 @@ using DroidForge.Application.UseCases;
 using DroidForge.Core.Enums;
 using DroidForge.Core.Interfaces;
 using DroidForge.Core.Models;
+using DroidForge.Core.Results;
 using DroidForge.Desktop.Localization;
 using DroidForge.Desktop.Navigation;
 using DroidForge.Desktop.Services;
@@ -187,16 +188,48 @@ public sealed partial class SettingsViewModel : ViewModelBase, IDisposable
         }
 
         LocalizationService.Instance.LanguageChanged += OnLocalizationChanged;
+        _settingsService.SettingsChanged += OnExternalSettingsChanged;
         LoadFromCurrent(_settingsService.Current);
     }
 
+    private bool _isSavingSettings;
+    private bool _disposed;
+
     public void Dispose()
     {
+        _disposed = true;
+        _settingsService.SettingsChanged -= OnExternalSettingsChanged;
         LocalizationService.Instance.LanguageChanged -= OnLocalizationChanged;
         if (_runtimeStoragePaths is not null)
         {
             _runtimeStoragePaths.PathsChanged -= OnRuntimePathsChanged;
         }
+    }
+
+    private void OnExternalSettingsChanged(object? sender, AppSettings updated)
+    {
+        if (_disposed || _isSavingSettings)
+        {
+            return;
+        }
+
+        if (_dispatcher is not null && !_dispatcher.CheckAccess())
+        {
+            _dispatcher.Post(() => ApplyExternalCompanionSettings(updated));
+            return;
+        }
+
+        ApplyExternalCompanionSettings(updated);
+    }
+
+    private void ApplyExternalCompanionSettings(AppSettings updated)
+    {
+        if (_disposed || _isSavingSettings)
+        {
+            return;
+        }
+
+        LoadFromCurrent(updated);
     }
 
     private void OnLocalizationChanged(object? sender, EventArgs e)
@@ -310,7 +343,16 @@ public sealed partial class SettingsViewModel : ViewModelBase, IDisposable
             CompanionProfile = companionProfile,
         };
 
-        var result = await _settingsService.UpdateAsync(candidate).ConfigureAwait(true);
+        _isSavingSettings = true;
+        Result result;
+        try
+        {
+            result = await _settingsService.UpdateAsync(candidate).ConfigureAwait(true);
+        }
+        finally
+        {
+            _isSavingSettings = false;
+        }
         if (!result.IsSuccess)
         {
             ValidationError = result.Error.Message;

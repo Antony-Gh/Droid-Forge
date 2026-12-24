@@ -548,6 +548,156 @@ public sealed class AdbSyncProtocolTests
         Assert.False(denyV1Res.Value.SawAnyRawEntry);
     }
 
+    [Fact]
+    public async Task GetCapabilitiesAsync_CachesSuccessfulResult_AndEvictsCacheOnSyncError()
+    {
+        var hostFeatureQueryCount = 0;
+        var shouldFailStat = false;
+        var factory = new TrackingCapabilityFactory(
+            onHostFeatures: () => Interlocked.Increment(ref hostFeatureQueryCount),
+            shouldFailStat: () => shouldFailStat);
+
+        var client = CreateClient(factory);
+        var serial = DeviceSerial.Create("DEV_CACHE");
+
+        var first = await client.StatAsync(serial, RemotePath.Create("/sdcard/test.txt"));
+        var second = await client.StatAsync(serial, RemotePath.Create("/sdcard/test2.txt"));
+        Assert.True(first.IsSuccess);
+        Assert.True(second.IsSuccess);
+        Assert.Equal(1, hostFeatureQueryCount);
+
+        // Simulate transport failure during StatAsync -> should evict cached capabilities.
+        shouldFailStat = true;
+        var failedStat = await client.StatAsync(serial, RemotePath.Create("/sdcard/test.txt"));
+        Assert.False(failedStat.IsSuccess);
+
+        shouldFailStat = false;
+        var third = await client.StatAsync(serial, RemotePath.Create("/sdcard/test3.txt"));
+        Assert.True(third.IsSuccess);
+        Assert.Equal(2, hostFeatureQueryCount);
+    }
+
+    private sealed class TrackingCapabilityFactory(
+        Action onHostFeatures,
+        Func<bool> shouldFailStat) : IAdbSocketFactory
+    {
+        public Task<IAdbStreamConnection> ConnectAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IAdbStreamConnection>(new Conn(onHostFeatures, shouldFailStat));
+
+        private sealed class Conn(Action onHostFeatures, Func<bool> shouldFailStat) : IAdbStreamConnection
+        {
+            private readonly InnerStream _stream = new(onHostFeatures, shouldFailStat);
+            public Stream Stream => _stream;
+            public void Dispose() => _stream.Dispose();
+            public ValueTask DisposeAsync() { Dispose(); return ValueTask.CompletedTask; }
+        }
+
+        private sealed class InnerStream(Action onHostFeatures, Func<bool> shouldFailStat) : Stream
+        {
+            private readonly MemoryStream _in = new();
+            private readonly MemoryStream _out = new();
+            private long _readPos;
+            private bool _sync;
+
+            public override bool CanRead => true;
+            public override bool CanSeek => false;
+            public override bool CanWrite => true;
+            public override long Length => 0;
+            public override long Position { get => 0; set => throw new NotSupportedException(); }
+            public override void Flush() { }
+            public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+            public override void SetLength(long value) => throw new NotSupportedException();
+            public override int Read(byte[] b, int o, int c) => ReadAsync(b.AsMemory(o, c)).AsTask().GetAwaiter().GetResult();
+            public override void Write(byte[] b, int o, int c) => WriteAsync(b.AsMemory(o, c)).AsTask().GetAwaiter().GetResult();
+
+            public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+            {
+                var avail = (int)(_out.Length - _readPos);
+                if (avail <= 0)
+                {
+                    return ValueTask.FromResult(0);
+                }
+
+                var toRead = Math.Min(avail, buffer.Length);
+                _out.Position = _readPos;
+                var read = _out.Read(buffer.Span[..toRead]);
+                _readPos += read;
+                return ValueTask.FromResult(read);
+            }
+
+            public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+            {
+                _in.Position = _in.Length;
+                _in.Write(buffer.Span);
+
+                var bytes = _in.ToArray();
+                var consumed = 0;
+                while (consumed < bytes.Length)
+                {
+                    if (!_sync)
+                    {
+                        if (bytes.Length - consumed < 4) break;
+                        var len = Convert.ToInt32(Encoding.ASCII.GetString(bytes, consumed, 4), 16);
+                        if (bytes.Length - consumed < 4 + len) break;
+                        var cmd = Utf8NoBom.GetString(bytes, consumed + 4, len);
+                        consumed += 4 + len;
+
+                        _out.Position = _out.Length;
+                        if (cmd == "host:host-features")
+                        {
+                            onHostFeatures();
+                            var p = Utf8NoBom.GetBytes("stat_v2,ls_v2");
+                            _out.Write(Encoding.ASCII.GetBytes("OKAY"));
+                            _out.Write(Encoding.ASCII.GetBytes(p.Length.ToString("X4")));
+                            _out.Write(p);
+                        }
+                        else if (cmd.StartsWith("host-serial:", StringComparison.Ordinal))
+                        {
+                            var p = Utf8NoBom.GetBytes("stat_v2,ls_v2");
+                            _out.Write(Encoding.ASCII.GetBytes("OKAY"));
+                            _out.Write(Encoding.ASCII.GetBytes(p.Length.ToString("X4")));
+                            _out.Write(p);
+                        }
+                        else if (cmd == "sync:")
+                        {
+                            _sync = true;
+                            _out.Write(Encoding.ASCII.GetBytes("OKAY"));
+                        }
+                        else
+                        {
+                            _out.Write(Encoding.ASCII.GetBytes("OKAY"));
+                        }
+                    }
+                    else
+                    {
+                        if (bytes.Length - consumed < 8) break;
+                        var id = Encoding.ASCII.GetString(bytes, consumed, 4);
+                        var argLen = (int)BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(consumed + 4, 4));
+                        if (bytes.Length - consumed < 8 + argLen) break;
+                        consumed += 8 + argLen;
+                        if (id == AdbSyncProtocol.IdQuit) continue;
+                        if (shouldFailStat())
+                        {
+                            throw new IOException("Simulated sync disconnect");
+                        }
+
+                        _out.Position = _out.Length;
+                        WriteStatV2Response(_out, id, 0, AdbSyncEntry.RegularFileMode | 0x1A4u, 10, 100);
+                    }
+                }
+
+                if (consumed > 0)
+                {
+                    var rem = bytes.Length - consumed;
+                    _in.SetLength(0);
+                    if (rem > 0) _in.Write(bytes, consumed, rem);
+                }
+
+                return ValueTask.CompletedTask;
+            }
+        }
+    }
+
     private static AdbSyncClient CreateClient(IAdbSocketFactory factory)
     {
         var transport = new AdbDaemonTransport(factory);

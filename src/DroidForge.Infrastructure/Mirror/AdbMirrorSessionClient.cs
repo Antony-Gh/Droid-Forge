@@ -230,7 +230,7 @@ public sealed class AdbMirrorSessionClient(
         ILogger logger) : IMirrorSession
     {
         private readonly SemaphoreSlim _sendGate = new(1, 1);
-        private bool _disposed;
+        private volatile bool _disposed;
 
         public DeviceSerial DeviceSerial { get; } = serial;
 
@@ -249,9 +249,26 @@ public sealed class AdbMirrorSessionClient(
                 return Result.Failure(encoded.Error);
             }
 
-            await _sendGate.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
+                await _sendGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (ObjectDisposedException)
+            {
+                return Result.Failure(ErrorCode.Cancelled, "Mirroring session is closed.");
+            }
+            catch (OperationCanceledException)
+            {
+                return Result.Failure(ErrorCode.Cancelled, "Mirror control write cancelled.");
+            }
+
+            try
+            {
+                if (_disposed)
+                {
+                    return Result.Failure(ErrorCode.Cancelled, "Mirroring session is closed.");
+                }
+
                 await stream.WriteAsync(encoded.Value, cancellationToken).ConfigureAwait(false);
                 await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
                 return Result.Success();
@@ -268,7 +285,13 @@ public sealed class AdbMirrorSessionClient(
             }
             finally
             {
-                _sendGate.Release();
+                try
+                {
+                    _sendGate.Release();
+                }
+                catch (ObjectDisposedException)
+                {
+                }
             }
         }
 
@@ -354,6 +377,15 @@ public sealed class AdbMirrorSessionClient(
 
             await ObserveServerTaskBestEffortAsync(serverTask).ConfigureAwait(false);
             serverCts.Dispose();
+
+            // Wait for any in-flight SendControlAsync holder before disposing the gate.
+            try
+            {
+                await _sendGate.WaitAsync(TimeSpan.FromMilliseconds(250)).ConfigureAwait(false);
+            }
+            catch
+            {
+            }
             _sendGate.Dispose();
         }
     }

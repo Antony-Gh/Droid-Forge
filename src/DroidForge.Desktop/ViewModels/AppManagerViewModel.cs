@@ -1745,8 +1745,17 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
             {
                 if (gen == Interlocked.Read(ref _detailsGeneration))
                 {
-                    IsLoadingDetails = false;
                     SetFeedback($"Could not load details for '{item.ShortName}': {ex.Message}", success: false, warning: false, error: true);
+                }
+            }).ConfigureAwait(false);
+        }
+        finally
+        {
+            await DispatchAsync(() =>
+            {
+                if (!_disposed && gen == Interlocked.Read(ref _detailsGeneration))
+                {
+                    IsLoadingDetails = false;
                 }
             }).ConfigureAwait(false);
         }
@@ -2062,6 +2071,7 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
             && selected.Status == DeviceStatus.Online
             && selected.Mode == DeviceMode.System;
 
+        var previousAvailable = IsDeviceAvailable;
         var changed = !string.Equals(_activeSerial, nextSerial, StringComparison.Ordinal);
         _activeSerial = nextSerial;
         IsDeviceAvailable = nextAvailable;
@@ -2070,7 +2080,7 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
             ? "Connect an online Android device over ADB (System mode) to inspect and manage installed applications."
             : $"'{selected.DisplayName}' is currently {selected.Engine} / {selected.Status} / {selected.Mode}. Application Manager requires an online ADB System device.";
 
-        if (changed)
+        if (changed || (previousAvailable && !nextAvailable))
         {
             CancelAndDispose(ref _loadCts);
             CancelAndDispose(ref _detailsCts);
@@ -2081,6 +2091,8 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
             SelectedPackage = null;
             SelectedDetails = null;
             PendingInstallInspection = null;
+            IsLoadingPackages = false;
+            IsLoadingDetails = false;
             UserAppCount = 0;
             SystemAppCount = 0;
             DisabledAppCount = 0;

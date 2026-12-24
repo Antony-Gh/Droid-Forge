@@ -285,10 +285,18 @@ public sealed class PimSyncService(
         }
 
         var dir = Path.GetDirectoryName(finalPath);
-        if (!string.IsNullOrWhiteSpace(dir))
+        var fileName = Path.GetFileName(finalPath);
+        string? containErr = null;
+        if (string.IsNullOrWhiteSpace(dir)
+            || !LocalDestinationGuard.TryResolveContainedPath(dir, [fileName], out finalPath, out containErr)
+            || !LocalDestinationGuard.TryEnsureNoReparsePointEscape(dir, finalPath, out containErr))
         {
-            Directory.CreateDirectory(dir);
+            return Result<PimExportSummary>.Failure(
+                ErrorCode.ValidationFailed,
+                containErr ?? "PIM export destination path failed safety validation.");
         }
+
+        Directory.CreateDirectory(dir);
 
         var bundle = new PimExportBundle(
             maskSerialInOutput ? SerialMasker.Mask(validatedSerial.Value) : validatedSerial.Value,

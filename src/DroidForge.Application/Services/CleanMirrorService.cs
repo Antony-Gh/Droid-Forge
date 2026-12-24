@@ -904,7 +904,7 @@ public sealed class CleanMirrorService(
             await decoder.DisposeAsync().ConfigureAwait(false);
         }
 
-        if (pump is not null && Environment.CurrentManagedThreadId != pump.Id)
+        if (pump is not null && Task.CurrentId != pump.Id)
         {
             try
             {

@@ -12,6 +12,7 @@ public sealed class ToolRegistry : IToolRegistry, IDisposable
     private readonly ISettingsService _settingsService;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Lock _sync = new();
+    private int _disposed;
 
     private ToolInfo _adb = ToolInfo.NotChecked(ToolKind.Adb);
     private ToolInfo _fastboot = ToolInfo.NotChecked(ToolKind.Fastboot);
@@ -45,9 +46,27 @@ public sealed class ToolRegistry : IToolRegistry, IDisposable
 
     public async Task<IReadOnlyList<ToolInfo>> DetectAsync(CancellationToken cancellationToken = default)
     {
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            return [Get(ToolKind.Adb), Get(ToolKind.Fastboot), Get(ToolKind.Scrcpy)];
+        }
+
         try
         {
+            await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (ObjectDisposedException)
+        {
+            return [Get(ToolKind.Adb), Get(ToolKind.Fastboot), Get(ToolKind.Scrcpy)];
+        }
+
+        try
+        {
+            if (Volatile.Read(ref _disposed) != 0)
+            {
+                return [Get(ToolKind.Adb), Get(ToolKind.Fastboot), Get(ToolKind.Scrcpy)];
+            }
+
             var settings = _settingsService.Current;
             var adbTask = _locator.LocateAsync(ToolKind.Adb, settings.AdbPathOverride, cancellationToken);
             var fastbootTask = _locator.LocateAsync(ToolKind.Fastboot, settings.FastbootPathOverride, cancellationToken);
@@ -74,12 +93,23 @@ public sealed class ToolRegistry : IToolRegistry, IDisposable
         }
         finally
         {
-            _gate.Release();
+            try
+            {
+                _gate.Release();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
         }
     }
 
     public void Dispose()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
+
         _settingsService.SettingsChanged -= OnSettingsChanged;
         _gate.Dispose();
     }

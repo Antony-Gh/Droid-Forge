@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net.Sockets;
 using DroidForge.Application.Services;
 using DroidForge.Core.Enums;
@@ -23,6 +24,7 @@ public sealed class AdbSyncClient(
     TimeProvider? timeProvider = null) : IAdbSyncClient
 {
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
+    private readonly ConcurrentDictionary<string, AdbSyncCapabilities> _capabilitiesCache = new(StringComparer.Ordinal);
 
     public async Task<Result<AdbSyncCapabilities>> GetCapabilitiesAsync(
         DeviceSerial serial,
@@ -32,10 +34,12 @@ public sealed class AdbSyncClient(
         try
         {
             var caps = await transport.NegotiateCapabilitiesAsync(serial, timeoutCts.Token).ConfigureAwait(false);
+            _capabilitiesCache[serial.Value] = caps;
             return Result<AdbSyncCapabilities>.Success(caps);
         }
         catch (Exception ex)
         {
+            _capabilitiesCache.TryRemove(serial.Value, out _);
             return Result<AdbSyncCapabilities>.Failure(ClassifyException(ex, "adb sync feature negotiation", cancellationToken, timeoutCts));
         }
     }
@@ -49,7 +53,7 @@ public sealed class AdbSyncClient(
         using var timeoutCts = CreateMetadataTimeoutCts(cancellationToken);
         try
         {
-            var caps = await transport.NegotiateCapabilitiesAsync(serial, timeoutCts.Token).ConfigureAwait(false);
+            var caps = await GetOrNegotiateCapabilitiesAsync(serial, timeoutCts.Token).ConfigureAwait(false);
             await using var session = await transport.OpenSyncSessionAsync(serial, timeoutCts.Token).ConfigureAwait(false);
 
             var entry = caps.SupportsStatV2
@@ -61,6 +65,11 @@ public sealed class AdbSyncClient(
         }
         catch (Exception ex)
         {
+            if (ex is AdbDaemonFailureException or AdbSyncProtocolException or SocketException or IOException)
+            {
+                _capabilitiesCache.TryRemove(serial.Value, out _);
+            }
+
             return Result<AdbSyncEntry>.Failure(ClassifyException(ex, $"adb sync stat {path.Value}", cancellationToken, timeoutCts));
         }
     }
@@ -84,7 +93,7 @@ public sealed class AdbSyncClient(
         using var timeoutCts = CreateMetadataTimeoutCts(cancellationToken);
         try
         {
-            var caps = await transport.NegotiateCapabilitiesAsync(serial, timeoutCts.Token).ConfigureAwait(false);
+            var caps = await GetOrNegotiateCapabilitiesAsync(serial, timeoutCts.Token).ConfigureAwait(false);
             await using var session = await transport.OpenSyncSessionAsync(serial, timeoutCts.Token).ConfigureAwait(false);
 
             var listing = caps.SupportsListV2
@@ -96,8 +105,27 @@ public sealed class AdbSyncClient(
         }
         catch (Exception ex)
         {
+            if (ex is AdbDaemonFailureException or AdbSyncProtocolException or SocketException or IOException)
+            {
+                _capabilitiesCache.TryRemove(serial.Value, out _);
+            }
+
             return Result<AdbSyncDirectoryListing>.Failure(ClassifyException(ex, $"adb sync list {path.Value}", cancellationToken, timeoutCts));
         }
+    }
+
+    private async Task<AdbSyncCapabilities> GetOrNegotiateCapabilitiesAsync(
+        DeviceSerial serial,
+        CancellationToken cancellationToken)
+    {
+        if (_capabilitiesCache.TryGetValue(serial.Value, out var cached))
+        {
+            return cached;
+        }
+
+        var negotiated = await transport.NegotiateCapabilitiesAsync(serial, cancellationToken).ConfigureAwait(false);
+        _capabilitiesCache[serial.Value] = negotiated;
+        return negotiated;
     }
 
     public async Task<Result<long>> SendFileAsync(

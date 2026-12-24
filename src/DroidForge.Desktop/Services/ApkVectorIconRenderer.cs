@@ -88,9 +88,10 @@ public static class ApkVectorIconRenderer
             }
 
             // 2. Render ordered layers (background vector/shape, then foreground vector/raster)
+            var rasterBitmaps = new List<Bitmap>();
             foreach (var layer in icon.Layers)
             {
-                var layerDrawing = BuildLayerDrawing(layer, vw, vh, size);
+                var layerDrawing = BuildLayerDrawing(layer, vw, vh, size, rasterBitmaps);
                 if (layerDrawing is not null)
                 {
                     contentGroup.Children.Add(layerDrawing);
@@ -99,11 +100,19 @@ public static class ApkVectorIconRenderer
 
             if (contentGroup.Children.Count == 0)
             {
+                foreach (var bmp in rasterBitmaps)
+                {
+                    bmp.Dispose();
+                }
+
                 return null;
             }
 
             rootGroup.Children.Add(contentGroup);
-            return new DrawingImage(rootGroup);
+            var drawingImage = new DrawingImage(rootGroup);
+            return rasterBitmaps.Count > 0
+                ? new DisposableCompositeImage(drawingImage, rasterBitmaps)
+                : drawingImage;
         }
         catch
         {
@@ -111,7 +120,40 @@ public static class ApkVectorIconRenderer
         }
     }
 
-    private static Drawing? BuildLayerDrawing(ApkVectorLayer layer, double parentWidth, double parentHeight, int decodeWidth)
+    private sealed class DisposableCompositeImage(DrawingImage inner, IReadOnlyList<Bitmap> bitmaps) : IImage, IDisposable
+    {
+        private int _disposed;
+
+        public Size Size => inner.Size;
+
+        public void Draw(DrawingContext context, Rect sourceRect, Rect destRect)
+        {
+            if (Volatile.Read(ref _disposed) == 0)
+            {
+                ((IImage)inner).Draw(context, sourceRect, destRect);
+            }
+        }
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            {
+                return;
+            }
+
+            foreach (var bmp in bitmaps)
+            {
+                bmp.Dispose();
+            }
+        }
+    }
+
+    private static Drawing? BuildLayerDrawing(
+        ApkVectorLayer layer,
+        double parentWidth,
+        double parentHeight,
+        int decodeWidth,
+        List<Bitmap> rasterBitmaps)
     {
         var left = parentWidth * Math.Clamp(layer.InsetLeft, 0f, 0.45f);
         var top = parentHeight * Math.Clamp(layer.InsetTop, 0f, 0.45f);
@@ -126,6 +168,7 @@ public static class ApkVectorIconRenderer
             {
                 using var ms = new MemoryStream(layer.RasterBytes, writable: false);
                 var bmp = Bitmap.DecodeToWidth(ms, Math.Clamp(decodeWidth, 32, 256), BitmapInterpolationMode.MediumQuality);
+                rasterBitmaps.Add(bmp);
                 return new ImageDrawing
                 {
                     ImageSource = bmp,

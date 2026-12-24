@@ -142,7 +142,7 @@ public sealed class AdbCompanionRpcClient(
         ILogger logger) : ICompanionSession
     {
         private readonly SemaphoreSlim _rpcGate = new(1, 1);
-        private bool _disposed;
+        private volatile bool _disposed;
 
         public DeviceSerial DeviceSerial { get; } = serial;
 
@@ -215,9 +215,26 @@ public sealed class AdbCompanionRpcClient(
                 return Result<long>.Failure(ErrorCode.Cancelled, "Companion session has already been closed.");
             }
 
-            await _rpcGate.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
+                await _rpcGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (ObjectDisposedException)
+            {
+                return Result<long>.Failure(ErrorCode.Cancelled, "Companion session has already been closed.");
+            }
+            catch (OperationCanceledException)
+            {
+                return Result<long>.Failure(ErrorCode.Cancelled, "Companion backup stream cancelled.");
+            }
+
+            try
+            {
+                if (_disposed)
+                {
+                    return Result<long>.Failure(ErrorCode.Cancelled, "Companion session has already been closed.");
+                }
+
                 var reqId = Guid.NewGuid().ToString("N");
                 var reqBytes = JsonSerializer.SerializeToUtf8Bytes(
                     new RpcRequestEnvelope(reqId, CompanionRpcMethodCatalog.ToWireName(CompanionRpcMethod.BackupStream), new { path = validatedPath.Value.Value }),
@@ -295,7 +312,13 @@ public sealed class AdbCompanionRpcClient(
             }
             finally
             {
-                _rpcGate.Release();
+                try
+                {
+                    _rpcGate.Release();
+                }
+                catch (ObjectDisposedException)
+                {
+                }
             }
         }
 
@@ -309,9 +332,26 @@ public sealed class AdbCompanionRpcClient(
                 return Result<T>.Failure(ErrorCode.Cancelled, "Companion session has already been closed.");
             }
 
-            await _rpcGate.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
+                await _rpcGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (ObjectDisposedException)
+            {
+                return Result<T>.Failure(ErrorCode.Cancelled, "Companion session has already been closed.");
+            }
+            catch (OperationCanceledException)
+            {
+                return Result<T>.Failure(ErrorCode.Cancelled, "Companion RPC cancelled.");
+            }
+
+            try
+            {
+                if (_disposed)
+                {
+                    return Result<T>.Failure(ErrorCode.Cancelled, "Companion session has already been closed.");
+                }
+
                 var reqId = Guid.NewGuid().ToString("N");
                 var reqBytes = JsonSerializer.SerializeToUtf8Bytes(
                     new RpcRequestEnvelope(reqId, CompanionRpcMethodCatalog.ToWireName(method), parameters),
@@ -368,7 +408,13 @@ public sealed class AdbCompanionRpcClient(
             }
             finally
             {
-                _rpcGate.Release();
+                try
+                {
+                    _rpcGate.Release();
+                }
+                catch (ObjectDisposedException)
+                {
+                }
             }
         }
 
@@ -397,6 +443,14 @@ public sealed class AdbCompanionRpcClient(
                 LocalForwardPort,
                 CompanionProtocolConstants.CompanionSocketName,
                 stream).ConfigureAwait(false);
+
+            try
+            {
+                await _rpcGate.WaitAsync(TimeSpan.FromMilliseconds(250)).ConfigureAwait(false);
+            }
+            catch
+            {
+            }
 
             _rpcGate.Dispose();
         }

@@ -30,6 +30,7 @@ public sealed class AutoRefreshCoordinator : IAutoRefreshCoordinator
     private CancellationTokenSource? _loopCts;
     private CancellationTokenSource? _delayWakeCts;
     private CancellationTokenSource? _debounceCts;
+    private Task? _debounceTask;
     private Task? _loopTask;
 
     public AutoRefreshCoordinator(
@@ -76,6 +77,7 @@ public sealed class AutoRefreshCoordinator : IAutoRefreshCoordinator
     public async Task StopAsync()
     {
         Task? taskToAwait;
+        Task? debounceTaskToAwait;
         CancellationTokenSource? ctsToDispose;
         CancellationTokenSource? debounceToDispose;
 
@@ -83,17 +85,31 @@ public sealed class AutoRefreshCoordinator : IAutoRefreshCoordinator
         {
             ctsToDispose = _loopCts;
             debounceToDispose = _debounceCts;
+            debounceTaskToAwait = _debounceTask;
             taskToAwait = _loopTask;
             _loopCts = null;
             _debounceCts = null;
+            _debounceTask = null;
             _loopTask = null;
         }
 
         if (debounceToDispose is not null)
         {
             await debounceToDispose.CancelAsync().ConfigureAwait(false);
-            debounceToDispose.Dispose();
         }
+
+        if (debounceTaskToAwait is not null)
+        {
+            try
+            {
+                await debounceTaskToAwait.ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        }
+
+        debounceToDispose?.Dispose();
 
         if (ctsToDispose is not null)
         {
@@ -187,25 +203,25 @@ public sealed class AutoRefreshCoordinator : IAutoRefreshCoordinator
             debounce = CancellationTokenSource.CreateLinkedTokenSource(_loopCts.Token);
             _debounceCts = debounce;
             loopToken = debounce.Token;
-        }
 
-        _ = Task.Run(async () =>
-        {
-            try
+            _debounceTask = Task.Run(async () =>
             {
-                await Task.Delay(debounceDelay, loopToken).ConfigureAwait(false);
-                _logger.LogInformation("{Reason} triggered immediate device scan.", reason);
-                await _deviceRegistry.RefreshAsync(loopToken).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException)
-            {
-                // Coalesced into a newer event or shutting down.
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Event-triggered device refresh encountered an error ({Reason}).", reason);
-            }
-        });
+                try
+                {
+                    await Task.Delay(debounceDelay, loopToken).ConfigureAwait(false);
+                    _logger.LogInformation("{Reason} triggered immediate device scan.", reason);
+                    await _deviceRegistry.RefreshAsync(loopToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    // Coalesced into a newer event or shutting down.
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Event-triggered device refresh encountered an error ({Reason}).", reason);
+                }
+            });
+        }
     }
 
     private async Task RunLoopAsync(CancellationToken stoppingToken)
