@@ -36,6 +36,7 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
     private readonly IClipboardService? _clipboardService;
 
     private readonly ConcurrentDictionary<Guid, string> _trackedJobNames = new();
+    private readonly ConcurrentDictionary<(string Serial, string SourcePath), string> _pendingDownloadNames = new();
     private readonly List<RemoteFileItemViewModel> _allDirectoryEntries = [];
 
     private CancellationTokenSource? _activeLoadCts;
@@ -414,9 +415,11 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
 
     public int SelectedFolderCount => SelectedEntries.Count(e => e.IsDirectory);
 
+    public int SelectedDownloadableCount => SelectedEntries.Count(e => e.IsRegularFile || e.IsDirectory || e.IsSymlink);
+
     public bool SelectedIsRegularFile => SelectedFileCount > 0;
 
-    public bool HasDownloadableSelection => SelectedFileCount > 0;
+    public bool HasDownloadableSelection => SelectedDownloadableCount > 0;
 
     public bool AllVisibleSelected => Entries.Count > 0 && Entries.All(e => e.IsSelected);
 
@@ -497,7 +500,7 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
 
     public bool CanUpload => IsDeviceBrowsable && !IsBusy && !IsOperationRunning && CurrentPath is not null && CurrentCanUpload;
 
-    public bool CanDownload => IsDeviceBrowsable && !IsBusy && !IsOperationRunning && SelectedFileCount > 0;
+    public bool CanDownload => IsDeviceBrowsable && !IsBusy && !IsOperationRunning && SelectedDownloadableCount > 0;
 
     public bool CanCreateDirectory => IsDeviceBrowsable && !IsBusy && !IsOperationRunning && CurrentPath is not null && CurrentCanCreateDirectory;
 
@@ -505,12 +508,43 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
 
     public bool CanDelete => IsDeviceBrowsable && !IsBusy && !IsOperationRunning && SelectedEntries.Count > 0 && CurrentCanDelete;
 
-    public string DownloadButtonLabel => SelectedFileCount switch
+    public string DownloadButtonLabel => SelectedDownloadableCount switch
     {
-        > 1 => $"Download {SelectedFileCount} Files...",
-        1 when SelectedEntries.Count > 1 => "Download 1 File...",
+        > 1 => $"Download {SelectedDownloadableCount} Items...",
+        1 when SelectedEntries.Count == 1 && SelectedEntry is { IsDirectory: true } => "Download Folder...",
+        1 when SelectedEntries.Count > 1 => "Download 1 Item...",
         _ => "Download...",
     };
+
+    public string DownloadToolTip
+    {
+        get
+        {
+            if (!IsDeviceBrowsable)
+            {
+                return "Connect an authorized Android device in System mode to download.";
+            }
+
+            if (IsBusy || IsOperationRunning)
+            {
+                return "Wait for the current file operation or directory load to finish.";
+            }
+
+            if (SelectedEntries.Count == 0)
+            {
+                return "Select one or more files or folders (including hidden folders like .AME) to download to your PC.";
+            }
+
+            if (SelectedDownloadableCount == 0)
+            {
+                return "Selected device entry type (special socket/FIFO/device node) cannot be downloaded.";
+            }
+
+            return SelectedDownloadableCount == 1 && SelectedEntry is { IsDirectory: true }
+                ? $"Download folder '{SelectedEntry.Name}' and its contents to your PC."
+                : "Download selected file(s) or folder(s) from the device to your PC.";
+        }
+    }
 
     public string DeleteButtonLabel => SelectedEntries.Count switch
     {
@@ -1143,15 +1177,15 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
             return;
         }
 
-        var downloadableEntries = capturedSelection.Where(e => e.IsRegularFile).ToArray();
-        var skippedNonFiles = capturedSelection.Length - downloadableEntries.Length;
+        var downloadableEntries = capturedSelection.Where(e => e.IsRegularFile || e.IsDirectory || e.IsSymlink).ToArray();
+        var skippedSpecial = capturedSelection.Length - downloadableEntries.Length;
         if (downloadableEntries.Length == 0)
         {
-            SetOperationFeedback("Select at least one regular file to download (folder downloads are not yet supported).", isWarning: true, isError: false, isSuccess: false);
+            SetOperationFeedback("Selected special device entry cannot be downloaded; select a regular file, folder, or symbolic link.", isWarning: true, isError: false, isSuccess: false);
             return;
         }
 
-        var validatedSources = new List<(RemoteFileItemViewModel Item, RemotePath Path)>(downloadableEntries.Length);
+        var validatedSources = new List<RemotePath>(downloadableEntries.Length);
         foreach (var entry in downloadableEntries)
         {
             if (!RemotePath.TryCreate(entry.FullPath, out var remoteSource))
@@ -1160,16 +1194,24 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
                 return;
             }
 
-            validatedSources.Add((entry, remoteSource.Value));
+            if (remoteSource.Value.IsRoot)
+            {
+                SetOperationFeedback("Cannot download the entire device root '/' directly.", isWarning: true, isError: false, isSuccess: false);
+                return;
+            }
+
+            validatedSources.Add(remoteSource.Value);
         }
 
         CloseInlineEditor();
         var opToken = BeginOperation();
         try
         {
-            var pickerTitle = validatedSources.Count == 1
-                ? $"Download '{validatedSources[0].Item.Name}' to folder"
-                : $"Download {validatedSources.Count} selected files to folder";
+            var pickerTitle = downloadableEntries.Length == 1
+                ? (downloadableEntries[0].IsDirectory
+                    ? $"Download folder '{downloadableEntries[0].Name}' to PC folder"
+                    : $"Download '{downloadableEntries[0].Name}' to folder")
+                : $"Download {downloadableEntries.Length} selected items to folder";
 
             var destinationFolder = await _hostFilePicker.PickDestinationFolderAsync(
                 pickerTitle,
@@ -1188,28 +1230,131 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
                 return;
             }
 
-            var queuedJobs = new List<(string Name, TransferJob Job)>(validatedSources.Count);
+            if (!LocalDestinationGuard.TryValidateRootDirectory(destinationFolder, out var validatedHostRoot, out var rootErr))
+            {
+                SetOperationFeedback($"Download could not be queued: {rootErr}", isWarning: false, isError: true, isSuccess: false);
+                return;
+            }
+
+            var includesFolder = downloadableEntries.Any(e => e.IsDirectory || e.IsSymlink);
+            if (includesFolder)
+            {
+                SetOperationFeedback("Scanning selected folder(s) for download...", isWarning: false, isError: false, isSuccess: false);
+            }
+
+            var planRes = await _fileManagerService.PlanDownloadAsync(capturedSerial, validatedSources, opToken).ConfigureAwait(true);
+            if (!planRes.IsSuccess)
+            {
+                SetOperationFeedback($"Download preparation failed: {planRes.Error.Message}", isWarning: false, isError: true, isSuccess: false);
+                return;
+            }
+
+            // Revalidate device/directory after async folder scan before mutating host directories or queuing jobs.
+            if (!TryValidateCapturedTarget(capturedSerial, capturedDirectory, out staleError))
+            {
+                SetOperationFeedback(staleError!, isWarning: true, isError: false, isSuccess: false);
+                return;
+            }
+
+            var plan = planRes.Value;
+            if (plan.Directories.Count > 0)
+            {
+                var dirRes = await _transferQueueService.EnsureDownloadDirectoriesAsync(
+                    validatedHostRoot,
+                    plan.Directories.Select(d => d.RelativeSegments).ToArray(),
+                    opToken).ConfigureAwait(true);
+                if (!dirRes.IsSuccess)
+                {
+                    SetOperationFeedback($"Download could not create destination folder(s): {dirRes.Error.Message}", isWarning: false, isError: true, isSuccess: false);
+                    return;
+                }
+            }
+
+            if (plan.Files.Count == 0)
+            {
+                if (plan.Directories.Count > 0)
+                {
+                    var extraIssue = plan.Warnings.FirstOrDefault() ?? plan.SkippedReasons.FirstOrDefault();
+                    if (extraIssue is not null)
+                    {
+                        SetOperationFeedback(
+                            $"Created {plan.Directories.Count} folder(s) in '{validatedHostRoot}', with notices: {extraIssue}",
+                            isWarning: true,
+                            isError: false,
+                            isSuccess: false);
+                    }
+                    else
+                    {
+                        var folderLabel = plan.Directories.Count == 1
+                            ? $"'{plan.Directories[0].RelativeSegments[0]}'"
+                            : $"{plan.Directories.Count} empty folder(s)";
+                        SetOperationFeedback(
+                            $"Downloaded {folderLabel} → '{validatedHostRoot}' (no files inside).",
+                            isWarning: false,
+                            isError: false,
+                            isSuccess: true);
+                    }
+                }
+                else
+                {
+                    var reason = plan.SkippedReasons.FirstOrDefault()
+                        ?? plan.Warnings.FirstOrDefault()
+                        ?? "No downloadable files or folders were found in the selection.";
+                    SetOperationFeedback(reason, isWarning: true, isError: false, isSuccess: false);
+                }
+
+                return;
+            }
+
+            var queuedJobs = new List<(string Name, TransferJob Job)>(plan.Files.Count);
             var errors = new List<string>();
 
-            foreach (var (item, remoteSource) in validatedSources)
+            foreach (var filePlan in plan.Files)
             {
                 opToken.ThrowIfCancellationRequested();
+
+                string targetDirForFile;
+                string hostFileName;
+                if (filePlan.RelativeSegments.Count <= 1)
+                {
+                    targetDirForFile = validatedHostRoot;
+                    hostFileName = filePlan.RelativeSegments.Count == 1
+                        ? filePlan.RelativeSegments[0]
+                        : filePlan.RemoteSource.FileName;
+                }
+                else
+                {
+                    if (!LocalDestinationGuard.TryResolveContainedPath(validatedHostRoot, filePlan.RelativeSegments, out var resolvedFullFile, out var containErr))
+                    {
+                        errors.Add(containErr ?? $"Host destination path invalid for '{filePlan.RemoteSource.Value}'.");
+                        continue;
+                    }
+
+                    targetDirForFile = Path.GetDirectoryName(resolvedFullFile)!;
+                    hostFileName = Path.GetFileName(resolvedFullFile);
+                }
+
+                var displayName = string.Join('/', filePlan.RelativeSegments);
+                _pendingDownloadNames[(capturedSerial, filePlan.RemoteSource.Value)] = displayName;
+
                 var enqueueResult = await _transferQueueService.EnqueueDownloadAsync(
                     capturedSerial,
-                    remoteSource,
-                    destinationFolder,
+                    filePlan.RemoteSource,
+                    targetDirForFile,
+                    hostFileNameOverride: hostFileName,
                     conflictPolicy: capturedPolicy,
                     cancellationToken: opToken).ConfigureAwait(true);
 
                 if (!enqueueResult.IsSuccess)
                 {
+                    _pendingDownloadNames.TryRemove((capturedSerial, filePlan.RemoteSource.Value), out _);
                     errors.Add(enqueueResult.Error.Message);
                     continue;
                 }
 
                 var job = enqueueResult.Value;
-                queuedJobs.Add((item.Name, job));
-                _trackedJobNames[job.Id] = item.Name;
+                queuedJobs.Add((displayName, job));
+                _trackedJobNames[job.Id] = displayName;
             }
 
             if (queuedJobs.Count == 0)
@@ -1219,11 +1364,26 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
                 return;
             }
 
-            var skippedSuffix = skippedNonFiles > 0
-                ? $" ({skippedNonFiles} selected folder/link item(s) skipped — folder downloads are not yet supported)."
-                : ".";
+            var extraNotes = new List<string>();
+            if (skippedSpecial > 0)
+            {
+                extraNotes.Add($"{skippedSpecial} unsupported special entry skipped");
+            }
 
-            if (queuedJobs.Count == 1 && errors.Count == 0 && skippedNonFiles == 0)
+            if (plan.SkippedReasons.Count > 0)
+            {
+                extraNotes.Add($"{plan.SkippedReasons.Count} item(s) skipped ({plan.SkippedReasons[0]})");
+            }
+
+            if (plan.Warnings.Count > 0)
+            {
+                extraNotes.Add(plan.Warnings[0]);
+            }
+
+            var notesSuffix = extraNotes.Count > 0 ? $" ({string.Join("; ", extraNotes)})." : ".";
+            var hasNotices = extraNotes.Count > 0;
+
+            if (queuedJobs.Count == 1 && errors.Count == 0 && !hasNotices)
             {
                 var (name, job) = queuedJobs[0];
                 SetOperationFeedback(
@@ -1234,16 +1394,19 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
             }
             else if (errors.Count == 0)
             {
+                var folderPrefix = plan.Directories.Count > 0
+                    ? $" across {plan.Directories.Count} folder(s)"
+                    : string.Empty;
                 SetOperationFeedback(
-                    $"Queued {queuedJobs.Count} file(s) for download → '{destinationFolder}' (Conflict policy: {capturedPolicy}){skippedSuffix}",
-                    isWarning: skippedNonFiles > 0,
+                    $"Queued {queuedJobs.Count} file(s){folderPrefix} for download → '{validatedHostRoot}' (Conflict policy: {capturedPolicy}){notesSuffix}",
+                    isWarning: hasNotices,
                     isError: false,
                     isSuccess: false);
             }
             else
             {
                 SetOperationFeedback(
-                    $"Queued {queuedJobs.Count} of {validatedSources.Count} file(s) for download ({errors.Count} rejected: {errors[0]}){skippedSuffix}",
+                    $"Queued {queuedJobs.Count} of {plan.Files.Count} file(s) for download ({errors.Count} rejected: {errors[0]}){notesSuffix}",
                     isWarning: true,
                     isError: false,
                     isSuccess: false);
@@ -1559,9 +1722,27 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
 
     private void OnTransferJobUpdated(object? sender, TransferJob job)
     {
-        if (_disposed || !_trackedJobNames.TryGetValue(job.Id, out var displayName))
+        if (_disposed)
         {
             return;
+        }
+
+        if (!_trackedJobNames.TryGetValue(job.Id, out var displayName))
+        {
+            if (job.Direction == TransferDirection.Download
+                && _pendingDownloadNames.TryRemove((job.DeviceSerial, job.SourcePath), out var pendingName))
+            {
+                displayName = pendingName;
+                _trackedJobNames[job.Id] = displayName;
+            }
+            else
+            {
+                return;
+            }
+        }
+        else if (job.Direction == TransferDirection.Download)
+        {
+            _pendingDownloadNames.TryRemove((job.DeviceSerial, job.SourcePath), out _);
         }
 
         _dispatcher.Post(() =>
@@ -1981,8 +2162,8 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
                 InvalidateActiveLoads();
                 CancelAndDisposeActiveOperation();
                 CloseInlineEditor();
-                IsLoadingRoots = false;
-                IsLoadingDirectory = false;
+                ClearBrowserStateForDeviceChange();
+                _hasAttemptedLoadForDevice = false;
                 StatusSummary = DeviceUnavailableMessage;
             }
 
@@ -2356,11 +2537,13 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(HasSingleSelected));
         OnPropertyChanged(nameof(SelectedFileCount));
         OnPropertyChanged(nameof(SelectedFolderCount));
+        OnPropertyChanged(nameof(SelectedDownloadableCount));
         OnPropertyChanged(nameof(SelectedIsRegularFile));
         OnPropertyChanged(nameof(HasDownloadableSelection));
         OnPropertyChanged(nameof(AllVisibleSelected));
         OnPropertyChanged(nameof(SelectionSummaryText));
         OnPropertyChanged(nameof(DownloadButtonLabel));
+        OnPropertyChanged(nameof(DownloadToolTip));
         OnPropertyChanged(nameof(DeleteButtonLabel));
         OnPropertyChanged(nameof(OpenSelectedLabel));
         OnPropertyChanged(nameof(ShowSelectionActionBar));
@@ -2460,10 +2643,12 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(SelectedCount));
         OnPropertyChanged(nameof(SelectedFileCount));
         OnPropertyChanged(nameof(SelectedFolderCount));
+        OnPropertyChanged(nameof(SelectedDownloadableCount));
         OnPropertyChanged(nameof(SelectedIsRegularFile));
         OnPropertyChanged(nameof(HasDownloadableSelection));
         OnPropertyChanged(nameof(SelectionSummaryText));
         OnPropertyChanged(nameof(DownloadButtonLabel));
+        OnPropertyChanged(nameof(DownloadToolTip));
         OnPropertyChanged(nameof(DeleteButtonLabel));
         OnPropertyChanged(nameof(OpenSelectedLabel));
         OnPropertyChanged(nameof(ShowSelectionActionBar));

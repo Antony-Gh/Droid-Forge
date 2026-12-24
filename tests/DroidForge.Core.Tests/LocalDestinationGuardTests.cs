@@ -42,6 +42,8 @@ public sealed class LocalDestinationGuardTests
 
     [Theory]
     [InlineData("report.pdf")]
+    [InlineData(".AME")]
+    [InlineData(".hidden_folder")]
     [InlineData("My Vacation '26 (1).mp4")]
     [InlineData("测试_🚀_café.txt")]
     public void TryValidateHostEntryName_AcceptsSafeCrossPlatformNames(string name)
@@ -108,6 +110,46 @@ public sealed class LocalDestinationGuardTests
                 var escapedFile = Path.Combine(escapeLink, "pwned.txt");
                 Assert.False(LocalDestinationGuard.TryEnsureNoReparsePointEscape(safeRoot, escapedFile, out var linkErr));
                 Assert.Contains("reparse point", linkErr ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+            }
+
+            // Trailing separator on root must still recognize root == target cleanly
+            var rootWithSep = safeRoot.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            Assert.True(LocalDestinationGuard.TryEnsureNoReparsePointEscape(rootWithSep, safeRoot, out var trailingErr));
+            Assert.Null(trailingErr);
+
+            // Dangling symbolic link inside safeRoot MUST be detected and blocked
+            var danglingLink = Path.Combine(safeRoot, "dangling_link");
+            var createdDangling = false;
+            try
+            {
+                Directory.CreateSymbolicLink(danglingLink, Path.Combine(outsideDir, "nonexistent_target"));
+                createdDangling = true;
+            }
+            catch (UnauthorizedAccessException)
+            {
+            }
+            catch (IOException)
+            {
+            }
+
+            if (createdDangling)
+            {
+                var danglingTarget = Path.Combine(danglingLink, "payload.txt");
+                Assert.False(LocalDestinationGuard.TryEnsureNoReparsePointEscape(safeRoot, danglingTarget, out var danglingErr));
+                Assert.Contains("reparse point", danglingErr ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+            }
+
+            // On Windows, OneDrive cloud-sync directories have FileAttributes.ReparsePoint (non-surrogate)
+            // and MUST be permitted as user-selected download roots.
+            if (OperatingSystem.IsWindows())
+            {
+                var oneDrive = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "OneDrive");
+                if (Directory.Exists(oneDrive))
+                {
+                    var cloudTarget = Path.Combine(oneDrive, "droidforge_probe.txt");
+                    Assert.True(LocalDestinationGuard.TryEnsureNoReparsePointEscape(oneDrive, cloudTarget, out var cloudErr));
+                    Assert.Null(cloudErr);
+                }
             }
         }
         finally

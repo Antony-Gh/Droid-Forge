@@ -90,3 +90,26 @@ public sealed record DirectoryListingResult
 
     public bool UsedProtocolV2 { get; init; }
 }
+
+/// <summary>Planned remote regular file to download into a contained relative path under a chosen host folder.</summary>
+public sealed record DownloadFilePlanItem(
+    RemotePath RemoteSource,
+    IReadOnlyList<string> RelativeSegments,
+    long SizeBytes);
+
+/// <summary>Planned remote directory whose host subdirectory should exist even when it contains no files.</summary>
+public sealed record DownloadDirectoryPlanItem(
+    RemotePath RemoteSource,
+    IReadOnlyList<string> RelativeSegments);
+
+/// <summary>Result of expanding selected remote files and folders into safe host download targets.</summary>
+public sealed record DownloadPlanResult
+{
+    public IReadOnlyList<DownloadFilePlanItem> Files { get; init; } = [];
+
+    public IReadOnlyList<DownloadDirectoryPlanItem> Directories { get; init; } = [];
+
+    public IReadOnlyList<string> SkippedReasons { get; init; } = [];
+
+    public IReadOnlyList<string> Warnings { get; init; } = [];
+}

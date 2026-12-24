@@ -98,6 +98,132 @@ public interface IFileManagerService
         string serial,
         IReadOnlyList<RemotePath> targetPaths,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Expands selected remote files, folders (including hidden folders such as <c>.AME</c>), and symlinks
+    /// into a validated, loop-safe <see cref="DownloadPlanResult"/> preserving relative directory hierarchy.
+    /// </summary>
+    async Task<Result<DownloadPlanResult>> PlanDownloadAsync(
+        string serial,
+        IReadOnlyList<RemotePath> targetPaths,
+        CancellationToken cancellationToken = default)
+    {
+        if (targetPaths is null || targetPaths.Count == 0)
+        {
+            return Result<DownloadPlanResult>.Failure(ErrorCode.ValidationFailed, "Select at least one file or folder to download.");
+        }
+
+        var files = new List<DownloadFilePlanItem>();
+        var directories = new List<DownloadDirectoryPlanItem>();
+        var skipped = new List<string>();
+        var warnings = new List<string>();
+        var visitedDirs = new HashSet<string>(StringComparer.Ordinal);
+        var queue = new Queue<(RemotePath Dir, string[] Segments, int Depth)>();
+
+        foreach (var target in targetPaths.Distinct())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (target.IsRoot)
+            {
+                skipped.Add("Cannot download device root '/' directly.");
+                continue;
+            }
+
+            if (!LocalDestinationGuard.TryValidateHostEntryName(target.FileName, out var nameErr))
+            {
+                skipped.Add($"Skipped '{target.Value}': {nameErr}");
+                continue;
+            }
+
+            var stat = await StatPathAsync(serial, target, followSymlinks: true, cancellationToken).ConfigureAwait(false);
+            if (!stat.IsSuccess)
+            {
+                return Result<DownloadPlanResult>.Failure(stat.Error);
+            }
+
+            if (!stat.Value.Exists)
+            {
+                return Result<DownloadPlanResult>.Failure(ErrorCode.CommandFailed, $"Remote item '{target.Value}' no longer exists.");
+            }
+
+            if (stat.Value.IsRegularFile)
+            {
+                files.Add(new DownloadFilePlanItem(target, [target.FileName], stat.Value.Size));
+            }
+            else if (stat.Value.IsDirectory)
+            {
+                if (visitedDirs.Add(target.Value))
+                {
+                    directories.Add(new DownloadDirectoryPlanItem(target, [target.FileName]));
+                    queue.Enqueue((target, [target.FileName], 0));
+                }
+            }
+            else
+            {
+                skipped.Add($"Skipped '{target.FileName}' ({stat.Value.Kind}).");
+            }
+        }
+
+        while (queue.Count > 0)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var (dir, segments, depth) = queue.Dequeue();
+            if (depth >= 64)
+            {
+                warnings.Add($"Skipped subdirectories deeper than 64 levels under '{dir.Value}'.");
+                continue;
+            }
+
+            var listing = await ListDirectoryAsync(serial, dir, cancellationToken).ConfigureAwait(false);
+            if (!listing.IsSuccess)
+            {
+                return Result<DownloadPlanResult>.Failure(listing.Error);
+            }
+
+            if (listing.Value.Capability.AccessState == PathAccessState.Restricted)
+            {
+                warnings.Add($"Skipped restricted folder '{dir.Value}': {listing.Value.Capability.RestrictionNotice ?? "Access denied."}");
+                continue;
+            }
+
+            foreach (var child in listing.Value.Entries)
+            {
+                if (!RemotePath.TryCreate(child.FullPath, out var childPath))
+                {
+                    continue;
+                }
+
+                if (!LocalDestinationGuard.TryValidateHostEntryName(child.Name, out var childErr))
+                {
+                    skipped.Add($"Skipped '{child.FullPath}': {childErr}");
+                    continue;
+                }
+
+                var childSegments = segments.Append(child.Name).ToArray();
+                if (child.IsSymlink)
+                {
+                    skipped.Add($"Skipped symbolic link '{child.FullPath}'.");
+                }
+                else if (child.IsRegularFile)
+                {
+                    files.Add(new DownloadFilePlanItem(childPath.Value, childSegments, child.Size));
+                }
+                else if (child.IsDirectory && visitedDirs.Add(childPath.Value.Value))
+                {
+                    directories.Add(new DownloadDirectoryPlanItem(childPath.Value, childSegments));
+                    queue.Enqueue((childPath.Value, childSegments, depth + 1));
+                }
+            }
+        }
+
+        return Result<DownloadPlanResult>.Success(new DownloadPlanResult
+        {
+            Files = files,
+            Directories = directories,
+            SkippedReasons = skipped,
+            Warnings = warnings,
+        });
+    }
 }
 
 public sealed class FileManagerService(
@@ -353,6 +479,228 @@ public sealed class FileManagerService(
         }
 
         return await syncClient.StatAsync(validatedSerial, path, followSymlinks, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<Result<DownloadPlanResult>> PlanDownloadAsync(
+        string serial,
+        IReadOnlyList<RemotePath> targetPaths,
+        CancellationToken cancellationToken = default)
+    {
+        const int maxDepth = 64;
+        const int maxPlannedItems = 50_000;
+
+        var ready = ValidateOnlineSystemDevice(serial, out var validatedSerial, out _);
+        if (!ready.IsSuccess)
+        {
+            return Result<DownloadPlanResult>.Failure(ready.Error);
+        }
+
+        if (targetPaths is null || targetPaths.Count == 0)
+        {
+            return Result<DownloadPlanResult>.Failure(ErrorCode.ValidationFailed, "Select at least one file or folder to download.");
+        }
+
+        var distinctTargets = targetPaths.Distinct().ToArray();
+        var mountsRes = await mutationClient.GetMountsAsync(validatedSerial, cancellationToken).ConfigureAwait(false);
+        var mounts = mountsRes.IsSuccess ? mountsRes.Value : [];
+
+        var files = new List<DownloadFilePlanItem>();
+        var directories = new List<DownloadDirectoryPlanItem>();
+        var skipped = new List<string>();
+        var warnings = new List<string>();
+        var visitedPaths = new HashSet<string>(StringComparer.Ordinal);
+        var visitedInodes = new HashSet<(ulong DeviceId, ulong Inode)>();
+        var queue = new Queue<(RemotePath Dir, string[] Segments, int Depth)>();
+
+        foreach (var target in distinctTargets)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (target.IsRoot)
+            {
+                skipped.Add("Cannot download device root '/' directly.");
+                continue;
+            }
+
+            if (!LocalDestinationGuard.TryValidateHostEntryName(target.FileName, out var nameErr))
+            {
+                skipped.Add($"Skipped '{target.Value}': {nameErr}");
+                continue;
+            }
+
+            var lstat = await syncClient.StatAsync(validatedSerial, target, followSymlinks: false, cancellationToken)
+                .ConfigureAwait(false);
+            if (!lstat.IsSuccess)
+            {
+                if (lstat.Error.Code == ErrorCode.PermissionDenied)
+                {
+                    skipped.Add($"Skipped '{target.Value}': {lstat.Error.Message}");
+                    continue;
+                }
+
+                return Result<DownloadPlanResult>.Failure(lstat.Error);
+            }
+
+            if (!lstat.Value.Exists)
+            {
+                return Result<DownloadPlanResult>.Failure(ErrorCode.CommandFailed, $"Remote item '{target.Value}' no longer exists on the device.");
+            }
+
+            var effectiveEntry = lstat.Value;
+            if (effectiveEntry.IsSymlink)
+            {
+                var targetStat = await syncClient.StatAsync(validatedSerial, target, followSymlinks: true, cancellationToken)
+                    .ConfigureAwait(false);
+                if (!targetStat.IsSuccess || !targetStat.Value.Exists)
+                {
+                    skipped.Add($"Skipped symbolic link '{target.FileName}' because its target does not exist or is inaccessible.");
+                    continue;
+                }
+
+                effectiveEntry = targetStat.Value;
+            }
+
+            if (effectiveEntry.Errno == 13)
+            {
+                warnings.Add($"Access denied for '{target.Value}' (EACCES).");
+                continue;
+            }
+
+            if (effectiveEntry.IsRegularFile)
+            {
+                files.Add(new DownloadFilePlanItem(target, [target.FileName], effectiveEntry.Size));
+            }
+            else if (effectiveEntry.IsDirectory)
+            {
+                if (IsAppSandboxRestricted(target))
+                {
+                    warnings.Add($"Folder '{target.Value}' lies within a restricted app sandbox and cannot be downloaded over standard ADB.");
+                    continue;
+                }
+
+                if (visitedPaths.Add(target.Value))
+                {
+                    if (effectiveEntry.DeviceId is { } devId && effectiveEntry.Inode is { } inode && inode != 0)
+                    {
+                        visitedInodes.Add((devId, inode));
+                    }
+
+                    directories.Add(new DownloadDirectoryPlanItem(target, [target.FileName]));
+                    queue.Enqueue((target, [target.FileName], 0));
+                }
+            }
+            else
+            {
+                skipped.Add($"Skipped '{target.FileName}' ({effectiveEntry.Kind}) — only regular files and folders can be downloaded.");
+            }
+        }
+
+        while (queue.Count > 0)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (files.Count + directories.Count >= maxPlannedItems)
+            {
+                warnings.Add($"Download expansion stopped at safety cap of {maxPlannedItems:N0} items.");
+                break;
+            }
+
+            var (dir, segments, depth) = queue.Dequeue();
+            if (depth >= maxDepth)
+            {
+                warnings.Add($"Skipped subdirectories deeper than {maxDepth} levels under '{dir.Value}'.");
+                continue;
+            }
+
+            var listRes = await syncClient.ListDirectoryWithMetadataAsync(validatedSerial, dir, cancellationToken)
+                .ConfigureAwait(false);
+            if (!listRes.IsSuccess)
+            {
+                if (listRes.Error.Code == ErrorCode.PermissionDenied)
+                {
+                    warnings.Add($"Skipped restricted folder '{dir.Value}': {listRes.Error.Message}");
+                    continue;
+                }
+
+                return Result<DownloadPlanResult>.Failure(listRes.Error);
+            }
+
+            var mount = FindMountForPath(mounts, dir);
+            var isScoped = IsScopedStoragePath(dir);
+            var zeroClass = ClassifyZeroEntryListing(mount, isScoped, listRes.Value);
+            if (IsAppSandboxRestricted(dir) || zeroClass == ZeroEntryClassification.SilentAccessDenied)
+            {
+                warnings.Add($"Skipped access-restricted folder '{dir.Value}'.");
+                continue;
+            }
+
+            foreach (var child in listRes.Value.Entries.OrderBy(e => e.Name, StringComparer.OrdinalIgnoreCase))
+            {
+                if (files.Count + directories.Count >= maxPlannedItems)
+                {
+                    break;
+                }
+
+                if (!RemotePath.TryCreate(child.FullPath, out var childRemote))
+                {
+                    continue;
+                }
+
+                if (!LocalDestinationGuard.TryValidateHostEntryName(child.Name, out var childNameErr))
+                {
+                    skipped.Add($"Skipped '{childRemote.Value.Value}': {childNameErr}");
+                    continue;
+                }
+
+                var childSegments = new string[segments.Length + 1];
+                segments.CopyTo(childSegments, 0);
+                childSegments[^1] = child.Name;
+
+                if (child.IsSymlink)
+                {
+                    skipped.Add($"Skipped symbolic link '{childRemote.Value.Value}' inside folder.");
+                    continue;
+                }
+
+                if (child.IsRegularFile)
+                {
+                    files.Add(new DownloadFilePlanItem(childRemote.Value, childSegments, child.Size));
+                    continue;
+                }
+
+                if (child.IsDirectory)
+                {
+                    if (IsAppSandboxRestricted(childRemote.Value))
+                    {
+                        warnings.Add($"Skipped restricted app sandbox folder '{childRemote.Value.Value}'.");
+                        continue;
+                    }
+
+                    if (child.DeviceId is { } cDev && child.Inode is { } cIno && cIno != 0
+                        && !visitedInodes.Add((cDev, cIno)))
+                    {
+                        skipped.Add($"Skipped duplicate/looping directory '{childRemote.Value.Value}'.");
+                        continue;
+                    }
+
+                    if (visitedPaths.Add(childRemote.Value.Value))
+                    {
+                        directories.Add(new DownloadDirectoryPlanItem(childRemote.Value, childSegments));
+                        queue.Enqueue((childRemote.Value, childSegments, depth + 1));
+                    }
+
+                    continue;
+                }
+
+                skipped.Add($"Skipped special entry '{childRemote.Value.Value}' ({child.Kind}).");
+            }
+        }
+
+        return Result<DownloadPlanResult>.Success(new DownloadPlanResult
+        {
+            Files = files,
+            Directories = directories,
+            SkippedReasons = skipped,
+            Warnings = warnings,
+        });
     }
 
     public Task<(OperationRecord Record, Result<RemotePath> Outcome)> CreateDirectoryAsync(

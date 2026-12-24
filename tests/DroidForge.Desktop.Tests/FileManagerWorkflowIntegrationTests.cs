@@ -78,12 +78,14 @@ public sealed class FileManagerWorkflowIntegrationTests : IDisposable
         Assert.Single(harness.Vm.StorageRoots);
         Assert.Equal("/storage/emulated/0", harness.Vm.CurrentPath?.Value);
 
-        // Select Download folder -> OpenSelected enabled, Download disabled (not a regular file)
+        // Select Download folder -> OpenSelected AND Download Folder... both enabled!
         var downloadFolder = harness.Vm.Entries.Single(e => e.Name == "Download");
         harness.Vm.SelectedEntry = downloadFolder;
         Assert.True(harness.Vm.CanOpenSelected);
         Assert.False(harness.Vm.SelectedIsRegularFile);
-        Assert.False(harness.Vm.CanDownload);
+        Assert.True(harness.Vm.CanDownload);
+        Assert.True(harness.Vm.HasDownloadableSelection);
+        Assert.Equal("Download Folder...", harness.Vm.DownloadButtonLabel);
         Assert.True(harness.Vm.CanRename);
         Assert.True(harness.Vm.CanDelete);
 
@@ -177,6 +179,80 @@ public sealed class FileManagerWorkflowIntegrationTests : IDisposable
         var dlUiItem = harness.Vm.TransferQueue.VisibleJobs.Single(i => i.JobId == dlJob.Id);
         Assert.True(dlUiItem.IsCompleted);
         Assert.Equal("100%", dlUiItem.ProgressPercentDisplay);
+    }
+
+    [Fact]
+    public async Task Flow3B_HiddenFolderDotAme_EnablesDownloadAndDownloadsNestedAndEmptyFoldersEndToEnd()
+    {
+        var nestedBytes = Encoding.UTF8.GetBytes("ame-nested-payload-v4");
+        var hiddenDotFileBytes = Encoding.UTF8.GetBytes("ame-dotfile-secret");
+        var emptyFolderBytes = Encoding.UTF8.GetBytes("direct-file-bytes");
+
+        var remote = new ControlledRemoteDeviceFs();
+        remote.SeedDirectory("DEV_A", "/storage/emulated/0");
+        remote.SeedDirectory("DEV_A", "/storage/emulated/0/.AME");
+        remote.SeedDirectory("DEV_A", "/storage/emulated/0/.AME/configs");
+        remote.SeedDirectory("DEV_A", "/storage/emulated/0/.AME/empty_sub");
+        remote.SeedDirectory("DEV_A", "/storage/emulated/0/.EmptyHidden");
+        remote.SeedFile("DEV_A", "/storage/emulated/0/.AME/configs/profile.json", nestedBytes);
+        remote.SeedFile("DEV_A", "/storage/emulated/0/.AME/.manifest", hiddenDotFileBytes);
+        remote.SeedFile("DEV_A", "/storage/emulated/0/direct.txt", emptyFolderBytes);
+
+        await using var harness = await CreateRealStackHarnessAsync(remote);
+        harness.Registry.SetDevices(MakeOnlineAdbDevice("DEV_A", "Galaxy S20 FE"));
+        await harness.Vm.LoadStorageRootsAsync();
+
+        // 1. Selecting hidden '.AME' folder enables Download immediately with clear label
+        var ameFolder = harness.Vm.Entries.Single(e => e.Name == ".AME");
+        Assert.True(ameFolder.IsHidden);
+        Assert.True(ameFolder.IsDirectory);
+        harness.Vm.SelectedEntry = ameFolder;
+
+        Assert.True(harness.Vm.CanDownload);
+        Assert.True(harness.Vm.HasDownloadableSelection);
+        Assert.Equal("Download Folder...", harness.Vm.DownloadButtonLabel);
+
+        // 2. Download '.AME' folder -> creates '.AME', '.AME/configs', '.AME/empty_sub' and downloads both files atomically
+        harness.Picker.NextDestinationFolder = _downloadDir;
+        await harness.Vm.DownloadSelectedCommand.ExecuteAsync(null);
+
+        var ameJobs = harness.QueueService.Jobs.Where(j => j.Direction == TransferDirection.Download).ToArray();
+        Assert.Equal(2, ameJobs.Length);
+        foreach (var job in ameJobs)
+        {
+            var done = await harness.QueueService.WaitForJobAsync(job.Id);
+            Assert.NotNull(done);
+            Assert.Equal(TransferJobState.Completed, done!.State);
+        }
+
+        Assert.True(Directory.Exists(Path.Combine(_downloadDir, ".AME")));
+        Assert.True(Directory.Exists(Path.Combine(_downloadDir, ".AME", "empty_sub")));
+        Assert.Equal(nestedBytes, await File.ReadAllBytesAsync(Path.Combine(_downloadDir, ".AME", "configs", "profile.json")));
+        Assert.Equal(hiddenDotFileBytes, await File.ReadAllBytesAsync(Path.Combine(_downloadDir, ".AME", ".manifest")));
+        Assert.Empty(Directory.GetFiles(Path.Combine(_downloadDir, ".AME"), "*.droidforge.part", SearchOption.AllDirectories));
+
+        // 3. Selecting an empty hidden folder '.EmptyHidden' also downloads & creates the folder cleanly
+        var emptyHidden = harness.Vm.Entries.Single(e => e.Name == ".EmptyHidden");
+        harness.Vm.SelectedEntry = emptyHidden;
+        Assert.True(harness.Vm.CanDownload);
+        await harness.Vm.DownloadSelectedCommand.ExecuteAsync(null);
+        Assert.True(Directory.Exists(Path.Combine(_downloadDir, ".EmptyHidden")));
+        Assert.True(harness.Vm.IsOperationFeedbackSuccess);
+
+        // 4. Special device node (FIFO) is NOT downloadable and explains why in DownloadToolTip
+        var specialNode = new RemoteFileItemViewModel(
+            new AdbSyncEntry
+            {
+                Name = "pipe.sock",
+                FullPath = "/storage/emulated/0/pipe.sock",
+                Mode = AdbSyncEntry.FifoMode | 0x180u,
+                IsProtocolV2 = true,
+            },
+            _ => Task.CompletedTask);
+        harness.Vm.Entries.Add(specialNode);
+        harness.Vm.SetSelection([specialNode]);
+        Assert.False(harness.Vm.CanDownload);
+        Assert.Contains("cannot be downloaded", harness.Vm.DownloadToolTip, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -412,7 +488,7 @@ public sealed class FileManagerWorkflowIntegrationTests : IDisposable
         harness.Picker.NextDestinationFolder = dlDir;
         await harness.Vm.DownloadSelectedCommand.ExecuteAsync(null);
 
-        Assert.Equal(2, harness.QueueService.Jobs.Count);
+        Assert.Equal(3, harness.QueueService.Jobs.Count);
         foreach (var job in harness.QueueService.Jobs)
         {
             var done = await harness.QueueService.WaitForJobAsync(job.Id);
@@ -423,6 +499,7 @@ public sealed class FileManagerWorkflowIntegrationTests : IDisposable
 
         Assert.Equal(dataA, await File.ReadAllBytesAsync(Path.Combine(dlDir, "alpha.txt")));
         Assert.Equal(dataB, await File.ReadAllBytesAsync(Path.Combine(dlDir, "beta.txt")));
+        Assert.Equal("nested"u8.ToArray(), await File.ReadAllBytesAsync(Path.Combine(dlDir, "BatchFolder", "inner.txt")));
 
         // Now execute confirmation-gated batch delete across all 3 selected items (1 folder + 2 files)
         var deleteTask = harness.Vm.DeleteSelectedCommand.ExecuteAsync(null);

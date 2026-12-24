@@ -1,4 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
 
 namespace DroidForge.Core.ValueObjects;
 
@@ -155,7 +157,7 @@ public static class LocalDestinationGuard
         string canonicalTarget;
         try
         {
-            canonicalTarget = Path.GetFullPath(current);
+            canonicalTarget = Path.TrimEndingDirectorySeparator(Path.GetFullPath(current));
         }
         catch (Exception ex)
         {
@@ -163,10 +165,11 @@ public static class LocalDestinationGuard
             return false;
         }
 
-        var rootWithSep = canonicalRoot.EndsWith(Path.DirectorySeparatorChar)
-            || canonicalRoot.EndsWith(Path.AltDirectorySeparatorChar)
-            ? canonicalRoot
-            : canonicalRoot + Path.DirectorySeparatorChar;
+        var normalizedRoot = Path.TrimEndingDirectorySeparator(canonicalRoot);
+        var rootWithSep = normalizedRoot.EndsWith(Path.DirectorySeparatorChar)
+            || normalizedRoot.EndsWith(Path.AltDirectorySeparatorChar)
+            ? normalizedRoot
+            : normalizedRoot + Path.DirectorySeparatorChar;
 
         var comparison = OperatingSystem.IsWindows()
             ? StringComparison.OrdinalIgnoreCase
@@ -184,8 +187,9 @@ public static class LocalDestinationGuard
 
     /// <summary>
     /// Walks every existing directory component from <paramref name="canonicalRoot"/> down to
-    /// <paramref name="canonicalTarget"/> (and the target itself if it already exists) and rejects
-    /// any symbolic link, NTFS junction, or OS reparse point that could redirect writes outside the root.
+    /// <paramref name="canonicalTarget"/> (and the target itself if it already exists, including dangling symlinks)
+    /// and rejects any symbolic link, NTFS junction, or name-surrogate reparse point that could redirect writes
+    /// outside the root, while permitting non-redirecting cloud-sync folders such as Windows OneDrive.
     /// </summary>
     public static bool TryEnsureNoReparsePointEscape(
         string canonicalRoot,
@@ -194,15 +198,17 @@ public static class LocalDestinationGuard
     {
         error = null;
 
-        if (!TryValidateRootDirectory(canonicalRoot, out var root, out error))
+        if (!TryValidateRootDirectory(canonicalRoot, out var validatedRoot, out error))
         {
             return false;
         }
 
+        var root = Path.TrimEndingDirectorySeparator(validatedRoot);
+
         string target;
         try
         {
-            target = Path.GetFullPath(canonicalTarget);
+            target = Path.TrimEndingDirectorySeparator(Path.GetFullPath(canonicalTarget));
         }
         catch (Exception ex)
         {
@@ -228,7 +234,7 @@ public static class LocalDestinationGuard
         // Check root itself if it exists.
         if (IsReparsePointOrSymlink(root))
         {
-            error = "Host destination root cannot be a symbolic link or reparse point.";
+            error = "Host destination root cannot be a symbolic link or junction.";
             return false;
         }
 
@@ -354,22 +360,46 @@ public static class LocalDestinationGuard
         return true;
     }
 
-    private static bool IsReparsePointOrSymlink(string path)
+    /// <summary>
+    /// Returns <c>true</c> if <paramref name="path"/> is a symbolic link (including dangling symlinks),
+    /// an NTFS junction/mount point, or another path-redirecting (name-surrogate) reparse point.
+    /// Non-redirecting Windows reparse points such as OneDrive Cloud Filter folders (<c>IO_REPARSE_TAG_CLOUD</c>)
+    /// return <c>false</c>.
+    /// </summary>
+    public static bool IsReparsePointOrSymlink(string path)
     {
         try
         {
-            if (Directory.Exists(path))
+            var fileInfo = new FileInfo(path);
+            if (fileInfo.LinkTarget is not null)
             {
-                var info = new DirectoryInfo(path);
-                return (info.Attributes & FileAttributes.ReparsePoint) != 0 || info.LinkTarget is not null;
+                return true;
             }
 
-            if (File.Exists(path))
+            var dirInfo = new DirectoryInfo(path);
+            if (dirInfo.LinkTarget is not null)
             {
-                var info = new FileInfo(path);
-                return (info.Attributes & FileAttributes.ReparsePoint) != 0 || info.LinkTarget is not null;
+                return true;
             }
 
+            if (OperatingSystem.IsWindows())
+            {
+                return IsWindowsNameSurrogateReparsePoint(path);
+            }
+
+            if (Directory.Exists(path) || File.Exists(path))
+            {
+                return (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
+            }
+
+            return false;
+        }
+        catch (FileNotFoundException)
+        {
+            return false;
+        }
+        catch (DirectoryNotFoundException)
+        {
             return false;
         }
         catch
@@ -377,5 +407,76 @@ public static class LocalDestinationGuard
             // Treat unreadable metadata conservatively as blocked.
             return true;
         }
+    }
+
+    private static bool IsWindowsNameSurrogateReparsePoint(string path)
+    {
+        const uint fileShareAll = 0x00000001 | 0x00000002 | 0x00000004;
+        const uint openExisting = 3;
+        const uint fileFlagBackupSemantics = 0x02000000;
+        const uint fileFlagOpenReparsePoint = 0x00200000;
+        const uint reparseTagNameSurrogateBit = 0x20000000;
+        const int fileAttributeTagInfo = 9;
+        const int errorFileNotFound = 2;
+        const int errorPathNotFound = 3;
+
+        using var handle = WindowsNative.CreateFileW(
+            path,
+            0,
+            fileShareAll,
+            IntPtr.Zero,
+            openExisting,
+            fileFlagBackupSemantics | fileFlagOpenReparsePoint,
+            IntPtr.Zero);
+
+        if (handle.IsInvalid)
+        {
+            var err = Marshal.GetLastWin32Error();
+            return err is not (errorFileNotFound or errorPathNotFound);
+        }
+
+        if (!WindowsNative.GetFileInformationByHandleEx(
+                handle,
+                fileAttributeTagInfo,
+                out var tagInfo,
+                (uint)Marshal.SizeOf<WindowsNative.FileAttributeTagInfo>()))
+        {
+            return true;
+        }
+
+        if ((tagInfo.FileAttributes & (uint)FileAttributes.ReparsePoint) == 0)
+        {
+            return false;
+        }
+
+        return (tagInfo.ReparseTag & reparseTagNameSurrogateBit) != 0;
+    }
+
+    private static class WindowsNative
+    {
+        [StructLayout(LayoutKind.Sequential)]
+        public struct FileAttributeTagInfo
+        {
+            public uint FileAttributes;
+            public uint ReparseTag;
+        }
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        public static extern SafeFileHandle CreateFileW(
+            string lpFileName,
+            uint dwDesiredAccess,
+            uint dwShareMode,
+            IntPtr lpSecurityAttributes,
+            uint dwCreationDisposition,
+            uint dwFlagsAndAttributes,
+            IntPtr hTemplateFile);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool GetFileInformationByHandleEx(
+            SafeFileHandle hFile,
+            int fileInformationClass,
+            out FileAttributeTagInfo lpFileInformation,
+            uint dwBufferSize);
     }
 }

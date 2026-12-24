@@ -127,11 +127,6 @@ public partial class FileManagerView : UserControl
             return;
         }
 
-        if (!point.Properties.IsLeftButtonPressed)
-        {
-            return;
-        }
-
         var sourceVisual = e.Source as Visual;
         if (FindAncestor<CheckBox>(sourceVisual) is not null)
         {
@@ -140,6 +135,22 @@ public partial class FileManagerView : UserControl
 
         var listBoxItem = FindAncestor<ListBoxItem>(sourceVisual);
         if (listBoxItem?.DataContext is not RemoteFileItemViewModel item)
+        {
+            return;
+        }
+
+        if (point.Properties.IsRightButtonPressed)
+        {
+            if (!vm.SelectedEntries.Contains(item))
+            {
+                vm.SetSelection([item]);
+                SyncAllListBoxesFromViewModel(vm);
+            }
+
+            return;
+        }
+
+        if (!point.Properties.IsLeftButtonPressed)
         {
             return;
         }

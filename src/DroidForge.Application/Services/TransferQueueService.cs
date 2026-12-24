@@ -41,6 +41,16 @@ public interface ITransferQueueService : IDisposable, IAsyncDisposable
         string? expectedSha256 = null,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Validates and creates host subdirectories beneath <paramref name="hostDestinationRoot"/> using
+    /// <see cref="LocalDestinationGuard"/> so empty or nested downloaded folders exist safely.
+    /// </summary>
+    Task<Result<int>> EnsureDownloadDirectoriesAsync(
+        string hostDestinationRoot,
+        IReadOnlyList<IReadOnlyList<string>> relativeDirectories,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result<int>.Success(relativeDirectories?.Count ?? 0));
+
     Task<Result<TransferJob>> EnqueueUploadAsync(
         string serial,
         string hostSourceFile,
@@ -249,6 +259,59 @@ public sealed class TransferQueueService(
         {
             Interlocked.Decrement(ref _activeApiCalls);
         }
+    }
+
+    public Task<Result<int>> EnsureDownloadDirectoriesAsync(
+        string hostDestinationRoot,
+        IReadOnlyList<IReadOnlyList<string>> relativeDirectories,
+        CancellationToken cancellationToken = default)
+    {
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            return Task.FromResult(Result<int>.Failure(ErrorCode.Cancelled, "Transfer queue is shutting down."));
+        }
+
+        if (!LocalDestinationGuard.TryValidateRootDirectory(hostDestinationRoot, out var validatedRoot, out var rootErr))
+        {
+            return Task.FromResult(Result<int>.Failure(ErrorCode.ValidationFailed, rootErr ?? "Host destination root is invalid."));
+        }
+
+        if (relativeDirectories is null || relativeDirectories.Count == 0)
+        {
+            return Task.FromResult(Result<int>.Success(0));
+        }
+
+        var ensured = 0;
+        foreach (var segments in relativeDirectories)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (segments is null || segments.Count == 0)
+            {
+                continue;
+            }
+
+            if (!LocalDestinationGuard.TryResolveContainedPath(validatedRoot, segments, out var resolvedDir, out var dirErr))
+            {
+                return Task.FromResult(Result<int>.Failure(ErrorCode.ValidationFailed, dirErr ?? "Folder path failed containment validation."));
+            }
+
+            if (!LocalDestinationGuard.TryEnsureNoReparsePointEscape(validatedRoot, resolvedDir, out var reparseErr))
+            {
+                return Task.FromResult(Result<int>.Failure(ErrorCode.ValidationFailed, reparseErr ?? "Folder path failed reparse-point check."));
+            }
+
+            try
+            {
+                Directory.CreateDirectory(resolvedDir);
+                ensured++;
+            }
+            catch (Exception ex)
+            {
+                return Task.FromResult(Result<int>.Failure(ErrorCode.StorageError, $"Could not create destination folder '{Path.GetFileName(resolvedDir)}': {ex.Message}"));
+            }
+        }
+
+        return Task.FromResult(Result<int>.Success(ensured));
     }
 
     public async Task<Result<TransferJob>> EnqueueUploadAsync(

@@ -247,7 +247,8 @@
                       Padding="9,5"
                       Margin="0,3,6,3"
                       AutomationProperties.Name="{loc:Localize FileMgrDownloadTip}"
-                      ToolTip.Tip="{loc:Localize FileMgrDownloadTip}">
+                      ToolTip.Tip="{Binding DownloadToolTip}"
+                      ToolTip.ShowOnDisabled="True">
                 <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
                   <PathIcon Data="{StaticResource IconDownload}" Width="13" Height="13" />
                   <TextBlock FontSize="12" Text="{Binding DownloadButtonLabel}" VerticalAlignment="Center" />

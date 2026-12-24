@@ -103,13 +103,15 @@ public sealed class FileManagerOperationsTests
         var (vm, _, queue, _, picker) = await CreateLoadedHarnessAsync();
         using var _ = vm;
 
-        // Selecting a folder disables Download (regular files only)
+        // Selecting a folder now enables Download ("Download Folder...")!
         vm.SelectedEntry = vm.Entries.Single(e => e.Name == "Download");
-        Assert.False(vm.CanDownload);
+        Assert.True(vm.CanDownload);
+        Assert.Equal("Download Folder...", vm.DownloadButtonLabel);
 
         // Selecting a regular file enables Download
         vm.SelectedEntry = vm.Entries.Single(e => e.Name == "readme.txt");
         Assert.True(vm.CanDownload);
+        Assert.Equal("Download...", vm.DownloadButtonLabel);
 
         // 1. Picker cancelled -> does not enqueue
         picker.NextDestinationFolder = null;
@@ -344,7 +346,8 @@ public sealed class FileManagerOperationsTests
         Assert.True(folder.IsSelected);
         Assert.True(vm.CanRename);
         Assert.True(vm.CanOpenSelected);
-        Assert.False(vm.CanDownload);
+        Assert.True(vm.CanDownload);
+        Assert.Equal("Download Folder...", vm.DownloadButtonLabel);
         Assert.Equal("Delete Folder...", vm.DeleteButtonLabel);
 
         vm.ToggleEntrySelection(file1);
@@ -353,9 +356,9 @@ public sealed class FileManagerOperationsTests
         Assert.True(folder.IsSelected && file1.IsSelected);
         Assert.False(vm.CanRename);          // Rename disabled for multi-select
         Assert.False(vm.CanOpenSelected);    // Open disabled for multi-select
-        Assert.True(vm.CanDownload);         // 1 file selected -> downloadable!
+        Assert.True(vm.CanDownload);         // folder + file -> both downloadable!
         Assert.True(vm.CanDelete);
-        Assert.Equal("Download 1 File...", vm.DownloadButtonLabel);
+        Assert.Equal("Download 2 Items...", vm.DownloadButtonLabel);
         Assert.Equal("Delete 2 Items...", vm.DeleteButtonLabel);
         Assert.Contains("2 selected", vm.SelectionSummaryText, StringComparison.Ordinal);
 
@@ -364,7 +367,7 @@ public sealed class FileManagerOperationsTests
         Assert.Equal(3, vm.SelectedCount);
         Assert.True(vm.AllVisibleSelected);
         Assert.True(file2.IsSelected);
-        Assert.Equal("Download 2 Files...", vm.DownloadButtonLabel);
+        Assert.Equal("Download 3 Items...", vm.DownloadButtonLabel);
         Assert.Equal("Delete 3 Items...", vm.DeleteButtonLabel);
 
         // Clear Selection empties selection cleanly
@@ -408,7 +411,7 @@ public sealed class FileManagerOperationsTests
     }
 
     [Fact]
-    public async Task MultiSelect_BatchDownload_QueuesAllSelectedFilesAndHonestlyReportsSkippedFolders()
+    public async Task MultiSelect_BatchDownload_QueuesAllSelectedFilesAndFoldersRecursively()
     {
         var (vm, fmService, queue, _, picker) = await CreateLoadedHarnessAsync();
         using var _ = vm;
@@ -423,12 +426,12 @@ public sealed class FileManagerOperationsTests
 
         await vm.DownloadSelectedCommand.ExecuteAsync(null);
 
-        Assert.Equal(2, queue.EnqueuedDownloads.Count);
+        Assert.Equal(3, queue.EnqueuedDownloads.Count);
         Assert.Contains(queue.EnqueuedDownloads, d => d.RemoteSource.Value == "/storage/emulated/0/readme.txt" && d.Policy == TransferConflictPolicy.Rename);
         Assert.Contains(queue.EnqueuedDownloads, d => d.RemoteSource.Value == "/storage/emulated/0/notes.md" && d.Policy == TransferConflictPolicy.Rename);
-        Assert.True(vm.IsOperationFeedbackWarning);
-        Assert.Contains("Queued 2 file(s)", vm.OperationFeedback, StringComparison.Ordinal);
-        Assert.Contains("skipped", vm.OperationFeedback, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(queue.EnqueuedDownloads, d => d.RemoteSource.Value == "/storage/emulated/0/Download/sample.pdf" && d.Policy == TransferConflictPolicy.Rename);
+        Assert.False(vm.IsOperationFeedbackError);
+        Assert.Contains("Queued 3 file(s)", vm.OperationFeedback, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -651,6 +654,29 @@ public sealed class FileManagerOperationsTests
                 }));
             }
 
+            if (path.Value == "/storage/emulated/0/Download")
+            {
+                return Task.FromResult(Result<DirectoryListingResult>.Success(new DirectoryListingResult
+                {
+                    Path = path,
+                    UsedProtocolV2 = true,
+                    Entries =
+                    [
+                        new AdbSyncEntry { Name = "sample.pdf", FullPath = "/storage/emulated/0/Download/sample.pdf", Mode = AdbSyncEntry.RegularFileMode | 0x1A4u, Size = 4096, ModifiedAt = now, IsProtocolV2 = true },
+                    ],
+                    Capability = new DirectoryCapabilityInfo
+                    {
+                        Path = path,
+                        AccessState = PathAccessState.Accessible,
+                        CanBrowse = true,
+                        CanCreateDirectory = true,
+                        CanUpload = true,
+                        CanRename = true,
+                        CanDelete = true,
+                    },
+                }));
+            }
+
             var entries = new List<AdbSyncEntry>
             {
                 new() { Name = "Download", FullPath = "/storage/emulated/0/Download", Mode = AdbSyncEntry.DirectoryMode | 0x1EDu, Size = 4096, ModifiedAt = now, IsProtocolV2 = true },
@@ -676,8 +702,24 @@ public sealed class FileManagerOperationsTests
             }));
         }
 
-        public Task<Result<AdbSyncEntry>> StatPathAsync(string serial, RemotePath path, bool followSymlinks = false, CancellationToken cancellationToken = default) =>
-            Task.FromResult(Result<AdbSyncEntry>.Failure(ErrorCode.ValidationFailed, "Unused"));
+        public Task<Result<AdbSyncEntry>> StatPathAsync(string serial, RemotePath path, bool followSymlinks = false, CancellationToken cancellationToken = default)
+        {
+            var now = DateTimeOffset.UtcNow;
+            if (path.Value == "/storage/emulated/0/Download")
+            {
+                return Task.FromResult(Result<AdbSyncEntry>.Success(new AdbSyncEntry { Name = "Download", FullPath = path.Value, Mode = AdbSyncEntry.DirectoryMode | 0x1EDu, Size = 4096, ModifiedAt = now, IsProtocolV2 = true }));
+            }
+
+            if (path.Value == "/storage/emulated/0/readme.txt")
+            {
+                return Task.FromResult(Result<AdbSyncEntry>.Success(new AdbSyncEntry { Name = "readme.txt", FullPath = path.Value, Mode = AdbSyncEntry.RegularFileMode | 0x1A4u, Size = 1024, ModifiedAt = now, IsProtocolV2 = true }));
+            }
+
+            var extra = ExtraEntries.FirstOrDefault(e => string.Equals(e.FullPath, path.Value, StringComparison.Ordinal));
+            return extra is not null
+                ? Task.FromResult(Result<AdbSyncEntry>.Success(extra))
+                : Task.FromResult(Result<AdbSyncEntry>.Failure(ErrorCode.CommandFailed, $"Not found: {path.Value}"));
+        }
 
         public Task<(OperationRecord Record, Result<RemotePath> Outcome)> CreateDirectoryAsync(string serial, RemotePath parentDirectory, string folderName, CancellationToken cancellationToken = default)
         {
