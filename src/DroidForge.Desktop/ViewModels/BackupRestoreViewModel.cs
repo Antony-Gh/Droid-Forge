@@ -79,7 +79,7 @@ public sealed partial class RestorePreviewItemViewModel : ObservableObject
     private bool _isSelected;
 }
 
-public sealed partial class BackupRestoreViewModel : ViewModelBase, IDisposable
+public sealed partial class BackupRestoreViewModel : FeedbackViewModelBase, IDisposable
 {
     private readonly IBackupService _backupService;
     private readonly IDeviceRegistry _deviceRegistry;
@@ -173,18 +173,8 @@ public sealed partial class BackupRestoreViewModel : ViewModelBase, IDisposable
     [ObservableProperty]
     private bool _overwriteExistingOnRestore;
 
-    [ObservableProperty]
-    private string _feedbackMessage = string.Empty;
-
-    [ObservableProperty]
-    private bool _isFeedbackError;
-
-    [ObservableProperty]
-    private bool _isFeedbackSuccess;
-
     public bool HasSelectedBackup => SelectedBackup is not null;
     public bool HasBackups => Backups.Count > 0;
-    public bool HasFeedback => !string.IsNullOrWhiteSpace(FeedbackMessage);
     public bool CanCreateBackup => IsDeviceAvailable && !IsBusy;
 
     [RelayCommand(CanExecute = nameof(CanCreateBackup))]
@@ -265,7 +255,6 @@ public sealed partial class BackupRestoreViewModel : ViewModelBase, IDisposable
     partial void OnIsBusyChanged(bool value) => NotifyCommandStates();
     partial void OnIsDeviceAvailableChanged(bool value) => NotifyCommandStates();
     partial void OnHasRestorePreviewChanged(bool value) => NotifyCommandStates();
-    partial void OnFeedbackMessageChanged(string value) => OnPropertyChanged(nameof(HasFeedback));
 
     [RelayCommand]
     public async Task BrowseDestinationFolderAsync()
@@ -623,12 +612,8 @@ public sealed partial class BackupRestoreViewModel : ViewModelBase, IDisposable
 
     private void EndBusy() => _dispatcher.Post(() => IsBusy = false);
 
-    private void SetFeedback(string message, bool isError)
-    {
-        FeedbackMessage = message;
-        IsFeedbackError = isError;
-        IsFeedbackSuccess = !isError;
-    }
+    private void SetFeedback(string message, bool isError) =>
+        base.SetFeedback(message, isError ? NotificationTone.Error : NotificationTone.Success);
 
     private CancellationTokenSource ReplaceCts()
     {

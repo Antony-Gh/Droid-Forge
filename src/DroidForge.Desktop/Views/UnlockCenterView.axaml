@@ -22,9 +22,21 @@
       </Grid>
     </Border>
 
-    <Border Grid.Row="1" Classes="banner-info fm-slide-in" Padding="10,7" IsVisible="{Binding HasFeedback}">
-      <TextBlock Text="{Binding FeedbackMessage}" FontSize="12" TextWrapping="Wrap" />
-    </Border>
+    <StackPanel Grid.Row="1" Spacing="6">
+      <ProgressBar IsIndeterminate="True" Height="3" IsVisible="{Binding IsBusy}" />
+      <Border Classes="banner-info fm-slide-in" Padding="10,7" IsVisible="{Binding IsFeedbackInfo}">
+        <TextBlock Text="{Binding FeedbackMessage}" FontSize="12" TextWrapping="Wrap" />
+      </Border>
+      <Border Classes="banner-success fm-slide-in" Padding="10,7" IsVisible="{Binding IsFeedbackSuccess}">
+        <TextBlock Text="{Binding FeedbackMessage}" FontSize="12" TextWrapping="Wrap" />
+      </Border>
+      <Border Classes="banner-warning fm-slide-in" Padding="10,7" IsVisible="{Binding IsFeedbackWarning}">
+        <TextBlock Text="{Binding FeedbackMessage}" FontSize="12" TextWrapping="Wrap" />
+      </Border>
+      <Border Classes="banner-error fm-slide-in" Padding="10,7" IsVisible="{Binding IsFeedbackError}">
+        <TextBlock Text="{Binding FeedbackMessage}" FontSize="12" TextWrapping="Wrap" />
+      </Border>
+    </StackPanel>
 
     <Grid Grid.Row="2" ColumnDefinitions="1.05*,1*" ColumnSpacing="10">
 

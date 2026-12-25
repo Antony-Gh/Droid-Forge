@@ -107,6 +107,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private ConfirmationPromptViewModel? _activeConfirmation;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsShellInteractive))]
     private bool _hasActiveConfirmation;
 
     [ObservableProperty]
@@ -116,7 +117,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private bool _isFocusMode;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsShellInteractive))]
     private bool _isCommandPaletteOpen;
+
+    public bool IsShellInteractive => !HasActiveConfirmation && !IsCommandPaletteOpen;
 
     [ObservableProperty]
     private string _commandPaletteQuery = string.Empty;
@@ -224,6 +228,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     partial void OnIsCommandPaletteOpenChanged(bool value)
     {
+        OnPropertyChanged(nameof(IsShellInteractive));
         if (value)
         {
             CommandPaletteQuery = string.Empty;

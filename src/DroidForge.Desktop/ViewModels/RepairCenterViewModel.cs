@@ -12,7 +12,7 @@ using DroidForge.Modules;
 
 namespace DroidForge.Desktop.ViewModels;
 
-public sealed partial class RepairCenterViewModel : ViewModelBase, IDisposable
+public sealed partial class RepairCenterViewModel : FeedbackViewModelBase, IDisposable
 {
     private readonly IRepairCenterService _repairService;
     private readonly IDeviceRegistry _deviceRegistry;
@@ -118,10 +118,6 @@ public sealed partial class RepairCenterViewModel : ViewModelBase, IDisposable
     [ObservableProperty]
     private LogcatCaptureResult? _lastLogcat;
 
-    [ObservableProperty]
-    private string _feedbackMessage = string.Empty;
-
-    public bool HasFeedback => !string.IsNullOrWhiteSpace(FeedbackMessage);
     public bool CanRunDeviceChecks => IsDeviceAvailable && !IsBusy;
     public bool CanToggleLiveStream => IsDeviceAvailable || IsStreamingLogcat;
     public bool CanExport => (CurrentReport is not null || LastLogcat is not null || _lastMemoryDiagnostics is not null || _liveBuffer.Count > 0) && !IsBusy;
@@ -158,7 +154,6 @@ public sealed partial class RepairCenterViewModel : ViewModelBase, IDisposable
     }
 
     partial void OnLastLogcatChanged(LogcatCaptureResult? value) => NotifyCommandStates();
-    partial void OnFeedbackMessageChanged(string value) => OnPropertyChanged(nameof(HasFeedback));
     partial void OnSelectedBufferChanged(LogcatBuffer value)
     {
         OnPropertyChanged(nameof(IsBufferCrash));
@@ -253,7 +248,7 @@ public sealed partial class RepairCenterViewModel : ViewModelBase, IDisposable
     [RelayCommand(CanExecute = nameof(CanRunDeviceChecks))]
     public async Task RunHealthCheckAsync()
     {
-        if (string.IsNullOrWhiteSpace(_activeSerial)) return;
+        if (string.IsNullOrWhiteSpace(_activeSerial) || IsBusy) return;
         IsBusy = true;
         try
         {
@@ -263,13 +258,14 @@ public sealed partial class RepairCenterViewModel : ViewModelBase, IDisposable
                 if (res.IsSuccess)
                 {
                     CurrentReport = res.Value;
-                    FeedbackMessage = $"Health diagnostics completed: {res.Value.HealthScore}/100 ({res.Value.OverallStatus}).";
-                    _workspace.Notify(FeedbackMessage, res.Value.OverallStatus == HealthCheckStatus.Critical ? NotificationTone.Warning : NotificationTone.Success);
+                    var tone = res.Value.OverallStatus == HealthCheckStatus.Critical ? NotificationTone.Warning : NotificationTone.Success;
+                    SetFeedback($"Health diagnostics completed: {res.Value.HealthScore}/100 ({res.Value.OverallStatus}).", tone);
+                    _workspace.Notify(FeedbackMessage, tone);
                     await LoadHistoryAsync().ConfigureAwait(true);
                 }
                 else
                 {
-                    FeedbackMessage = res.Error.Message;
+                    SetFeedback(res.Error.Message, NotificationTone.Error);
                     _workspace.Notify(res.Error.Message, NotificationTone.Error);
                 }
             }).ConfigureAwait(false);
@@ -283,7 +279,7 @@ public sealed partial class RepairCenterViewModel : ViewModelBase, IDisposable
     [RelayCommand(CanExecute = nameof(CanRunDeviceChecks))]
     public async Task InspectMemoryAsync()
     {
-        if (string.IsNullOrWhiteSpace(_activeSerial))
+        if (string.IsNullOrWhiteSpace(_activeSerial) || IsBusy)
         {
             return;
         }
@@ -305,13 +301,13 @@ public sealed partial class RepairCenterViewModel : ViewModelBase, IDisposable
                     }
 
                     HasMemoryDiagnostics = true;
-                    FeedbackMessage = res.Value.OverviewSummary;
+                    SetFeedback(res.Value.OverviewSummary, NotificationTone.Info);
                     _workspace.Notify("Loaded read-only RAM & process memory diagnostics.", NotificationTone.Info);
                     NotifyCommandStates();
                 }
                 else
                 {
-                    FeedbackMessage = res.Error.Message;
+                    SetFeedback(res.Error.Message, NotificationTone.Error);
                     _workspace.Notify(res.Error.Message, NotificationTone.Error);
                 }
             }).ConfigureAwait(false);
@@ -325,7 +321,7 @@ public sealed partial class RepairCenterViewModel : ViewModelBase, IDisposable
     [RelayCommand(CanExecute = nameof(CanRunDeviceChecks))]
     public async Task CaptureLogcatAsync()
     {
-        if (string.IsNullOrWhiteSpace(_activeSerial)) return;
+        if (string.IsNullOrWhiteSpace(_activeSerial) || IsBusy) return;
         StopLiveStream();
         IsBusy = true;
         try
@@ -353,11 +349,11 @@ public sealed partial class RepairCenterViewModel : ViewModelBase, IDisposable
                                         (res.Value.PrivacyRedacted
                                             ? $"Privacy filter active ({res.Value.RedactedMatches} sensitive match(es) redacted)"
                                             : "Raw unredacted output");
-                    FeedbackMessage = LogcatSummaryText;
+                    SetFeedback(LogcatSummaryText, NotificationTone.Success);
                 }
                 else
                 {
-                    FeedbackMessage = res.Error.Message;
+                    SetFeedback(res.Error.Message, NotificationTone.Error);
                     _workspace.Notify(res.Error.Message, NotificationTone.Error);
                 }
             }).ConfigureAwait(false);
@@ -374,7 +370,7 @@ public sealed partial class RepairCenterViewModel : ViewModelBase, IDisposable
         if (!string.IsNullOrWhiteSpace(FilteredLogcatText))
         {
             await _clipboardService.SetTextAsync(FilteredLogcatText).ConfigureAwait(true);
-            FeedbackMessage = "Captured logcat copied to clipboard.";
+            SetFeedback("Captured logcat copied to clipboard.", NotificationTone.Success);
         }
     }
 
@@ -390,12 +386,12 @@ public sealed partial class RepairCenterViewModel : ViewModelBase, IDisposable
             {
                 if (res.IsSuccess)
                 {
-                    FeedbackMessage = res.Value;
+                    SetFeedback(res.Value, NotificationTone.Success);
                     _workspace.Notify(res.Value, NotificationTone.Success);
                 }
                 else
                 {
-                    FeedbackMessage = res.Error.Message;
+                    SetFeedback(res.Error.Message, NotificationTone.Warning);
                     _workspace.Notify(res.Error.Message, NotificationTone.Warning);
                 }
             }).ConfigureAwait(false);
@@ -409,35 +405,45 @@ public sealed partial class RepairCenterViewModel : ViewModelBase, IDisposable
     [RelayCommand(CanExecute = nameof(CanExport))]
     public async Task ExportDiagnosticsAsync()
     {
+        if (IsBusy) return;
         var folder = await _filePicker.PickDestinationFolderAsync("Export Diagnostics Report & Logcat").ConfigureAwait(true);
         if (string.IsNullOrWhiteSpace(folder)) return;
 
-        var exportLogcat = LastLogcat;
-        if (exportLogcat is null && _liveBuffer.Count > 0 && !string.IsNullOrWhiteSpace(_activeSerial))
+        IsBusy = true;
+        try
         {
-            var (text, matched, _, redacted) = _liveBuffer.QueryFiltered(SelectedMinLevel, LogcatFilterQuery, maxRenderedLines: 10_000);
-            exportLogcat = new LogcatCaptureResult(
-                DeviceSerial: _activeSerial,
-                Buffer: SelectedBuffer,
-                LineCount: matched,
-                PrivacyRedacted: PrivacyRedactionEnabled,
-                RedactedMatches: redacted,
-                CapturedAt: DateTimeOffset.UtcNow,
-                Content: text);
-        }
+            var exportLogcat = LastLogcat;
+            if (exportLogcat is null && _liveBuffer.Count > 0 && !string.IsNullOrWhiteSpace(_activeSerial))
+            {
+                var (text, matched, _, redacted) = _liveBuffer.QueryFiltered(SelectedMinLevel, LogcatFilterQuery, maxRenderedLines: 10_000);
+                exportLogcat = new LogcatCaptureResult(
+                    DeviceSerial: _activeSerial,
+                    Buffer: SelectedBuffer,
+                    LineCount: matched,
+                    PrivacyRedacted: PrivacyRedactionEnabled,
+                    RedactedMatches: redacted,
+                    CapturedAt: DateTimeOffset.UtcNow,
+                    Content: text);
+            }
 
-        var res = await _repairService.ExportDiagnosticsBundleAsync(CurrentReport, exportLogcat, _lastMemoryDiagnostics, folder).ConfigureAwait(false);
-        await DispatchAsync(() =>
+            var res = await _repairService.ExportDiagnosticsBundleAsync(CurrentReport, exportLogcat, _lastMemoryDiagnostics, folder).ConfigureAwait(false);
+            await DispatchAsync(() =>
+            {
+                var tone = res.IsSuccess ? NotificationTone.Success : NotificationTone.Error;
+                SetFeedback(res.IsSuccess ? $"Exported diagnostics to {res.Value}" : res.Error.Message, tone);
+                _workspace.Notify(FeedbackMessage, tone);
+            }).ConfigureAwait(false);
+        }
+        finally
         {
-            FeedbackMessage = res.IsSuccess ? $"Exported diagnostics to {res.Value}" : res.Error.Message;
-            _workspace.Notify(FeedbackMessage, res.IsSuccess ? NotificationTone.Success : NotificationTone.Error);
-        }).ConfigureAwait(false);
+            _dispatcher.Post(() => IsBusy = false);
+        }
     }
 
     [RelayCommand(CanExecute = nameof(CanRunDeviceChecks))]
     public async Task CaptureScreenshotAsync()
     {
-        if (string.IsNullOrWhiteSpace(_activeSerial) || _maintenanceService is null) return;
+        if (string.IsNullOrWhiteSpace(_activeSerial) || _maintenanceService is null || IsBusy) return;
         var suggested = $"droidforge_screenshot_{DateTime.Now:yyyyMMdd_HHmmss}.png";
         var path = await _filePicker.PickSaveFileAsync("Save Device Screenshot", suggested, "png", "PNG Image (*.png)").ConfigureAwait(true);
         if (string.IsNullOrWhiteSpace(path)) return;
@@ -448,8 +454,9 @@ public sealed partial class RepairCenterViewModel : ViewModelBase, IDisposable
             var (_, outcome) = await _maintenanceService.CaptureScreenshotAsync(_activeSerial, path).ConfigureAwait(false);
             await DispatchAsync(() =>
             {
-                FeedbackMessage = outcome.IsSuccess ? $"Screenshot saved to {outcome.Value}" : outcome.Error.Message;
-                _workspace.Notify(FeedbackMessage, outcome.IsSuccess ? NotificationTone.Success : NotificationTone.Error);
+                var tone = outcome.IsSuccess ? NotificationTone.Success : NotificationTone.Error;
+                SetFeedback(outcome.IsSuccess ? $"Screenshot saved to {outcome.Value}" : outcome.Error.Message, tone);
+                _workspace.Notify(FeedbackMessage, tone);
             }).ConfigureAwait(false);
         }
         finally
@@ -461,7 +468,7 @@ public sealed partial class RepairCenterViewModel : ViewModelBase, IDisposable
     [RelayCommand(CanExecute = nameof(CanRunDeviceChecks))]
     public async Task CollectBugreportAsync()
     {
-        if (string.IsNullOrWhiteSpace(_activeSerial) || _maintenanceService is null) return;
+        if (string.IsNullOrWhiteSpace(_activeSerial) || _maintenanceService is null || IsBusy) return;
         var suggested = $"droidforge_bugreport_{DateTime.Now:yyyyMMdd_HHmmss}.zip";
         var path = await _filePicker.PickSaveFileAsync("Save ADB Bugreport", suggested, "zip", "ZIP Archive (*.zip)").ConfigureAwait(true);
         if (string.IsNullOrWhiteSpace(path)) return;
@@ -474,12 +481,12 @@ public sealed partial class RepairCenterViewModel : ViewModelBase, IDisposable
             {
                 if (outcome.IsSuccess)
                 {
-                    FeedbackMessage = $"Bugreport saved to {outcome.Value}";
+                    SetFeedback($"Bugreport saved to {outcome.Value}", NotificationTone.Success);
                     _workspace.Notify(FeedbackMessage, NotificationTone.Success);
                 }
                 else if (outcome.Error.Code != ErrorCode.ConfirmationDeclined)
                 {
-                    FeedbackMessage = outcome.Error.Message;
+                    SetFeedback(outcome.Error.Message, NotificationTone.Error);
                     _workspace.Notify(FeedbackMessage, NotificationTone.Error);
                 }
             }).ConfigureAwait(false);
@@ -584,7 +591,7 @@ public sealed partial class RepairCenterViewModel : ViewModelBase, IDisposable
                 IsStreamPaused = false;
                 if (!token.IsCancellationRequested && !res.IsSuccess)
                 {
-                    FeedbackMessage = res.Error.Message;
+                    SetFeedback(res.Error.Message, NotificationTone.Warning);
                     _workspace.Notify(res.Error.Message, NotificationTone.Warning);
                 }
 

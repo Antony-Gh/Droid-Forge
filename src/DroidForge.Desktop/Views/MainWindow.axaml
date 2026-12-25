@@ -57,7 +57,7 @@
 
   <Panel>
     <!-- Main Shell Grid -->
-    <Grid ColumnDefinitions="Auto,Auto,*" RowDefinitions="*,30" IsEnabled="{Binding !HasActiveConfirmation}">
+    <Grid ColumnDefinitions="Auto,Auto,*" RowDefinitions="*,30" IsEnabled="{Binding IsShellInteractive}">
 
       <!-- Left Navigation Sidebar (Collapsible, hidden in Enlarged Focus Mode) -->
       <Border Grid.Row="0" Grid.RowSpan="2" Grid.Column="0"
@@ -206,8 +206,8 @@
                 BorderBrush="{DynamicResource BorderSubtleBrush}"
                 BorderThickness="0,0,0,1"
                 Padding="18,10">
-          <Grid ColumnDefinitions="*,2.6*" ColumnSpacing="12">
-            <StackPanel Spacing="1" VerticalAlignment="Center">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+            <StackPanel MinWidth="150" Spacing="1" VerticalAlignment="Center">
               <TextBlock Classes="h1" FontSize="18" Text="{Binding CurrentPageTitle}" TextTrimming="CharacterEllipsis" />
               <TextBlock Classes="secondary" FontSize="12" Text="{Binding CurrentPageSubtitle}" TextTrimming="CharacterEllipsis" />
             </StackPanel>
@@ -321,10 +321,13 @@
               KeyboardNavigation.TabNavigation="Cycle"
               DataContext="{Binding ActiveConfirmation}">
         <StackPanel Spacing="14" x:DataType="dialogs:ConfirmationPromptViewModel">
-          <Grid ColumnDefinitions="*,Auto">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
             <TextBlock Classes="h1" Text="{Binding Title}" TextWrapping="Wrap" />
-            <Border Grid.Column="1" Classes="badge-warning" VerticalAlignment="Top">
+            <Border Grid.Column="1" Classes="badge-warning" IsVisible="{Binding IsNotHighRisk}" VerticalAlignment="Top">
               <TextBlock FontSize="11.5" FontWeight="SemiBold" Text="{Binding RiskLabel}" />
+            </Border>
+            <Border Grid.Column="1" Classes="badge-error" IsVisible="{Binding IsHighRisk}" VerticalAlignment="Top">
+              <TextBlock FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource ErrorBrush}" Text="{Binding RiskLabel}" />
             </Border>
           </Grid>
 
@@ -359,7 +362,8 @@
                     Command="{Binding CancelCommand}"
                     AutomationProperties.Name="{loc:Localize ConfirmCancelAutoName}" />
             <Button x:Name="ConfirmationConfirmButton"
-                    Classes="primary"
+                    Classes.primary="{Binding !IsDestructiveConfirm}"
+                    Classes.danger="{Binding IsDestructiveConfirm}"
                     Content="{Binding ConfirmButtonText}"
                     Command="{Binding ConfirmCommand}"
                     AutomationProperties.Name="{Binding ConfirmButtonText}" />
@@ -369,7 +373,9 @@
     </Border>
 
     <!-- Global Command Palette Overlay (Ctrl+K) -->
-    <Border Background="{DynamicResource ModalBackdropBrush}"
+    <Border x:Name="CommandPaletteBackdrop"
+            Background="{DynamicResource ModalBackdropBrush}"
+            PointerPressed="OnCommandPaletteBackdropPointerPressed"
             IsVisible="{Binding IsCommandPaletteOpen}">
       <Border Classes="card fm-slide-in"
               Width="620"

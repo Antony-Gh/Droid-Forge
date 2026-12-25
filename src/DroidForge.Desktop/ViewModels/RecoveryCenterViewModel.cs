@@ -11,7 +11,7 @@ using DroidForge.Modules;
 
 namespace DroidForge.Desktop.ViewModels;
 
-public sealed partial class RecoveryCenterViewModel : ViewModelBase, IDisposable
+public sealed partial class RecoveryCenterViewModel : FeedbackViewModelBase, IDisposable
 {
     private readonly IRecoveryCenterService _recoveryService;
     private readonly IDeviceRegistry _deviceRegistry;
@@ -74,10 +74,6 @@ public sealed partial class RecoveryCenterViewModel : ViewModelBase, IDisposable
     [ObservableProperty]
     private string _recoveryLogText = string.Empty;
 
-    [ObservableProperty]
-    private string _feedbackMessage = string.Empty;
-
-    public bool HasFeedback => !string.IsNullOrWhiteSpace(FeedbackMessage);
     public bool CanValidateOta => !IsBusy && !string.IsNullOrWhiteSpace(OtaPackagePath);
     public bool CanSideload => !IsBusy && IsInSideloadMode && OtaValidation?.IsValidOtaZip == true;
     public bool CanReadRecoveryLog => !IsBusy && IsInRecoveryMode;
@@ -89,7 +85,6 @@ public sealed partial class RecoveryCenterViewModel : ViewModelBase, IDisposable
     partial void OnIsInRecoveryModeChanged(bool value) => NotifyCommands();
     partial void OnIsInSideloadModeChanged(bool value) => NotifyCommands();
     partial void OnOtaValidationChanged(OtaPackageValidation? value) => NotifyCommands();
-    partial void OnFeedbackMessageChanged(string value) => OnPropertyChanged(nameof(HasFeedback));
 
     [RelayCommand]
     public async Task BrowseOtaPackageAsync()
@@ -104,6 +99,7 @@ public sealed partial class RecoveryCenterViewModel : ViewModelBase, IDisposable
     [RelayCommand(CanExecute = nameof(CanValidateOta))]
     public async Task ValidateOtaAsync()
     {
+        if (IsBusy) return;
         IsBusy = true;
         try
         {
@@ -118,12 +114,12 @@ public sealed partial class RecoveryCenterViewModel : ViewModelBase, IDisposable
                     OtaSummaryText = res.Value.IsValidOtaZip
                         ? $"Valid OTA Package • SHA-256: {res.Value.Sha256[..20]}... • Target: {res.Value.TargetDevice ?? "Unspecified"}"
                         : "Archive failed OTA structure validation.";
-                    FeedbackMessage = OtaSummaryText;
+                    SetFeedback(OtaSummaryText, res.Value.IsValidOtaZip ? NotificationTone.Success : NotificationTone.Warning);
                 }
                 else
                 {
                     OtaValidation = null;
-                    FeedbackMessage = res.Error.Message;
+                    SetFeedback(res.Error.Message, NotificationTone.Error);
                     _workspace.Notify(res.Error.Message, NotificationTone.Error);
                 }
             }).ConfigureAwait(false);
@@ -137,15 +133,16 @@ public sealed partial class RecoveryCenterViewModel : ViewModelBase, IDisposable
     [RelayCommand(CanExecute = nameof(CanSideload))]
     public async Task StartSideloadAsync()
     {
-        if (string.IsNullOrWhiteSpace(_activeSerial)) return;
+        if (string.IsNullOrWhiteSpace(_activeSerial) || IsBusy) return;
         IsBusy = true;
         try
         {
             var res = await _recoveryService.SideloadOtaPackageAsync(_activeSerial, OtaPackagePath, ExpectedSha256).ConfigureAwait(false);
             await DispatchAsync(() =>
             {
-                FeedbackMessage = res.IsSuccess ? res.Value : res.Error.Message;
-                _workspace.Notify(FeedbackMessage, res.IsSuccess ? NotificationTone.Success : NotificationTone.Error);
+                var tone = res.IsSuccess ? NotificationTone.Success : NotificationTone.Error;
+                SetFeedback(res.IsSuccess ? res.Value : res.Error.Message, tone);
+                _workspace.Notify(FeedbackMessage, tone);
             }).ConfigureAwait(false);
         }
         finally
@@ -157,7 +154,7 @@ public sealed partial class RecoveryCenterViewModel : ViewModelBase, IDisposable
     [RelayCommand(CanExecute = nameof(CanReadRecoveryLog))]
     public async Task ReadRecoveryLogAsync()
     {
-        if (string.IsNullOrWhiteSpace(_activeSerial)) return;
+        if (string.IsNullOrWhiteSpace(_activeSerial) || IsBusy) return;
         IsBusy = true;
         try
         {
@@ -167,11 +164,11 @@ public sealed partial class RecoveryCenterViewModel : ViewModelBase, IDisposable
                 if (res.IsSuccess)
                 {
                     RecoveryLogText = res.Value.Content;
-                    FeedbackMessage = $"Loaded recovery log ({res.Value.SourcePath}).";
+                    SetFeedback($"Loaded recovery log ({res.Value.SourcePath}).", NotificationTone.Success);
                 }
                 else
                 {
-                    FeedbackMessage = res.Error.Message;
+                    SetFeedback(res.Error.Message, NotificationTone.Error);
                 }
             }).ConfigureAwait(false);
         }
@@ -184,7 +181,7 @@ public sealed partial class RecoveryCenterViewModel : ViewModelBase, IDisposable
     [RelayCommand(CanExecute = nameof(CanRebootToRecovery))]
     public async Task RebootRecoveryAsync(string? mode)
     {
-        if (string.IsNullOrWhiteSpace(_activeSerial)) return;
+        if (string.IsNullOrWhiteSpace(_activeSerial) || IsBusy) return;
         var sideload = string.Equals(mode, "sideload", StringComparison.OrdinalIgnoreCase);
         IsBusy = true;
         try
@@ -192,10 +189,12 @@ public sealed partial class RecoveryCenterViewModel : ViewModelBase, IDisposable
             var res = await _recoveryService.RebootToRecoveryModeAsync(_activeSerial, sideload).ConfigureAwait(false);
             await DispatchAsync(() =>
             {
-                FeedbackMessage = res.IsSuccess
+                var msg = res.IsSuccess
                     ? (sideload ? "Rebooting device to ADB Sideload mode." : "Rebooting device to Android Recovery.")
                     : res.Error.Message;
-                _workspace.Notify(FeedbackMessage, res.IsSuccess ? NotificationTone.Success : NotificationTone.Warning);
+                var tone = res.IsSuccess ? NotificationTone.Success : NotificationTone.Warning;
+                SetFeedback(msg, tone);
+                _workspace.Notify(msg, tone);
             }).ConfigureAwait(false);
         }
         finally

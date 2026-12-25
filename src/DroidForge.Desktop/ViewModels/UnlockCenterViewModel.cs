@@ -11,7 +11,7 @@ using DroidForge.Modules;
 
 namespace DroidForge.Desktop.ViewModels;
 
-public sealed partial class UnlockCenterViewModel : ViewModelBase, IDisposable
+public sealed partial class UnlockCenterViewModel : FeedbackViewModelBase, IDisposable
 {
     private readonly IUnlockCenterService _unlockService;
     private readonly IDeviceRegistry _deviceRegistry;
@@ -71,10 +71,6 @@ public sealed partial class UnlockCenterViewModel : ViewModelBase, IDisposable
     [ObservableProperty]
     private bool _acknowledgedDataErasure;
 
-    [ObservableProperty]
-    private string _feedbackMessage = string.Empty;
-
-    public bool HasFeedback => !string.IsNullOrWhiteSpace(FeedbackMessage);
     public bool CanInspect => !IsBusy && HasSelectedDevice;
     public bool CanExecuteUnlock =>
         !IsBusy
@@ -89,7 +85,6 @@ public sealed partial class UnlockCenterViewModel : ViewModelBase, IDisposable
     partial void OnHasSelectedDeviceChanged(bool value) => NotifyCommands();
     partial void OnIsAdvancedModeChanged(bool value) => NotifyCommands();
     partial void OnAcknowledgedDataErasureChanged(bool value) => NotifyCommands();
-    partial void OnFeedbackMessageChanged(string value) => OnPropertyChanged(nameof(HasFeedback));
 
     partial void OnBootloaderStatusChanged(BootloaderUnlockStatus? value)
     {
@@ -113,7 +108,7 @@ public sealed partial class UnlockCenterViewModel : ViewModelBase, IDisposable
     [RelayCommand(CanExecute = nameof(CanInspect))]
     public async Task InspectBootloaderAsync()
     {
-        if (string.IsNullOrWhiteSpace(_activeSerial)) return;
+        if (string.IsNullOrWhiteSpace(_activeSerial) || IsBusy) return;
         IsBusy = true;
         try
         {
@@ -123,11 +118,11 @@ public sealed partial class UnlockCenterViewModel : ViewModelBase, IDisposable
                 if (res.IsSuccess)
                 {
                     BootloaderStatus = res.Value;
-                    FeedbackMessage = res.Value.Summary;
+                    SetFeedback(res.Value.Summary, res.Value.IsInBootloaderMode ? NotificationTone.Success : NotificationTone.Warning);
                 }
                 else
                 {
-                    FeedbackMessage = res.Error.Message;
+                    SetFeedback(res.Error.Message, NotificationTone.Error);
                 }
             }).ConfigureAwait(false);
         }
@@ -140,15 +135,16 @@ public sealed partial class UnlockCenterViewModel : ViewModelBase, IDisposable
     [RelayCommand(CanExecute = nameof(CanExecuteUnlock))]
     public async Task ExecuteUnlockAsync()
     {
-        if (string.IsNullOrWhiteSpace(_activeSerial)) return;
+        if (string.IsNullOrWhiteSpace(_activeSerial) || IsBusy) return;
         IsBusy = true;
         try
         {
             var res = await _unlockService.ExecuteAuditedUnlockAsync(_activeSerial, IsAdvancedMode, AcknowledgedDataErasure).ConfigureAwait(false);
             await DispatchAsync(() =>
             {
-                FeedbackMessage = res.IsSuccess ? res.Value : res.Error.Message;
-                _workspace.Notify(FeedbackMessage, res.IsSuccess ? NotificationTone.Warning : NotificationTone.Error);
+                var tone = res.IsSuccess ? NotificationTone.Warning : NotificationTone.Error;
+                SetFeedback(res.IsSuccess ? res.Value : res.Error.Message, tone);
+                _workspace.Notify(FeedbackMessage, tone);
             }).ConfigureAwait(false);
         }
         finally

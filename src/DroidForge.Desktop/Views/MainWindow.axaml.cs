@@ -49,6 +49,11 @@ public partial class MainWindow : Window
         {
             Dispatcher.UIThread.Post(() => ConfirmationCancelButton.Focus(), DispatcherPriority.Input);
         }
+        else if (e.PropertyName == nameof(MainWindowViewModel.IsCommandPaletteOpen)
+                 && _boundViewModel?.IsCommandPaletteOpen == true)
+        {
+            Dispatcher.UIThread.Post(() => CommandPaletteSearchBox.Focus(), DispatcherPriority.Input);
+        }
     }
 
     private void OnWindowKeyDown(object? sender, KeyEventArgs e)
@@ -113,6 +118,15 @@ public partial class MainWindow : Window
         if (DataContext is MainWindowViewModel vm && vm.SelectedPaletteItem is not null)
         {
             vm.ExecutePaletteItemCommand.Execute(vm.SelectedPaletteItem);
+        }
+    }
+
+    private void OnCommandPaletteBackdropPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (ReferenceEquals(e.Source, CommandPaletteBackdrop) && DataContext is MainWindowViewModel vm)
+        {
+            vm.CloseCommandPaletteCommand.Execute(null);
+            e.Handled = true;
         }
     }
 }

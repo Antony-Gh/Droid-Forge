@@ -346,6 +346,25 @@
     <Setter Property="RenderTransform" Value="scale(0.97)" />
   </Style>
 
+  <Style Selector="Button.primary:disabled, Button.secondary:disabled, Button.danger:disabled, Button.nav-item:disabled">
+    <Setter Property="Opacity" Value="0.48" />
+    <Setter Property="Cursor" Value="Arrow" />
+  </Style>
+
+  <Style Selector="Button:focus-visible">
+    <Setter Property="BorderBrush" Value="{DynamicResource AccentCyanBrush}" />
+    <Setter Property="BorderThickness" Value="1.5" />
+  </Style>
+
+  <Style Selector="TextBox:focus-within /template/ Border#PART_BorderElement">
+    <Setter Property="BorderBrush" Value="{DynamicResource PrimaryBlueBrush}" />
+    <Setter Property="BorderThickness" Value="1.5" />
+  </Style>
+
+  <Style Selector="TextBox:disabled">
+    <Setter Property="Opacity" Value="0.58" />
+  </Style>
+
   <Style Selector="Button.nav-item">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />

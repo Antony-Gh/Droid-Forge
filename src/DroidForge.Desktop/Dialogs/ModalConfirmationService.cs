@@ -51,7 +51,11 @@ public sealed partial class ConfirmationPromptViewModel : ObservableObject
 
     public bool IsHighRisk { get; }
 
+    public bool IsNotHighRisk => !IsHighRisk;
+
     public bool DataLossPossible { get; }
+
+    public bool IsDestructiveConfirm => IsHighRisk || DataLossPossible;
 
     public string ConfirmButtonText { get; }
 

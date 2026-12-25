@@ -16,9 +16,21 @@
       </StackPanel>
     </Border>
 
-    <Border Grid.Row="1" Classes="banner-info fm-slide-in" Padding="10,7" IsVisible="{Binding HasFeedback}">
-      <TextBlock Text="{Binding FeedbackMessage}" FontSize="12" TextWrapping="Wrap" />
-    </Border>
+    <StackPanel Grid.Row="1" Spacing="6">
+      <ProgressBar IsIndeterminate="True" Height="3" IsVisible="{Binding IsBusy}" />
+      <Border Classes="banner-info fm-slide-in" Padding="10,7" IsVisible="{Binding IsFeedbackInfo}">
+        <TextBlock Text="{Binding FeedbackMessage}" FontSize="12" TextWrapping="Wrap" />
+      </Border>
+      <Border Classes="banner-success fm-slide-in" Padding="10,7" IsVisible="{Binding IsFeedbackSuccess}">
+        <TextBlock Text="{Binding FeedbackMessage}" FontSize="12" TextWrapping="Wrap" />
+      </Border>
+      <Border Classes="banner-warning fm-slide-in" Padding="10,7" IsVisible="{Binding IsFeedbackWarning}">
+        <TextBlock Text="{Binding FeedbackMessage}" FontSize="12" TextWrapping="Wrap" />
+      </Border>
+      <Border Classes="banner-error fm-slide-in" Padding="10,7" IsVisible="{Binding IsFeedbackError}">
+        <TextBlock Text="{Binding FeedbackMessage}" FontSize="12" TextWrapping="Wrap" />
+      </Border>
+    </StackPanel>
 
     <Grid Grid.Row="2" ColumnDefinitions="1*,1.35*" ColumnSpacing="10">
 
@@ -97,7 +109,7 @@
               <TextBlock Classes="muted" FontSize="12" Text="{Binding CompatibilitySummary}" TextWrapping="Wrap" />
             </StackPanel>
             <WrapPanel Orientation="Horizontal">
-              <Button Classes="secondary" Margin="0,2,6,2" Padding="10,6" Command="{Binding InspectSelectedPackageCommand}" IsEnabled="{Binding HasSelectedPackage}"
+              <Button Classes="secondary" Margin="0,2,6,2" Padding="10,6" Command="{Binding InspectSelectedPackageCommand}" IsEnabled="{Binding CanInspectOrManage}"
                       Content="{loc:Localize FirmwareVerifyInspect}" AutomationProperties.Name="{loc:Localize FirmwareVerifyInspect}" />
               <Button Classes="primary" Margin="0,2,6,2" Padding="11,6" Command="{Binding RunCompatibilityCheckCommand}" IsEnabled="{Binding CanValidate}"
                       AutomationProperties.Name="{loc:Localize FirmwareRun11PointCheck}">
@@ -108,7 +120,7 @@
                       ToolTip.Tip="{loc:Localize FirmwareFlashFastbootTip}">
                 <TextBlock Text="{loc:Localize FirmwareFlashFastboot}" FontWeight="SemiBold" />
               </Button>
-              <Button Classes="secondary" Margin="0,2,0,2" Padding="8,6" Command="{Binding RemoveSelectedPackageCommand}" IsEnabled="{Binding HasSelectedPackage}"
+              <Button Classes="secondary" Margin="0,2,0,2" Padding="8,6" Command="{Binding RemoveSelectedPackageCommand}" IsEnabled="{Binding CanInspectOrManage}"
                       ToolTip.Tip="{loc:Localize FirmwareRemoveLibraryTip}" AutomationProperties.Name="{loc:Localize FirmwareRemoveLibraryTip}">
                 <PathIcon Data="{StaticResource IconTrash}" Width="14" Height="14" />
               </Button>

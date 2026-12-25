@@ -11,7 +11,7 @@ using DroidForge.Modules;
 
 namespace DroidForge.Desktop.ViewModels;
 
-public sealed partial class FirmwareCenterViewModel : ViewModelBase, IDisposable
+public sealed partial class FirmwareCenterViewModel : FeedbackViewModelBase, IDisposable
 {
     private readonly IFirmwareCenterService _firmwareService;
     private readonly IDeviceRegistry _deviceRegistry;
@@ -94,11 +94,9 @@ public sealed partial class FirmwareCenterViewModel : ViewModelBase, IDisposable
     [ObservableProperty]
     private string _compatibilitySummary = "Select a local firmware package and run 11-Point Compatibility Validation.";
 
-    [ObservableProperty]
-    private string _feedbackMessage = string.Empty;
-
     public bool HasSelectedPackage => SelectedPackage is not null;
-    public bool HasFeedback => !string.IsNullOrWhiteSpace(FeedbackMessage);
+    public bool HasPackages => Packages.Count > 0;
+    public bool CanInspectOrManage => HasSelectedPackage && !IsBusy;
     public bool CanImport => !IsBusy && !string.IsNullOrWhiteSpace(ImportArchivePath) && !string.IsNullOrWhiteSpace(ImportManufacturer) && !string.IsNullOrWhiteSpace(ImportModel);
     public bool CanValidate => !IsBusy && HasSelectedPackage && HasTargetDevice;
     public bool CanFlash => !IsBusy && HasSelectedPackage && HasTargetDevice && IsAdvancedMode && CompatibilityReport?.CanFlash == true;
@@ -109,7 +107,6 @@ public sealed partial class FirmwareCenterViewModel : ViewModelBase, IDisposable
     partial void OnIsBusyChanged(bool value) => NotifyCommands();
     partial void OnHasTargetDeviceChanged(bool value) => NotifyCommands();
     partial void OnIsAdvancedModeChanged(bool value) => NotifyCommands();
-    partial void OnFeedbackMessageChanged(string value) => OnPropertyChanged(nameof(HasFeedback));
 
     partial void OnSelectedPackageChanged(FirmwarePackageRecord? value)
     {
@@ -153,6 +150,7 @@ public sealed partial class FirmwareCenterViewModel : ViewModelBase, IDisposable
     [RelayCommand(CanExecute = nameof(CanImport))]
     public async Task ImportPackageAsync()
     {
+        if (IsBusy) return;
         IsBusy = true;
         try
         {
@@ -170,7 +168,7 @@ public sealed partial class FirmwareCenterViewModel : ViewModelBase, IDisposable
             {
                 if (res.IsSuccess)
                 {
-                    FeedbackMessage = $"Imported {res.Value.Record.Manufacturer} {res.Value.Record.Model} (SHA-256 verified, {res.Value.Inspection.Partitions.Count} partition(s)).";
+                    SetFeedback($"Imported {res.Value.Record.Manufacturer} {res.Value.Record.Model} (SHA-256 verified, {res.Value.Inspection.Partitions.Count} partition(s)).", NotificationTone.Success);
                     _workspace.Notify(FeedbackMessage, NotificationTone.Success);
                     await LoadLibraryAsync(res.Value.Record.Id).ConfigureAwait(true);
                     SelectedInspection = res.Value.Inspection;
@@ -179,7 +177,7 @@ public sealed partial class FirmwareCenterViewModel : ViewModelBase, IDisposable
                 }
                 else
                 {
-                    FeedbackMessage = res.Error.Message;
+                    SetFeedback(res.Error.Message, NotificationTone.Error);
                     _workspace.Notify(res.Error.Message, NotificationTone.Error);
                 }
             }).ConfigureAwait(false);
@@ -205,11 +203,11 @@ public sealed partial class FirmwareCenterViewModel : ViewModelBase, IDisposable
                     SelectedInspection = res.Value;
                     InspectedPartitions.Clear();
                     foreach (var p in res.Value.Partitions) InspectedPartitions.Add(p);
-                    FeedbackMessage = $"Archive SHA-256 verified ({res.Value.Kind}, {res.Value.Partitions.Count} partition(s)).";
+                    SetFeedback($"Archive SHA-256 verified ({res.Value.Kind}, {res.Value.Partitions.Count} partition(s)).", NotificationTone.Success);
                 }
                 else
                 {
-                    FeedbackMessage = res.Error.Message;
+                    SetFeedback(res.Error.Message, NotificationTone.Error);
                     _workspace.Notify(res.Error.Message, NotificationTone.Error);
                 }
             }).ConfigureAwait(false);
@@ -223,7 +221,7 @@ public sealed partial class FirmwareCenterViewModel : ViewModelBase, IDisposable
     [RelayCommand(CanExecute = nameof(CanValidate))]
     public async Task RunCompatibilityCheckAsync()
     {
-        if (SelectedPackage is null || string.IsNullOrWhiteSpace(_activeSerial)) return;
+        if (SelectedPackage is null || string.IsNullOrWhiteSpace(_activeSerial) || IsBusy) return;
         IsBusy = true;
         try
         {
@@ -233,12 +231,12 @@ public sealed partial class FirmwareCenterViewModel : ViewModelBase, IDisposable
                 if (res.IsSuccess)
                 {
                     CompatibilityReport = res.Value;
-                    FeedbackMessage = CompatibilitySummary;
+                    SetFeedback(CompatibilitySummary, res.Value.CanFlash ? NotificationTone.Success : NotificationTone.Warning);
                     await LoadHistoryAsync(SelectedPackage.Id).ConfigureAwait(true);
                 }
                 else
                 {
-                    FeedbackMessage = res.Error.Message;
+                    SetFeedback(res.Error.Message, NotificationTone.Error);
                 }
             }).ConfigureAwait(false);
         }
@@ -251,7 +249,7 @@ public sealed partial class FirmwareCenterViewModel : ViewModelBase, IDisposable
     [RelayCommand(CanExecute = nameof(CanFlash))]
     public async Task FlashSelectedPackageAsync()
     {
-        if (SelectedPackage is null || string.IsNullOrWhiteSpace(_activeSerial)) return;
+        if (SelectedPackage is null || string.IsNullOrWhiteSpace(_activeSerial) || IsBusy) return;
         IsBusy = true;
         try
         {
@@ -260,9 +258,11 @@ public sealed partial class FirmwareCenterViewModel : ViewModelBase, IDisposable
             {
                 // Always invalidate prior validation after a flash attempt — never allow retry without fresh 11-point revalidation & confirmation
                 CompatibilityReport = null;
-                FeedbackMessage = res.IsSuccess
-                    ? "Audited Fastboot flash completed. Re-run validation before any further operations."
-                    : $"Flash did NOT complete ({res.Error.Code}): {res.Error.Message} — Verify bootloader state and re-run 11-point validation before retrying.";
+                SetFeedback(
+                    res.IsSuccess
+                        ? "Audited Fastboot flash completed. Re-run validation before any further operations."
+                        : $"Flash did NOT complete ({res.Error.Code}): {res.Error.Message} — Verify bootloader state and re-run 11-point validation before retrying.",
+                    res.IsSuccess ? NotificationTone.Success : NotificationTone.Error);
                 _workspace.Notify(FeedbackMessage, res.IsSuccess ? NotificationTone.Success : NotificationTone.Error);
                 await LoadHistoryAsync(SelectedPackage.Id).ConfigureAwait(true);
             }).ConfigureAwait(false);
@@ -282,12 +282,12 @@ public sealed partial class FirmwareCenterViewModel : ViewModelBase, IDisposable
         {
             if (res.IsSuccess)
             {
-                FeedbackMessage = "Firmware record removed from library (local archive file left untouched on disk).";
+                SetFeedback("Firmware record removed from library (local archive file left untouched on disk).", NotificationTone.Info);
                 await LoadLibraryAsync().ConfigureAwait(true);
             }
             else
             {
-                FeedbackMessage = res.Error.Message;
+                SetFeedback(res.Error.Message, NotificationTone.Error);
             }
         }).ConfigureAwait(false);
     }
@@ -305,6 +305,7 @@ public sealed partial class FirmwareCenterViewModel : ViewModelBase, IDisposable
             SelectedPackage = prev is not null
                 ? Packages.FirstOrDefault(p => p.Id == prev) ?? Packages.FirstOrDefault()
                 : Packages.FirstOrDefault();
+            OnPropertyChanged(nameof(HasPackages));
             NotifyCommands();
         }).ConfigureAwait(false);
     }
@@ -366,6 +367,7 @@ public sealed partial class FirmwareCenterViewModel : ViewModelBase, IDisposable
     private void NotifyCommands()
     {
         OnPropertyChanged(nameof(HasSelectedPackage));
+        OnPropertyChanged(nameof(CanInspectOrManage));
         OnPropertyChanged(nameof(CanImport));
         OnPropertyChanged(nameof(CanValidate));
         OnPropertyChanged(nameof(CanFlash));

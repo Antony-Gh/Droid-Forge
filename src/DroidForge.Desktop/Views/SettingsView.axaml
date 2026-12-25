@@ -4,8 +4,9 @@
              xmlns:vm="using:DroidForge.Desktop.ViewModels"
              x:Class="DroidForge.Desktop.Views.SettingsView"
              x:DataType="vm:SettingsViewModel">
-  <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-    <StackPanel Spacing="16" MaxWidth="920" HorizontalAlignment="Stretch" Margin="0,0,4,16">
+  <Grid RowDefinitions="*,Auto" RowSpacing="8">
+    <ScrollViewer Grid.Row="0" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Spacing="16" MaxWidth="920" HorizontalAlignment="Stretch" Margin="0,0,4,16">
 
       <Border Classes="banner-error" IsVisible="{Binding HasValidationError}">
         <TextBlock Text="{Binding ValidationError}" TextWrapping="Wrap" />
@@ -125,11 +126,6 @@
                            AutomationProperties.Name="{loc:Localize SettingsHistoryRetentionAutoName}" />
             <TextBlock Grid.Column="2" Classes="muted" VerticalAlignment="Center" TextWrapping="Wrap" Text="{loc:Localize SettingsHistoryRetentionHint}" />
           </Grid>
-
-          <WrapPanel Orientation="Horizontal" Margin="0,6,0,0">
-            <Button Classes="primary" Margin="0,0,10,6" Content="{loc:Localize SettingsSaveAndApply}" Command="{Binding SaveSettingsCommand}" AutomationProperties.Name="{loc:Localize SettingsSaveAndApplyAutoName}" />
-            <Button Classes="secondary" Margin="0,0,0,6" Content="{loc:Localize SettingsResetForm}" Command="{Binding ResetDefaultsCommand}" AutomationProperties.Name="{loc:Localize SettingsResetFormAutoName}" />
-          </WrapPanel>
         </StackPanel>
       </Border>
 
@@ -288,6 +284,26 @@
         </Grid>
       </Border>
 
-    </StackPanel>
-  </ScrollViewer>
+      </StackPanel>
+    </ScrollViewer>
+
+    <!-- Sticky Bottom Action Bar (always reachable regardless of scroll position) -->
+    <Border Grid.Row="1"
+            Background="{DynamicResource CardBgBrush}"
+            BorderBrush="{DynamicResource BorderSubtleBrush}"
+            BorderThickness="0,1,0,0"
+            Padding="16,10"
+            CornerRadius="8">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" MaxWidth="920" HorizontalAlignment="Stretch">
+        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+          <TextBlock Classes="muted" Text="{loc:Localize SettingsSettingsFileLabel}" VerticalAlignment="Center" />
+          <TextBlock Classes="mono muted" Text="{Binding SettingsFilePath}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+        </StackPanel>
+        <WrapPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+          <Button Classes="secondary" Margin="0,0,10,0" Content="{loc:Localize SettingsResetForm}" Command="{Binding ResetDefaultsCommand}" AutomationProperties.Name="{loc:Localize SettingsResetFormAutoName}" />
+          <Button Classes="primary" Content="{loc:Localize SettingsSaveAndApply}" Command="{Binding SaveSettingsCommand}" AutomationProperties.Name="{loc:Localize SettingsSaveAndApplyAutoName}" />
+        </WrapPanel>
+      </Grid>
+    </Border>
+  </Grid>
 </UserControl>

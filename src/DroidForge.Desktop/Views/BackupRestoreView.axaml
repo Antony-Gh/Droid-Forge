@@ -47,7 +47,16 @@
         </Grid>
       </Border>
 
-      <Border Classes="banner-info fm-slide-in" Padding="10,7" IsVisible="{Binding HasFeedback}">
+      <Border Classes="banner-info fm-slide-in" Padding="10,7" IsVisible="{Binding IsFeedbackInfo}">
+        <TextBlock Text="{Binding FeedbackMessage}" TextWrapping="Wrap" FontSize="12" />
+      </Border>
+      <Border Classes="banner-success fm-slide-in" Padding="10,7" IsVisible="{Binding IsFeedbackSuccess}">
+        <TextBlock Text="{Binding FeedbackMessage}" TextWrapping="Wrap" FontSize="12" />
+      </Border>
+      <Border Classes="banner-warning fm-slide-in" Padding="10,7" IsVisible="{Binding IsFeedbackWarning}">
+        <TextBlock Text="{Binding FeedbackMessage}" TextWrapping="Wrap" FontSize="12" />
+      </Border>
+      <Border Classes="banner-error fm-slide-in" Padding="10,7" IsVisible="{Binding IsFeedbackError}">
         <TextBlock Text="{Binding FeedbackMessage}" TextWrapping="Wrap" FontSize="12" />
       </Border>
     </StackPanel>
