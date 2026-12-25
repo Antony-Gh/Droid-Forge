@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="df_canvas_bg">#F4F7FB</color>
+    <color name="df_card_bg">#FFFFFF</color>
+    <color name="df_elevated_bg">#EEF2F8</color>
+    <color name="df_border_subtle">#D8E1EE</color>
+    <color name="df_text_primary">#0F172A</color>
+    <color name="df_text_secondary">#475569</color>
+    <color name="df_text_muted">#64748B</color>
+    <color name="df_primary">#2563EB</color>
+    <color name="df_primary_pressed">#1D4ED8</color>
+    <color name="df_accent_cyan">#0891B2</color>
+    <color name="df_success_fg">#047857</color>
+    <color name="df_success_bg">#D1FAE5</color>
+    <color name="df_warning_fg">#B45309</color>
+    <color name="df_warning_bg">#FEF3C7</color>
+    <color name="df_danger_fg">#B91C1C</color>
+    <color name="df_danger_bg">#FEE2E2</color>
+    <color name="df_info_fg">#1D4ED8</color>
+    <color name="df_info_bg">#DBEAFE</color>
+</resources>

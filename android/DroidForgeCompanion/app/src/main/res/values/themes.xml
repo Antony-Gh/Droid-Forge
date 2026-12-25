@@ -1,4 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.DroidForgeCompanion" parent="Theme.AppCompat.DayNight" />
+    <style name="Theme.DroidForgeCompanion" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/df_primary</item>
+        <item name="colorPrimaryDark">@color/df_canvas_bg</item>
+        <item name="colorAccent">@color/df_accent_cyan</item>
+        <item name="android:windowBackground">@color/df_canvas_bg</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
 </resources>

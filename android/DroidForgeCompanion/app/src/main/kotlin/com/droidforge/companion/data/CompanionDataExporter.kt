@@ -249,25 +249,29 @@ class CompanionDataExporter(context: Context) {
     }
 
     companion object {
+        internal fun mapEncoderMimeToCodec(mime: String, video: Boolean): String? =
+            if (video) {
+                when {
+                    mime.equals("video/avc", ignoreCase = true) -> "h264"
+                    mime.equals("video/hevc", ignoreCase = true) -> "h265"
+                    mime.equals("video/av01", ignoreCase = true) -> "av1"
+                    else -> null
+                }
+            } else {
+                // MirrorServerMain currently streams ADTS-framed AAC audio; do not advertise unsupported encoders.
+                when {
+                    mime.equals("audio/mp4a-latm", ignoreCase = true) -> CompanionProtocol.AUDIO_CODEC_AAC
+                    else -> null
+                }
+            }
+
         private fun detectSupportedEncoders(video: Boolean): JSONArray {
             val codecs = LinkedHashSet<String>()
             val list = MediaCodecList(MediaCodecList.REGULAR_CODECS)
             for (info in list.codecInfos) {
                 if (!info.isEncoder) continue
                 for (mime in info.supportedTypes) {
-                    if (video) {
-                        when {
-                            mime.equals("video/avc", ignoreCase = true) -> codecs.add("h264")
-                            mime.equals("video/hevc", ignoreCase = true) -> codecs.add("h265")
-                            mime.equals("video/av01", ignoreCase = true) -> codecs.add("av1")
-                        }
-                    } else {
-                        when {
-                            mime.equals("audio/opus", ignoreCase = true) -> codecs.add("opus")
-                            mime.equals("audio/mp4a-latm", ignoreCase = true) -> codecs.add("aac")
-                            mime.equals("audio/flac", ignoreCase = true) -> codecs.add("flac")
-                        }
-                    }
+                    mapEncoderMimeToCodec(mime, video)?.let(codecs::add)
                 }
             }
             return JSONArray(codecs)

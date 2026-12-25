@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">DroidForge Companion</string>
+    <string name="hero_subtitle">Authenticated USB Workstation Helper</string>
+    <string name="hero_icon_cd">DroidForge Companion emblem</string>
+    <string name="status_idle">Idle</string>
+    <string name="section_permissions">Permission Readiness</string>
+    <string name="section_permissions_desc">Grant local permissions below so your verified DroidForge desktop workstation can mirror, back up, and export data over USB.</string>
+    <string name="perm_contacts_title">Contacts</string>
+    <string name="perm_contacts_desc">Required for USB contact backup export</string>
+    <string name="perm_call_log_title">Call Logs</string>
+    <string name="perm_call_log_desc">Required for USB call history backup export</string>
+    <string name="perm_sms_title">SMS Messages</string>
+    <string name="perm_sms_desc">Required for USB SMS archive export</string>
+    <string name="perm_media_title">Photos, Video &amp; Audio</string>
+    <string name="perm_media_desc">Enables high-speed verified file backup streaming</string>
+    <string name="perm_notifications_title">Session Notifications</string>
+    <string name="perm_notifications_desc">Displays active USB bridge indicator on Android 13+</string>
+    <string name="badge_granted">Granted</string>
+    <string name="badge_missing">Needed</string>
+    <string name="all_permissions_ready">All companion permissions are granted and ready for USB workstation operations.</string>
+    <string name="action_grant_permissions">Grant Missing Permissions</string>
+    <string name="action_open_app_settings">App Settings</string>
+    <string name="section_pinning">Desktop Verification &amp; Pinning</string>
+    <string name="section_pinning_desc">Pin this signer SHA-256 fingerprint in DroidForge Desktop Settings (DF-REQ-08) to verify authentic companion sessions.</string>
+    <string name="label_package">Package ID</string>
+    <string name="label_protocol">Protocol</string>
+    <string name="label_signer_sha256">Signer SHA-256 Fingerprint</string>
+    <string name="action_copy_sha256">Copy SHA-256</string>
+    <string name="copied_sha256_feedback">Signer SHA-256 copied to clipboard.</string>
+    <string name="section_bridge">Workstation USB Bridge</string>
+    <string name="bridge_security_note">Strict loopback isolation: listens only on localabstract:droidforge_companion over ADB with HMAC-SHA256 mutual proof. No Wi-Fi or LAN ports are opened.</string>
+    <string name="action_stop_bridge">Stop Active Workstation Bridge</string>
+    <string name="bridge_stop_requested">Workstation bridge stop requested.</string>
+</resources>

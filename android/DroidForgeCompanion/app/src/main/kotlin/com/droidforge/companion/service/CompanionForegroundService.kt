@@ -2,6 +2,7 @@ package com.droidforge.companion.service
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
@@ -13,14 +14,17 @@ import android.util.Base64
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import com.droidforge.companion.R
 import com.droidforge.companion.data.CompanionDataExporter
 import com.droidforge.companion.protocol.CompanionProtocol
+import com.droidforge.companion.ui.MainActivity
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.security.SecureRandom
+import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -33,6 +37,7 @@ import java.util.concurrent.atomic.AtomicReference
 class CompanionForegroundService : Service() {
 
     private val running = AtomicBoolean(false)
+    private val authenticatedClientActive = AtomicBoolean(false)
     private val secureRandom = SecureRandom()
     private var executor: ExecutorService? = null
 
@@ -52,8 +57,15 @@ class CompanionForegroundService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Call startForeground immediately whenever started via startForegroundService on Android 8+.
+        startForegroundCompat()
+
         if (intent?.action == ACTION_STOP) {
-            lastStatus.set("Stopped")
+            running.set(false)
+            clearActiveToken()
+            closeServerSocket()
+            updateStatus("Stopped", active = false)
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
         }
@@ -62,24 +74,51 @@ class CompanionForegroundService : Service() {
         val parsedToken = try {
             CompanionProtocol.parseHexToken(rawToken)
         } catch (_: IllegalArgumentException) {
-            lastStatus.set("Rejected invalid session token")
-            stopSelf()
+            if (!running.get()) {
+                updateStatus("Rejected invalid session token", active = false)
+                ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+                stopSelf()
+            }
             return START_NOT_STICKY
         }
 
+        // Prevent hijacking an actively authenticated DFCP session with a new token intent.
+        if (authenticatedClientActive.get()) {
+            parsedToken.fill(0)
+            return START_NOT_STICKY
+        }
+
+        val previousToken = activeTokenBytes
         activeTokenBytes = parsedToken
-        startForegroundCompat()
+        previousToken?.fill(0)
 
         if (running.compareAndSet(false, true)) {
             executor?.execute(::runAcceptLoop)
         }
 
-        lastStatus.set("Listening on localabstract:${CompanionProtocol.COMPANION_SOCKET_NAME}")
+        updateStatus("Listening on localabstract:${CompanionProtocol.COMPANION_SOCKET_NAME}", active = true)
         return START_NOT_STICKY
     }
 
     override fun onDestroy() {
         running.set(false)
+        authenticatedClientActive.set(false)
+        clearActiveToken()
+        closeServerSocket()
+        executor?.shutdownNow()
+        updateStatus("Idle", active = false)
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun clearActiveToken() {
+        val prev = activeTokenBytes
+        activeTokenBytes = null
+        prev?.fill(0)
+    }
+
+    private fun closeServerSocket() {
         val sock = serverSocket
         serverSocket = null
         if (sock != null) {
@@ -88,12 +127,7 @@ class CompanionForegroundService : Service() {
             } catch (_: IOException) {
             }
         }
-        executor?.shutdownNow()
-        lastStatus.set("Idle")
-        super.onDestroy()
     }
-
-    override fun onBind(intent: Intent?): IBinder? = null
 
     private fun runAcceptLoop() {
         try {
@@ -106,7 +140,7 @@ class CompanionForegroundService : Service() {
             }
         } catch (ex: IOException) {
             if (running.get()) {
-                lastStatus.set("Socket closed: ${ex.message}")
+                updateStatus("Socket closed: ${ex.message}", active = false)
             }
         }
     }
@@ -120,21 +154,40 @@ class CompanionForegroundService : Service() {
 
         try {
             client.use { socket ->
+                // Enforce bounded timeout during unauthenticated handshake to stop stalled clients.
+                try {
+                    socket.soTimeout = HANDSHAKE_TIMEOUT_MS
+                } catch (_: IOException) {
+                }
+
                 socket.inputStream.use { input ->
                     socket.outputStream.use { out ->
                         if (!performHandshake(input, out, token)) {
                             return
                         }
 
-                        lastStatus.set("Authenticated session active")
-                        while (running.get()) {
-                            val frame = CompanionProtocol.readFrame(input) ?: break
-                            if (frame.type == CompanionProtocol.FRAME_CLOSE) break
-                            if (frame.type != CompanionProtocol.FRAME_RPC_REQUEST) {
-                                sendErrorResponse(out, "", "Unexpected DFCP frame type.")
-                                continue
+                        try {
+                            socket.soTimeout = 0
+                        } catch (_: IOException) {
+                        }
+
+                        authenticatedClientActive.set(true)
+                        updateStatus("Authenticated session active", active = true)
+                        try {
+                            while (running.get()) {
+                                val frame = CompanionProtocol.readFrame(input) ?: break
+                                if (frame.type == CompanionProtocol.FRAME_CLOSE) break
+                                if (frame.type != CompanionProtocol.FRAME_RPC_REQUEST) {
+                                    sendErrorResponse(out, "", "Unexpected DFCP frame type.")
+                                    continue
+                                }
+                                dispatchRpcRequest(frame.payload, out)
                             }
-                            dispatchRpcRequest(frame.payload, out)
+                        } finally {
+                            authenticatedClientActive.set(false)
+                            if (running.get()) {
+                                updateStatus("Listening on localabstract:${CompanionProtocol.COMPANION_SOCKET_NAME}", active = true)
+                            }
                         }
                     }
                 }
@@ -235,10 +288,21 @@ class CompanionForegroundService : Service() {
     }
 
     private fun startForegroundCompat() {
+        val launchIntent = Intent(this, MainActivity::class.java)
+        val pendingFlags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        val contentIntent = PendingIntent.getActivity(this, 0, launchIntent, pendingFlags)
+
+        val stopIntent = Intent(this, CompanionForegroundService::class.java).apply {
+            action = ACTION_STOP
+        }
+        val stopPendingIntent = PendingIntent.getService(this, 1, stopIntent, pendingFlags)
+
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("DroidForge Companion")
+            .setContentTitle(getString(R.string.app_name))
             .setContentText("Authenticated USB workstation bridge active")
-            .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
+            .setSmallIcon(R.drawable.ic_stat_droidforge)
+            .setContentIntent(contentIntent)
+            .addAction(0, getString(R.string.action_stop_bridge), stopPendingIntent)
             .setOngoing(true)
             .build()
 
@@ -265,10 +329,34 @@ class CompanionForegroundService : Service() {
         const val ACTION_STOP = "com.droidforge.companion.ACTION_STOP"
         private const val CHANNEL_ID = "droidforge_companion_session"
         private const val NOTIFICATION_ID = 2001
+        private const val HANDSHAKE_TIMEOUT_MS = 10_000
 
         private val lastStatus = AtomicReference("Idle")
+        private val bridgeActive = AtomicBoolean(false)
+        private val statusListeners = CopyOnWriteArraySet<(String, Boolean) -> Unit>()
 
         fun getLastStatus(): String = lastStatus.get()
+
+        fun isBridgeActive(): Boolean = bridgeActive.get()
+
+        fun addStatusListener(listener: (String, Boolean) -> Unit) {
+            statusListeners.add(listener)
+        }
+
+        fun removeStatusListener(listener: (String, Boolean) -> Unit) {
+            statusListeners.remove(listener)
+        }
+
+        private fun updateStatus(status: String, active: Boolean) {
+            lastStatus.set(status)
+            bridgeActive.set(active)
+            for (listener in statusListeners) {
+                try {
+                    listener(status, active)
+                } catch (_: Throwable) {
+                }
+            }
+        }
 
         @Throws(IOException::class, JSONException::class)
         private fun sendErrorResponse(out: OutputStream, id: String, error: String) {

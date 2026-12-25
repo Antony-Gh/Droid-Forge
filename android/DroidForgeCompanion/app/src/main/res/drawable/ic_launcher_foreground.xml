@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Crisp geometric DF monogram scaled inside 72dp safe zone -->
+    <group
+        android:translateX="6.12"
+        android:translateY="7.92"
+        android:scaleX="0.36"
+        android:scaleY="0.36">
+        <path
+            android:fillColor="#FF2997FF"
+            android:pathData="M68,62 H164 L188,86 L166,108 H104 V194 L68,172 Z" />
+        <path
+            android:fillColor="#FF22D3EE"
+            android:pathData="M118,122 H188 L168,152 H118 Z" />
+        <path
+            android:fillColor="#FF7C5CFF"
+            android:pathData="M118,164 H152 L176,194 H118 Z" />
+        <path
+            android:fillColor="#FF22D3EE"
+            android:pathData="M184,162 L198,176 L184,190 L170,176 Z" />
+    </group>
+</vector>

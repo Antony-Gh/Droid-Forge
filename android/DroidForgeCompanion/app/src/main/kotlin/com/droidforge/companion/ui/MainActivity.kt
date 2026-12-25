@@ -1,87 +1,235 @@
 package com.droidforge.companion.ui
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.Signature
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.view.Gravity
+import android.provider.Settings
+import android.view.View
 import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.content.pm.PackageInfoCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import com.droidforge.companion.R
 import com.droidforge.companion.protocol.CompanionProtocol
 import com.droidforge.companion.service.CompanionForegroundService
 import java.security.MessageDigest
 
 /**
- * Permission management, signing-certificate fingerprint display (for host DF-REQ-08 pinning),
- * and companion session status UI built with AndroidX.
+ * Permission readiness, signing-certificate fingerprint display & one-tap copy (for host DF-REQ-08 pinning),
+ * and live companion USB bridge management UI built with AndroidX.
  */
 class MainActivity : AppCompatActivity() {
 
-    private lateinit var statusView: TextView
+    private lateinit var heroMetaText: TextView
+    private lateinit var bridgeStatusBadge: TextView
+    private lateinit var bridgeDetailText: TextView
+    private lateinit var feedbackBanner: TextView
+
+    private lateinit var permContactsBadge: TextView
+    private lateinit var permCallLogBadge: TextView
+    private lateinit var permSmsBadge: TextView
+    private lateinit var permMediaBadge: TextView
+    private lateinit var permNotificationsRow: View
+    private lateinit var permNotificationsBadge: TextView
+    private lateinit var allPermissionsBanner: TextView
+
+    private lateinit var grantPermissionsButton: Button
+    private lateinit var openSettingsButton: Button
+    private lateinit var packageProtocolText: TextView
+    private lateinit var sha256FingerprintText: TextView
+    private lateinit var copySha256Button: Button
+    private lateinit var stopBridgeButton: Button
+
+    private val bridgeStatusListener: (String, Boolean) -> Unit = { _, _ ->
+        runOnUiThread { refreshBridgeStatus() }
+    }
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
-    ) {
-        refreshStatus()
+    ) { results ->
+        refreshAll()
+        val deniedCount = results.values.count { !it }
+        if (deniedCount == 0 && results.isNotEmpty()) {
+            showFeedback(getString(R.string.all_permissions_ready), isWarning = false)
+        } else if (deniedCount > 0) {
+            showFeedback(
+                "Some permissions were declined ($deniedCount). You can retry or open App Settings.",
+                isWarning = true,
+            )
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        setContentView(R.layout.activity_main)
 
-        val pad = (20 * resources.displayMetrics.density).toInt()
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(pad, pad, pad, pad)
-        }
+        bindViews()
+        applyWindowInsets()
+        populateStaticMetadata()
 
-        val title = TextView(this).apply {
-            text = "DroidForge Companion"
-            textSize = 22f
-        }
-        root.addView(title)
+        grantPermissionsButton.setOnClickListener { requestMissingPermissions() }
+        openSettingsButton.setOnClickListener { openAppSettings() }
+        copySha256Button.setOnClickListener { copySha256ToClipboard() }
+        stopBridgeButton.setOnClickListener { stopActiveBridge() }
 
-        statusView = TextView(this).apply {
-            setPadding(0, pad / 2, 0, pad)
-        }
-        root.addView(statusView)
+        refreshAll()
+    }
 
-        val grantButton = Button(this).apply {
-            text = "Grant Contacts, Call Log, SMS & Media Permissions"
-            setOnClickListener { requestMissingPermissions() }
-        }
-        root.addView(grantButton)
-
-        val stopButton = Button(this).apply {
-            text = "Stop Active Workstation Bridge"
-            gravity = Gravity.CENTER
-            setOnClickListener {
-                val stop = Intent(this@MainActivity, CompanionForegroundService::class.java).apply {
-                    action = CompanionForegroundService.ACTION_STOP
-                }
-                startService(stop)
-                refreshStatus()
-            }
-        }
-        root.addView(stopButton)
-
-        val scroll = ScrollView(this).apply {
-            addView(root)
-        }
-        setContentView(scroll)
-        refreshStatus()
+    override fun onStart() {
+        super.onStart()
+        CompanionForegroundService.addStatusListener(bridgeStatusListener)
+        refreshBridgeStatus()
     }
 
     override fun onResume() {
         super.onResume()
-        refreshStatus()
+        refreshAll()
     }
+
+    override fun onStop() {
+        CompanionForegroundService.removeStatusListener(bridgeStatusListener)
+        super.onStop()
+    }
+
+    private fun bindViews() {
+        heroMetaText = findViewById(R.id.heroMetaText)
+        bridgeStatusBadge = findViewById(R.id.bridgeStatusBadge)
+        bridgeDetailText = findViewById(R.id.bridgeDetailText)
+        feedbackBanner = findViewById(R.id.feedbackBanner)
+
+        permContactsBadge = findViewById(R.id.permContactsBadge)
+        permCallLogBadge = findViewById(R.id.permCallLogBadge)
+        permSmsBadge = findViewById(R.id.permSmsBadge)
+        permMediaBadge = findViewById(R.id.permMediaBadge)
+        permNotificationsRow = findViewById(R.id.permNotificationsRow)
+        permNotificationsBadge = findViewById(R.id.permNotificationsBadge)
+        allPermissionsBanner = findViewById(R.id.allPermissionsBanner)
+
+        grantPermissionsButton = findViewById(R.id.grantPermissionsButton)
+        openSettingsButton = findViewById(R.id.openSettingsButton)
+        packageProtocolText = findViewById(R.id.packageProtocolText)
+        sha256FingerprintText = findViewById(R.id.sha256FingerprintText)
+        copySha256Button = findViewById(R.id.copySha256Button)
+        stopBridgeButton = findViewById(R.id.stopBridgeButton)
+    }
+
+    private fun applyWindowInsets() {
+        val container = findViewById<View>(R.id.contentContainer)
+        val baseStart = container.paddingStart
+        val baseTop = container.paddingTop
+        val baseEnd = container.paddingEnd
+        val baseBottom = container.paddingBottom
+
+        ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.rootScroll)) { _, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            container.setPaddingRelative(
+                baseStart + bars.left,
+                baseTop + bars.top,
+                baseEnd + bars.right,
+                baseBottom + bars.bottom,
+            )
+            insets
+        }
+    }
+
+    private fun populateStaticMetadata() {
+        val versionLabel = try {
+            val info = packageManager.getPackageInfo(packageName, 0)
+            "v${info.versionName ?: "4.0.0"} (${PackageInfoCompat.getLongVersionCode(info)}) • ${CompanionProtocol.PROTOCOL_VERSION}"
+        } catch (_: Exception) {
+            CompanionProtocol.PROTOCOL_VERSION
+        }
+        heroMetaText.text = "${getString(R.string.hero_subtitle)}\n$versionLabel"
+        packageProtocolText.text =
+            "${getString(R.string.label_package)}: $packageName   •   ${getString(R.string.label_protocol)}: ${CompanionProtocol.PROTOCOL_VERSION}"
+        sha256FingerprintText.text = readSigningFingerprint()
+    }
+
+    private fun refreshAll() {
+        refreshBridgeStatus()
+        refreshPermissions()
+    }
+
+    private fun refreshBridgeStatus() {
+        val statusText = CompanionForegroundService.getLastStatus()
+        val isActive = CompanionForegroundService.isBridgeActive()
+
+        bridgeDetailText.text = statusText
+        if (isActive) {
+            bridgeStatusBadge.text = if (statusText.contains("Authenticated", ignoreCase = true)) "Connected" else "Listening"
+            bridgeStatusBadge.setBackgroundResource(R.drawable.bg_badge_success)
+            bridgeStatusBadge.setTextColor(ContextCompat.getColor(this, R.color.df_success_fg))
+        } else {
+            bridgeStatusBadge.text = if (statusText == "Idle") getString(R.string.status_idle) else "Stopped"
+            bridgeStatusBadge.setBackgroundResource(R.drawable.bg_badge_info)
+            bridgeStatusBadge.setTextColor(ContextCompat.getColor(this, R.color.df_info_fg))
+        }
+
+        stopBridgeButton.isEnabled = isActive
+        stopBridgeButton.alpha = if (isActive) 1.0f else 0.45f
+    }
+
+    private fun refreshPermissions() {
+        val contactsOk = isGranted(Manifest.permission.READ_CONTACTS)
+        val callLogOk = isGranted(Manifest.permission.READ_CALL_LOG)
+        val smsOk = isGranted(Manifest.permission.READ_SMS)
+        val mediaOk = hasMediaOrStoragePermission()
+        val notifRequired = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+        val notifOk = !notifRequired || isGranted(Manifest.permission.POST_NOTIFICATIONS)
+
+        applyPermissionBadge(permContactsBadge, contactsOk)
+        applyPermissionBadge(permCallLogBadge, callLogOk)
+        applyPermissionBadge(permSmsBadge, smsOk)
+        applyPermissionBadge(permMediaBadge, mediaOk)
+
+        if (notifRequired) {
+            permNotificationsRow.visibility = View.VISIBLE
+            applyPermissionBadge(permNotificationsBadge, notifOk)
+        } else {
+            permNotificationsRow.visibility = View.GONE
+        }
+
+        val allGranted = contactsOk && callLogOk && smsOk && mediaOk && notifOk
+        allPermissionsBanner.visibility = if (allGranted) View.VISIBLE else View.GONE
+        grantPermissionsButton.isEnabled = !allGranted
+        grantPermissionsButton.alpha = if (allGranted) 0.50f else 1.0f
+    }
+
+    private fun applyPermissionBadge(badge: TextView, granted: Boolean) {
+        if (granted) {
+            badge.text = getString(R.string.badge_granted)
+            badge.setBackgroundResource(R.drawable.bg_badge_success)
+            badge.setTextColor(ContextCompat.getColor(this, R.color.df_success_fg))
+        } else {
+            badge.text = getString(R.string.badge_missing)
+            badge.setBackgroundResource(R.drawable.bg_badge_warning)
+            badge.setTextColor(ContextCompat.getColor(this, R.color.df_warning_fg))
+        }
+    }
+
+    private fun isGranted(permission: String): Boolean =
+        ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
+
+    private fun hasMediaOrStoragePermission(): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            isGranted(Manifest.permission.READ_MEDIA_IMAGES) &&
+                isGranted(Manifest.permission.READ_MEDIA_VIDEO) &&
+                isGranted(Manifest.permission.READ_MEDIA_AUDIO)
+        } else {
+            isGranted(Manifest.permission.READ_EXTERNAL_STORAGE)
+        }
 
     private fun requestMissingPermissions() {
         val candidates = buildList {
@@ -98,42 +246,51 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        val missing = candidates.filter {
-            ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
-        }
-
+        val missing = candidates.filterNot(::isGranted)
         if (missing.isNotEmpty()) {
             permissionLauncher.launch(missing.toTypedArray())
         } else {
-            refreshStatus()
+            refreshAll()
+            showFeedback(getString(R.string.all_permissions_ready), isWarning = false)
         }
     }
 
-    private fun refreshStatus() {
-        statusView.text = buildString {
-            append("Package: ").append(packageName).append('\n')
-            append("Protocol: ").append(CompanionProtocol.PROTOCOL_VERSION).append('\n')
-            append("Bridge Status: ").append(CompanionForegroundService.getLastStatus()).append('\n')
-            append("Signer SHA-256 (for host DF-REQ-08 pinning):\n")
-            append(readSigningFingerprint()).append("\n\n")
-            append("Permissions:\n")
-            append("• Contacts: ").append(grantLabel(Manifest.permission.READ_CONTACTS)).append('\n')
-            append("• Call Logs: ").append(grantLabel(Manifest.permission.READ_CALL_LOG)).append('\n')
-            append("• SMS: ").append(grantLabel(Manifest.permission.READ_SMS)).append('\n')
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                append("• Media: ").append(grantLabel(Manifest.permission.READ_MEDIA_IMAGES)).append('\n')
-            } else {
-                append("• Storage: ").append(grantLabel(Manifest.permission.READ_EXTERNAL_STORAGE)).append('\n')
-            }
+    private fun openAppSettings() {
+        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+            data = Uri.fromParts("package", packageName, null)
         }
+        startActivity(intent)
     }
 
-    private fun grantLabel(permission: String): String =
-        if (ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED) {
-            "Granted"
-        } else {
-            "Not Granted"
+    private fun copySha256ToClipboard() {
+        val fingerprint = sha256FingerprintText.text?.toString().orEmpty()
+        if (fingerprint.isBlank() || fingerprint.startsWith("Unavailable")) {
+            showFeedback("Signing fingerprint is unavailable on this build.", isWarning = true)
+            return
         }
+
+        val clipboard = getSystemService(ClipboardManager::class.java) ?: return
+        clipboard.setPrimaryClip(ClipData.newPlainText("DroidForge Signer SHA-256", fingerprint))
+        showFeedback(getString(R.string.copied_sha256_feedback), isWarning = false)
+    }
+
+    private fun stopActiveBridge() {
+        val stop = Intent(this, CompanionForegroundService::class.java).apply {
+            action = CompanionForegroundService.ACTION_STOP
+        }
+        startService(stop)
+        refreshBridgeStatus()
+        showFeedback(getString(R.string.bridge_stop_requested), isWarning = false)
+    }
+
+    private fun showFeedback(message: String, isWarning: Boolean) {
+        feedbackBanner.text = message
+        feedbackBanner.setBackgroundResource(if (isWarning) R.drawable.bg_badge_warning else R.drawable.bg_badge_success)
+        feedbackBanner.setTextColor(
+            ContextCompat.getColor(this, if (isWarning) R.color.df_warning_fg else R.color.df_success_fg),
+        )
+        feedbackBanner.visibility = View.VISIBLE
+    }
 
     @Suppress("DEPRECATION")
     private fun readSigningFingerprint(): String = try {
