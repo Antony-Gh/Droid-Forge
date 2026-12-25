@@ -5,6 +5,7 @@ using DroidForge.Application.UseCases;
 using DroidForge.Core.Enums;
 using DroidForge.Core.Interfaces;
 using DroidForge.Core.Models;
+using DroidForge.Core.ValueObjects;
 using DroidForge.Infrastructure.Security;
 
 namespace DroidForge.Cli;
@@ -59,7 +60,7 @@ public sealed class CliCommandDispatcher(
             "bugreport" => await RunBugreportAsync(rest, cancellationToken).ConfigureAwait(false),
             "install" => await RunInstallAsync(rest, cancellationToken).ConfigureAwait(false),
             "fleet-run" => await RunFleetAsync(rest, yes, cancellationToken).ConfigureAwait(false),
-            _ => UnknownVerb(verb),
+            _ => await UnknownVerbAsync(verb, HasFlag(rest, "--json")).ConfigureAwait(false),
         };
     }
 
@@ -470,9 +471,21 @@ public sealed class CliCommandDispatcher(
                 serial: serial).ConfigureAwait(false);
         }
 
+        if (!TryValidateHostOutputPath(outPath, out var validatedOutPath, out var pathError))
+        {
+            return await EmitCommandErrorAsync(
+                jsonMode,
+                command: "screenshot",
+                code: nameof(ErrorCode.ValidationFailed),
+                message: pathError ?? "Invalid screenshot output path.",
+                exitCode: 2,
+                plainTextMessage: $"Error: {pathError}",
+                serial: serial).ConfigureAwait(false);
+        }
+
         await toolRegistry.DetectAsync(cancellationToken).ConfigureAwait(false);
         _ = await deviceRegistry.RefreshAsync(cancellationToken).ConfigureAwait(false);
-        var (_, outcome) = await maintenanceService.CaptureScreenshotAsync(serial, Path.GetFullPath(outPath), cancellationToken).ConfigureAwait(false);
+        var (_, outcome) = await maintenanceService.CaptureScreenshotAsync(serial, validatedOutPath, cancellationToken).ConfigureAwait(false);
         if (!outcome.IsSuccess)
         {
             var exitCode = outcome.Error.Code is ErrorCode.DeviceNotFound or ErrorCode.DeviceOffline or ErrorCode.ToolNotFound ? 3 : 4;
@@ -520,9 +533,21 @@ public sealed class CliCommandDispatcher(
                 serial: serial).ConfigureAwait(false);
         }
 
+        if (!TryValidateHostOutputPath(outPath, out var validatedOutPath, out var pathError))
+        {
+            return await EmitCommandErrorAsync(
+                jsonMode,
+                command: "bugreport",
+                code: nameof(ErrorCode.ValidationFailed),
+                message: pathError ?? "Invalid bugreport output path.",
+                exitCode: 2,
+                plainTextMessage: $"Error: {pathError}",
+                serial: serial).ConfigureAwait(false);
+        }
+
         await toolRegistry.DetectAsync(cancellationToken).ConfigureAwait(false);
         _ = await deviceRegistry.RefreshAsync(cancellationToken).ConfigureAwait(false);
-        var (_, outcome) = await maintenanceService.CaptureBugreportAsync(serial, Path.GetFullPath(outPath), cancellationToken).ConfigureAwait(false);
+        var (_, outcome) = await maintenanceService.CaptureBugreportAsync(serial, validatedOutPath, cancellationToken).ConfigureAwait(false);
         if (!outcome.IsSuccess)
         {
             var exitCode = outcome.Error.Code is ErrorCode.DeviceNotFound or ErrorCode.DeviceOffline or ErrorCode.ToolNotFound ? 3 : 4;
@@ -712,10 +737,20 @@ public sealed class CliCommandDispatcher(
         var reportJson = fleetExecutionService.ExportReportJson(res.Value);
         if (!string.IsNullOrWhiteSpace(outPath))
         {
+            if (!TryValidateHostOutputPath(outPath, out var validatedOutPath, out var pathError))
+            {
+                return await EmitCommandErrorAsync(
+                    jsonMode,
+                    command: "fleet-run",
+                    code: nameof(ErrorCode.ValidationFailed),
+                    message: pathError ?? "Invalid fleet report output path.",
+                    exitCode: 2,
+                    plainTextMessage: $"Error: {pathError}").ConfigureAwait(false);
+            }
+
             try
             {
-                var fullOut = Path.GetFullPath(outPath);
-                await AtomicFileWriter.WriteAllTextAsync(fullOut, reportJson, cancellationToken: cancellationToken).ConfigureAwait(false);
+                await AtomicFileWriter.WriteAllTextAsync(validatedOutPath, reportJson, cancellationToken: cancellationToken).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
             {
@@ -764,10 +799,51 @@ public sealed class CliCommandDispatcher(
         return exitCode;
     }
 
-    private int UnknownVerb(string verb)
+    private Task<int> UnknownVerbAsync(string verb, bool jsonMode) =>
+        EmitCommandErrorAsync(
+            jsonMode,
+            command: verb,
+            code: "UnknownCommand",
+            message: $"Unknown command '{verb}'. Run 'droidforge-cli --help' for usage.",
+            exitCode: 2,
+            plainTextMessage: $"Unknown command '{verb}'. Run 'droidforge-cli --help' for usage.");
+
+    private static bool TryValidateHostOutputPath(string rawOutPath, out string validatedPath, out string? error)
     {
-        stderr.WriteLine($"Unknown command '{verb}'. Run 'droidforge-cli --help' for usage.");
-        return 2;
+        validatedPath = string.Empty;
+        try
+        {
+            var candidate = Path.GetFullPath(rawOutPath);
+            var dir = Path.GetDirectoryName(candidate);
+            var fileName = Path.GetFileName(candidate);
+            if (string.IsNullOrWhiteSpace(dir) || string.IsNullOrWhiteSpace(fileName))
+            {
+                error = "Output file path must include a directory and file name.";
+                return false;
+            }
+
+            if (!LocalDestinationGuard.TryResolveContainedPath(dir, [fileName], out var resolved, out var resolveError)
+                || string.IsNullOrWhiteSpace(resolved))
+            {
+                error = resolveError;
+                return false;
+            }
+
+            if (!LocalDestinationGuard.TryEnsureNoReparsePointEscape(dir, resolved, out var reparseError))
+            {
+                error = reparseError;
+                return false;
+            }
+
+            validatedPath = resolved;
+            error = null;
+            return true;
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            error = $"Invalid output file path: {ex.Message}";
+            return false;
+        }
     }
 
     private void PrintHelp()
@@ -783,7 +859,7 @@ public sealed class CliCommandDispatcher(
         stdout.WriteLine("  meminfo --serial <SERIAL> [--json]                         Read device RAM & top process memory usage");
         stdout.WriteLine("  screenshot --serial <SERIAL> --out <PATH.png> [--json]     Capture lossless PNG screenshot");
         stdout.WriteLine("  bugreport --serial <SERIAL> --out <PATH.zip> [--json]      Capture full ADB diagnostic bugreport");
-        stdout.WriteLine("  install --serial <SERIAL> --apk <PATH> [--yes] [--json]    Install APK or split APKs cleanly");
+        stdout.WriteLine("  install --serial <SERIAL> --apk <PATH> [--replace] [--grant] [--yes] [--json]  Install APK or split APKs");
         stdout.WriteLine("  fleet-run --profile <JSON> [--out <JSON>] [--json] --yes   Apply validated DeviceProfile across connected fleet");
     }
 

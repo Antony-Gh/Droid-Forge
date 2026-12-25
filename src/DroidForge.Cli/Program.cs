@@ -30,6 +30,7 @@ services.AddSingleton<CliCommandDispatcher>(sp => new CliCommandDispatcher(
 await using var provider = services.BuildServiceProvider();
 await provider.GetRequiredService<DatabaseMigrator>().MigrateAsync().ConfigureAwait(false);
 await provider.GetRequiredService<ISettingsService>().InitializeAsync().ConfigureAwait(false);
+await provider.GetRequiredService<DroidForge.Application.Operations.IOperationEngine>().InitializeAsync().ConfigureAwait(false);
 
 var dispatcher = provider.GetRequiredService<CliCommandDispatcher>();
 return await dispatcher.ExecuteAsync(args).ConfigureAwait(false);

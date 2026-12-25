@@ -349,6 +349,27 @@ public sealed class CliCommandDispatcherTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task ExecuteAsync_UnknownVerbJson_AndReservedHostOutputPath_ReturnStructuredErrors()
+    {
+        var (dispatcher, stdout, stderr) = CreateDispatcher(adbAvailable: true, devices: []);
+
+        Assert.Equal(2, await dispatcher.ExecuteAsync(["mystery-cmd", "--json"]));
+        Assert.Equal(string.Empty, stderr.ToString());
+        using (var doc = JsonDocument.Parse(stdout.ToString()))
+        {
+            Assert.Equal("UnknownCommand", doc.RootElement.GetProperty("error").GetProperty("code").GetString());
+        }
+
+        stdout.GetStringBuilder().Clear();
+        var reservedPath = Path.Combine(_tempDir, "CON.png");
+        Assert.Equal(2, await dispatcher.ExecuteAsync(["screenshot", "--serial", "SER1", "--out", reservedPath, "--json"]));
+        using (var doc = JsonDocument.Parse(stdout.ToString()))
+        {
+            Assert.Equal(nameof(ErrorCode.ValidationFailed), doc.RootElement.GetProperty("error").GetProperty("code").GetString());
+        }
+    }
+
     private static (CliCommandDispatcher Dispatcher, StringWriter Stdout, StringWriter Stderr) CreateDispatcher(
         bool adbAvailable,
         IReadOnlyList<AndroidDevice> devices,
