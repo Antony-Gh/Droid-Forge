@@ -813,7 +813,9 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
     }
 
     [RelayCommand]
-    public async Task LoadStorageRootsAsync()
+    public Task LoadStorageRootsAsync() => LoadStorageRootsCoreAsync(preserveCurrentPath: false);
+
+    private async Task LoadStorageRootsCoreAsync(bool preserveCurrentPath)
     {
         var targetSerial = _activeDeviceSerial;
         if (!IsDeviceBrowsable || string.IsNullOrWhiteSpace(targetSerial))
@@ -823,6 +825,7 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
 
         CloseInlineEditor();
         var (generation, token) = BeginNewLoad();
+        var preservedPath = preserveCurrentPath ? CurrentPath : null;
         _hasAttemptedLoadForDevice = true;
         IsLoadingRoots = true;
         HasError = false;
@@ -841,6 +844,7 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
                 return;
             }
 
+            RemotePath? pathToLoad = null;
             await DispatchAsync(() =>
             {
                 if (!IsCurrentLoadValid(generation, targetSerial, token))
@@ -869,7 +873,23 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
 
                 OnPropertyChanged(nameof(HasStorageRoots));
 
-                var preferredRoot = StorageRoots.FirstOrDefault(r => CurrentPath is { } cp && r.Path == cp)
+                StorageRootItemViewModel? preferredRoot = null;
+                if (preservedPath is { } cp)
+                {
+                    preferredRoot = StorageRoots
+                        .Where(r => cp.Value.Equals(r.Path.Value, StringComparison.Ordinal)
+                                    || cp.Value.StartsWith(r.Path.Value.TrimEnd('/') + "/", StringComparison.Ordinal)
+                                    || r.Path.Value == "/")
+                        .OrderByDescending(r => r.Path.Value.Length)
+                        .FirstOrDefault();
+
+                    if (preferredRoot is not null)
+                    {
+                        pathToLoad = cp;
+                    }
+                }
+
+                preferredRoot ??= StorageRoots.FirstOrDefault(r => CurrentPath is { } cur && r.Path == cur)
                     ?? StorageRoots.FirstOrDefault(r => r.Entry.Kind == StorageRootKind.InternalShared)
                     ?? StorageRoots.FirstOrDefault();
 
@@ -886,12 +906,12 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
                 }
 
                 MarkSelectedRoot(preferredRoot);
+                pathToLoad ??= preferredRoot.Path;
             }).ConfigureAwait(false);
 
-            var rootToLoad = SelectedRoot;
-            if (rootToLoad is not null && IsCurrentLoadValid(generation, targetSerial, token))
+            if (pathToLoad is { } loadTarget && IsCurrentLoadValid(generation, targetSerial, token))
             {
-                await LoadDirectoryCoreAsync(targetSerial, rootToLoad.Path, generation, token).ConfigureAwait(false);
+                await LoadDirectoryCoreAsync(targetSerial, loadTarget, generation, token).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException)
@@ -2072,7 +2092,7 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
                 _lastAdvancedMode = IsAdvancedMode;
                 if (IsDeviceBrowsable && _workspace.CurrentSection == NavigationSectionId.FileManager)
                 {
-                    _ = LoadStorageRootsAsync();
+                    _ = LoadStorageRootsCoreAsync(preserveCurrentPath: true);
                 }
                 else
                 {

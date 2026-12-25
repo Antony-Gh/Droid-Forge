@@ -175,7 +175,12 @@
                                  Text="{Binding SourcePath}"
                                  TextTrimming="CharacterEllipsis"
                                  ToolTip.Tip="{Binding SourcePath}" />
-                      <TextBlock Grid.Column="1" Classes="muted" FontSize="11" Text="→" />
+                      <PathIcon Grid.Column="1"
+                                Data="{StaticResource IconArrowRight}"
+                                Width="11"
+                                Height="11"
+                                Foreground="{DynamicResource TextMutedBrush}"
+                                VerticalAlignment="Center" />
                       <TextBlock Grid.Column="2"
                                  Classes="mono muted"
                                  FontSize="11"

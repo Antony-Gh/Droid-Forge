@@ -86,11 +86,12 @@
                                              IsVisible="{Binding IsLast}" />
                                 </Panel>
                               </Button>
-                              <TextBlock Classes="muted"
-                                         Text="›"
-                                         FontSize="13"
-                                         IsVisible="{Binding ShowSeparator}"
-                                         VerticalAlignment="Center" />
+                              <PathIcon Data="{StaticResource IconChevronRight}"
+                                        Width="9"
+                                        Height="9"
+                                        Foreground="{DynamicResource TextMutedBrush}"
+                                        IsVisible="{Binding ShowSeparator}"
+                                        VerticalAlignment="Center" />
                             </StackPanel>
                           </DataTemplate>
                         </ItemsControl.ItemTemplate>

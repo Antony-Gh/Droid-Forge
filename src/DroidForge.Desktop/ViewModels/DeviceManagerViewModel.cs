@@ -1570,14 +1570,14 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         }
     }
 
-    public Task SendEmbeddedRawKeyAsync(MirrorKeyAction action, int androidKeyCode)
+    public Task SendEmbeddedRawKeyAsync(MirrorKeyAction action, int androidKeyCode, int metaState = 0)
     {
         if (_cleanMirrorService is null || !IsEmbeddedMirrorActive || androidKeyCode < 0)
         {
             return Task.CompletedTask;
         }
 
-        return _cleanMirrorService.SendControlAsync(new MirrorKeyControlMessage(action, androidKeyCode, 0, 0, 0));
+        return _cleanMirrorService.SendControlAsync(new MirrorKeyControlMessage(action, androidKeyCode, 0, metaState, 0));
     }
 
     public async Task SendEmbeddedScrollGestureAsync(double normalizedX, double normalizedY, double wheelDeltaY)
@@ -1633,19 +1633,20 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
                 return;
             }
 
-            if (EmbeddedMirrorBitmap is null
-                || EmbeddedMirrorBitmap.PixelSize.Width != frame.Width
-                || EmbeddedMirrorBitmap.PixelSize.Height != frame.Height)
-            {
-                EmbeddedMirrorBitmap?.Dispose();
-                EmbeddedMirrorBitmap = new WriteableBitmap(
+            var existingBitmap = EmbeddedMirrorBitmap;
+            var requiresNewBitmap = existingBitmap is null
+                || existingBitmap.PixelSize.Width != frame.Width
+                || existingBitmap.PixelSize.Height != frame.Height;
+
+            var targetBitmap = requiresNewBitmap
+                ? new WriteableBitmap(
                     new PixelSize(frame.Width, frame.Height),
                     new Vector(96, 96),
                     PixelFormat.Bgra8888,
-                    AlphaFormat.Premul);
-            }
+                    AlphaFormat.Premul)
+                : existingBitmap!;
 
-            using (var fb = EmbeddedMirrorBitmap.Lock())
+            using (var fb = targetBitmap.Lock())
             {
                 var src = frame.BgraPixels.ToArray();
                 if (fb.RowBytes == frame.StrideBytes)
@@ -1660,6 +1661,12 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
                         Marshal.Copy(src, y * frame.StrideBytes, IntPtr.Add(fb.Address, y * fb.RowBytes), rowCopy);
                     }
                 }
+            }
+
+            if (requiresNewBitmap)
+            {
+                EmbeddedMirrorBitmap = targetBitmap;
+                existingBitmap?.Dispose();
             }
 
             EmbeddedMirrorStatusText = $"Clean-room stream: {frame.Width}×{frame.Height} (frame #{e.FrameSequence})";
@@ -2163,6 +2170,7 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         SendEmbeddedHardwareKeyCommand.NotifyCanExecuteChanged();
         SetEmbeddedDisplayPowerCommand.NotifyCanExecuteChanged();
         SendEmbeddedTextCommand.NotifyCanExecuteChanged();
+        SendEmbeddedClipboardCommand.NotifyCanExecuteChanged();
         RefreshDeveloperQuickStateCommand.NotifyCanExecuteChanged();
         SetStayAwakeCommand.NotifyCanExecuteChanged();
         SetAnimationScaleCommand.NotifyCanExecuteChanged();

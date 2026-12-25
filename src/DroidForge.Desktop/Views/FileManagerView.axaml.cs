@@ -834,6 +834,11 @@ public partial class FileManagerView : UserControl
             e.Handled = true;
             vm.BeginRenameCommand.Execute(null);
         }
+        else if (e.Key == Key.Delete && vm.CanDelete)
+        {
+            e.Handled = true;
+            _ = vm.DeleteSelectedCommand.ExecuteAsync(null);
+        }
     }
 
     private void OnAddressBarKeyDown(object? sender, KeyEventArgs e)

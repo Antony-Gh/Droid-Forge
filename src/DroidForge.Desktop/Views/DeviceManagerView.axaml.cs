@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using DroidForge.Core.Protocols;
@@ -14,18 +15,30 @@ public partial class DeviceManagerView : UserControl
     {
         InitializeComponent();
         DataContextChanged += OnViewDataContextChanged;
+        AttachedToVisualTree += OnAttachedToVisualTree;
+        DetachedFromVisualTree += OnDetachedFromVisualTree;
     }
 
-    private void OnViewDataContextChanged(object? sender, EventArgs e)
+    private void OnViewDataContextChanged(object? sender, EventArgs e) =>
+        SyncHookedViewModel(isAttached: this.VisualRoot is not null);
+
+    private void OnAttachedToVisualTree(object? sender, VisualTreeAttachmentEventArgs e) =>
+        SyncHookedViewModel(isAttached: true);
+
+    private void OnDetachedFromVisualTree(object? sender, VisualTreeAttachmentEventArgs e) =>
+        SyncHookedViewModel(isAttached: false);
+
+    private void SyncHookedViewModel(bool isAttached)
     {
         if (_hookedVm is not null)
         {
             _hookedVm.EmbeddedMirrorFrameRendered -= OnEmbeddedMirrorFrameRendered;
+            _hookedVm = null;
         }
 
-        _hookedVm = DataContext as DeviceManagerViewModel;
-        if (_hookedVm is not null)
+        if (isAttached && DataContext is DeviceManagerViewModel vm)
         {
+            _hookedVm = vm;
             _hookedVm.EmbeddedMirrorFrameRendered += OnEmbeddedMirrorFrameRendered;
         }
     }
@@ -101,14 +114,54 @@ public partial class DeviceManagerView : UserControl
             return;
         }
 
+        // Allow keyboard users to escape focus from the mirror viewport cleanly via Shift+Tab or Ctrl+Escape.
+        if (e.Key == Key.Tab && e.KeyModifiers.HasFlag(KeyModifiers.Shift))
+        {
+            return;
+        }
+
+        if (e.Key == Key.Escape && e.KeyModifiers.HasFlag(KeyModifiers.Control))
+        {
+            TopLevel.GetTopLevel(this)?.FocusManager?.ClearFocus();
+            e.Handled = true;
+            return;
+        }
+
         var androidKeyCode = MapAvaloniaKeyToAndroidKeyCode(e.Key);
         if (androidKeyCode < 0)
         {
             return;
         }
 
-        _ = _hookedVm.SendEmbeddedRawKeyAsync(action, androidKeyCode);
+        var metaState = MapAvaloniaModifiersToAndroidMetaState(e.KeyModifiers);
+        _ = _hookedVm.SendEmbeddedRawKeyAsync(action, androidKeyCode, metaState);
         e.Handled = true;
+    }
+
+    private static int MapAvaloniaModifiersToAndroidMetaState(KeyModifiers modifiers)
+    {
+        var meta = 0;
+        if (modifiers.HasFlag(KeyModifiers.Shift))
+        {
+            meta |= 0x1; // KeyEvent.META_SHIFT_ON
+        }
+
+        if (modifiers.HasFlag(KeyModifiers.Alt))
+        {
+            meta |= 0x2; // KeyEvent.META_ALT_ON
+        }
+
+        if (modifiers.HasFlag(KeyModifiers.Control))
+        {
+            meta |= 0x1000; // KeyEvent.META_CTRL_ON
+        }
+
+        if (modifiers.HasFlag(KeyModifiers.Meta))
+        {
+            meta |= 0x10000; // KeyEvent.META_META_ON
+        }
+
+        return meta;
     }
 
     private static int MapAvaloniaKeyToAndroidKeyCode(Key key) => key switch
