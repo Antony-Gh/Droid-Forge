@@ -230,7 +230,8 @@ public sealed class FileManagerService(
     IAdbSyncClient syncClient,
     IAdbFileMutationClient mutationClient,
     IDeviceRegistry deviceRegistry,
-    IOperationEngine operationEngine) : IFileManagerService
+    IOperationEngine operationEngine,
+    IConfirmationService? confirmationService = null) : IFileManagerService
 {
     private static readonly RemotePath InternalSharedRoot = RemotePath.Create("/storage/emulated/0");
     private static readonly RemotePath StorageContainerPath = RemotePath.Create("/storage");
@@ -952,6 +953,17 @@ public sealed class FileManagerService(
                     {
                         return Result.Failure(ErrorCode.ValidationFailed, $"Source item '{src.Value}' no longer exists.");
                     }
+
+                    if (srcStat.Value.IsSymlink)
+                    {
+                        var resolvedTarget = await syncClient.StatAsync(validatedSerial, src, followSymlinks: true, ct).ConfigureAwait(false);
+                        if (!resolvedTarget.IsSuccess || !resolvedTarget.Value.Exists)
+                        {
+                            return Result.Failure(
+                                ErrorCode.ValidationFailed,
+                                $"Symbolic link '{src.FileName}' has a broken or inaccessible target and cannot be {verb.ToLowerInvariant()}d safely.");
+                        }
+                    }
                 }
 
                 return Result.Success();
@@ -989,6 +1001,37 @@ public sealed class FileManagerService(
                             }
 
                             target = unique.Value;
+                        }
+                        else if (conflictPolicy == TransferConflictPolicy.OverwriteWithConfirmation && confirmationService is not null)
+                        {
+                            if (target.IsProtectedSystemRoot)
+                            {
+                                return Result<int>.Failure(ErrorCode.PermissionDenied, $"Refusing to overwrite protected path '{target.Value}'.");
+                            }
+
+                            var approved = await confirmationService.ConfirmAsync(new ConfirmationRequest
+                            {
+                                Title = $"Overwrite Existing {(existing.Value.IsDirectory ? "Folder" : "File")}?",
+                                Message = $"'{target.Value}' already exists on device.\n\nReplacing it will permanently delete the existing destination item before {verb.ToLowerInvariant()}ing '{src.FileName}'.",
+                                Risk = RiskLevel.Medium,
+                                DataLossPossible = true,
+                                DeviceSerial = validatedSerial.Value,
+                                ConfirmButtonText = "Overwrite",
+                                Details = [$"Existing destination: {target.Value}", $"Source item: {src.Value}"],
+                            }, ctx.CancellationToken).ConfigureAwait(false);
+
+                            if (!approved)
+                            {
+                                return Result<int>.Failure(ErrorCode.ConfirmationDeclined, $"Overwrite declined for '{target.Value}'.");
+                            }
+
+                            var removeRes = existing.Value.IsDirectory
+                                ? await mutationClient.DeleteDirectoryAsync(validatedSerial, target, ctx.CancellationToken).ConfigureAwait(false)
+                                : await mutationClient.DeleteFileAsync(validatedSerial, target, ctx.CancellationToken).ConfigureAwait(false);
+                            if (!removeRes.IsSuccess)
+                            {
+                                return Result<int>.Failure(removeRes.Error);
+                            }
                         }
                         else
                         {

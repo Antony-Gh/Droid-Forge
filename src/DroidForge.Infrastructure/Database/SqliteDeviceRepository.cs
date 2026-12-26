@@ -30,8 +30,8 @@ public sealed class SqliteDeviceRepository(ISqliteConnectionFactory connectionFa
                 device.Model,
                 device.Manufacturer,
                 device.AndroidVersion,
-                FirstSeen = device.FirstSeen.ToString("O"),
-                LastSeen = device.LastSeen.ToString("O"),
+                FirstSeen = device.FirstSeen.UtcDateTime.ToString("O", CultureInfo.InvariantCulture),
+                LastSeen = device.LastSeen.UtcDateTime.ToString("O", CultureInfo.InvariantCulture),
             }).ConfigureAwait(false);
     }
 

@@ -160,6 +160,40 @@ public sealed class RepairCenterServiceTests
         }
     }
 
+    [Fact]
+    public async Task RunHealthReportAsync_PassesDeviceSdkLevel_AndRestartAdbInvalidatesCache()
+    {
+        var adb = new FakeRepairAdbClient();
+        var diagClient = new FakeDiagnosticsClient();
+        var pkgClient = new FakePkgClient();
+        var registry = new OnlineRegistry("RF8N90ABCDE", sdkLevel: 35);
+        var repo = new InMemoryReportRepo();
+        var engine = new OperationEngine(
+            new InMemoryOpRepo(),
+            new AutoConfirm(true),
+            new DeviceLockManager(),
+            NullLogger<OperationEngine>.Instance,
+            TimeProvider.System);
+        var service = new RepairCenterService(
+            adb,
+            diagClient,
+            pkgClient,
+            registry,
+            repo,
+            engine,
+            TimeProvider.System,
+            NullLogger<RepairCenterService>.Instance);
+
+        var healthRes = await service.RunHealthReportAsync("RF8N90ABCDE");
+        Assert.True(healthRes.IsSuccess);
+        Assert.Equal(35, pkgClient.LastRequestedSdkLevel);
+
+        var restartRes = await service.ExecuteMaintenanceWorkflowAsync(null, MaintenanceWorkflowKind.RestartAdbServer);
+        Assert.True(restartRes.IsSuccess);
+        Assert.Equal(1, registry.InvalidateCalls);
+        Assert.Equal(1, registry.RefreshCalls);
+    }
+
     private static RepairCenterService CreateService(
         IAdbClient adb,
         IAdbDiagnosticsClient diagClient,
@@ -233,10 +267,18 @@ public sealed class RepairCenterServiceTests
 
     private sealed class FakePkgClient : IAdbPackageClient
     {
+        public int? LastRequestedSdkLevel { get; private set; }
+
         public Task<Result<IReadOnlyList<AndroidPackageSummary>>> ListPackagesAsync(DeviceSerial serial, CancellationToken cancellationToken = default) =>
-            Task.FromResult(Result<IReadOnlyList<AndroidPackageSummary>>.Success([
+            ListPackagesAsync(serial, null, cancellationToken);
+
+        public Task<Result<IReadOnlyList<AndroidPackageSummary>>> ListPackagesAsync(DeviceSerial serial, int? deviceSdkLevel, CancellationToken cancellationToken = default)
+        {
+            LastRequestedSdkLevel = deviceSdkLevel;
+            return Task.FromResult(Result<IReadOnlyList<AndroidPackageSummary>>.Success([
                 new AndroidPackageSummary { PackageName = AndroidPackageName.Create("com.example.user"), IsSystemApp = false, IsDisabled = false }
             ]));
+        }
         public Task<Result<AndroidPackageDetails>> GetPackageDetailsAsync(DeviceSerial serial, AndroidPackageName packageName, CancellationToken cancellationToken = default) =>
             Task.FromResult(Result<AndroidPackageDetails>.Failure(ErrorCode.CommandFailed, "Unused"));
         public Task<Result<string>> InstallApkAsync(DeviceSerial serial, string localApkPath, ApkInstallOptions options, CancellationToken cancellationToken = default) =>
@@ -276,7 +318,7 @@ public sealed class RepairCenterServiceTests
         public Task<bool> ConfirmAsync(ConfirmationRequest request, CancellationToken cancellationToken = default) => Task.FromResult(approve);
     }
 
-    private sealed class OnlineRegistry(string serial) : IDeviceRegistry
+    private sealed class OnlineRegistry(string serial, int? sdkLevel = null) : IDeviceRegistry
     {
         private readonly AndroidDevice _device = new()
         {
@@ -286,7 +328,10 @@ public sealed class RepairCenterServiceTests
             Status = DeviceStatus.Online,
             Mode = DeviceMode.System,
             ConnectionType = ConnectionType.Usb,
+            Info = sdkLevel.HasValue ? new DeviceInfo { SdkLevel = sdkLevel } : null,
         };
+        public int InvalidateCalls { get; private set; }
+        public int RefreshCalls { get; private set; }
         public IReadOnlyList<AndroidDevice> Devices => [_device];
         public AndroidDevice? SelectedDevice => _device;
         public ConnectionState ConnectionState { get; } = new() { AdbTool = ToolInfo.NotChecked(ToolKind.Adb), FastbootTool = ToolInfo.NotChecked(ToolKind.Fastboot) };
@@ -294,7 +339,12 @@ public sealed class RepairCenterServiceTests
         public IReadOnlyList<MdnsWirelessService> DiscoveredWirelessServices => [];
         public event EventHandler? StateChanged { add { } remove { } }
         public void SelectDevice(string? serial1) { }
-        public Task<Result<IReadOnlyList<AndroidDevice>>> RefreshAsync(CancellationToken cancellationToken = default) => Task.FromResult(Result<IReadOnlyList<AndroidDevice>>.Success(Devices));
+        public void InvalidateCache(string? serial = null) => InvalidateCalls++;
+        public Task<Result<IReadOnlyList<AndroidDevice>>> RefreshAsync(CancellationToken cancellationToken = default)
+        {
+            RefreshCalls++;
+            return Task.FromResult(Result<IReadOnlyList<AndroidDevice>>.Success(Devices));
+        }
         public Task<Result<IReadOnlyList<MdnsWirelessService>>> RefreshWirelessServicesAsync(CancellationToken cancellationToken = default) => Task.FromResult(Result<IReadOnlyList<MdnsWirelessService>>.Success([]));
     }
 }

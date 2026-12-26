@@ -535,7 +535,14 @@ public sealed class FirmwareCenterService(
                     try { File.SetUnixFileMode(stageDir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute); } catch { }
                 }
 
-                var stagedPath = Path.Combine(stageDir, $"{Guid.NewGuid():N}{Path.GetExtension(pkg.ArchivePath)}");
+                var stageFileName = $"{Guid.NewGuid():N}{Path.GetExtension(pkg.ArchivePath)}";
+                if (!LocalDestinationGuard.TryResolveContainedPath(stageDir, [stageFileName], out var stagedPath, out var stageErr)
+                    || !LocalDestinationGuard.TryEnsureNoReparsePointEscape(stageDir, stagedPath, out stageErr))
+                {
+                    return Result<string>.Failure(
+                        ErrorCode.ValidationFailed,
+                        stageErr ?? "Firmware staging directory failed safety validation.");
+                }
                 FileStream? readLockHandle = null;
                 try
                 {

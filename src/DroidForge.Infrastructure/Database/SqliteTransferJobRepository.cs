@@ -60,15 +60,15 @@ public sealed class SqliteTransferJobRepository(ISqliteConnectionFactory connect
                     job.TransferredBytes,
                     State = job.State.ToString(),
                     job.ErrorMessage,
-                    CreatedAt = job.CreatedAt.ToString("O"),
-                    CompletedAt = job.CompletedAt?.ToString("O"),
+                    CreatedAt = job.CreatedAt.UtcDateTime.ToString("O", CultureInfo.InvariantCulture),
+                    CompletedAt = job.CompletedAt?.UtcDateTime.ToString("O", CultureInfo.InvariantCulture),
                     ConflictPolicy = job.ConflictPolicy.ToString(),
                     IntegrityStatus = job.IntegrityStatus.ToString(),
                     job.LocalSha256,
                     job.ExpectedSha256,
                     OperationId = job.OperationId?.ToString("D"),
                     job.PartialFileState,
-                    UpdatedAt = (job.UpdatedAt ?? job.CreatedAt).ToString("O"),
+                    UpdatedAt = (job.UpdatedAt ?? job.CreatedAt).UtcDateTime.ToString("O", CultureInfo.InvariantCulture),
                 },
                 transaction: tx).ConfigureAwait(false);
 
@@ -117,7 +117,7 @@ public sealed class SqliteTransferJobRepository(ISqliteConnectionFactory connect
                     ConflictPolicy = retriedJob.ConflictPolicy.ToString(),
                     retriedJob.ExpectedSha256,
                     retriedJob.PartialFileState,
-                    UpdatedAt = (retriedJob.UpdatedAt ?? retriedJob.CreatedAt).ToString("O"),
+                    UpdatedAt = (retriedJob.UpdatedAt ?? retriedJob.CreatedAt).UtcDateTime.ToString("O", CultureInfo.InvariantCulture),
                 },
                 transaction: tx).ConfigureAwait(false);
 
@@ -246,7 +246,7 @@ public sealed class SqliteTransferJobRepository(ISqliteConnectionFactory connect
                     updated_at = @Now
                 WHERE state = 'Running';
                 """,
-                new { Now = recoveredAt.ToString("O") },
+                new { Now = recoveredAt.UtcDateTime.ToString("O", CultureInfo.InvariantCulture) },
                 transaction: tx).ConfigureAwait(false);
 
             await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
@@ -276,7 +276,7 @@ public sealed class SqliteTransferJobRepository(ISqliteConnectionFactory connect
                 {
                     Id = id.ToString("D"),
                     PartialFileState = partialFileState,
-                    UpdatedAt = updatedAt.ToString("O"),
+                    UpdatedAt = updatedAt.UtcDateTime.ToString("O", CultureInfo.InvariantCulture),
                 },
                 transaction: tx).ConfigureAwait(false);
 

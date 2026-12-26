@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using Dapper;
 using DroidForge.Core.Interfaces;
@@ -67,7 +68,7 @@ public sealed class SqliteDiagnosticReportRepository(ISqliteConnectionFactory co
                     report.Id,
                     report.DeviceSerial,
                     SummaryJson = json,
-                    CreatedAt = report.CreatedAt.ToString("O"),
+                    CreatedAt = report.CreatedAt.UtcDateTime.ToString("O", CultureInfo.InvariantCulture),
                 },
                 cancellationToken: cancellationToken)).ConfigureAwait(false);
     }

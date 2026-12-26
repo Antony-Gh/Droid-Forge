@@ -50,9 +50,9 @@ public sealed class SqliteOperationRepository(ISqliteConnectionFactory connectio
                 State = operation.State.ToString(),
                 operation.Progress,
                 operation.StatusMessage,
-                CreatedAt = operation.CreatedAt.ToString("O"),
-                StartedAt = operation.StartedAt?.ToString("O"),
-                EndedAt = operation.EndedAt?.ToString("O"),
+                CreatedAt = operation.CreatedAt.UtcDateTime.ToString("O", CultureInfo.InvariantCulture),
+                StartedAt = operation.StartedAt?.UtcDateTime.ToString("O", CultureInfo.InvariantCulture),
+                EndedAt = operation.EndedAt?.UtcDateTime.ToString("O", CultureInfo.InvariantCulture),
                 ErrorCode = operation.Error?.Code.ToString(),
                 ErrorMessage = operation.Error?.Message,
                 ErrorDetails = operation.Error?.TechnicalDetails,
@@ -77,7 +77,7 @@ public sealed class SqliteOperationRepository(ISqliteConnectionFactory connectio
                 {
                     OpId = opId,
                     Seq = i,
-                    Timestamp = entry.Timestamp.ToString("O"),
+                    Timestamp = entry.Timestamp.UtcDateTime.ToString("O", CultureInfo.InvariantCulture),
                     Level = entry.Level.ToString(),
                     entry.Message,
                 },
@@ -198,7 +198,7 @@ public sealed class SqliteOperationRepository(ISqliteConnectionFactory connectio
                 error_message = 'Operation was interrupted before completion.'
             WHERE state NOT IN ('Completed', 'Failed', 'Cancelled');
             """,
-            new { EndedAt = now.ToString("O") }).ConfigureAwait(false);
+            new { EndedAt = now.UtcDateTime.ToString("O", CultureInfo.InvariantCulture) }).ConfigureAwait(false);
     }
 
     public async Task<int> DeleteOlderThanAsync(DateTimeOffset cutoff, CancellationToken cancellationToken = default)
@@ -206,7 +206,7 @@ public sealed class SqliteOperationRepository(ISqliteConnectionFactory connectio
         await using var connection = await connectionFactory.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         return await connection.ExecuteAsync(
             "DELETE FROM operations WHERE created_at < @Cutoff AND state IN ('Completed', 'Failed', 'Cancelled');",
-            new { Cutoff = cutoff.ToString("O") }).ConfigureAwait(false);
+            new { Cutoff = cutoff.UtcDateTime.ToString("O", CultureInfo.InvariantCulture) }).ConfigureAwait(false);
     }
 
     public async Task<int> DeleteAllAsync(CancellationToken cancellationToken = default)

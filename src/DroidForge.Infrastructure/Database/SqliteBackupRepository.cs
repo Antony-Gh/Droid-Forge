@@ -1,3 +1,4 @@
+using System.Globalization;
 using Dapper;
 using DroidForge.Core.Interfaces;
 using DroidForge.Core.Models;
@@ -100,7 +101,7 @@ public sealed class SqliteBackupRepository(ISqliteConnectionFactory connectionFa
                     record.FileCount,
                     record.TotalBytes,
                     record.ManifestSha256,
-                    CreatedAt = record.CreatedAt.ToString("O"),
+                    CreatedAt = record.CreatedAt.UtcDateTime.ToString("O", CultureInfo.InvariantCulture),
                 },
                 transaction: tx,
                 cancellationToken: cancellationToken)).ConfigureAwait(false);

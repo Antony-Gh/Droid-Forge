@@ -311,6 +311,46 @@ public sealed class FileManagerServiceTests
         Assert.False(roMove.IsSuccess);
     }
 
+    [Fact]
+    public async Task CopyAndMove_HonorOverwriteWithConfirmation_AndRejectBrokenSymlinkSource()
+    {
+        var (service, sync, mutation, _, confirm) = BuildHarness(confirmOutcome: false);
+        var targetDir = RemotePath.Create("/storage/emulated/0/Archive");
+        sync.Entries[targetDir.Value] = new AdbSyncEntry { Name = "Archive", FullPath = targetDir.Value, Mode = AdbSyncEntry.DirectoryMode | 0x1FDu, IsProtocolV2 = true };
+
+        var srcFile = RemotePath.Create("/storage/emulated/0/Download/report.txt");
+        var dstFile = RemotePath.Create("/storage/emulated/0/Archive/report.txt");
+        sync.Entries[srcFile.Value] = new AdbSyncEntry { Name = "report.txt", FullPath = srcFile.Value, Mode = AdbSyncEntry.RegularFileMode | 0x1A4u, Size = 42, IsProtocolV2 = true };
+        sync.Entries[dstFile.Value] = new AdbSyncEntry { Name = "report.txt", FullPath = dstFile.Value, Mode = AdbSyncEntry.RegularFileMode | 0x1A4u, Size = 10, IsProtocolV2 = true };
+
+        // 1. OverwriteWithConfirmation declined -> operation cancelled cleanly, destination preserved, no delete
+        confirm.ShouldConfirm = false;
+        var (_, declinedCopy) = await service.CopyAsync("DEV001", [srcFile], targetDir, TransferConflictPolicy.OverwriteWithConfirmation);
+        Assert.False(declinedCopy.IsSuccess);
+        Assert.Equal(ErrorCode.ConfirmationDeclined, declinedCopy.Error.Code);
+        Assert.Equal(1, confirm.CallCount);
+        Assert.Empty(mutation.DeletedFiles);
+        Assert.Equal(10, sync.Entries[dstFile.Value].Size);
+
+        // 2. OverwriteWithConfirmation approved -> destination deleted and overwritten cleanly
+        confirm.ShouldConfirm = true;
+        var (_, approvedCopy) = await service.CopyAsync("DEV001", [srcFile], targetDir, TransferConflictPolicy.OverwriteWithConfirmation);
+        Assert.True(approvedCopy.IsSuccess);
+        Assert.Equal(1, approvedCopy.Value);
+        Assert.Contains(dstFile.Value, mutation.DeletedFiles);
+        Assert.Equal(42, sync.Entries[dstFile.Value].Size);
+
+        // 3. Broken symlink source -> rejected with ValidationFailed before copying
+        var brokenLink = RemotePath.Create("/storage/emulated/0/Download/dangling.link");
+        sync.Entries[brokenLink.Value] = new AdbSyncEntry { Name = "dangling.link", FullPath = brokenLink.Value, Mode = AdbSyncEntry.SymlinkMode | 0x1FFu, IsProtocolV2 = true };
+        sync.BrokenSymlinks.Add(brokenLink.Value);
+
+        var (_, brokenCopy) = await service.CopyAsync("DEV001", [brokenLink], targetDir, TransferConflictPolicy.Skip);
+        Assert.False(brokenCopy.IsSuccess);
+        Assert.Equal(ErrorCode.ValidationFailed, brokenCopy.Error.Code);
+        Assert.Contains("dangling", brokenCopy.Error.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
     private static (
         FileManagerService Service,
         FakeSyncClient Sync,
@@ -324,7 +364,7 @@ public sealed class FileManagerServiceTests
         var confirm = new ToggleConfirmation { ShouldConfirm = confirmOutcome };
         var engine = new OperationEngine(opRepo, confirm, new DeviceLockManager(), NullLogger<OperationEngine>.Instance);
         var registry = new StaticDeviceRegistry();
-        var service = new FileManagerService(sync, mutation, registry, engine);
+        var service = new FileManagerService(sync, mutation, registry, engine, confirm);
         return (service, sync, mutation, opRepo, confirm);
     }
 
@@ -370,6 +410,7 @@ public sealed class FileManagerServiceTests
     private sealed class FakeSyncClient : IAdbSyncClient
     {
         public Dictionary<string, bool?> RawPacketOverrides { get; } = new(StringComparer.Ordinal);
+        public HashSet<string> BrokenSymlinks { get; } = new(StringComparer.Ordinal);
 
         public Dictionary<string, AdbSyncEntry> Entries { get; } = new(StringComparer.Ordinal)
         {
@@ -388,6 +429,11 @@ public sealed class FileManagerServiceTests
 
         public Task<Result<AdbSyncEntry>> StatAsync(DeviceSerial serial, RemotePath path, bool followSymlinks = false, CancellationToken cancellationToken = default)
         {
+            if (followSymlinks && BrokenSymlinks.Contains(path.Value))
+            {
+                return Task.FromResult(Result<AdbSyncEntry>.Success(new AdbSyncEntry { Name = path.FileName, FullPath = path.Value, Mode = 0, Errno = 2, IsProtocolV2 = true }));
+            }
+
             if (Entries.TryGetValue(path.Value, out var entry))
             {
                 return Task.FromResult(Result<AdbSyncEntry>.Success(entry));

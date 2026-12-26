@@ -1,3 +1,4 @@
+using System.Globalization;
 using Dapper;
 using DroidForge.Core.Interfaces;
 using DroidForge.Core.Models;
@@ -75,7 +76,7 @@ public sealed class SqliteFirmwareRepository(ISqliteConnectionFactory connection
                     package.ArchivePath,
                     package.SizeBytes,
                     package.Sha256,
-                    ImportedAt = package.ImportedAt.ToString("O"),
+                    ImportedAt = package.ImportedAt.UtcDateTime.ToString("O", CultureInfo.InvariantCulture),
                 },
                 cancellationToken: cancellationToken)).ConfigureAwait(false);
     }
@@ -127,7 +128,7 @@ public sealed class SqliteFirmwareRepository(ISqliteConnectionFactory connection
                     entry.DeviceSerial,
                     entry.Action,
                     entry.Outcome,
-                    RecordedAt = entry.RecordedAt.ToString("O"),
+                    RecordedAt = entry.RecordedAt.UtcDateTime.ToString("O", CultureInfo.InvariantCulture),
                 },
                 cancellationToken: cancellationToken)).ConfigureAwait(false);
     }

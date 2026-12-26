@@ -152,7 +152,7 @@ public sealed class RepairCenterService(
                 checks.AddRange(EvaluateBatteryChecks(battery, ref score));
 
                 ctx.ReportProgress(0.75, "Checking Android Package Manager status...");
-                var packages = await packageClient.ListPackagesAsync(validatedSerial, ct).ConfigureAwait(false);
+                var packages = await packageClient.ListPackagesAsync(validatedSerial, device.Info?.SdkLevel, ct).ConfigureAwait(false);
                 checks.Add(EvaluatePackageManagerCheck(packages, ref score));
 
                 ctx.ReportProgress(0.88, "Checking system uptime & security posture...");
@@ -308,6 +308,7 @@ public sealed class RepairCenterService(
                         return Result<string>.Failure(start.Error);
                     }
 
+                    deviceRegistry.InvalidateCache();
                     await deviceRegistry.RefreshAsync(ctx.CancellationToken).ConfigureAwait(false);
                     return Result<string>.Success("Host ADB server restarted and device registry refreshed.");
                 },

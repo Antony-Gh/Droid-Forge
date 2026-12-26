@@ -1,6 +1,7 @@
 using Dapper;
 using DroidForge.Core.Entities;
 using DroidForge.Core.Enums;
+using DroidForge.Core.Models;
 using DroidForge.Infrastructure.Database;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -346,5 +347,59 @@ public sealed class TransferJobRepositoryTests : IDisposable
             Assert.DoesNotContain("integrity_status", cols);
             Assert.DoesNotContain("local_sha256", cols);
         }
+    }
+
+    [Fact]
+    public async Task AllSqliteRepositories_NormalizeTimestampsToUtcIso8601WithZSuffix()
+    {
+        var dbPath = Path.Combine(_tempDir, "utc-norm.db");
+        var factory = new SqliteConnectionFactory(dbPath);
+        await new DatabaseMigrator(factory, NullLogger<DatabaseMigrator>.Instance).MigrateAsync();
+
+        var plusThree = new DateTimeOffset(2026, 12, 15, 15, 30, 0, TimeSpan.FromHours(3));
+        var expectedUtc = "2026-12-15T12:30:00.0000000Z";
+
+        var tRepo = new SqliteTransferJobRepository(factory);
+        var jobId = Guid.NewGuid();
+        await tRepo.SaveAsync(new TransferJob
+        {
+            Id = jobId,
+            DeviceSerial = "UTC_DEV",
+            Direction = TransferDirection.Download,
+            SourcePath = "/storage/emulated/0/a.bin",
+            DestinationPath = Path.Combine(_tempDir, "a.bin"),
+            State = TransferJobState.Completed,
+            CreatedAt = plusThree,
+            CompletedAt = plusThree,
+            UpdatedAt = plusThree,
+        });
+
+        var opRepo = new SqliteOperationRepository(factory);
+        var opId = Guid.NewGuid();
+        await opRepo.SaveAsync(new OperationRecord
+        {
+            Id = opId,
+            Name = "UTC Test",
+            Category = OperationCategory.Maintenance,
+            Risk = RiskLevel.Low,
+            State = OperationState.Completed,
+            CreatedAt = plusThree,
+            StartedAt = plusThree,
+            EndedAt = plusThree,
+        });
+
+        var bkRepo = new SqliteBackupRepository(factory);
+        await bkRepo.UpsertAsync(
+            new BackupRecord("bk-utc", "UTC_DEV", "Phone", "15", _tempDir, 1, 1, 100, new string('a', 64), plusThree),
+            []);
+
+        await using var conn = await factory.OpenConnectionAsync();
+        var jobCreatedAt = await conn.ExecuteScalarAsync<string>("SELECT created_at FROM transfer_jobs WHERE id = @Id;", new { Id = jobId.ToString("D") });
+        var opStartedAt = await conn.ExecuteScalarAsync<string>("SELECT started_at FROM operations WHERE id = @Id;", new { Id = opId.ToString("D") });
+        var bkCreatedAt = await conn.ExecuteScalarAsync<string>("SELECT created_at FROM backups WHERE id = 'bk-utc';");
+
+        Assert.Equal(expectedUtc, jobCreatedAt);
+        Assert.Equal(expectedUtc, opStartedAt);
+        Assert.Equal(expectedUtc, bkCreatedAt);
     }
 }
