@@ -27,6 +27,12 @@ public sealed partial class LogsHistoryViewModel : ViewModelBase, IDisposable
     private readonly IUiDispatcher _dispatcher;
     private readonly IDeviceRegistry? _deviceRegistry;
     private readonly IRuntimeStoragePaths? _runtimeStoragePaths;
+    private string _lastOperationsSignature = string.Empty;
+    private string _lastLogsSignature = string.Empty;
+    private string _lastSessionsSignature = string.Empty;
+    private int _operationsSyncQueued;
+    private int _logsSyncQueued;
+    private bool _disposed;
 
     [ObservableProperty]
     private OperationItemViewModel? _selectedOperation;
@@ -169,6 +175,8 @@ public sealed partial class LogsHistoryViewModel : ViewModelBase, IDisposable
 
     public void Dispose()
     {
+        if (_disposed) return;
+        _disposed = true;
         _operationEngine.OperationUpdated -= OnOperationUpdated;
         _operationEngine.HistoryCleared -= OnExternalChanged;
         _liveLogBuffer.EntryAdded -= OnLogAdded;
@@ -189,9 +197,37 @@ public sealed partial class LogsHistoryViewModel : ViewModelBase, IDisposable
     private void OnRuntimePathsChanged(object? sender, EventArgs e) =>
         _dispatcher.Post(() => LogDirectoryPath = _logExportService.LogDirectory);
 
-    private void OnOperationUpdated(object? sender, OperationRecord e) => _dispatcher.Post(SynchronizeOperations);
+    private void OnOperationUpdated(object? sender, OperationRecord e) => QueueOperationsSync();
 
-    private void OnLogAdded(object? sender, LiveLogEntry e) => _dispatcher.Post(SynchronizeLiveLogs);
+    private void OnLogAdded(object? sender, LiveLogEntry e) => QueueLogsSync();
+
+    private void QueueOperationsSync()
+    {
+        if (Interlocked.Exchange(ref _operationsSyncQueued, 1) != 0)
+        {
+            return;
+        }
+
+        _dispatcher.Post(() =>
+        {
+            Interlocked.Exchange(ref _operationsSyncQueued, 0);
+            SynchronizeOperations();
+        });
+    }
+
+    private void QueueLogsSync()
+    {
+        if (Interlocked.Exchange(ref _logsSyncQueued, 1) != 0)
+        {
+            return;
+        }
+
+        _dispatcher.Post(() =>
+        {
+            Interlocked.Exchange(ref _logsSyncQueued, 0);
+            SynchronizeLiveLogs();
+        });
+    }
 
     private void OnDeviceStateChanged(object? sender, EventArgs e) => _ = RefreshSessionsAsync();
 
@@ -205,6 +241,13 @@ public sealed partial class LogsHistoryViewModel : ViewModelBase, IDisposable
     private void ApplySessions(IReadOnlyList<DeviceSession> sessions)
     {
         var mask = _workspace.MaskSerialNumbers;
+        var sig = string.Join('|', sessions.Select(s => $"{s.Serial}:{s.IsActive}:{s.LastStatus}:{s.DisconnectedAt?.UtcTicks}")) + $"|{mask}";
+        if (string.Equals(sig, _lastSessionsSignature, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _lastSessionsSignature = sig;
         DeviceSessions.Clear();
         foreach (var session in sessions)
         {
@@ -218,10 +261,19 @@ public sealed partial class LogsHistoryViewModel : ViewModelBase, IDisposable
     {
         IsAdvancedMode = _workspace.IsAdvancedMode;
         var mask = _workspace.MaskSerialNumbers;
+        var ops = _operationEngine.Operations;
+        var sig = string.Join('|', ops.Select(o => $"{o.Id}:{(int)o.State}:{o.StatusMessage}:{o.Error?.Message}:{o.CancellationRequested}:{o.Log.Count}"))
+            + $"|{mask}|{IsAdvancedMode}";
+        if (string.Equals(sig, _lastOperationsSignature, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _lastOperationsSignature = sig;
         var prevId = SelectedOperation?.Id;
 
         Operations.Clear();
-        foreach (var op in _operationEngine.Operations)
+        foreach (var op in ops)
         {
             Operations.Add(new OperationItemViewModel(op, mask, IsAdvancedMode, _operationEngine.CancelOperation));
         }
@@ -234,8 +286,16 @@ public sealed partial class LogsHistoryViewModel : ViewModelBase, IDisposable
 
     private void SynchronizeLiveLogs()
     {
+        var entries = _liveLogBuffer.Entries.Take(150).ToArray();
+        var sig = string.Join('|', entries.Select(e => $"{e.Timestamp.UtcTicks}:{e.Severity}:{e.Source}:{e.Message}"));
+        if (string.Equals(sig, _lastLogsSignature, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _lastLogsSignature = sig;
         LiveLogs.Clear();
-        foreach (var entry in _liveLogBuffer.Entries.Take(150))
+        foreach (var entry in entries)
         {
             LiveLogs.Add($"[{entry.Timestamp.ToLocalTime():HH:mm:ss.fff}] [{entry.Severity}] ({entry.Source}) {entry.Message}");
         }

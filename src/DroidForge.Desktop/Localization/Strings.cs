@@ -175,6 +175,24 @@ public static class Strings
 
     public static string SettingsFfmpegUnavailable => GetOrDefault(nameof(SettingsFfmpegUnavailable), "FFmpeg manager unavailable.");
 
+    public static string ThemeModeDark => GetOrDefault(nameof(ThemeModeDark), "Dark");
+
+    public static string ThemeModeLight => GetOrDefault(nameof(ThemeModeLight), "Light");
+
+    public static string ThemeModeSystem => GetOrDefault(nameof(ThemeModeSystem), "System");
+
+    public static string FileMgrConflictSkipTitle => GetOrDefault(nameof(FileMgrConflictSkipTitle), "Skip existing");
+
+    public static string FileMgrConflictSkipDesc => GetOrDefault(nameof(FileMgrConflictSkipDesc), "Leave existing destination files untouched.");
+
+    public static string FileMgrConflictRenameTitle => GetOrDefault(nameof(FileMgrConflictRenameTitle), "Keep both (rename)");
+
+    public static string FileMgrConflictRenameDesc => GetOrDefault(nameof(FileMgrConflictRenameDesc), "Automatically append ' (1)', ' (2)', etc. to avoid overwriting.");
+
+    public static string FileMgrConflictOverwriteTitle => GetOrDefault(nameof(FileMgrConflictOverwriteTitle), "Overwrite (confirm)");
+
+    public static string FileMgrConflictOverwriteDesc => GetOrDefault(nameof(FileMgrConflictOverwriteDesc), "Prompt for explicit confirmation before replacing an existing file.");
+
     public static string ConfirmationRiskFormat => GetOrDefault(nameof(ConfirmationRiskFormat), "Risk: {0}");
 
     public static string GetModuleTitle(NavigationSectionId id, string fallback) =>

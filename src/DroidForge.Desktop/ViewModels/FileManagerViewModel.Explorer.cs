@@ -679,6 +679,14 @@ public sealed partial class FileManagerViewModel
                 SetOperationFeedback($"Could not queue dropped file(s): {firstError}", isWarning: false, isError: true, isSuccess: false);
             }
         }
+        catch (OperationCanceledException)
+        {
+            SetOperationFeedback("File drop upload cancelled.", isWarning: true, isError: false, isSuccess: false);
+        }
+        catch (Exception ex)
+        {
+            SetOperationFeedback($"Could not queue dropped file(s): {ex.Message}", isWarning: false, isError: true, isSuccess: false);
+        }
         finally
         {
             EndOperation();

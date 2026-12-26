@@ -481,7 +481,7 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     public async Task RunProfileOnFleetAsync()
     {
-        if (_fleetExecutionService is null || _loadedProfile is null)
+        if (_fleetExecutionService is null || _loadedProfile is null || IsBusyQuickAction)
         {
             return;
         }
@@ -2111,27 +2111,37 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         ApplyPropertyFilter();
     }
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasPropertiesTruncation))]
+    private string _propertiesTruncationHint = string.Empty;
+
+    public bool HasPropertiesTruncation => !string.IsNullOrWhiteSpace(PropertiesTruncationHint);
+
     private void ApplyPropertyFilter()
     {
         FilteredProperties.Clear();
         if (_allProperties.Count == 0)
         {
+            PropertiesTruncationHint = string.Empty;
             return;
         }
 
         var query = PropertySearchText?.Trim();
-        IEnumerable<DeviceProperty> source = _allProperties;
-        if (!string.IsNullOrEmpty(query))
-        {
-            source = source.Where(p =>
+        var matching = (string.IsNullOrEmpty(query)
+            ? _allProperties
+            : _allProperties.Where(p =>
                 p.Key.Contains(query, StringComparison.OrdinalIgnoreCase)
-                || p.Value.Contains(query, StringComparison.OrdinalIgnoreCase));
-        }
+                || p.Value.Contains(query, StringComparison.OrdinalIgnoreCase))).ToArray();
 
-        foreach (var prop in source.Take(400))
+        const int maxShown = 400;
+        foreach (var prop in matching.Take(maxShown))
         {
             FilteredProperties.Add(prop);
         }
+
+        PropertiesTruncationHint = matching.Length > maxShown
+            ? $"Showing first {maxShown} of {matching.Length} properties — search to filter."
+            : string.Empty;
     }
 
     private ScrcpyLaunchOptions BuildScrcpyOptions(string? recordFilePath) => new()

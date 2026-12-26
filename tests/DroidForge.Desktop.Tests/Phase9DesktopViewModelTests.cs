@@ -18,6 +18,7 @@ using Xunit;
 
 namespace DroidForge.Desktop.Tests;
 
+[Collection("DesktopStaticUiState")]
 public sealed class Phase9DesktopViewModelTests : IDisposable
 {
     private readonly string _tempDir;

@@ -6,7 +6,7 @@
              x:Class="DroidForge.Desktop.Views.AppManagerView"
              x:DataType="vm:AppManagerViewModel">
   <Panel>
-  <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="8" Margin="0,0,2,4">
+  <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="8" Margin="0,0,2,4" IsEnabled="{Binding !IsInstallInspectorOpen}">
 
     <!-- Top Application Manager Toolbar -->
     <Border Grid.Row="0" Classes="card" Padding="12,10">
@@ -383,7 +383,7 @@
       </Border>
 
       <!-- Right: Rich Selected Package Inspector & Actions -->
-      <Border Grid.Column="1" MinWidth="310" Classes="card" Padding="14">
+      <Border Grid.Column="1" MinWidth="260" Classes="card" Padding="14">
         <ScrollViewer HorizontalScrollBarVisibility="Disabled">
           <Panel>
             <StackPanel VerticalAlignment="Center" Spacing="8" Margin="12" IsVisible="{Binding !HasSelectedPackage}">
@@ -623,6 +623,10 @@
                       </DataTemplate>
                     </ItemsControl.ItemTemplate>
                   </ItemsControl>
+                  <TextBlock Classes="muted" FontSize="10.5"
+                             Text="{Binding PermissionTruncationHint}"
+                             IsVisible="{Binding HasPermissionTruncation}"
+                             TextWrapping="Wrap" />
                 </StackPanel>
               </Border>
 
@@ -670,9 +674,12 @@
 
     <!-- Pre-Install Local APK & Bundle Inspector Modal -->
     <Border Background="{DynamicResource ModalBackdropBrush}"
-            IsVisible="{Binding IsInstallInspectorOpen}">
+            IsVisible="{Binding IsInstallInspectorOpen}"
+            PointerPressed="OnInstallInspectorBackdropPointerPressed">
       <Border Classes="card fm-slide-in"
-              Width="640"
+              MaxWidth="640"
+              MinWidth="460"
+              Margin="24"
               MaxHeight="660"
               Padding="20"
               HorizontalAlignment="Center"
@@ -781,6 +788,10 @@
                       </DataTemplate>
                     </ItemsControl.ItemTemplate>
                   </ItemsControl>
+                  <TextBlock Classes="muted" FontSize="10.5"
+                             Text="{Binding PendingInstallPermissionTruncationHint}"
+                             IsVisible="{Binding HasPendingInstallPermissionTruncation}"
+                             TextWrapping="Wrap" />
                 </StackPanel>
               </Border>
             </StackPanel>

@@ -2145,4 +2145,31 @@
   <data name="SettingsCompanionAutoPinAutoName" xml:space="preserve">
     <value>Autodetectar y fijar firmante del asistente</value>
   </data>
+  <data name="ThemeModeDark" xml:space="preserve">
+    <value>Oscuro</value>
+  </data>
+  <data name="ThemeModeLight" xml:space="preserve">
+    <value>Claro</value>
+  </data>
+  <data name="ThemeModeSystem" xml:space="preserve">
+    <value>Sistema</value>
+  </data>
+  <data name="FileMgrConflictSkipTitle" xml:space="preserve">
+    <value>Omitir existentes</value>
+  </data>
+  <data name="FileMgrConflictSkipDesc" xml:space="preserve">
+    <value>Dejar intactos los archivos existentes en el destino.</value>
+  </data>
+  <data name="FileMgrConflictRenameTitle" xml:space="preserve">
+    <value>Conservar ambos (renombrar)</value>
+  </data>
+  <data name="FileMgrConflictRenameDesc" xml:space="preserve">
+    <value>Agregar ' (1)', ' (2)', etc. automáticamente para evitar sobrescribir.</value>
+  </data>
+  <data name="FileMgrConflictOverwriteTitle" xml:space="preserve">
+    <value>Sobrescribir (confirmar)</value>
+  </data>
+  <data name="FileMgrConflictOverwriteDesc" xml:space="preserve">
+    <value>Pedir confirmación explícita antes de reemplazar un archivo existente.</value>
+  </data>
 </root>

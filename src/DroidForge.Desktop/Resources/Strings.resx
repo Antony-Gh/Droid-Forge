@@ -2191,4 +2191,31 @@
   <data name="SettingsCompanionAutoPinAutoName" xml:space="preserve">
     <value>Auto-detect and pin companion signer</value>
   </data>
+  <data name="ThemeModeDark" xml:space="preserve">
+    <value>Dark</value>
+  </data>
+  <data name="ThemeModeLight" xml:space="preserve">
+    <value>Light</value>
+  </data>
+  <data name="ThemeModeSystem" xml:space="preserve">
+    <value>System</value>
+  </data>
+  <data name="FileMgrConflictSkipTitle" xml:space="preserve">
+    <value>Skip existing</value>
+  </data>
+  <data name="FileMgrConflictSkipDesc" xml:space="preserve">
+    <value>Leave existing destination files untouched.</value>
+  </data>
+  <data name="FileMgrConflictRenameTitle" xml:space="preserve">
+    <value>Keep both (rename)</value>
+  </data>
+  <data name="FileMgrConflictRenameDesc" xml:space="preserve">
+    <value>Automatically append ' (1)', ' (2)', etc. to avoid overwriting.</value>
+  </data>
+  <data name="FileMgrConflictOverwriteTitle" xml:space="preserve">
+    <value>Overwrite (confirm)</value>
+  </data>
+  <data name="FileMgrConflictOverwriteDesc" xml:space="preserve">
+    <value>Prompt for explicit confirmation before replacing an existing file.</value>
+  </data>
 </root>

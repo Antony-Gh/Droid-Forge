@@ -295,7 +295,11 @@ public sealed partial class FirmwareCenterViewModel : FeedbackViewModelBase, IDi
     private async Task LoadLibraryAsync(string? selectId = null)
     {
         var res = await _firmwareService.ListPackagesAsync().ConfigureAwait(false);
-        if (!res.IsSuccess) return;
+        if (!res.IsSuccess)
+        {
+            await DispatchAsync(() => SetFeedback(res.Error.Message, NotificationTone.Error)).ConfigureAwait(false);
+            return;
+        }
 
         await DispatchAsync(() =>
         {
@@ -313,7 +317,11 @@ public sealed partial class FirmwareCenterViewModel : FeedbackViewModelBase, IDi
     private async Task LoadHistoryAsync(string packageId)
     {
         var res = await _firmwareService.GetHistoryAsync(packageId).ConfigureAwait(false);
-        if (!res.IsSuccess) return;
+        if (!res.IsSuccess)
+        {
+            await DispatchAsync(() => SetFeedback(res.Error.Message, NotificationTone.Warning)).ConfigureAwait(false);
+            return;
+        }
 
         await DispatchAsync(() =>
         {

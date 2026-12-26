@@ -642,6 +642,7 @@
                               Command="{Binding SelectCommand}"
                               DragDrop.AllowDrop="True"
                               Margin="0,0,0,6"
+                              AutomationProperties.Name="{Binding DisplayName}"
                               ToolTip.Tip="{Binding CompactToolTip}">
                         <Border Classes="fm-root-rail-tile" Classes.selected="{Binding IsSelected}">
                           <Panel>
@@ -733,6 +734,7 @@
                     Command="{Binding LoadStorageRootsCommand}"
                     IsEnabled="{Binding CanRefresh}"
                     IsVisible="{Binding !IsRootsPaneExpanded}"
+                    AutomationProperties.Name="{loc:Localize FileMgrReloadRootsTip}"
                     ToolTip.Tip="{loc:Localize FileMgrReloadRootsTip}">
               <PathIcon Data="{StaticResource IconRefresh}" Width="13" Height="13" />
             </Button>
@@ -1106,12 +1108,14 @@
                       <MenuItem Header="{loc:Localize FileMgrCtxNewFile}" Command="{Binding BeginCreateFileCommand}" IsEnabled="{Binding CanCreateDirectory}" />
                       <MenuItem Header="{loc:Localize FileMgrCtxRename}" Command="{Binding BeginRenameCommand}" IsVisible="{Binding CanRename}" IsEnabled="{Binding CanRename}" />
                       <Separator />
+                      <MenuItem Header="{loc:Localize FileMgrCtxSelectItems}" Command="{Binding ToggleSelectionModeCommand}" IsVisible="{Binding !IsSelectionMode}" IsEnabled="{Binding CanSelectAll}" />
                       <MenuItem Header="{loc:Localize FileMgrCtxSelectAll}" Command="{Binding SelectAllCommand}" IsEnabled="{Binding CanSelectAll}" />
                       <MenuItem Header="{loc:Localize FileMgrCtxExitSelection}" Command="{Binding ClearSelectionCommand}" IsVisible="{Binding IsSelectionMode}" />
                       <Separator IsVisible="{Binding HasSelection}" />
                       <MenuItem Header="{Binding DeleteButtonLabel}" Command="{Binding DeleteSelectedCommand}" IsVisible="{Binding HasSelection}" IsEnabled="{Binding CanDelete}" />
                       <Separator />
                       <MenuItem Header="{loc:Localize FileMgrCtxProperties}" Command="{Binding ToggleDetailsPaneCommand}" />
+                      <MenuItem Header="{loc:Localize FileMgrCtxRefresh}" Command="{Binding RefreshCommand}" IsEnabled="{Binding CanRefresh}" />
                     </ContextMenu>
                   </ListBox.ContextMenu>
                   <ListBox.ItemTemplate>
@@ -1214,7 +1218,9 @@
                   <PathIcon Data="{StaticResource IconInfo}" Width="14" Height="14" Foreground="{DynamicResource PrimaryBlueBrush}" />
                   <TextBlock Classes="section-header" Text="{loc:Localize FileMgrPropertiesHeader}" VerticalAlignment="Center" />
                 </StackPanel>
-                <Button Grid.Column="1" Classes="fm-sort-header" Padding="4" Command="{Binding ToggleDetailsPaneCommand}" ToolTip.Tip="{loc:Localize FileMgrClosePropertiesTip}">
+                <Button Grid.Column="1" Classes="fm-sort-header" Padding="4" Command="{Binding ToggleDetailsPaneCommand}"
+                        AutomationProperties.Name="{loc:Localize FileMgrClosePropertiesTip}"
+                        ToolTip.Tip="{loc:Localize FileMgrClosePropertiesTip}">
                   <PathIcon Data="{StaticResource IconClose}" Width="12" Height="12" Foreground="{DynamicResource TextMutedBrush}" />
                 </Button>
               </Grid>

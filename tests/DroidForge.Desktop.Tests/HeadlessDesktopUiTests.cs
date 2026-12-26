@@ -37,6 +37,7 @@ public static class TestAppBuilder
             });
 }
 
+[Collection("DesktopStaticUiState")]
 public sealed class HeadlessDesktopUiTests : IDisposable
 {
     private readonly string _tempDir;

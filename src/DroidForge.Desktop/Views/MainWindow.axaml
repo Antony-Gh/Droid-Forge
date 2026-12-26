@@ -384,7 +384,7 @@
               Margin="0,72,0,0"
               HorizontalAlignment="Center"
               VerticalAlignment="Top">
-        <Grid RowDefinitions="Auto,Auto,*" RowSpacing="10">
+        <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="10">
           <Border Grid.Row="0"
                   Background="{DynamicResource ElevatedBgBrush}"
                   BorderBrush="{DynamicResource BorderSubtleBrush}"
@@ -430,6 +430,9 @@
               </DataTemplate>
             </ListBox.ItemTemplate>
           </ListBox>
+          <TextBlock Grid.Row="3" Classes="muted" FontSize="10.5"
+                     Text="{Binding CommandPaletteTruncationHint}"
+                     IsVisible="{Binding HasCommandPaletteTruncation}" />
         </Grid>
       </Border>
     </Border>

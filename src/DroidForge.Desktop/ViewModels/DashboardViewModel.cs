@@ -28,6 +28,13 @@ public sealed partial class DashboardViewModel : ViewModelBase, IDisposable
     private string _lastOperationsSignature = string.Empty;
     private string _lastLogsSignature = string.Empty;
     private bool _isManualRefresh;
+    private bool _disposed;
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(RefreshDevicesCommand))]
+    [NotifyCanExecuteChangedFor(nameof(RedetectToolsCommand))]
+    [NotifyCanExecuteChangedFor(nameof(RebootSelectedSystemCommand))]
+    private bool _isBusyMaintenance;
 
     [ObservableProperty]
     private int _connectedCount;
@@ -168,11 +175,22 @@ public sealed partial class DashboardViewModel : ViewModelBase, IDisposable
 
     public bool HasRecentOperations => RecentOperations.Count > 0;
 
-    [RelayCommand]
+    private bool CanRefreshOrMaintain => !IsBusyMaintenance && !_isManualRefresh;
+    private bool CanRebootSelectedDevice => !IsBusyMaintenance && CanRebootSelected;
+
+    [RelayCommand(CanExecute = nameof(CanRefreshOrMaintain))]
     private async Task RefreshDevicesAsync()
     {
+        if (_isManualRefresh || IsBusyMaintenance)
+        {
+            return;
+        }
+
         _isManualRefresh = true;
         IsScanning = true;
+        RefreshDevicesCommand.NotifyCanExecuteChanged();
+        RedetectToolsCommand.NotifyCanExecuteChanged();
+        RebootSelectedSystemCommand.NotifyCanExecuteChanged();
         try
         {
             var (_, outcome) = await _maintenanceService.ScanDevicesAsync().ConfigureAwait(true);
@@ -184,41 +202,65 @@ public sealed partial class DashboardViewModel : ViewModelBase, IDisposable
         finally
         {
             _isManualRefresh = false;
+            RefreshDevicesCommand.NotifyCanExecuteChanged();
+            RedetectToolsCommand.NotifyCanExecuteChanged();
+            RebootSelectedSystemCommand.NotifyCanExecuteChanged();
             Synchronize();
         }
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanRefreshOrMaintain))]
     private async Task RedetectToolsAsync()
     {
-        var (_, outcome) = await _maintenanceService.RedetectToolsAsync().ConfigureAwait(true);
-        if (outcome.IsSuccess)
-        {
-            _workspace.Notify("Platform tool detection completed.", NotificationTone.Success);
-        }
-        else
-        {
-            _workspace.Notify(outcome.Error.Message, NotificationTone.Error);
-        }
-    }
-
-    [RelayCommand]
-    private async Task RebootSelectedSystemAsync()
-    {
-        var selected = _deviceRegistry.SelectedDevice;
-        if (selected is null)
+        if (IsBusyMaintenance)
         {
             return;
         }
 
-        var (_, outcome) = await _maintenanceService.RebootDeviceAsync(selected.Serial, RebootMode.System).ConfigureAwait(true);
-        if (outcome.IsSuccess)
+        IsBusyMaintenance = true;
+        try
         {
-            _workspace.Notify($"Sent reboot command to {selected.DisplayName}.", NotificationTone.Success);
+            var (_, outcome) = await _maintenanceService.RedetectToolsAsync().ConfigureAwait(true);
+            if (outcome.IsSuccess)
+            {
+                _workspace.Notify("Platform tool detection completed.", NotificationTone.Success);
+            }
+            else
+            {
+                _workspace.Notify(outcome.Error.Message, NotificationTone.Error);
+            }
         }
-        else if (outcome.Error.Code != ErrorCode.ConfirmationDeclined)
+        finally
         {
-            _workspace.Notify(outcome.Error.Message, NotificationTone.Error);
+            IsBusyMaintenance = false;
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanRebootSelectedDevice))]
+    private async Task RebootSelectedSystemAsync()
+    {
+        var selected = _deviceRegistry.SelectedDevice;
+        if (selected is null || IsBusyMaintenance)
+        {
+            return;
+        }
+
+        IsBusyMaintenance = true;
+        try
+        {
+            var (_, outcome) = await _maintenanceService.RebootDeviceAsync(selected.Serial, RebootMode.System).ConfigureAwait(true);
+            if (outcome.IsSuccess)
+            {
+                _workspace.Notify($"Sent reboot command to {selected.DisplayName}.", NotificationTone.Success);
+            }
+            else if (outcome.Error.Code != ErrorCode.ConfirmationDeclined)
+            {
+                _workspace.Notify(outcome.Error.Message, NotificationTone.Error);
+            }
+        }
+        finally
+        {
+            IsBusyMaintenance = false;
         }
     }
 
@@ -236,6 +278,8 @@ public sealed partial class DashboardViewModel : ViewModelBase, IDisposable
 
     public void Dispose()
     {
+        if (_disposed) return;
+        _disposed = true;
         _deviceRegistry.StateChanged -= OnExternalChanged;
         _operationEngine.OperationUpdated -= OnOperationUpdated;
         _operationEngine.HistoryCleared -= OnExternalChanged;

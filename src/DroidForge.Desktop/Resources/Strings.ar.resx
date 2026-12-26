@@ -2145,4 +2145,31 @@
   <data name="SettingsCompanionAutoPinAutoName" xml:space="preserve">
     <value>اكتشاف توقيع التطبيق المرافق وتثبيته تلقائيًا</value>
   </data>
+  <data name="ThemeModeDark" xml:space="preserve">
+    <value>داكن</value>
+  </data>
+  <data name="ThemeModeLight" xml:space="preserve">
+    <value>فاتح</value>
+  </data>
+  <data name="ThemeModeSystem" xml:space="preserve">
+    <value>النظام</value>
+  </data>
+  <data name="FileMgrConflictSkipTitle" xml:space="preserve">
+    <value>تخطي الموجود</value>
+  </data>
+  <data name="FileMgrConflictSkipDesc" xml:space="preserve">
+    <value>ترك الملفات الموجودة في الوجهة دون تغيير.</value>
+  </data>
+  <data name="FileMgrConflictRenameTitle" xml:space="preserve">
+    <value>الاحتفاظ بالاثنين (إعادة تسمية)</value>
+  </data>
+  <data name="FileMgrConflictRenameDesc" xml:space="preserve">
+    <value>إضافة ' (1)' أو ' (2)' تلقائيًا لتجنب الاستبدال.</value>
+  </data>
+  <data name="FileMgrConflictOverwriteTitle" xml:space="preserve">
+    <value>استبدال (تأكيد)</value>
+  </data>
+  <data name="FileMgrConflictOverwriteDesc" xml:space="preserve">
+    <value>طلب تأكيد صريح قبل استبدال ملف موجود.</value>
+  </data>
 </root>

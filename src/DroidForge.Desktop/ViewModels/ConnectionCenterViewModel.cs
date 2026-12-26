@@ -54,7 +54,15 @@ public sealed partial class ConnectionCenterViewModel : ViewModelBase, IDisposab
     private readonly IEmbeddedMirrorSetupService? _embeddedMirrorSetupService;
     private CancellationTokenSource? _qrPairingCts;
     private string? _lastCompanionInspectionKey;
+    private string _lastMdnsSignature = string.Empty;
+    private string _lastWirelessSignature = string.Empty;
+    private string _lastDiagSignature = string.Empty;
+    private string _lastQuirksSignature = string.Empty;
+    private string _lastLocationsSignature = string.Empty;
     private bool _disposed;
+
+    [ObservableProperty]
+    private bool _isBusyTools;
 
     [ObservableProperty]
     private bool _isQrPairingActive;
@@ -249,61 +257,76 @@ public sealed partial class ConnectionCenterViewModel : ViewModelBase, IDisposab
 
     public ObservableCollection<string> SearchedLocations { get; } = [];
 
-    [RelayCommand]
+    private bool CanRunTools => !IsBusyTools && !IsDownloadingPlatformTools;
+    private bool CanRunWireless => !IsWirelessBusy;
+
+    [RelayCommand(CanExecute = nameof(CanRunTools))]
     private async Task RedetectToolsAsync()
     {
-        var (_, outcome) = await _maintenanceService.RedetectToolsAsync().ConfigureAwait(true);
-        if (outcome.IsSuccess)
+        if (IsBusyTools || IsDownloadingPlatformTools) return;
+        IsBusyTools = true;
+        RedetectToolsCommand.NotifyCanExecuteChanged();
+        try
         {
-            _workspace.Notify("Platform tools re-evaluated.", NotificationTone.Success);
+            var (_, outcome) = await _maintenanceService.RedetectToolsAsync().ConfigureAwait(true);
+            if (outcome.IsSuccess)
+            {
+                _workspace.Notify("Platform tools re-evaluated.", NotificationTone.Success);
+            }
+            else
+            {
+                _workspace.Notify(outcome.Error.Message, NotificationTone.Error);
+            }
         }
-        else
+        finally
         {
-            _workspace.Notify(outcome.Error.Message, NotificationTone.Error);
+            IsBusyTools = false;
+            RedetectToolsCommand.NotifyCanExecuteChanged();
         }
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanRunTools))]
     private async Task DownloadPlatformToolsAsync()
     {
-        if (_platformToolsDownloader is null || _confirmationService is null || IsDownloadingPlatformTools)
-        {
-            return;
-        }
-
-        var manifestRes = await _platformToolsDownloader.FetchLatestManifestAsync().ConfigureAwait(true);
-        if (!manifestRes.IsSuccess)
-        {
-            _workspace.Notify(manifestRes.Error.Message, NotificationTone.Error);
-            return;
-        }
-
-        var manifest = manifestRes.Value;
-        var accepted = await _confirmationService.ConfirmAsync(new ConfirmationRequest
-        {
-            Title = "Accept Android SDK License & Download Platform-Tools",
-            Message = $"Download and verify official Google Android SDK Platform-Tools r{manifest.Version} into DroidForge's per-user tools directory?",
-            Risk = RiskLevel.Low,
-            DataLossPossible = false,
-            ConfirmButtonText = "I Agree & Install",
-            Details =
-            [
-                $"Source: {manifest.DownloadUrl}",
-                $"Expected Size: {manifest.ExpectedSizeBytes:N0} bytes ({manifest.ChecksumAlgorithm.ToUpperInvariant()}: {manifest.ExpectedChecksumHex})",
-                $"Destination: {_platformToolsDownloader.InstallDirectory}",
-                "By clicking 'I Agree & Install', you accept the Google Android Software Development Kit License Agreement (https://developer.android.com/studio/terms).",
-                "No existing tools are modified if cryptographic checksum verification fails.",
-            ],
-        }).ConfigureAwait(true);
-
-        if (!accepted)
+        if (_platformToolsDownloader is null || _confirmationService is null || IsDownloadingPlatformTools || IsBusyTools)
         {
             return;
         }
 
         IsDownloadingPlatformTools = true;
+        DownloadPlatformToolsCommand.NotifyCanExecuteChanged();
         try
         {
+            var manifestRes = await _platformToolsDownloader.FetchLatestManifestAsync().ConfigureAwait(true);
+            if (!manifestRes.IsSuccess)
+            {
+                _workspace.Notify(manifestRes.Error.Message, NotificationTone.Error);
+                return;
+            }
+
+            var manifest = manifestRes.Value;
+            var accepted = await _confirmationService.ConfirmAsync(new ConfirmationRequest
+            {
+                Title = "Accept Android SDK License & Download Platform-Tools",
+                Message = $"Download and verify official Google Android SDK Platform-Tools r{manifest.Version} into DroidForge's per-user tools directory?",
+                Risk = RiskLevel.Low,
+                DataLossPossible = false,
+                ConfirmButtonText = "I Agree & Install",
+                Details =
+                [
+                    $"Source: {manifest.DownloadUrl}",
+                    $"Expected Size: {manifest.ExpectedSizeBytes:N0} bytes ({manifest.ChecksumAlgorithm.ToUpperInvariant()}: {manifest.ExpectedChecksumHex})",
+                    $"Destination: {_platformToolsDownloader.InstallDirectory}",
+                    "By clicking 'I Agree & Install', you accept the Google Android Software Development Kit License Agreement (https://developer.android.com/studio/terms).",
+                    "No existing tools are modified if cryptographic checksum verification fails.",
+                ],
+            }).ConfigureAwait(true);
+
+            if (!accepted)
+            {
+                return;
+            }
+
             var progress = new Progress<string>(msg => _workspace.Notify(msg, NotificationTone.Info));
             var res = await _platformToolsDownloader.DownloadAndInstallAsync(
                 androidSdkLicenseAccepted: true,
@@ -324,40 +347,60 @@ public sealed partial class ConnectionCenterViewModel : ViewModelBase, IDisposab
         finally
         {
             IsDownloadingPlatformTools = false;
+            DownloadPlatformToolsCommand.NotifyCanExecuteChanged();
         }
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanRunTools))]
     private async Task StartAdbServerAsync()
     {
-        var (_, outcome) = await _maintenanceService.StartAdbServerAsync().ConfigureAwait(true);
-        if (outcome.IsSuccess)
+        if (IsBusyTools) return;
+        IsBusyTools = true;
+        try
         {
-            _workspace.Notify("ADB server is running.", NotificationTone.Success);
+            var (_, outcome) = await _maintenanceService.StartAdbServerAsync().ConfigureAwait(true);
+            if (outcome.IsSuccess)
+            {
+                _workspace.Notify("ADB server is running.", NotificationTone.Success);
+            }
+            else
+            {
+                _workspace.Notify(outcome.Error.Message, NotificationTone.Error);
+            }
         }
-        else
+        finally
         {
-            _workspace.Notify(outcome.Error.Message, NotificationTone.Error);
+            IsBusyTools = false;
         }
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanRunTools))]
     private async Task RestartAdbServerAsync()
     {
-        var (_, outcome) = await _maintenanceService.RestartAdbServerAsync().ConfigureAwait(true);
-        if (outcome.IsSuccess)
+        if (IsBusyTools) return;
+        IsBusyTools = true;
+        try
         {
-            _workspace.Notify("ADB server restarted and devices refreshed.", NotificationTone.Success);
+            var (_, outcome) = await _maintenanceService.RestartAdbServerAsync().ConfigureAwait(true);
+            if (outcome.IsSuccess)
+            {
+                _workspace.Notify("ADB server restarted and devices refreshed.", NotificationTone.Success);
+            }
+            else if (outcome.Error.Code != ErrorCode.ConfirmationDeclined)
+            {
+                _workspace.Notify(outcome.Error.Message, NotificationTone.Error);
+            }
         }
-        else if (outcome.Error.Code != ErrorCode.ConfirmationDeclined)
+        finally
         {
-            _workspace.Notify(outcome.Error.Message, NotificationTone.Error);
+            IsBusyTools = false;
         }
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanRunWireless))]
     private async Task DiscoverWirelessAsync()
     {
+        if (IsWirelessBusy) return;
         IsWirelessBusy = true;
         try
         {
@@ -377,13 +420,18 @@ public sealed partial class ConnectionCenterViewModel : ViewModelBase, IDisposab
         }
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanRunWireless))]
     private async Task PairWirelessAsync()
     {
+        if (IsWirelessBusy) return;
+
         var endpoint = PairingEndpointInput;
         var code = PairingCodeInput;
-        // Clear ephemeral pairing code from UI state immediately so secrets never linger.
-        PairingCodeInput = string.Empty;
+        if (string.IsNullOrWhiteSpace(endpoint) || string.IsNullOrWhiteSpace(code))
+        {
+            _workspace.Notify("Enter both the pairing IP:port endpoint and the 6-digit pairing code.", NotificationTone.Warning);
+            return;
+        }
 
         IsWirelessBusy = true;
         try
@@ -391,6 +439,8 @@ public sealed partial class ConnectionCenterViewModel : ViewModelBase, IDisposab
             var (_, outcome) = await _maintenanceService.PairWirelessDeviceAsync(endpoint, code).ConfigureAwait(true);
             if (outcome.IsSuccess)
             {
+                // Clear ephemeral pairing code once pairing succeeds so secrets do not linger in UI state.
+                PairingCodeInput = string.Empty;
                 _workspace.Notify(outcome.Value, NotificationTone.Success);
             }
             else
@@ -404,9 +454,10 @@ public sealed partial class ConnectionCenterViewModel : ViewModelBase, IDisposab
         }
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanRunWireless))]
     private async Task ConnectWirelessAsync()
     {
+        if (IsWirelessBusy) return;
         IsWirelessBusy = true;
         try
         {
@@ -857,10 +908,12 @@ public sealed partial class ConnectionCenterViewModel : ViewModelBase, IDisposab
                                 StopQrPairingCore();
                                 if (pairRes.IsSuccess)
                                 {
+                                    QrPairingStatusText = $"Paired cleanly with {match.Endpoint}. Use Connect below or wait for mDNS discovery.";
                                     _workspace.Notify(pairRes.Value, NotificationTone.Success);
                                 }
                                 else
                                 {
+                                    QrPairingStatusText = pairRes.Error.Message;
                                     _workspace.Notify(pairRes.Error.Message, NotificationTone.Error);
                                 }
                             });
@@ -988,40 +1041,65 @@ public sealed partial class ConnectionCenterViewModel : ViewModelBase, IDisposab
             null => "Not checked yet",
         };
 
-        DiscoveredServices.Clear();
-        foreach (var svc in _deviceRegistry.DiscoveredWirelessServices)
+        var mdnsSig = string.Join('|', _deviceRegistry.DiscoveredWirelessServices.Select(s => $"{s.InstanceName}:{s.Endpoint}:{(int)s.Kind}"));
+        if (!string.Equals(mdnsSig, _lastMdnsSignature, StringComparison.Ordinal))
         {
-            DiscoveredServices.Add(new MdnsServiceItemViewModel(svc, ApplyDiscoveredService));
+            _lastMdnsSignature = mdnsSig;
+            DiscoveredServices.Clear();
+            foreach (var svc in _deviceRegistry.DiscoveredWirelessServices)
+            {
+                DiscoveredServices.Add(new MdnsServiceItemViewModel(svc, ApplyDiscoveredService));
+            }
         }
 
         HasMdnsServices = DiscoveredServices.Count > 0;
 
-        ActiveWirelessDevices.Clear();
-        foreach (var dev in _deviceRegistry.Devices.Where(d => d.ConnectionType is ConnectionType.WirelessTcp or ConnectionType.WirelessTls))
+        var wirelessDevs = _deviceRegistry.Devices.Where(d => d.ConnectionType is ConnectionType.WirelessTcp or ConnectionType.WirelessTls).ToArray();
+        var selectedSerial = _deviceRegistry.SelectedDevice?.Serial;
+        var wirelessSig = string.Join('|', wirelessDevs.Select(d => $"{d.Serial}:{(int)d.Status}:{(int)d.Mode}:{d.DisplayName}"))
+            + $"|{selectedSerial}|{mask}|{IsAdvancedMode}";
+        if (!string.Equals(wirelessSig, _lastWirelessSignature, StringComparison.Ordinal))
         {
-            var isSel = _deviceRegistry.SelectedDevice is { } sel && string.Equals(sel.Serial, dev.Serial, StringComparison.Ordinal);
-            ActiveWirelessDevices.Add(new DeviceCardViewModel(
-                dev,
-                isSel,
-                mask,
-                IsAdvancedMode,
-                _deviceRegistry.SelectDevice,
-                DisconnectEndpointCoreAsync));
+            _lastWirelessSignature = wirelessSig;
+            ActiveWirelessDevices.Clear();
+            foreach (var dev in wirelessDevs)
+            {
+                var isSel = selectedSerial is not null && string.Equals(selectedSerial, dev.Serial, StringComparison.Ordinal);
+                ActiveWirelessDevices.Add(new DeviceCardViewModel(
+                    dev,
+                    isSel,
+                    mask,
+                    IsAdvancedMode,
+                    _deviceRegistry.SelectDevice,
+                    DisconnectEndpointCoreAsync));
+            }
         }
 
         HasActiveWirelessDevices = ActiveWirelessDevices.Count > 0;
 
-        Diagnostics.Clear();
-        foreach (var diag in _diagnosticsService.Evaluate(state, _deviceRegistry.Devices, mask))
+        var diagItems = _diagnosticsService.Evaluate(state, _deviceRegistry.Devices, mask);
+        var diagSig = string.Join('|', diagItems.Select(d => $"{(int)d.Severity}:{d.Title}:{d.Summary}:{d.Remediation}"));
+        if (!string.Equals(diagSig, _lastDiagSignature, StringComparison.Ordinal))
         {
-            Diagnostics.Add(diag);
+            _lastDiagSignature = diagSig;
+            Diagnostics.Clear();
+            foreach (var diag in diagItems)
+            {
+                Diagnostics.Add(diag);
+            }
         }
 
-        QuirkHints.Clear();
         var quirkTarget = _deviceRegistry.SelectedDevice ?? _deviceRegistry.Devices.FirstOrDefault();
-        foreach (var hint in _quirkAdvisor.Analyze(quirkTarget))
+        var quirkItems = _quirkAdvisor.Analyze(quirkTarget);
+        var quirkSig = string.Join('|', quirkItems.Select(q => $"{q.Id}:{q.Vendor}:{q.Title}:{q.Severity}:{q.Guidance}"));
+        if (!string.Equals(quirkSig, _lastQuirksSignature, StringComparison.Ordinal))
         {
-            QuirkHints.Add(hint);
+            _lastQuirksSignature = quirkSig;
+            QuirkHints.Clear();
+            foreach (var hint in quirkItems)
+            {
+                QuirkHints.Add(hint);
+            }
         }
 
         HasQuirkHints = QuirkHints.Count > 0;
@@ -1029,10 +1107,15 @@ public sealed partial class ConnectionCenterViewModel : ViewModelBase, IDisposab
         SynchronizeCompanionState();
         SynchronizeTcpIpState(mask);
 
-        SearchedLocations.Clear();
-        foreach (var loc in state.AdbTool.SearchedLocations)
+        var locSig = string.Join('|', state.AdbTool.SearchedLocations);
+        if (!string.Equals(locSig, _lastLocationsSignature, StringComparison.Ordinal))
         {
-            SearchedLocations.Add(loc);
+            _lastLocationsSignature = locSig;
+            SearchedLocations.Clear();
+            foreach (var loc in state.AdbTool.SearchedLocations)
+            {
+                SearchedLocations.Add(loc);
+            }
         }
     }
 

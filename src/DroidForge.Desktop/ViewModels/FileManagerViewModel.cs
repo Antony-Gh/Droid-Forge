@@ -9,6 +9,7 @@ using DroidForge.Core.Enums;
 using DroidForge.Core.Models;
 using DroidForge.Core.ValueObjects;
 using DroidForge.Desktop.Converters;
+using DroidForge.Desktop.Localization;
 using DroidForge.Desktop.Navigation;
 using DroidForge.Desktop.Services;
 using DroidForge.Modules;
@@ -321,12 +322,7 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
         TransferQueue = transferQueueViewModel
             ?? new TransferQueueViewModel(_transferQueueService, _deviceRegistry, _workspace, _dispatcher);
 
-        ConflictPolicies =
-        [
-            new(TransferConflictPolicy.Skip, "Skip existing", "Leave existing destination files untouched."),
-            new(TransferConflictPolicy.Rename, "Keep both (rename)", "Automatically append ' (1)', ' (2)', etc. to avoid overwriting."),
-            new(TransferConflictPolicy.OverwriteWithConfirmation, "Overwrite (confirm)", "Prompt for explicit confirmation before replacing an existing file."),
-        ];
+        ConflictPolicies = BuildConflictPolicies();
         _selectedConflictPolicyOption = ConflictPolicies[0];
 
         _isAdvancedMode = _workspace.IsAdvancedMode;
@@ -339,6 +335,7 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
         _workspace.SectionChanged += OnWorkspaceSectionChanged;
         _workspace.FocusModeChanged += OnWorkspaceFocusModeChanged;
         _transferQueueService.JobUpdated += OnTransferJobUpdated;
+        LocalizationService.Instance.LanguageChanged += OnLanguageChanged;
 
         SynchronizeDeviceContext(triggerLoadIfActive: _workspace.CurrentSection == NavigationSectionId.FileManager);
     }
@@ -353,7 +350,7 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
 
     public TransferQueueViewModel TransferQueue { get; }
 
-    public IReadOnlyList<ConflictPolicyOption> ConflictPolicies { get; }
+    public IReadOnlyList<ConflictPolicyOption> ConflictPolicies { get; private set; }
 
     public TransferConflictPolicy SelectedConflictPolicy => SelectedConflictPolicyOption.Policy;
 
@@ -1607,6 +1604,7 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
         _workspace.SectionChanged -= OnWorkspaceSectionChanged;
         _workspace.FocusModeChanged -= OnWorkspaceFocusModeChanged;
         _transferQueueService.JobUpdated -= OnTransferJobUpdated;
+        LocalizationService.Instance.LanguageChanged -= OnLanguageChanged;
 
         CancelFeedbackAutoDismiss();
         CancelAndDisposeActiveThumbnails();
@@ -2115,6 +2113,35 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
             {
                 UpdateSelectedDeviceHeader(_deviceRegistry.SelectedDevice);
             }
+        });
+    }
+
+    private static ConflictPolicyOption[] BuildConflictPolicies() =>
+    [
+        new(TransferConflictPolicy.Skip, Strings.FileMgrConflictSkipTitle, Strings.FileMgrConflictSkipDesc),
+        new(TransferConflictPolicy.Rename, Strings.FileMgrConflictRenameTitle, Strings.FileMgrConflictRenameDesc),
+        new(TransferConflictPolicy.OverwriteWithConfirmation, Strings.FileMgrConflictOverwriteTitle, Strings.FileMgrConflictOverwriteDesc),
+    ];
+
+    private void OnLanguageChanged(object? sender, EventArgs e)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _dispatcher.Post(() =>
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            var currentPolicy = SelectedConflictPolicy;
+            ConflictPolicies = BuildConflictPolicies();
+            OnPropertyChanged(nameof(ConflictPolicies));
+            SelectedConflictPolicyOption = ConflictPolicies.FirstOrDefault(p => p.Policy == currentPolicy)
+                ?? ConflictPolicies[0];
         });
     }
 

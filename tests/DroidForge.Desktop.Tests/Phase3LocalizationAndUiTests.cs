@@ -33,6 +33,7 @@ using Xunit;
 
 namespace DroidForge.Desktop.Tests;
 
+[Collection("DesktopStaticUiState")]
 public sealed partial class Phase3LocalizationAndUiTests : IDisposable
 {
     private static readonly string[] SupportedCultures = ["en", "es", "fr", "de", "ar"];

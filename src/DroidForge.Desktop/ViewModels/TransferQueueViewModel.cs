@@ -375,6 +375,7 @@ public sealed partial class TransferQueueViewModel : ViewModelBase, IDisposable
     private readonly IWorkspaceContext _workspace;
     private readonly IUiDispatcher _dispatcher;
     private readonly Dictionary<Guid, TransferJobItemViewModel> _itemsById = new();
+    private readonly HashSet<Guid> _pendingJobActions = new();
 
     private bool _isSubscribed;
     private bool _disposed;
@@ -518,6 +519,11 @@ public sealed partial class TransferQueueViewModel : ViewModelBase, IDisposable
 
     public async Task CancelJobAsync(Guid jobId)
     {
+        if (!_pendingJobActions.Add(jobId))
+        {
+            return;
+        }
+
         try
         {
             QueueErrorMessage = string.Empty;
@@ -527,10 +533,19 @@ public sealed partial class TransferQueueViewModel : ViewModelBase, IDisposable
         {
             QueueErrorMessage = $"Could not cancel transfer: {ex.Message}";
         }
+        finally
+        {
+            _pendingJobActions.Remove(jobId);
+        }
     }
 
     public async Task RetryJobAsync(Guid jobId)
     {
+        if (!_pendingJobActions.Add(jobId))
+        {
+            return;
+        }
+
         try
         {
             QueueErrorMessage = string.Empty;
@@ -543,6 +558,10 @@ public sealed partial class TransferQueueViewModel : ViewModelBase, IDisposable
         catch (Exception ex)
         {
             QueueErrorMessage = $"Could not retry transfer: {ex.Message}";
+        }
+        finally
+        {
+            _pendingJobActions.Remove(jobId);
         }
     }
 

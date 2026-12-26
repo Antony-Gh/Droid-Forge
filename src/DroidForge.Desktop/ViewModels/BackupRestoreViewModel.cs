@@ -51,13 +51,8 @@ public sealed partial class BackupArchiveItemViewModel : ObservableObject
     [ObservableProperty]
     private bool _isVerifiedFailed;
 
-    public static string FormatBytes(long bytes)
-    {
-        if (bytes < 1024) return $"{bytes} B";
-        if (bytes < 1024 * 1024) return $"{bytes / 1024.0:F1} KB";
-        if (bytes < 1024L * 1024 * 1024) return $"{bytes / (1024.0 * 1024):F1} MB";
-        return $"{bytes / (1024.0 * 1024 * 1024):F2} GB";
-    }
+    public static string FormatBytes(long bytes) =>
+        Converters.DisplayFormatters.FormatBytes(bytes);
 }
 
 public sealed partial class RestorePreviewItemViewModel : ObservableObject
@@ -198,6 +193,7 @@ public sealed partial class BackupRestoreViewModel : FeedbackViewModelBase, IDis
             return;
         }
 
+        var cts = ReplaceCts();
         IsBusy = true;
         BusyPhase = "Exporting USB PIM";
         BusyDetail = "Querying Contacts, SMS, and Call Logs via ADB content provider...";
@@ -212,7 +208,8 @@ public sealed partial class BackupRestoreViewModel : FeedbackViewModelBase, IDis
                 includeContacts: true,
                 includeSms: true,
                 includeCallLogs: true,
-                maskSerialInOutput: _workspace.MaskSerialNumbers).ConfigureAwait(true);
+                maskSerialInOutput: _workspace.MaskSerialNumbers,
+                cancellationToken: cts.Token).ConfigureAwait(true);
 
             if (res.IsSuccess)
             {
@@ -223,10 +220,18 @@ public sealed partial class BackupRestoreViewModel : FeedbackViewModelBase, IDis
                     $"Exported {res.Value.ContactCount} contact(s), {res.Value.SmsCount} SMS, {res.Value.CallLogCount} call log(s) to '{res.Value.JsonPath}'{csvSuffix} (SHA-256: {res.Value.Sha256Hex[..12]}...).",
                     isError: false);
             }
+            else if (res.Error.Code == ErrorCode.Cancelled)
+            {
+                SetFeedback("USB PIM export cancelled.", isError: false);
+            }
             else if (res.Error.Code != ErrorCode.ConfirmationDeclined)
             {
                 SetFeedback(res.Error.Message, isError: true);
             }
+        }
+        catch (OperationCanceledException)
+        {
+            SetFeedback("USB PIM export cancelled.", isError: false);
         }
         finally
         {
@@ -532,7 +537,11 @@ public sealed partial class BackupRestoreViewModel : FeedbackViewModelBase, IDis
     private async Task LoadBackupsAsync(string? selectId = null)
     {
         var res = await _backupService.ListBackupsAsync().ConfigureAwait(false);
-        if (!res.IsSuccess) return;
+        if (!res.IsSuccess)
+        {
+            await DispatchAsync(() => SetFeedback(res.Error.Message, isError: true)).ConfigureAwait(false);
+            return;
+        }
 
         await DispatchAsync(() =>
         {

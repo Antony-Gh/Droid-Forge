@@ -653,6 +653,9 @@
                   </ItemsControl>
                 </ScrollViewer>
               </Border>
+              <TextBlock Classes="muted" FontSize="11"
+                         Text="{Binding PropertiesTruncationHint}"
+                         IsVisible="{Binding HasPropertiesTruncation}" />
             </StackPanel>
           </Border>
 

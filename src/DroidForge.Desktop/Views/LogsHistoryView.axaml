@@ -49,6 +49,14 @@
                       <TextBlock Classes="mono" FontSize="11.5" Text="{Binding StateLabel}" HorizontalAlignment="Right" />
                       <TextBlock Classes="muted" Text="{Binding TargetDevice}" HorizontalAlignment="Right" />
                       <TextBlock Classes="muted" Text="{Binding DurationDisplay}" HorizontalAlignment="Right" />
+                      <Button Classes="danger"
+                              Padding="8,2"
+                              FontSize="10.5"
+                              Content="{loc:Localize ActionCancel}"
+                              Command="{Binding CancelCommand}"
+                              IsVisible="{Binding CanCancel}"
+                              HorizontalAlignment="Right"
+                              AutomationProperties.Name="{loc:Localize ActionCancel}" />
                     </StackPanel>
                   </Grid>
                 </DataTemplate>

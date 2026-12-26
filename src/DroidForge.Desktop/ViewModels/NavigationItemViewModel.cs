@@ -22,23 +22,6 @@ public sealed partial class NavigationItemViewModel : ViewModelBase
 
     public string Title => Strings.GetModuleShortTitle(Descriptor.Id, Descriptor.ShortTitle);
 
-    public string IconGlyph => Descriptor.IconKey switch
-    {
-        "Dashboard" => "◈",
-        "Devices" => "▣",
-        "Connection" => "⇄",
-        "Files" => "▤",
-        "Apps" => "⊞",
-        "Backup" => "⛁",
-        "Repair" => "✚",
-        "Firmware" => "⬡",
-        "Recovery" => "↺",
-        "Unlock" => "⚿",
-        "History" => "≡",
-        "Settings" => "⚙",
-        _ => "•",
-    };
-
     public bool ShowGroupHeader { get; }
 
     public string GroupHeader => Descriptor.Group switch

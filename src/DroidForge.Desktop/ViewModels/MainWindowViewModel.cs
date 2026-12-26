@@ -37,6 +37,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private readonly Dictionary<NavigationSectionId, ViewModelBase> _pages;
     private CancellationTokenSource? _notificationAutoDismissCts;
     private OperationRecord? _lastOperationRecord;
+    private bool _disposed;
 
     /// <summary>Auto-dismiss timeout for shell toast messages (defaults to 4 seconds).</summary>
     public TimeSpan NotificationAutoDismissDelay { get; set; } = TimeSpan.FromSeconds(4);
@@ -317,6 +318,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     public void Dispose()
     {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
         CancelNotificationAutoDismiss();
         _workspace.SectionChanged -= OnSectionChanged;
         _workspace.ModeChanged -= OnWorkspaceModeChanged;
@@ -327,14 +334,6 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         _operationEngine.OperationUpdated -= OnOperationUpdated;
         _confirmationService.PromptChanged -= OnConfirmationChanged;
         LocalizationService.Instance.LanguageChanged -= OnLocalizationChanged;
-
-        foreach (var page in _pages.Values)
-        {
-            if (page is IDisposable disposable)
-            {
-                disposable.Dispose();
-            }
-        }
     }
 
     private void OnSectionChanged(object? sender, NavigationSectionId section) =>
@@ -700,6 +699,15 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             FilteredPaletteItems.Add(item);
         }
 
+        CommandPaletteTruncationHint = filtered.Count > 20
+            ? $"Showing top 20 of {filtered.Count} matches — type to filter."
+            : string.Empty;
+        OnPropertyChanged(nameof(HasCommandPaletteTruncation));
         SelectedPaletteItem = FilteredPaletteItems.FirstOrDefault();
     }
+
+    [ObservableProperty]
+    private string _commandPaletteTruncationHint = string.Empty;
+
+    public bool HasCommandPaletteTruncation => !string.IsNullOrWhiteSpace(CommandPaletteTruncationHint);
 }

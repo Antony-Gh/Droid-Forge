@@ -1569,6 +1569,12 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
                 return;
             }
 
+            if (_disposed || !IsDeviceAvailable || !string.Equals(_activeSerial, serial, StringComparison.Ordinal))
+            {
+                SetFeedback("Target device disconnected or changed before APK export began.", success: false, warning: true, error: false);
+                return;
+            }
+
             var expectedExtension = SelectedApkPaths.Count > 1 ? ".apks" : ".apk";
             SetFeedback($"Exporting '{target.PackageName}{expectedExtension}'...", success: false, warning: false, error: false);
             var (_, outcome) = await _appManagerService.ExportApkAsync(serial, target.Summary, folder).ConfigureAwait(true);
@@ -1897,28 +1903,45 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
         }
     }
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasPermissionTruncation))]
+    private string _permissionTruncationHint = string.Empty;
+
+    public bool HasPermissionTruncation => !string.IsNullOrWhiteSpace(PermissionTruncationHint);
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasPendingInstallPermissionTruncation))]
+    private string _pendingInstallPermissionTruncationHint = string.Empty;
+
+    public bool HasPendingInstallPermissionTruncation => !string.IsNullOrWhiteSpace(PendingInstallPermissionTruncationHint);
+
     private void RebuildPermissionsList()
     {
         SelectedPermissions.Clear();
         SelectedPermissionItems.Clear();
         if (SelectedDetails is null)
         {
+            PermissionTruncationHint = string.Empty;
             OnPropertyChanged(nameof(HasSelectedPermissions));
             return;
         }
 
         var filter = PermissionSearchQuery.Trim();
-        var perms = string.IsNullOrEmpty(filter)
+        var matching = (string.IsNullOrEmpty(filter)
             ? SelectedDetails.RequestedPermissions
-            : SelectedDetails.RequestedPermissions.Where(p => p.Contains(filter, StringComparison.OrdinalIgnoreCase));
+            : SelectedDetails.RequestedPermissions.Where(p => p.Contains(filter, StringComparison.OrdinalIgnoreCase))).ToArray();
 
-        foreach (var perm in perms.Take(80))
+        const int maxShown = 80;
+        foreach (var perm in matching.Take(maxShown))
         {
             var granted = SelectedDetails.GrantedPermissions.Contains(perm, StringComparer.Ordinal);
             SelectedPermissions.Add(granted ? $"✓ {perm}" : $"• {perm}");
             SelectedPermissionItems.Add(new PackagePermissionItemViewModel(perm, granted));
         }
 
+        PermissionTruncationHint = matching.Length > maxShown
+            ? $"Showing first {maxShown} of {matching.Length} matching permissions — filter to narrow."
+            : string.Empty;
         OnPropertyChanged(nameof(HasSelectedPermissions));
     }
 
@@ -1948,20 +1971,25 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
         PendingInstallPermissions.Clear();
         if (PendingInstallInspection is null)
         {
+            PendingInstallPermissionTruncationHint = string.Empty;
             OnPropertyChanged(nameof(HasPendingInstallPermissions));
             return;
         }
 
         var filter = PendingInspectorPermissionFilter.Trim();
-        var perms = string.IsNullOrEmpty(filter)
+        var matching = (string.IsNullOrEmpty(filter)
             ? PendingInstallInspection.RequestedPermissions
-            : PendingInstallInspection.RequestedPermissions.Where(p => p.Contains(filter, StringComparison.OrdinalIgnoreCase));
+            : PendingInstallInspection.RequestedPermissions.Where(p => p.Contains(filter, StringComparison.OrdinalIgnoreCase))).ToArray();
 
-        foreach (var perm in perms.Take(100))
+        const int maxShown = 100;
+        foreach (var perm in matching.Take(maxShown))
         {
             PendingInstallPermissions.Add(perm);
         }
 
+        PendingInstallPermissionTruncationHint = matching.Length > maxShown
+            ? $"Showing first {maxShown} of {matching.Length} permissions — filter to view more."
+            : string.Empty;
         OnPropertyChanged(nameof(HasPendingInstallPermissions));
     }
 

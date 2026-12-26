@@ -2145,4 +2145,31 @@
   <data name="SettingsCompanionAutoPinAutoName" xml:space="preserve">
     <value>Signatur des Begleiters automatisch erkennen und anheften</value>
   </data>
+  <data name="ThemeModeDark" xml:space="preserve">
+    <value>Dunkel</value>
+  </data>
+  <data name="ThemeModeLight" xml:space="preserve">
+    <value>Hell</value>
+  </data>
+  <data name="ThemeModeSystem" xml:space="preserve">
+    <value>System</value>
+  </data>
+  <data name="FileMgrConflictSkipTitle" xml:space="preserve">
+    <value>Vorhandene überspringen</value>
+  </data>
+  <data name="FileMgrConflictSkipDesc" xml:space="preserve">
+    <value>Vorhandene Zieldateien unverändert belassen.</value>
+  </data>
+  <data name="FileMgrConflictRenameTitle" xml:space="preserve">
+    <value>Beide behalten (umbenennen)</value>
+  </data>
+  <data name="FileMgrConflictRenameDesc" xml:space="preserve">
+    <value>Automatisch ' (1)', ' (2)' usw. anhängen, um Überschreiben zu vermeiden.</value>
+  </data>
+  <data name="FileMgrConflictOverwriteTitle" xml:space="preserve">
+    <value>Überschreiben (bestätigen)</value>
+  </data>
+  <data name="FileMgrConflictOverwriteDesc" xml:space="preserve">
+    <value>Vor dem Ersetzen einer vorhandenen Datei explizit bestätigen lassen.</value>
+  </data>
 </root>

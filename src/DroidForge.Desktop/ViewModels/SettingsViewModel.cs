@@ -62,7 +62,8 @@ public sealed partial class SettingsViewModel : ViewModelBase, IDisposable
     [ObservableProperty]
     private AppThemeMode _themeMode = AppThemeMode.Dark;
 
-    public IReadOnlyList<AppThemeMode> ThemeModes { get; } = Enum.GetValues<AppThemeMode>();
+    [ObservableProperty]
+    private IReadOnlyList<AppThemeMode> _themeModes = Enum.GetValues<AppThemeMode>();
 
     public ObservableCollection<UiLanguageOption> AvailableUiLanguages { get; } =
     [
@@ -260,6 +261,10 @@ public sealed partial class SettingsViewModel : ViewModelBase, IDisposable
         }
 
         OnPropertyChanged(nameof(ProductTagline));
+        var currentTheme = ThemeMode;
+        ThemeModes = Enum.GetValues<AppThemeMode>();
+        OnPropertyChanged(nameof(ThemeMode));
+        ThemeMode = currentTheme;
         if (_ffmpegToolManager is null)
         {
             FfmpegStatusText = Strings.SettingsFfmpegUnavailable;
