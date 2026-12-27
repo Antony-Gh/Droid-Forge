@@ -6,6 +6,7 @@ using Xunit;
 
 namespace DroidForge.Infrastructure.Tests;
 
+[Collection("SqliteSerialCollection")]
 public sealed class SqliteUndoJournalRepositoryTests : IDisposable
 {
     private readonly string _tempDir;

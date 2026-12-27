@@ -15,6 +15,7 @@ using Xunit;
 
 namespace DroidForge.Infrastructure.Tests;
 
+[Collection("SqliteSerialCollection")]
 public sealed class AdbTrackerAndSessionTests : IDisposable
 {
     private readonly string _tempDir;

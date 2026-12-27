@@ -223,7 +223,7 @@ public sealed class LegacyDataMigrator(
             DataSource = sourceDbPath,
             Mode = SqliteOpenMode.ReadOnly,
             Pooling = false,
-            DefaultTimeout = 5,
+            DefaultTimeout = 15,
         };
 
         var dstBuilder = new SqliteConnectionStringBuilder
@@ -231,7 +231,7 @@ public sealed class LegacyDataMigrator(
             DataSource = destinationTempPath,
             Mode = SqliteOpenMode.ReadWriteCreate,
             Pooling = false,
-            DefaultTimeout = 5,
+            DefaultTimeout = 15,
         };
 
         await using (var source = new SqliteConnection(srcBuilder.ToString()))

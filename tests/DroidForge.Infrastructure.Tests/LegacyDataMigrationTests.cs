@@ -14,6 +14,10 @@ using Xunit;
 
 namespace DroidForge.Infrastructure.Tests;
 
+[CollectionDefinition("SqliteSerialCollection", DisableParallelization = true)]
+public sealed class SqliteSerialCollection;
+
+[Collection("SqliteSerialCollection")]
 public sealed class LegacyDataMigrationTests : IDisposable
 {
     private readonly string _tempRoot;
