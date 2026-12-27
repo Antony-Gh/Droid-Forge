@@ -17,6 +17,12 @@ bin/
 obj/
 artifacts/
 publish/
+releases/
+build_temp/
+/DroidForge.exe
+/droidforge-cli.exe
+*.msi
+*.wixpdb
 TestResults/
 *.binlog
 .gradle/
@@ -26,6 +32,7 @@ android/**/local.properties
 *.aab
 *.jks
 *.keystore
+*.pyc
 
 # IDEs
 .vs/
