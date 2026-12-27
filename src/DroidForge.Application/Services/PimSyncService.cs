@@ -8,6 +8,7 @@ using DroidForge.Core.Interfaces;
 using DroidForge.Core.Models;
 using DroidForge.Core.Results;
 using DroidForge.Core.ValueObjects;
+using Microsoft.Extensions.Logging;
 
 namespace DroidForge.Application.Services;
 
@@ -42,7 +43,8 @@ public sealed class PimSyncService(
     IDeviceRegistry deviceRegistry,
     IConfirmationService confirmationService,
     TimeProvider? timeProvider = null,
-    ICompanionSessionService? companionSessionService = null) : IPimSyncService
+    ICompanionSessionService? companionSessionService = null,
+    ILogger<PimSyncService>? logger = null) : IPimSyncService
 {
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -206,11 +208,25 @@ public sealed class PimSyncService(
         {
             var sessionRes = await companionSessionService.OpenVerifiedSessionAsync(validatedSerial.Value, cancellationToken: cancellationToken)
                 .ConfigureAwait(false);
-            if (sessionRes.IsSuccess)
+            if (!sessionRes.IsSuccess)
+            {
+                logger?.LogInformation(
+                    "PIM export falling back to ADB content queries on {Serial}: companion DFCP unavailable ({Reason}).",
+                    SerialMasker.Mask(validatedSerial.Value),
+                    sessionRes.Error.Message);
+            }
+            else
             {
                 await using var session = sessionRes.Value;
                 var capsRes = await session.GetCapabilitiesAsync(cancellationToken).ConfigureAwait(false);
-                if (capsRes.IsSuccess)
+                if (!capsRes.IsSuccess)
+                {
+                    logger?.LogWarning(
+                        "Companion DFCP capabilities check failed during PIM export on {Serial}: {Reason}",
+                        SerialMasker.Mask(validatedSerial.Value),
+                        capsRes.Error.Message);
+                }
+                else
                 {
                     if (includeContacts && capsRes.Value.ContactsGranted)
                     {
@@ -219,6 +235,10 @@ public sealed class PimSyncService(
                         {
                             contacts = companionContacts.Value;
                             contactsSatisfiedByCompanion = true;
+                        }
+                        else
+                        {
+                            logger?.LogWarning("Companion pim.contacts.export failed on {Serial}: {Reason}", SerialMasker.Mask(validatedSerial.Value), companionContacts.Error.Message);
                         }
                     }
 
@@ -230,6 +250,10 @@ public sealed class PimSyncService(
                             sms = companionSms.Value;
                             smsSatisfiedByCompanion = true;
                         }
+                        else
+                        {
+                            logger?.LogWarning("Companion pim.sms.export failed on {Serial}: {Reason}", SerialMasker.Mask(validatedSerial.Value), companionSms.Error.Message);
+                        }
                     }
 
                     if (includeCallLogs && capsRes.Value.CallLogGranted)
@@ -239,6 +263,10 @@ public sealed class PimSyncService(
                         {
                             callLogs = companionCalls.Value;
                             callLogsSatisfiedByCompanion = true;
+                        }
+                        else
+                        {
+                            logger?.LogWarning("Companion pim.calllog.export failed on {Serial}: {Reason}", SerialMasker.Mask(validatedSerial.Value), companionCalls.Error.Message);
                         }
                     }
                 }

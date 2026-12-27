@@ -19,6 +19,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Base64
 import android.util.DisplayMetrics
+import android.util.Log
 import android.view.InputDevice
 import android.view.InputEvent
 import android.view.KeyCharacterMap
@@ -56,17 +57,27 @@ class MirrorServerMain private constructor(
     private val outLock = Any()
 
     private fun run() {
+        logInfo("Binding localabstract:${CompanionProtocol.MIRROR_SOCKET_NAME}...")
         LocalServerSocket(CompanionProtocol.MIRROR_SOCKET_NAME).use { serverSocket ->
+            logInfo("Listening on localabstract:${CompanionProtocol.MIRROR_SOCKET_NAME}; waiting for host connection...")
             serverSocket.accept().use { client ->
+                logInfo("Accepted mirror client; starting DFCP/1 handshake...")
                 client.inputStream.use { input ->
                     client.outputStream.use { out ->
                         if (!performHandshake(input, out)) {
+                            logWarn("Mirror DFCP/1 handshake failed; closing connection.")
                             return
                         }
+                        logInfo("Mirror DFCP/1 mutual authentication succeeded.")
 
                         val displayController = DisplayController()
                         val sourceSize = displayController.queryDisplaySize()
                         val encodeSize = computeScaledSize(sourceSize.width, sourceSize.height, options.maxSize)
+                        logInfo(
+                            "Starting mirror streams: source=${sourceSize.width}x${sourceSize.height}, " +
+                                "encode=${encodeSize.width}x${encodeSize.height}, codec=${options.codec}, " +
+                                "fps=${options.maxFps}, bitrate=${options.bitrateBps}, audio=${options.includeAudio}",
+                        )
 
                         val controlThread = thread(start = true, isDaemon = true, name = "df-mirror-ctrl") {
                             runControlLoop(input, displayController)
@@ -85,6 +96,7 @@ class MirrorServerMain private constructor(
                             running.set(false)
                             audioThread?.join(500)
                             controlThread.join(500)
+                            logInfo("Mirror server session loops stopped.")
                         }
                     }
                 }
@@ -107,7 +119,12 @@ class MirrorServerMain private constructor(
         )
 
         val proofFrame = CompanionProtocol.readFrame(input)
-        if (proofFrame == null || proofFrame.type != CompanionProtocol.FRAME_AUTH_PROOF) {
+        if (proofFrame == null) {
+            logWarn("Mirror handshake aborted: peer closed stream before AuthProof (EOF).")
+            return false
+        }
+        if (proofFrame.type != CompanionProtocol.FRAME_AUTH_PROOF) {
+            logWarn("Mirror handshake rejected: expected AuthProof, got frame 0x%02X.".format(proofFrame.type))
             return false
         }
 
@@ -131,6 +148,9 @@ class MirrorServerMain private constructor(
             CompanionProtocol.FRAME_AUTH_ACK,
             ack.toString().toByteArray(Charsets.UTF_8),
         )
+        if (!ok) {
+            logWarn("Mirror handshake rejected: invalid HMAC-SHA256 proof from host.")
+        }
         return ok
     }
 
@@ -205,7 +225,8 @@ class MirrorServerMain private constructor(
         } finally {
             try {
                 codec.stop()
-            } catch (_: Exception) {
+            } catch (ex: Exception) {
+                logWarn("Error stopping video MediaCodec: ${ex.message}")
             }
             codec.release()
             inputSurface?.release()
@@ -491,7 +512,16 @@ class MirrorServerMain private constructor(
                     CompanionProtocol.CONTROL_SET_CLIPBOARD -> displayController.setClipboard(msg.text, msg.pasteAfterSet)
                 }
             }
-        } catch (_: IOException) {
+        } catch (ex: EOFException) {
+            if (running.get()) {
+                logInfo("Mirror control loop ended (EOF).")
+            }
+        } catch (ex: IOException) {
+            if (running.get()) {
+                logWarn("Mirror control loop ended with I/O error: ${ex.javaClass.simpleName}: ${ex.message}")
+            }
+        } catch (t: Throwable) {
+            logError("Mirror control loop failed unexpectedly.", t)
         } finally {
             running.set(false)
         }
@@ -705,6 +735,7 @@ class MirrorServerMain private constructor(
                         MirrorDisplayStrategy.SURFACE_CONTROL -> createSurfaceControlDisplay(name, source, target, surface)
                     }
                 } catch (t: Throwable) {
+                    logWarn("Display strategy $strategy failed (API ${Build.VERSION.SDK_INT}): ${t.javaClass.simpleName}: ${t.message}")
                     if (firstError == null) {
                         firstError = t
                     } else {
@@ -924,7 +955,8 @@ class MirrorServerMain private constructor(
                 val im = imClass.getMethod("getInstance").invoke(null)
                 imClass.getMethod("injectInputEvent", InputEvent::class.java, Int::class.javaPrimitiveType)
                     .invoke(im, event, 0)
-            } catch (_: Exception) {
+            } catch (ex: Exception) {
+                logWarn("injectInputEvent failed (${ex.javaClass.simpleName}): ${ex.message}")
             } finally {
                 if (event is MotionEvent) {
                     event.recycle()
@@ -939,6 +971,33 @@ class MirrorServerMain private constructor(
     }
 
     companion object {
+        private const val LOG_TAG = "DroidForgeMirror"
+
+        private fun logInfo(message: String) {
+            try {
+                Log.i(LOG_TAG, message)
+            } catch (_: Throwable) {
+            }
+            System.err.println("[DFCP-Mirror] $message")
+        }
+
+        private fun logWarn(message: String) {
+            try {
+                Log.w(LOG_TAG, message)
+            } catch (_: Throwable) {
+            }
+            System.err.println("[DFCP-Mirror WARN] $message")
+        }
+
+        private fun logError(message: String, error: Throwable? = null) {
+            try {
+                Log.e(LOG_TAG, message, error)
+            } catch (_: Throwable) {
+            }
+            val detail = if (error != null) " (${error.javaClass.simpleName}: ${error.message})" else ""
+            System.err.println("[DFCP-Mirror ERROR] $message$detail")
+        }
+
         fun resolveDisplayStrategyOrder(sdkInt: Int): List<MirrorDisplayStrategy> =
             if (sdkInt >= 34) {
                 listOf(MirrorDisplayStrategy.VIRTUAL_DISPLAY, MirrorDisplayStrategy.SURFACE_CONTROL)
@@ -957,7 +1016,7 @@ class MirrorServerMain private constructor(
                 val stdin = BufferedReader(InputStreamReader(System.`in`, Charsets.UTF_8))
                 CompanionProtocol.parseHexToken(stdin.readLine())
             } catch (ex: Exception) {
-                System.err.println("DFCP mirror token error: ${ex.message}")
+                logError("DFCP mirror token error: ${ex.message}", ex)
                 exitProcess(2)
             }
 
@@ -965,8 +1024,8 @@ class MirrorServerMain private constructor(
             val server = MirrorServerMain(token, opts)
             try {
                 server.run()
-            } catch (ex: Exception) {
-                System.err.println("DFCP mirror server terminated: ${ex.message}")
+            } catch (ex: Throwable) {
+                logError("DFCP mirror server terminated: ${ex.message}", ex)
                 exitProcess(1)
             }
         }

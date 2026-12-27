@@ -37,9 +37,16 @@ public sealed class AdbCompanionRpcClient(
         string? serviceClassName = null,
         CancellationToken cancellationToken = default)
     {
+        var maskedSerial = SerialMasker.Mask(serial.Value);
         var componentClass = string.IsNullOrWhiteSpace(serviceClassName)
             ? DefaultServiceClassName
             : serviceClassName.Trim();
+
+        _logger.LogInformation(
+            "Opening DFCP/1 companion session for {Serial} ({Package}/{Component})...",
+            maskedSerial,
+            packageName.Value,
+            componentClass);
 
         var launchRes = await _adbClient.LaunchCompanionServiceAsync(
             serial,
@@ -49,6 +56,12 @@ public sealed class AdbCompanionRpcClient(
             cancellationToken).ConfigureAwait(false);
         if (!launchRes.IsSuccess)
         {
+            _logger.LogWarning(
+                "Failed to launch Android Companion service on {Serial} ({Package}/{Component}): {Reason}",
+                maskedSerial,
+                packageName.Value,
+                componentClass,
+                SanitizeAndRedact(launchRes.Error.Message, serial, token));
             return Result<ICompanionSession>.Failure(launchRes.Error);
         }
 
@@ -58,18 +71,34 @@ public sealed class AdbCompanionRpcClient(
             cancellationToken).ConfigureAwait(false);
         if (!forwardRes.IsSuccess)
         {
+            _logger.LogWarning(
+                "Failed to forward localabstract:{Socket} for {Serial}: {Reason}",
+                CompanionProtocolConstants.CompanionSocketName,
+                maskedSerial,
+                SanitizeAndRedact(forwardRes.Error.Message, serial, token));
             return Result<ICompanionSession>.Failure(forwardRes.Error);
         }
 
         var localPort = forwardRes.Value;
+        _logger.LogInformation(
+            "ADB forwarded companion socket localabstract:{Socket} -> 127.0.0.1:{Port} for {Serial}.",
+            CompanionProtocolConstants.CompanionSocketName,
+            localPort,
+            maskedSerial);
+
         Stream? stream = null;
         try
         {
-            stream = await DfcpSessionAuthenticator.ConnectWithRetryAsync(_streamConnector, localPort, cancellationToken)
-                .ConfigureAwait(false);
-            var authRes = await DfcpSessionAuthenticator.AuthenticateAsync(stream, token, "companion", cancellationToken)
-                .ConfigureAwait(false);
-            if (!authRes.IsSuccess)
+            var connectRes = await DfcpSessionAuthenticator.ConnectAndAuthenticateWithRetryAsync(
+                _streamConnector,
+                localPort,
+                token,
+                "companion",
+                cancellationToken,
+                _logger,
+                serial.Value).ConfigureAwait(false);
+
+            if (!connectRes.IsSuccess)
             {
                 await DfcpSessionAuthenticator.CleanupSessionResourcesAsync(
                     _adbClient,
@@ -77,10 +106,11 @@ public sealed class AdbCompanionRpcClient(
                     serial,
                     localPort,
                     CompanionProtocolConstants.CompanionSocketName,
-                    stream).ConfigureAwait(false);
-                return Result<ICompanionSession>.Failure(authRes.Error);
+                    stream: null).ConfigureAwait(false);
+                return Result<ICompanionSession>.Failure(connectRes.Error);
             }
 
+            stream = connectRes.Value;
             return Result<ICompanionSession>.Success(new LoopbackCompanionSession(
                 serial,
                 localPort,
@@ -90,6 +120,10 @@ public sealed class AdbCompanionRpcClient(
         }
         catch (OperationCanceledException)
         {
+            _logger.LogInformation(
+                "Companion DFCP session setup cancelled for {Serial} on port {Port}.",
+                maskedSerial,
+                localPort);
             await DfcpSessionAuthenticator.CleanupSessionResourcesAsync(
                 _adbClient,
                 _logger,
@@ -104,7 +138,7 @@ public sealed class AdbCompanionRpcClient(
             var sanitizedError = SanitizeAndRedact(ex.Message, serial, token);
             _logger.LogWarning(
                 "Companion DFCP session setup failed for {Serial} on port {Port} ({ExceptionType}: {Reason}).",
-                SerialMasker.Mask(serial.Value),
+                maskedSerial,
                 localPort,
                 ex.GetType().Name,
                 sanitizedError);
@@ -142,6 +176,7 @@ public sealed class AdbCompanionRpcClient(
         ILogger logger) : ICompanionSession
     {
         private readonly SemaphoreSlim _rpcGate = new(1, 1);
+        private readonly string _maskedSerial = SerialMasker.Mask(serial.Value);
         private volatile bool _disposed;
 
         public DeviceSerial DeviceSerial { get; } = serial;
@@ -240,8 +275,13 @@ public sealed class AdbCompanionRpcClient(
                     new RpcRequestEnvelope(reqId, CompanionRpcMethodCatalog.ToWireName(CompanionRpcMethod.BackupStream), new { path = validatedPath.Value.Value }),
                     DfcpSessionAuthenticator.JsonOptions);
 
-                var sendRes = await DfcpSessionAuthenticator.WriteFrameAsync(stream, new CompanionFrame(CompanionFrameType.RpcRequest, reqBytes), cancellationToken)
-                    .ConfigureAwait(false);
+                var sendRes = await DfcpSessionAuthenticator.WriteFrameAsync(
+                    stream,
+                    new CompanionFrame(CompanionFrameType.RpcRequest, reqBytes),
+                    cancellationToken,
+                    logger,
+                    _maskedSerial,
+                    stage: "backup.stream-request").ConfigureAwait(false);
                 if (!sendRes.IsSuccess)
                 {
                     return Result<long>.Failure(sendRes.Error);
@@ -252,9 +292,19 @@ public sealed class AdbCompanionRpcClient(
 
                 while (true)
                 {
-                    var nextRes = await DfcpSessionAuthenticator.ReadFrameAsync(stream, cancellationToken).ConfigureAwait(false);
+                    var nextRes = await DfcpSessionAuthenticator.ReadFrameAsync(
+                        stream,
+                        cancellationToken,
+                        logger,
+                        _maskedSerial,
+                        stage: "backup.stream").ConfigureAwait(false);
                     if (!nextRes.IsSuccess)
                     {
+                        logger.LogWarning(
+                            "DFCP backup.stream failed after {Bytes} bytes on {Serial}: {Reason}",
+                            totalBytes,
+                            _maskedSerial,
+                            SanitizeAndRedact(nextRes.Error.Message, DeviceSerial));
                         return Result<long>.Failure(nextRes.Error);
                     }
 
@@ -273,6 +323,10 @@ public sealed class AdbCompanionRpcClient(
 
                     if (nextRes.Value.Type != CompanionFrameType.RpcResponse)
                     {
+                        logger.LogWarning(
+                            "Unexpected DFCP frame {FrameType} during backup.stream on {Serial}.",
+                            nextRes.Value.Type,
+                            _maskedSerial);
                         return Result<long>.Failure(
                             ErrorCode.MalformedOutput,
                             $"Unexpected frame {nextRes.Value.Type} during backup.stream.");
@@ -283,11 +337,16 @@ public sealed class AdbCompanionRpcClient(
                         DfcpSessionAuthenticator.JsonOptions);
                     if (envelope is null || !string.Equals(envelope.Id, reqId, StringComparison.Ordinal))
                     {
+                        logger.LogWarning("Mismatched backup.stream RPC response ID on {Serial}.", _maskedSerial);
                         return Result<long>.Failure(ErrorCode.MalformedOutput, "Mismatched backup.stream RPC response ID.");
                     }
 
                     if (!envelope.Ok)
                     {
+                        logger.LogWarning(
+                            "DFCP backup.stream returned error on {Serial}: {Reason}",
+                            _maskedSerial,
+                            SanitizeAndRedact(envelope.Error, DeviceSerial));
                         return Result<long>.Failure(ErrorCode.CommandFailed, envelope.Error ?? "Companion backup stream failed.");
                     }
 
@@ -296,6 +355,11 @@ public sealed class AdbCompanionRpcClient(
                         || envelope.Result.ByteCount != totalBytes
                         || !string.Equals(envelope.Result.Sha256, actualSha, StringComparison.OrdinalIgnoreCase))
                     {
+                        logger.LogWarning(
+                            "DFCP backup.stream integrity mismatch on {Serial} (received {Bytes} bytes, expected {ExpectedBytes}).",
+                            _maskedSerial,
+                            totalBytes,
+                            envelope.Result?.ByteCount ?? -1);
                         return Result<long>.Failure(
                             ErrorCode.VerificationFailed,
                             "Companion backup stream integrity check failed (byte count or SHA-256 mismatch).");
@@ -306,9 +370,19 @@ public sealed class AdbCompanionRpcClient(
             }
             catch (JsonException ex)
             {
+                var sanitized = SanitizeAndRedact(ex.Message, DeviceSerial);
+                logger.LogWarning("Malformed DFCP backup.stream JSON on {Serial}: {Reason}", _maskedSerial, sanitized);
                 return Result<long>.Failure(
                     ErrorCode.MalformedOutput,
-                    $"Malformed backup.stream response: {SanitizeAndRedact(ex.Message, DeviceSerial)}");
+                    $"Malformed backup.stream response: {sanitized}");
+            }
+            catch (IOException ex)
+            {
+                var sanitized = SanitizeAndRedact(ex.Message, DeviceSerial);
+                logger.LogWarning("DFCP backup.stream transport I/O error on {Serial}: {Reason}", _maskedSerial, sanitized);
+                return Result<long>.Failure(
+                    ErrorCode.ConnectionRefused,
+                    $"Companion backup transport I/O error: {sanitized}");
             }
             finally
             {
@@ -345,6 +419,7 @@ public sealed class AdbCompanionRpcClient(
                 return Result<T>.Failure(ErrorCode.Cancelled, "Companion RPC cancelled.");
             }
 
+            var wireMethod = CompanionRpcMethodCatalog.ToWireName(method);
             try
             {
                 if (_disposed)
@@ -354,47 +429,84 @@ public sealed class AdbCompanionRpcClient(
 
                 var reqId = Guid.NewGuid().ToString("N");
                 var reqBytes = JsonSerializer.SerializeToUtf8Bytes(
-                    new RpcRequestEnvelope(reqId, CompanionRpcMethodCatalog.ToWireName(method), parameters),
+                    new RpcRequestEnvelope(reqId, wireMethod, parameters),
                     DfcpSessionAuthenticator.JsonOptions);
 
-                var sendRes = await DfcpSessionAuthenticator.WriteFrameAsync(stream, new CompanionFrame(CompanionFrameType.RpcRequest, reqBytes), cancellationToken)
-                    .ConfigureAwait(false);
+                var sendRes = await DfcpSessionAuthenticator.WriteFrameAsync(
+                    stream,
+                    new CompanionFrame(CompanionFrameType.RpcRequest, reqBytes),
+                    cancellationToken,
+                    logger,
+                    _maskedSerial,
+                    stage: $"rpc:{wireMethod}-write").ConfigureAwait(false);
                 if (!sendRes.IsSuccess)
                 {
+                    logger.LogWarning(
+                        "DFCP RPC {Method} send failed on {Serial}: {Reason}",
+                        wireMethod,
+                        _maskedSerial,
+                        SanitizeAndRedact(sendRes.Error.Message, DeviceSerial));
                     return Result<T>.Failure(sendRes.Error);
                 }
 
-                var respRes = await DfcpSessionAuthenticator.ReadFrameAsync(stream, cancellationToken).ConfigureAwait(false);
+                var respRes = await DfcpSessionAuthenticator.ReadFrameAsync(
+                    stream,
+                    cancellationToken,
+                    logger,
+                    _maskedSerial,
+                    stage: $"rpc:{wireMethod}-read").ConfigureAwait(false);
                 if (!respRes.IsSuccess)
                 {
+                    logger.LogWarning(
+                        "DFCP RPC {Method} read failed on {Serial}: {Reason}",
+                        wireMethod,
+                        _maskedSerial,
+                        SanitizeAndRedact(respRes.Error.Message, DeviceSerial));
                     return Result<T>.Failure(respRes.Error);
                 }
 
                 if (respRes.Value.Type != CompanionFrameType.RpcResponse)
                 {
+                    logger.LogWarning(
+                        "DFCP RPC {Method} received unexpected frame {FrameType} on {Serial}.",
+                        wireMethod,
+                        respRes.Value.Type,
+                        _maskedSerial);
                     return Result<T>.Failure(ErrorCode.MalformedOutput, $"Expected RpcResponse, received {respRes.Value.Type}.");
                 }
 
                 var envelope = JsonSerializer.Deserialize<RpcResponseEnvelope<T>>(respRes.Value.Payload.Span, DfcpSessionAuthenticator.JsonOptions);
                 if (envelope is null || !string.Equals(envelope.Id, reqId, StringComparison.Ordinal))
                 {
-                    return Result<T>.Failure(ErrorCode.MalformedOutput, $"Mismatched RPC response ID for {CompanionRpcMethodCatalog.ToWireName(method)}.");
+                    logger.LogWarning("DFCP RPC {Method} returned mismatched request ID on {Serial}.", wireMethod, _maskedSerial);
+                    return Result<T>.Failure(ErrorCode.MalformedOutput, $"Mismatched RPC response ID for {wireMethod}.");
                 }
 
                 if (!envelope.Ok)
                 {
+                    logger.LogWarning(
+                        "DFCP RPC {Method} rejected by Android companion on {Serial}: {Reason}",
+                        wireMethod,
+                        _maskedSerial,
+                        SanitizeAndRedact(envelope.Error, DeviceSerial));
                     return Result<T>.Failure(ErrorCode.CommandFailed, envelope.Error ?? "Companion RPC call failed.");
                 }
 
-                return envelope.Result is not null
-                    ? Result<T>.Success(envelope.Result)
-                    : Result<T>.Failure(ErrorCode.MalformedOutput, "Companion RPC returned empty result.");
+                if (envelope.Result is null)
+                {
+                    logger.LogWarning("DFCP RPC {Method} returned empty result on {Serial}.", wireMethod, _maskedSerial);
+                    return Result<T>.Failure(ErrorCode.MalformedOutput, "Companion RPC returned empty result.");
+                }
+
+                return Result<T>.Success(envelope.Result);
             }
             catch (JsonException ex)
             {
+                var sanitized = SanitizeAndRedact(ex.Message, DeviceSerial);
+                logger.LogWarning("Malformed DFCP RPC {Method} JSON response on {Serial}: {Reason}", wireMethod, _maskedSerial, sanitized);
                 return Result<T>.Failure(
                     ErrorCode.MalformedOutput,
-                    $"Malformed companion RPC JSON response: {SanitizeAndRedact(ex.Message, DeviceSerial)}");
+                    $"Malformed companion RPC JSON response: {sanitized}");
             }
             catch (OperationCanceledException)
             {
@@ -402,9 +514,11 @@ public sealed class AdbCompanionRpcClient(
             }
             catch (IOException ex)
             {
+                var sanitized = SanitizeAndRedact(ex.Message, DeviceSerial);
+                logger.LogWarning("DFCP RPC {Method} transport I/O error on {Serial}: {Reason}", wireMethod, _maskedSerial, sanitized);
                 return Result<T>.Failure(
                     ErrorCode.ConnectionRefused,
-                    $"Companion transport I/O error: {SanitizeAndRedact(ex.Message, DeviceSerial)}");
+                    $"Companion transport I/O error: {sanitized}");
             }
             finally
             {
@@ -426,11 +540,17 @@ public sealed class AdbCompanionRpcClient(
             }
 
             _disposed = true;
+            logger.LogInformation("Closing DFCP/1 companion session for {Serial} (port {Port}).", _maskedSerial, LocalForwardPort);
             try
             {
                 using var closeCts = new CancellationTokenSource(TimeSpan.FromMilliseconds(400));
-                await DfcpSessionAuthenticator.WriteFrameAsync(stream, new CompanionFrame(CompanionFrameType.Close, ReadOnlyMemory<byte>.Empty), closeCts.Token)
-                    .ConfigureAwait(false);
+                await DfcpSessionAuthenticator.WriteFrameAsync(
+                    stream,
+                    new CompanionFrame(CompanionFrameType.Close, ReadOnlyMemory<byte>.Empty),
+                    closeCts.Token,
+                    logger,
+                    _maskedSerial,
+                    stage: "companion-close").ConfigureAwait(false);
             }
             catch
             {

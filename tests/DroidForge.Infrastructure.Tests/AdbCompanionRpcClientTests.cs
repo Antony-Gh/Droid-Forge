@@ -13,6 +13,8 @@ using DroidForge.Core.Results;
 using DroidForge.Core.ValueObjects;
 using DroidForge.Infrastructure.Adb;
 using DroidForge.Infrastructure.Companion;
+using DroidForge.Infrastructure.Security;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -173,6 +175,66 @@ public sealed class AdbCompanionRpcClientTests
             Assert.True(adbStub.RemoveForwardCalled);
 
             await serverTask;
+        }
+        finally
+        {
+            listener.Stop();
+        }
+    }
+
+    [Fact]
+    public async Task OpenSessionAsync_RetriesPrematureAdbForwardEof_AndLogsLifecycleWithoutSecretLeak()
+    {
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+
+        try
+        {
+            var token = CompanionToken.Generate();
+            var attempts = 0;
+
+            // Simulate ADB port-forward accepting TCP twice while Android LocalServerSocket is still starting (immediate EOF),
+            // then accepting normally on the 3rd attempt.
+            var serverTask = Task.Run(async () =>
+            {
+                for (var i = 0; i < 2; i++)
+                {
+                    using var prematureClient = await listener.AcceptTcpClientAsync();
+                }
+
+                await RunMockCompanionServerAsync(listener, token, tamperMutualAuth: false);
+            });
+
+            var logger = new RecordingRpcLogger<AdbCompanionRpcClient>();
+            var adbStub = new LoopbackForwardAdbStub(port);
+            var rpcClient = new AdbCompanionRpcClient(adbStub, logger);
+
+            var sessionRes = await rpcClient.OpenSessionAsync(
+                DeviceSerial.Create("PIX9USB01"),
+                AndroidPackageName.Create("com.droidforge.companion"),
+                token);
+
+            Assert.True(sessionRes.IsSuccess, sessionRes.IsSuccess ? "" : sessionRes.Error.Message);
+            await using (var session = sessionRes.Value)
+            {
+                var ping = await session.PingAsync();
+                Assert.True(ping.IsSuccess);
+                attempts++;
+            }
+
+            await serverTask;
+            Assert.Equal(1, attempts);
+
+            var logs = logger.Snapshot();
+            var masked = SerialMasker.Mask("PIX9USB01");
+            Assert.Contains(logs, l => l.Contains("retrying", StringComparison.OrdinalIgnoreCase) && l.Contains(masked, StringComparison.Ordinal));
+            Assert.Contains(logs, l => l.Contains("authenticated", StringComparison.OrdinalIgnoreCase) && l.Contains(masked, StringComparison.Ordinal));
+            foreach (var entry in logs)
+            {
+                Assert.DoesNotContain(token.ExposeSecret(), entry, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("PIX9USB01", entry, StringComparison.OrdinalIgnoreCase);
+            }
         }
         finally
         {
@@ -370,6 +432,37 @@ public sealed class AdbCompanionRpcClientTests
         public event EventHandler? ToolsChanged { add { } remove { } }
         public ToolInfo Get(ToolKind kind) => kind == ToolKind.Adb ? Adb : Fastboot;
         public Task<IReadOnlyList<ToolInfo>> DetectAsync(CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<ToolInfo>>([Adb, Fastboot]);
+    }
+
+    private sealed class RecordingRpcLogger<T> : ILogger<T>
+    {
+        private readonly Lock _sync = new();
+        private readonly List<string> _entries = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel,
+            EventId eventId,
+            TState state,
+            Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            var msg = formatter(state, exception);
+            lock (_sync)
+            {
+                _entries.Add($"[{logLevel}] {msg}");
+            }
+        }
+
+        public IReadOnlyList<string> Snapshot()
+        {
+            lock (_sync)
+            {
+                return [.. _entries];
+            }
+        }
     }
 
     private sealed class StaticSettingsService : ISettingsService

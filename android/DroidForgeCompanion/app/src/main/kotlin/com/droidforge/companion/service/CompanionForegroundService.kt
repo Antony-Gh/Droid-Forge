@@ -11,6 +11,7 @@ import android.net.LocalSocket
 import android.os.Build
 import android.os.IBinder
 import android.util.Base64
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -20,10 +21,14 @@ import com.droidforge.companion.protocol.CompanionProtocol
 import com.droidforge.companion.ui.MainActivity
 import org.json.JSONException
 import org.json.JSONObject
+import java.io.EOFException
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.security.SecureRandom
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -54,6 +59,7 @@ class CompanionForegroundService : Service() {
         exporter = CompanionDataExporter(this)
         executor = Executors.newSingleThreadExecutor()
         createNotificationChannel()
+        appendLog("I", "CompanionForegroundService created")
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -61,6 +67,7 @@ class CompanionForegroundService : Service() {
         startForegroundCompat()
 
         if (intent?.action == ACTION_STOP) {
+            appendLog("I", "Received ACTION_STOP; shutting down DFCP bridge")
             running.set(false)
             clearActiveToken()
             closeServerSocket()
@@ -73,7 +80,8 @@ class CompanionForegroundService : Service() {
         val rawToken = intent?.getStringExtra(EXTRA_TOKEN)
         val parsedToken = try {
             CompanionProtocol.parseHexToken(rawToken)
-        } catch (_: IllegalArgumentException) {
+        } catch (ex: IllegalArgumentException) {
+            appendLog("W", "Rejected companion start intent due to invalid DFCP token: ${ex.message}")
             if (!running.get()) {
                 updateStatus("Rejected invalid session token", active = false)
                 ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
@@ -85,6 +93,7 @@ class CompanionForegroundService : Service() {
         // Prevent hijacking an actively authenticated DFCP session with a new token intent.
         if (authenticatedClientActive.get()) {
             parsedToken.fill(0)
+            appendLog("W", "Ignored start intent with new DFCP token because an authenticated session is already active")
             return START_NOT_STICKY
         }
 
@@ -93,7 +102,10 @@ class CompanionForegroundService : Service() {
         previousToken?.fill(0)
 
         if (running.compareAndSet(false, true)) {
+            appendLog("I", "Starting DFCP accept loop on localabstract:${CompanionProtocol.COMPANION_SOCKET_NAME}")
             executor?.execute(::runAcceptLoop)
+        } else {
+            appendLog("I", "Rotated DFCP session token while accept loop is listening")
         }
 
         updateStatus("Listening on localabstract:${CompanionProtocol.COMPANION_SOCKET_NAME}", active = true)
@@ -101,6 +113,7 @@ class CompanionForegroundService : Service() {
     }
 
     override fun onDestroy() {
+        appendLog("I", "CompanionForegroundService destroying (running=${running.get()})")
         running.set(false)
         authenticatedClientActive.set(false)
         clearActiveToken()
@@ -124,7 +137,8 @@ class CompanionForegroundService : Service() {
         if (sock != null) {
             try {
                 sock.close()
-            } catch (_: IOException) {
+            } catch (ex: IOException) {
+                appendLog("W", "Error closing LocalServerSocket: ${ex.message}")
             }
         }
     }
@@ -133,51 +147,76 @@ class CompanionForegroundService : Service() {
         try {
             LocalServerSocket(CompanionProtocol.COMPANION_SOCKET_NAME).use { server ->
                 serverSocket = server
+                appendLog("I", "Bound localabstract:${CompanionProtocol.COMPANION_SOCKET_NAME}; waiting for DFCP client")
                 while (running.get()) {
                     val client = server.accept() ?: continue
+                    appendLog("I", "Accepted incoming DFCP connection")
                     handleClient(client)
                 }
             }
         } catch (ex: IOException) {
             if (running.get()) {
+                appendLog("E", "DFCP server socket accept loop failed: ${ex.javaClass.simpleName}: ${ex.message}")
                 updateStatus("Socket closed: ${ex.message}", active = false)
+            } else {
+                appendLog("I", "DFCP server socket closed normally")
+            }
+        } catch (t: Throwable) {
+            appendLog("E", "Unexpected throwable in DFCP accept loop: ${t.javaClass.simpleName}: ${t.message}")
+            if (running.get()) {
+                updateStatus("Bridge error: ${t.message}", active = false)
             }
         }
     }
 
     private fun handleClient(client: LocalSocket) {
-        val token = activeTokenBytes
-        if (token == null) {
+        val sharedToken = activeTokenBytes
+        if (sharedToken == null) {
+            appendLog("W", "Closed incoming DFCP client because no active session token is loaded")
             closeQuietly(client)
             return
         }
 
+        // Copy token locally so rotating/clearing activeTokenBytes never zeros an in-progress handshake.
+        val tokenCopy = sharedToken.copyOf()
         try {
             client.use { socket ->
                 // Enforce bounded timeout during unauthenticated handshake to stop stalled clients.
                 try {
                     socket.soTimeout = HANDSHAKE_TIMEOUT_MS
-                } catch (_: IOException) {
+                } catch (ex: IOException) {
+                    appendLog("W", "Failed setting handshake timeout: ${ex.message}")
                 }
 
                 socket.inputStream.use { input ->
                     socket.outputStream.use { out ->
-                        if (!performHandshake(input, out, token)) {
+                        if (!performHandshake(input, out, tokenCopy)) {
+                            appendLog("W", "DFCP client rejected during handshake")
                             return
                         }
 
                         try {
                             socket.soTimeout = 0
-                        } catch (_: IOException) {
+                        } catch (ex: IOException) {
+                            appendLog("W", "Failed clearing post-auth socket timeout: ${ex.message}")
                         }
 
                         authenticatedClientActive.set(true)
+                        appendLog("I", "DFCP mutual authentication succeeded; session active")
                         updateStatus("Authenticated session active", active = true)
                         try {
                             while (running.get()) {
-                                val frame = CompanionProtocol.readFrame(input) ?: break
-                                if (frame.type == CompanionProtocol.FRAME_CLOSE) break
+                                val frame = CompanionProtocol.readFrame(input)
+                                if (frame == null) {
+                                    appendLog("I", "DFCP client closed stream (EOF)")
+                                    break
+                                }
+                                if (frame.type == CompanionProtocol.FRAME_CLOSE) {
+                                    appendLog("I", "DFCP client sent Close frame")
+                                    break
+                                }
                                 if (frame.type != CompanionProtocol.FRAME_RPC_REQUEST) {
+                                    appendLog("W", "Unexpected DFCP frame type 0x${String.format(Locale.US, "%02X", frame.type)} in session")
                                     sendErrorResponse(out, "", "Unexpected DFCP frame type.")
                                     continue
                                 }
@@ -192,8 +231,16 @@ class CompanionForegroundService : Service() {
                     }
                 }
             }
-        } catch (_: IOException) {
-        } catch (_: JSONException) {
+        } catch (ex: EOFException) {
+            appendLog("W", "DFCP session ended with unexpected EOF: ${ex.message}")
+        } catch (ex: IOException) {
+            appendLog("W", "DFCP session I/O closed: ${ex.javaClass.simpleName}: ${ex.message}")
+        } catch (ex: JSONException) {
+            appendLog("W", "DFCP session received malformed JSON: ${ex.message}")
+        } catch (t: Throwable) {
+            appendLog("E", "DFCP client handler crashed: ${t.javaClass.simpleName}: ${t.message}")
+        } finally {
+            tokenCopy.fill(0)
         }
     }
 
@@ -212,7 +259,12 @@ class CompanionForegroundService : Service() {
         )
 
         val proofFrame = CompanionProtocol.readFrame(input)
-        if (proofFrame == null || proofFrame.type != CompanionProtocol.FRAME_AUTH_PROOF) {
+        if (proofFrame == null) {
+            appendLog("W", "DFCP handshake failed: peer closed stream before sending AuthProof (EOF)")
+            return false
+        }
+        if (proofFrame.type != CompanionProtocol.FRAME_AUTH_PROOF) {
+            appendLog("W", "DFCP handshake failed: expected AuthProof frame, received 0x${String.format(Locale.US, "%02X", proofFrame.type)}")
             return false
         }
 
@@ -236,6 +288,9 @@ class CompanionForegroundService : Service() {
             CompanionProtocol.FRAME_AUTH_ACK,
             ack.toString().toByteArray(Charsets.UTF_8),
         )
+        if (!verified) {
+            appendLog("W", "DFCP handshake rejected: HMAC-SHA256 client proof verification failed")
+        }
         return verified
     }
 
@@ -246,6 +301,7 @@ class CompanionForegroundService : Service() {
         val method = req.optString("method", "")
 
         if (!CompanionProtocol.isAllowlistedMethod(method)) {
+            appendLog("W", "Blocked non-allowlisted DFCP RPC method: $method")
             sendErrorResponse(out, id, "Method is not allowlisted: $method")
             return
         }
@@ -263,6 +319,7 @@ class CompanionForegroundService : Service() {
                     exporter.streamBackupFile(path, out)
                 }
                 else -> {
+                    appendLog("W", "Rejected mirror-only DFCP RPC on companion socket: $method")
                     sendErrorResponse(out, id, "Method must run on dedicated mirror endpoint: $method")
                     return
                 }
@@ -278,12 +335,19 @@ class CompanionForegroundService : Service() {
                 CompanionProtocol.FRAME_RPC_RESPONSE,
                 resp.toString().toByteArray(Charsets.UTF_8),
             )
+            appendLog("I", "Completed DFCP RPC: $method")
         } catch (ex: SecurityException) {
+            appendLog("W", "DFCP RPC '$method' denied permission: ${ex.message}")
             sendErrorResponse(out, id, ex.message ?: "Companion RPC permission error.")
         } catch (ex: IOException) {
+            appendLog("W", "DFCP RPC '$method' I/O failure: ${ex.message}")
             sendErrorResponse(out, id, ex.message ?: "Companion RPC I/O error.")
         } catch (ex: IllegalArgumentException) {
+            appendLog("W", "DFCP RPC '$method' invalid arguments: ${ex.message}")
             sendErrorResponse(out, id, ex.message ?: "Companion RPC argument error.")
+        } catch (ex: Exception) {
+            appendLog("E", "DFCP RPC '$method' threw unexpected ${ex.javaClass.simpleName}: ${ex.message}")
+            sendErrorResponse(out, id, ex.message ?: "Companion RPC internal error.")
         }
     }
 
@@ -327,17 +391,38 @@ class CompanionForegroundService : Service() {
     companion object {
         const val EXTRA_TOKEN = "df_token"
         const val ACTION_STOP = "com.droidforge.companion.ACTION_STOP"
+        private const val TAG = "DroidForgeDFCP"
         private const val CHANNEL_ID = "droidforge_companion_session"
         private const val NOTIFICATION_ID = 2001
         private const val HANDSHAKE_TIMEOUT_MS = 10_000
+        private const val MAX_LOG_ENTRIES = 120
 
         private val lastStatus = AtomicReference("Idle")
         private val bridgeActive = AtomicBoolean(false)
         private val statusListeners = CopyOnWriteArraySet<(String, Boolean) -> Unit>()
+        private val logEntries = ArrayDeque<String>(MAX_LOG_ENTRIES)
+        private val logListeners = CopyOnWriteArraySet<() -> Unit>()
+        private val timeFormatter = ThreadLocal.withInitial {
+            SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
+        }
 
         fun getLastStatus(): String = lastStatus.get()
 
         fun isBridgeActive(): Boolean = bridgeActive.get()
+
+        fun getRecentLogs(): List<String> = synchronized(logEntries) { logEntries.toList() }
+
+        fun clearLogs() {
+            synchronized(logEntries) {
+                logEntries.clear()
+            }
+            for (listener in logListeners) {
+                try {
+                    listener()
+                } catch (_: Throwable) {
+                }
+            }
+        }
 
         fun addStatusListener(listener: (String, Boolean) -> Unit) {
             statusListeners.add(listener)
@@ -345,6 +430,40 @@ class CompanionForegroundService : Service() {
 
         fun removeStatusListener(listener: (String, Boolean) -> Unit) {
             statusListeners.remove(listener)
+        }
+
+        fun addLogListener(listener: () -> Unit) {
+            logListeners.add(listener)
+        }
+
+        fun removeLogListener(listener: () -> Unit) {
+            logListeners.remove(listener)
+        }
+
+        private fun appendLog(level: String, message: String) {
+            try {
+                when (level) {
+                    "E" -> Log.e(TAG, message)
+                    "W" -> Log.w(TAG, message)
+                    else -> Log.i(TAG, message)
+                }
+            } catch (_: Throwable) {
+            }
+
+            val ts = timeFormatter.get()?.format(Date()) ?: ""
+            val line = "$ts [$level] $message"
+            synchronized(logEntries) {
+                while (logEntries.size >= MAX_LOG_ENTRIES) {
+                    logEntries.removeFirst()
+                }
+                logEntries.addLast(line)
+            }
+            for (listener in logListeners) {
+                try {
+                    listener()
+                } catch (_: Throwable) {
+                }
+            }
         }
 
         private fun updateStatus(status: String, active: Boolean) {

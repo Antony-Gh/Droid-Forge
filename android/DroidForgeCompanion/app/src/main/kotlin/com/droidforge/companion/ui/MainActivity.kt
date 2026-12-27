@@ -50,9 +50,16 @@ class MainActivity : AppCompatActivity() {
     private lateinit var sha256FingerprintText: TextView
     private lateinit var copySha256Button: Button
     private lateinit var stopBridgeButton: Button
+    private lateinit var dfcpLogText: TextView
+    private lateinit var copyLogsButton: Button
+    private lateinit var clearLogsButton: Button
 
     private val bridgeStatusListener: (String, Boolean) -> Unit = { _, _ ->
         runOnUiThread { refreshBridgeStatus() }
+    }
+
+    private val bridgeLogListener: () -> Unit = {
+        runOnUiThread { refreshLogs() }
     }
 
     private val permissionLauncher = registerForActivityResult(
@@ -83,6 +90,11 @@ class MainActivity : AppCompatActivity() {
         openSettingsButton.setOnClickListener { openAppSettings() }
         copySha256Button.setOnClickListener { copySha256ToClipboard() }
         stopBridgeButton.setOnClickListener { stopActiveBridge() }
+        copyLogsButton.setOnClickListener { copyLogsToClipboard() }
+        clearLogsButton.setOnClickListener {
+            CompanionForegroundService.clearLogs()
+            refreshLogs()
+        }
 
         refreshAll()
     }
@@ -90,7 +102,9 @@ class MainActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         CompanionForegroundService.addStatusListener(bridgeStatusListener)
+        CompanionForegroundService.addLogListener(bridgeLogListener)
         refreshBridgeStatus()
+        refreshLogs()
     }
 
     override fun onResume() {
@@ -100,6 +114,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         CompanionForegroundService.removeStatusListener(bridgeStatusListener)
+        CompanionForegroundService.removeLogListener(bridgeLogListener)
         super.onStop()
     }
 
@@ -123,6 +138,9 @@ class MainActivity : AppCompatActivity() {
         sha256FingerprintText = findViewById(R.id.sha256FingerprintText)
         copySha256Button = findViewById(R.id.copySha256Button)
         stopBridgeButton = findViewById(R.id.stopBridgeButton)
+        dfcpLogText = findViewById(R.id.dfcpLogText)
+        copyLogsButton = findViewById(R.id.copyLogsButton)
+        clearLogsButton = findViewById(R.id.clearLogsButton)
     }
 
     private fun applyWindowInsets() {
@@ -160,6 +178,20 @@ class MainActivity : AppCompatActivity() {
     private fun refreshAll() {
         refreshBridgeStatus()
         refreshPermissions()
+        refreshLogs()
+    }
+
+    private fun refreshLogs() {
+        val entries = CompanionForegroundService.getRecentLogs()
+        if (entries.isEmpty()) {
+            dfcpLogText.text = getString(R.string.dfcp_logs_empty)
+            copyLogsButton.isEnabled = false
+            copyLogsButton.alpha = 0.50f
+        } else {
+            dfcpLogText.text = entries.takeLast(16).joinToString("\n")
+            copyLogsButton.isEnabled = true
+            copyLogsButton.alpha = 1.0f
+        }
     }
 
     private fun refreshBridgeStatus() {
@@ -272,6 +304,17 @@ class MainActivity : AppCompatActivity() {
         val clipboard = getSystemService(ClipboardManager::class.java) ?: return
         clipboard.setPrimaryClip(ClipData.newPlainText("DroidForge Signer SHA-256", fingerprint))
         showFeedback(getString(R.string.copied_sha256_feedback), isWarning = false)
+    }
+
+    private fun copyLogsToClipboard() {
+        val entries = CompanionForegroundService.getRecentLogs()
+        if (entries.isEmpty()) {
+            return
+        }
+
+        val clipboard = getSystemService(ClipboardManager::class.java) ?: return
+        clipboard.setPrimaryClip(ClipData.newPlainText("DroidForge DFCP Logs", entries.joinToString("\n")))
+        showFeedback(getString(R.string.copied_logs_feedback), isWarning = false)
     }
 
     private fun stopActiveBridge() {

@@ -1225,15 +1225,22 @@ public sealed class BackupService(
             .ConfigureAwait(false);
         if (!sessionRes.IsSuccess)
         {
-            logger.LogDebug("Companion backup acceleration skipped: {Reason}", sessionRes.Error.Message);
+            logger.LogInformation("Companion backup acceleration skipped: {Reason}", sessionRes.Error.Message);
             return null;
         }
 
         var session = sessionRes.Value;
         var capRes = await session.GetCapabilitiesAsync(cancellationToken).ConfigureAwait(false);
-        if (!capRes.IsSuccess || !capRes.Value.StorageGranted)
+        if (!capRes.IsSuccess)
         {
-            logger.LogDebug("Verified companion does not hold storage permission; using standard ADB sync.");
+            logger.LogWarning("Companion DFCP capabilities check failed for backup session: {Reason}", capRes.Error.Message);
+            await session.DisposeAsync().ConfigureAwait(false);
+            return null;
+        }
+
+        if (!capRes.Value.StorageGranted)
+        {
+            logger.LogInformation("Verified companion does not hold storage permission; using standard ADB sync.");
             await session.DisposeAsync().ConfigureAwait(false);
             return null;
         }
@@ -1241,7 +1248,7 @@ public sealed class BackupService(
         var rootsRes = await session.GetBackupRootsAsync(cancellationToken).ConfigureAwait(false);
         if (rootsRes.IsSuccess)
         {
-            logger.LogDebug(
+            logger.LogInformation(
                 "Opened DFCP/1 backup companion session ({RootCount} root(s) reported).",
                 rootsRes.Value.Count);
         }

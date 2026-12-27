@@ -32,4 +32,10 @@
     <string name="bridge_security_note">Strict loopback isolation: listens only on localabstract:droidforge_companion over ADB with HMAC-SHA256 mutual proof. No Wi-Fi or LAN ports are opened.</string>
     <string name="action_stop_bridge">Stop Active Workstation Bridge</string>
     <string name="bridge_stop_requested">Workstation bridge stop requested.</string>
+    <string name="section_dfcp_logs">DFCP Session &amp; Error Log</string>
+    <string name="section_dfcp_logs_desc">Live trace of DFCP handshakes, socket connections, RPC calls, and errors on this device (also written to Logcat tag DroidForgeDFCP / DroidForgeMirror).</string>
+    <string name="dfcp_logs_empty">No DFCP bridge events recorded yet in this process.</string>
+    <string name="action_copy_logs">Copy Logs</string>
+    <string name="action_clear_logs">Clear</string>
+    <string name="copied_logs_feedback">DFCP session logs copied to clipboard.</string>
 </resources>

@@ -473,6 +473,82 @@ public sealed class AdbMirrorSessionClientTests
         }
     }
 
+    [Fact]
+    public async Task OpenSessionAsync_RetriesPrematureEof_AndAbortsPromptlyWhenMirrorServerExitsEarlyWithLogs()
+    {
+        var token = CompanionToken.Generate();
+
+        // 1. Premature EOF before HelloChallenge while app_process starts up -> retries and succeeds cleanly.
+        {
+            var listener = new TcpListener(IPAddress.Loopback, 0);
+            listener.Start();
+            var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+            try
+            {
+                var serverTask = Task.Run(async () =>
+                {
+                    using (var premature = await listener.AcceptTcpClientAsync())
+                    {
+                    }
+
+                    return await RunMockMirrorServerAsync(listener, token, mediaPackets: []);
+                });
+
+                var logger = new RecordingMirrorLogger<AdbMirrorSessionClient>();
+                var runner = new FakeMirrorProcessRunner();
+                var client = new AdbMirrorSessionClient(new MirrorForwardAdbStub(port), new MirrorToolRegistry(), runner, logger);
+
+                var openRes = await client.OpenSessionAsync(
+                    DeviceSerial.Create("PIX9USB01"),
+                    "/data/app/com.droidforge.companion/base.apk",
+                    token);
+
+                Assert.True(openRes.IsSuccess, openRes.IsSuccess ? "" : openRes.Error.Message);
+                await using (openRes.Value)
+                {
+                }
+
+                await serverTask;
+                var logs = logger.Snapshot();
+                Assert.Contains(logs, l => l.Contains("retrying", StringComparison.OrdinalIgnoreCase));
+                Assert.Contains(logs, l => l.Contains("authenticated", StringComparison.OrdinalIgnoreCase));
+            }
+            finally
+            {
+                listener.Stop();
+            }
+        }
+
+        // 2. If app_process exits immediately with an error, OpenSessionAsync aborts cleanly and surfaces captured stderr + logs.
+        {
+            var logger = new RecordingMirrorLogger<AdbMirrorSessionClient>();
+            var runner = new FakeMirrorProcessRunner
+            {
+                ExitImmediatelyWithCode = 2,
+                StderrLinesToEmit = ["[DFCP-Mirror ERROR] Unable to create mirror display (API 35)"],
+            };
+            var client = new AdbMirrorSessionClient(
+                new MirrorForwardAdbStub(55511),
+                new MirrorToolRegistry(),
+                runner,
+                logger,
+                (_, _) => Task.FromException<Stream>(new IOException("Connection refused")));
+
+            var openRes = await client.OpenSessionAsync(
+                DeviceSerial.Create("PIX9USB01"),
+                "/data/app/com.droidforge.companion/base.apk",
+                token);
+
+            Assert.False(openRes.IsSuccess);
+            Assert.Equal(ErrorCode.ConnectionRefused, openRes.Error.Code);
+            Assert.Contains("Unable to create mirror display", openRes.Error.Message, StringComparison.Ordinal);
+
+            var logs = logger.Snapshot();
+            Assert.Contains(logs, l => l.Contains("Unable to create mirror display", StringComparison.Ordinal));
+            Assert.Contains(logs, l => l.Contains("exited before DFCP handshake completed", StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
     private static async Task<List<MirrorControlMessage>> RunMockMirrorServerAsync(
         TcpListener listener,
         CompanionToken token,
@@ -594,6 +670,7 @@ public sealed class AdbMirrorSessionClientTests
         private readonly TaskCompletionSource _stderrEmitted = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public IReadOnlyList<string>? StderrLinesToEmit { get; init; }
+        public int? ExitImmediatelyWithCode { get; init; }
         public Task StderrEmittedTask => _stderrEmitted.Task;
         public ProcessRequest? LastRequest { get; private set; }
 
@@ -615,6 +692,15 @@ public sealed class AdbMirrorSessionClientTests
             }
 
             _stderrEmitted.TrySetResult();
+
+            if (ExitImmediatelyWithCode is { } immediateCode)
+            {
+                return new ProcessResult
+                {
+                    ExitCode = immediateCode,
+                    StandardError = StderrLinesToEmit is null ? string.Empty : string.Join(Environment.NewLine, StderrLinesToEmit),
+                };
+            }
 
             try
             {

@@ -6,6 +6,7 @@ using DroidForge.Core.Models;
 using DroidForge.Core.Protocols;
 using DroidForge.Core.Results;
 using DroidForge.Core.ValueObjects;
+using Microsoft.Extensions.Logging;
 
 namespace DroidForge.Application.Services;
 
@@ -71,7 +72,8 @@ public sealed class CleanMirrorService(
     IMirrorVideoDecoderFactory decoderFactory,
     IMirrorSessionClient mirrorSessionClient,
     IMirrorAudioDecoderFactory? audioDecoderFactory = null,
-    IMirrorAudioSinkFactory? audioSinkFactory = null) : ICleanMirrorService
+    IMirrorAudioSinkFactory? audioSinkFactory = null,
+    ILogger<CleanMirrorService>? logger = null) : ICleanMirrorService
 {
     private const int AudioChannelCapacityChunks = 12; // ~240 ms @ 20 ms/chunk to isolate video from sink stalls
 
@@ -281,6 +283,10 @@ public sealed class CleanMirrorService(
 
             if (!decStartRes.IsSuccess)
             {
+                logger?.LogWarning(
+                    "Mirror decoder failed to start for {Serial}: {Reason}",
+                    SerialMasker.Mask(validatedSerial.Value.Value),
+                    decStartRes.Error.Message);
                 await decoder.DisposeAsync().ConfigureAwait(false);
                 return decStartRes;
             }
@@ -295,9 +301,19 @@ public sealed class CleanMirrorService(
 
             if (!sessionRes.IsSuccess)
             {
+                logger?.LogWarning(
+                    "Mirror DFCP session failed to open for {Serial}: {Reason}",
+                    SerialMasker.Mask(validatedSerial.Value.Value),
+                    sessionRes.Error.Message);
                 await decoder.DisposeAsync().ConfigureAwait(false);
                 return Result.Failure(sessionRes.Error);
             }
+
+            logger?.LogInformation(
+                "Clean-room mirroring started for {Serial} (Codec={Codec}, AudioEnabled={Audio}).",
+                SerialMasker.Mask(validatedSerial.Value.Value),
+                opts.VideoCodec,
+                opts.IncludeAudio && audioDecoderFactory is not null && audioSinkFactory is not null);
 
             _activeDecoder = decoder;
             _activeSession = sessionRes.Value;
@@ -396,6 +412,10 @@ public sealed class CleanMirrorService(
                     if (!readRes.IsSuccess)
                     {
                         endReason = SanitizeMirrorText(readRes.Error.Message, ActiveDeviceSerial);
+                        logger?.LogWarning(
+                            "Clean-room mirror stream ended with error for {Serial}: {Reason}",
+                            SerialMasker.Mask(ActiveDeviceSerial),
+                            endReason);
                     }
                 }
                 catch (OperationCanceledException)
@@ -404,6 +424,11 @@ public sealed class CleanMirrorService(
                 catch (Exception ex)
                 {
                     endReason = SanitizeMirrorText(ex.Message, ActiveDeviceSerial);
+                    logger?.LogError(
+                        "Clean-room mirror pump threw unexpected exception for {Serial} ({ExceptionType}: {Reason}).",
+                        SerialMasker.Mask(ActiveDeviceSerial),
+                        ex.GetType().Name,
+                        endReason);
                 }
                 finally
                 {
@@ -923,6 +948,7 @@ public sealed class CleanMirrorService(
             var endedMessage = notifyReason is not null
                 ? SanitizeMirrorText(notifyReason, endedSerial)
                 : $"Ended clean-room mirroring for {SerialMasker.Mask(endedSerial)}.";
+            logger?.LogInformation("Mirroring stopped for {Serial}: {Message}", SerialMasker.Mask(endedSerial), endedMessage);
             SessionEnded?.Invoke(this, endedMessage);
         }
     }

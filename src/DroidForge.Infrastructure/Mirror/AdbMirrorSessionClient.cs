@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using DroidForge.Application.Services;
 using DroidForge.Core.Enums;
@@ -24,6 +25,8 @@ public sealed class AdbMirrorSessionClient(
     ILogger<AdbMirrorSessionClient> logger,
     Func<int, CancellationToken, Task<Stream>>? streamConnector = null) : IMirrorSessionClient
 {
+    private const int MaxCapturedServerLines = 25;
+
     private readonly IAdbClient _adbClient = adbClient ?? throw new ArgumentNullException(nameof(adbClient));
     private readonly IToolRegistry _toolRegistry = toolRegistry ?? throw new ArgumentNullException(nameof(toolRegistry));
     private readonly IProcessRunner _processRunner = processRunner ?? throw new ArgumentNullException(nameof(processRunner));
@@ -38,15 +41,19 @@ public sealed class AdbMirrorSessionClient(
         CleanMirrorStartOptions? options = null,
         CancellationToken cancellationToken = default)
     {
+        var maskedSerial = SerialMasker.Mask(serial.Value);
+
         if (!RemotePath.TryCreate(baseApkPath, out var validatedApk)
             || !validatedApk.Value.Value.EndsWith(".apk", StringComparison.OrdinalIgnoreCase))
         {
+            _logger.LogWarning("Mirror DFCP rejected invalid base.apk path on {Serial}.", maskedSerial);
             return Result<IMirrorSession>.Failure(ErrorCode.ValidationFailed, "Valid on-device base.apk path is required.");
         }
 
         var adb = _toolRegistry.Get(ToolKind.Adb);
         if (adb.Status != ToolStatus.Available || string.IsNullOrWhiteSpace(adb.Path))
         {
+            _logger.LogWarning("Mirror DFCP aborted for {Serial}: ADB tool is unavailable.", maskedSerial);
             return Result<IMirrorSession>.Failure(ErrorCode.ToolNotFound, "ADB tool is unavailable.");
         }
 
@@ -72,16 +79,35 @@ public sealed class AdbMirrorSessionClient(
         var bitrate = Math.Clamp(opts.VideoBitrateBps, 500_000, 50_000_000);
         var codec = opts.VideoCodec.ToLowerInvariant();
 
+        _logger.LogInformation(
+            "Starting DFCP/1 mirror session for {Serial} (Codec={Codec}, MaxSize={MaxSize}, MaxFps={MaxFps}, Audio={IncludeAudio}/{AudioCodec})...",
+            maskedSerial,
+            codec,
+            maxSize,
+            maxFps,
+            opts.IncludeAudio,
+            opts.IncludeAudio ? audioCodec : "none");
+
         var forwardRes = await _adbClient.ForwardLocalAbstractAsync(
             serial,
             CompanionProtocolConstants.MirrorSocketName,
             cancellationToken).ConfigureAwait(false);
         if (!forwardRes.IsSuccess)
         {
+            _logger.LogWarning(
+                "Mirror ADB forward setup failed for {Serial}: {Reason}",
+                maskedSerial,
+                SanitizeAndRedact(forwardRes.Error.Message, serial, token));
             return Result<IMirrorSession>.Failure(forwardRes.Error);
         }
 
         var localPort = forwardRes.Value;
+        _logger.LogInformation(
+            "ADB forwarded mirror socket localabstract:{Socket} -> 127.0.0.1:{Port} for {Serial}.",
+            CompanionProtocolConstants.MirrorSocketName,
+            localPort,
+            maskedSerial);
+
         var serverCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 
         var serverArgs = new List<string>
@@ -108,6 +134,43 @@ public sealed class AdbMirrorSessionClient(
             serverArgs.Add("--no-audio");
         }
 
+        var recentStderr = new ConcurrentQueue<string>();
+        void RecordServerLine(string rawLine, bool isStderr)
+        {
+            var sanitized = SanitizeAndRedact(rawLine, serial, token);
+            if (string.IsNullOrWhiteSpace(sanitized))
+            {
+                return;
+            }
+
+            if (isStderr)
+            {
+                recentStderr.Enqueue(sanitized);
+                while (recentStderr.Count > MaxCapturedServerLines)
+                {
+                    recentStderr.TryDequeue(out _);
+                }
+
+                if (sanitized.Contains("error", StringComparison.OrdinalIgnoreCase)
+                    || sanitized.Contains("exception", StringComparison.OrdinalIgnoreCase)
+                    || sanitized.Contains("fatal", StringComparison.OrdinalIgnoreCase)
+                    || sanitized.Contains("terminated", StringComparison.OrdinalIgnoreCase)
+                    || sanitized.Contains("unable", StringComparison.OrdinalIgnoreCase)
+                    || sanitized.Contains("failed", StringComparison.OrdinalIgnoreCase))
+                {
+                    _logger.LogWarning("MirrorServer [{Serial}]: {Line}", maskedSerial, sanitized);
+                }
+                else
+                {
+                    _logger.LogInformation("MirrorServer [{Serial}]: {Line}", maskedSerial, sanitized);
+                }
+            }
+            else
+            {
+                _logger.LogInformation("MirrorServer [{Serial}] stdout: {Line}", maskedSerial, sanitized);
+            }
+        }
+
         var serverTask = _processRunner.RunStreamingAsync(
             new ProcessRequest
             {
@@ -119,21 +182,41 @@ public sealed class AdbMirrorSessionClient(
             },
             new ProcessStreamHandlers
             {
-                OnStderrLine = line => _logger.LogDebug(
-                    "MirrorServer [{Serial}]: {Line}",
-                    SerialMasker.Mask(serial.Value),
-                    SanitizeAndRedact(line, serial, token)),
+                OnStdoutLine = line => RecordServerLine(line, isStderr: false),
+                OnStderrLine = line => RecordServerLine(line, isStderr: true),
             },
             serverCts.Token);
+
+        async Task<Result<Stream>?> CheckEarlyServerExitAsync()
+        {
+            if (!serverTask.IsCompleted)
+            {
+                return null;
+            }
+
+            var detail = await FormatServerTerminationDetailAsync(serverTask, recentStderr, serial, token).ConfigureAwait(false);
+            _logger.LogError(
+                "MirrorServer exited before DFCP handshake completed for {Serial} on port {Port}: {Detail}",
+                maskedSerial,
+                localPort,
+                detail);
+            return Result<Stream>.Failure(ErrorCode.ConnectionRefused, $"Mirror server terminated before handshake: {detail}");
+        }
 
         Stream? stream = null;
         try
         {
-            stream = await DfcpSessionAuthenticator.ConnectWithRetryAsync(_streamConnector, localPort, cancellationToken)
-                .ConfigureAwait(false);
-            var authRes = await DfcpSessionAuthenticator.AuthenticateAsync(stream, token, "mirror", cancellationToken)
-                .ConfigureAwait(false);
-            if (!authRes.IsSuccess)
+            var connectRes = await DfcpSessionAuthenticator.ConnectAndAuthenticateWithRetryAsync(
+                _streamConnector,
+                localPort,
+                token,
+                "mirror",
+                cancellationToken,
+                _logger,
+                serial.Value,
+                earlyAbortCheck: CheckEarlyServerExitAsync).ConfigureAwait(false);
+
+            if (!connectRes.IsSuccess)
             {
                 await serverCts.CancelAsync().ConfigureAwait(false);
                 await DfcpSessionAuthenticator.CleanupSessionResourcesAsync(
@@ -142,23 +225,27 @@ public sealed class AdbMirrorSessionClient(
                     serial,
                     localPort,
                     CompanionProtocolConstants.MirrorSocketName,
-                    stream).ConfigureAwait(false);
+                    stream: null).ConfigureAwait(false);
                 await ObserveServerTaskBestEffortAsync(serverTask).ConfigureAwait(false);
                 serverCts.Dispose();
-                return Result<IMirrorSession>.Failure(authRes.Error);
+                return Result<IMirrorSession>.Failure(connectRes.Error);
             }
 
+            stream = connectRes.Value;
             return Result<IMirrorSession>.Success(new LoopbackMirrorSession(
                 serial,
                 localPort,
                 stream,
                 serverCts,
                 serverTask,
+                recentStderr,
+                token,
                 _adbClient,
                 _logger));
         }
         catch (OperationCanceledException)
         {
+            _logger.LogInformation("Mirroring DFCP connection cancelled for {Serial} on port {Port}.", maskedSerial, localPort);
             await serverCts.CancelAsync().ConfigureAwait(false);
             await DfcpSessionAuthenticator.CleanupSessionResourcesAsync(
                 _adbClient,
@@ -176,7 +263,7 @@ public sealed class AdbMirrorSessionClient(
             var sanitizedError = SanitizeAndRedact(ex.Message, serial, token);
             _logger.LogWarning(
                 "Mirroring DFCP session setup failed for {Serial} on port {Port} ({ExceptionType}: {Reason}).",
-                SerialMasker.Mask(serial.Value),
+                maskedSerial,
                 localPort,
                 ex.GetType().Name,
                 sanitizedError);
@@ -191,6 +278,46 @@ public sealed class AdbMirrorSessionClient(
             await ObserveServerTaskBestEffortAsync(serverTask).ConfigureAwait(false);
             serverCts.Dispose();
             return Result<IMirrorSession>.Failure(ErrorCode.ConnectionRefused, $"Could not connect to mirror server: {sanitizedError}");
+        }
+    }
+
+    private static async Task<string> FormatServerTerminationDetailAsync(
+        Task<ProcessResult> serverTask,
+        ConcurrentQueue<string> recentStderr,
+        DeviceSerial serial,
+        CompanionToken token)
+    {
+        try
+        {
+            var res = await serverTask.WaitAsync(TimeSpan.FromMilliseconds(350)).ConfigureAwait(false);
+            if (res.StartFailed && !string.IsNullOrWhiteSpace(res.StartError))
+            {
+                return SanitizeAndRedact(res.StartError, serial, token);
+            }
+
+            var tail = string.Join(" | ", recentStderr.ToArray());
+            if (string.IsNullOrWhiteSpace(tail))
+            {
+                tail = SanitizeAndRedact(res.StandardError, serial, token);
+            }
+
+            if (string.IsNullOrWhiteSpace(tail))
+            {
+                tail = SanitizeAndRedact(res.StandardOutput, serial, token);
+            }
+
+            return string.IsNullOrWhiteSpace(tail)
+                ? $"exit code {res.ExitCode}"
+                : $"exit code {res.ExitCode} ({tail})";
+        }
+        catch (TimeoutException)
+        {
+            var tail = string.Join(" | ", recentStderr.ToArray());
+            return string.IsNullOrWhiteSpace(tail) ? "process still shutting down" : tail;
+        }
+        catch (Exception ex)
+        {
+            return SanitizeAndRedact(ex.Message, serial, token);
         }
     }
 
@@ -226,10 +353,13 @@ public sealed class AdbMirrorSessionClient(
         Stream stream,
         CancellationTokenSource serverCts,
         Task<ProcessResult> serverTask,
+        ConcurrentQueue<string> recentStderr,
+        CompanionToken token,
         IAdbClient adbClient,
         ILogger logger) : IMirrorSession
     {
         private readonly SemaphoreSlim _sendGate = new(1, 1);
+        private readonly string _maskedSerial = SerialMasker.Mask(serial.Value);
         private volatile bool _disposed;
 
         public DeviceSerial DeviceSerial { get; } = serial;
@@ -279,9 +409,11 @@ public sealed class AdbMirrorSessionClient(
             }
             catch (IOException ex)
             {
+                var sanitized = SanitizeAndRedact(ex.Message, DeviceSerial, token);
+                logger.LogWarning("Mirror control socket write failed for {Serial}: {Reason}", _maskedSerial, sanitized);
                 return Result.Failure(
                     ErrorCode.ConnectionRefused,
-                    $"Mirror control socket write failed: {SanitizeAndRedact(ex.Message, DeviceSerial)}");
+                    $"Mirror control socket write failed: {sanitized}");
             }
             finally
             {
@@ -302,6 +434,7 @@ public sealed class AdbMirrorSessionClient(
             ArgumentNullException.ThrowIfNull(onPacket);
 
             var headerBuffer = new byte[CompanionProtocolConstants.MirrorMediaHeaderSize];
+            long packetCount = 0;
             try
             {
                 while (!cancellationToken.IsCancellationRequested && !_disposed)
@@ -310,12 +443,39 @@ public sealed class AdbMirrorSessionClient(
                         .ConfigureAwait(false);
                     if (!gotHeader)
                     {
+                        if (_disposed || cancellationToken.IsCancellationRequested)
+                        {
+                            return Result.Success();
+                        }
+
+                        var detail = await TryReadUnexpectedServerFailureAsync().ConfigureAwait(false);
+                        if (detail is not null)
+                        {
+                            logger.LogError(
+                                "Mirror media stream closed unexpectedly on {Serial} after {PacketCount} packet(s): {Detail}",
+                                _maskedSerial,
+                                packetCount,
+                                detail);
+                            return Result.Failure(
+                                ErrorCode.ConnectionRefused,
+                                $"Mirror stream closed unexpectedly ({detail}).");
+                        }
+
+                        logger.LogInformation(
+                            "Mirror media stream closed cleanly by remote peer on {Serial} after {PacketCount} packet(s).",
+                            _maskedSerial,
+                            packetCount);
                         return Result.Success();
                     }
 
                     var headerRes = MirrorMediaHeader.Decode(headerBuffer);
                     if (!headerRes.IsSuccess)
                     {
+                        logger.LogWarning(
+                            "Invalid DFCP mirror media header on {Serial} after {PacketCount} packet(s): {Reason}",
+                            _maskedSerial,
+                            packetCount,
+                            headerRes.Error.Message);
                         return Result.Failure(headerRes.Error);
                     }
 
@@ -327,10 +487,17 @@ public sealed class AdbMirrorSessionClient(
                             .ConfigureAwait(false);
                         if (!gotPayload)
                         {
+                            logger.LogWarning(
+                                "Truncated DFCP mirror media payload ({Size} bytes, kind={Kind}) on {Serial} after {PacketCount} packet(s).",
+                                hdr.PayloadSize,
+                                hdr.Kind,
+                                _maskedSerial,
+                                packetCount);
                             return Result.Failure(ErrorCode.MalformedOutput, "Truncated mirror media packet payload.");
                         }
                     }
 
+                    packetCount++;
                     await onPacket(new MirrorMediaPacket(hdr.Kind, hdr.Flags, hdr.PtsMicroseconds, payload), cancellationToken)
                         .ConfigureAwait(false);
                 }
@@ -343,12 +510,60 @@ public sealed class AdbMirrorSessionClient(
             }
             catch (IOException ex)
             {
-                return _disposed
-                    ? Result.Success()
-                    : Result.Failure(
-                        ErrorCode.ConnectionRefused,
-                        $"Mirror media stream ended: {SanitizeAndRedact(ex.Message, DeviceSerial)}");
+                if (_disposed)
+                {
+                    return Result.Success();
+                }
+
+                var sanitized = SanitizeAndRedact(ex.Message, DeviceSerial, token);
+                logger.LogWarning(
+                    "Mirror media stream I/O exception on {Serial} after {PacketCount} packet(s): {Reason}",
+                    _maskedSerial,
+                    packetCount,
+                    sanitized);
+                return Result.Failure(
+                    ErrorCode.ConnectionRefused,
+                    $"Mirror media stream ended: {sanitized}");
             }
+        }
+
+        private async Task<string?> TryReadUnexpectedServerFailureAsync()
+        {
+            if (!serverTask.IsCompleted)
+            {
+                try
+                {
+                    await serverTask.WaitAsync(TimeSpan.FromMilliseconds(250)).ConfigureAwait(false);
+                }
+                catch (TimeoutException)
+                {
+                    var tail = string.Join(" | ", recentStderr.ToArray());
+                    return string.IsNullOrWhiteSpace(tail) ? null : tail;
+                }
+                catch
+                {
+                }
+            }
+
+            try
+            {
+                var res = await serverTask.ConfigureAwait(false);
+                var tail = string.Join(" | ", recentStderr.ToArray());
+                if (res.StartFailed || res.ExitCode != 0 || !string.IsNullOrWhiteSpace(tail))
+                {
+                    var errText = !string.IsNullOrWhiteSpace(tail)
+                        ? tail
+                        : SanitizeAndRedact(res.StandardError, DeviceSerial, token);
+                    return string.IsNullOrWhiteSpace(errText)
+                        ? $"server exit code {res.ExitCode}"
+                        : $"exit code {res.ExitCode}: {errText}";
+                }
+            }
+            catch
+            {
+            }
+
+            return null;
         }
 
         public async ValueTask DisposeAsync()
@@ -359,6 +574,7 @@ public sealed class AdbMirrorSessionClient(
             }
 
             _disposed = true;
+            logger.LogInformation("Closing DFCP/1 mirror session for {Serial} (port {Port}).", _maskedSerial, LocalForwardPort);
             try
             {
                 await serverCts.CancelAsync().ConfigureAwait(false);
