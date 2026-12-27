@@ -13,6 +13,7 @@ using DroidForge.Infrastructure.Usb;
 using DroidForge.Platform;
 using DroidForge.Platform.Abstractions;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 
 namespace DroidForge.Infrastructure;
@@ -68,6 +69,7 @@ public static class DependencyInjection
         services.AddSingleton<IFirmwareRepository, SqliteFirmwareRepository>();
         services.AddSingleton<IUndoJournalRepository, SqliteUndoJournalRepository>();
 
+        services.TryAddSingleton<ILogLevelController>(_ => new SerilogLogLevelController());
         services.AddSingleton<ISettingsStore>(sp =>
             new JsonSettingsStore(sp.GetRequiredService<IRuntimeStoragePaths>(), sp.GetRequiredService<ILogger<JsonSettingsStore>>()));
         services.AddSingleton<ILogExportService>(sp =>

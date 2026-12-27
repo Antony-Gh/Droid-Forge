@@ -136,11 +136,45 @@
       <Border Classes="card">
         <StackPanel Spacing="10">
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
-            <TextBlock Classes="h2" Text="{loc:Localize LogsLiveBufferTitle}" TextWrapping="Wrap" VerticalAlignment="Center" />
-            <Button Grid.Column="1" Classes="secondary" Content="{loc:Localize LogsClearBuffer}" Command="{Binding ClearLiveLogViewCommand}" AutomationProperties.Name="{loc:Localize LogsClearBuffer}" />
+            <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+              <TextBlock Classes="h2" Text="{loc:Localize LogsLiveBufferTitle}" TextWrapping="Wrap" VerticalAlignment="Center" />
+              <Border Classes="badge" VerticalAlignment="Center">
+                <TextBlock FontSize="11" Classes="mono" Text="{Binding LiveLogSummary}" />
+              </Border>
+            </StackPanel>
+            <WrapPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+              <CheckBox IsChecked="{Binding IsVerboseDiagnosticsEnabled, Mode=TwoWay}"
+                        Margin="0,0,10,0"
+                        VerticalAlignment="Center"
+                        AutomationProperties.Name="{loc:Localize LogsVerboseToggle}">
+                <TextBlock Text="{loc:Localize LogsVerboseToggle}" VerticalAlignment="Center" />
+              </CheckBox>
+              <Button Classes="secondary" Content="{loc:Localize LogsClearBuffer}" Command="{Binding ClearLiveLogViewCommand}" AutomationProperties.Name="{loc:Localize LogsClearBuffer}" />
+            </WrapPanel>
           </Grid>
 
-          <Border Classes="elevated-card" MaxHeight="240">
+          <!-- Severity Filter Pills & Search -->
+          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+            <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+              <Button Classes="secondary" Classes.primary="{Binding IsFilterAll}" Padding="10,4" Margin="0,2,6,2" Content="{loc:Localize LogsFilterAll}" Command="{Binding SetLogSeverityFilterCommand}" CommandParameter="All" AutomationProperties.Name="{loc:Localize LogsFilterAll}" />
+              <Button Classes="secondary" Classes.primary="{Binding IsFilterDebug}" Padding="10,4" Margin="0,2,6,2" Content="{loc:Localize LogsFilterDebug}" Command="{Binding SetLogSeverityFilterCommand}" CommandParameter="Debug" AutomationProperties.Name="{loc:Localize LogsFilterDebug}" />
+              <Button Classes="secondary" Classes.primary="{Binding IsFilterInfo}" Padding="10,4" Margin="0,2,6,2" Content="{loc:Localize LogsFilterInfo}" Command="{Binding SetLogSeverityFilterCommand}" CommandParameter="Information" AutomationProperties.Name="{loc:Localize LogsFilterInfo}" />
+              <Button Classes="secondary" Classes.primary="{Binding IsFilterWarning}" Padding="10,4" Margin="0,2,6,2" Content="{loc:Localize LogsFilterWarning}" Command="{Binding SetLogSeverityFilterCommand}" CommandParameter="Warning" AutomationProperties.Name="{loc:Localize LogsFilterWarning}" />
+              <Button Classes="secondary" Classes.primary="{Binding IsFilterError}" Padding="10,4" Margin="0,2,0,2" Content="{loc:Localize LogsFilterError}" Command="{Binding SetLogSeverityFilterCommand}" CommandParameter="Error" AutomationProperties.Name="{loc:Localize LogsFilterError}" />
+            </WrapPanel>
+
+            <TextBox Grid.Column="1"
+                     Text="{Binding LiveLogSearchQuery, Mode=TwoWay}"
+                     Watermark="{loc:Localize LogsSearchWatermark}"
+                     AutomationProperties.Name="{loc:Localize LogsSearchWatermark}" />
+          </Grid>
+
+          <TextBlock Classes="muted"
+                     IsVisible="{Binding !HasFilteredLiveLogs}"
+                     Text="{loc:Localize LogsNoMatchingEntries}"
+                     TextWrapping="Wrap" />
+
+          <Border Classes="elevated-card" MaxHeight="240" IsVisible="{Binding HasFilteredLiveLogs}">
             <ScrollViewer>
               <ItemsControl ItemsSource="{Binding LiveLogs}">
                 <ItemsControl.ItemTemplate>

@@ -2172,4 +2172,31 @@
   <data name="FileMgrConflictOverwriteDesc" xml:space="preserve">
     <value>Vor dem Ersetzen einer vorhandenen Datei explizit bestätigen lassen.</value>
   </data>
+  <data name="SettingsVerboseLoggingCheck" xml:space="preserve">
+    <value>Ausführliche Diagnoseprotokollierung (Debug-Level für DFCP, ADB &amp; FFmpeg)</value>
+  </data>
+  <data name="LogsVerboseToggle" xml:space="preserve">
+    <value>Ausführlich (Debug)</value>
+  </data>
+  <data name="LogsSearchWatermark" xml:space="preserve">
+    <value>Live-Protokolle nach Quelle, Meldung oder Schweregrad filtern...</value>
+  </data>
+  <data name="LogsFilterAll" xml:space="preserve">
+    <value>Alle</value>
+  </data>
+  <data name="LogsFilterDebug" xml:space="preserve">
+    <value>Debug</value>
+  </data>
+  <data name="LogsFilterInfo" xml:space="preserve">
+    <value>Info</value>
+  </data>
+  <data name="LogsFilterWarning" xml:space="preserve">
+    <value>Warn+</value>
+  </data>
+  <data name="LogsFilterError" xml:space="preserve">
+    <value>Fehler</value>
+  </data>
+  <data name="LogsNoMatchingEntries" xml:space="preserve">
+    <value>Keine Protokolleinträge entsprechen dem aktuellen Filter oder Suchbegriff.</value>
+  </data>
 </root>

@@ -27,11 +27,14 @@ public sealed partial class LogsHistoryViewModel : ViewModelBase, IDisposable
     private readonly IUiDispatcher _dispatcher;
     private readonly IDeviceRegistry? _deviceRegistry;
     private readonly IRuntimeStoragePaths? _runtimeStoragePaths;
+    private readonly ILogLevelController? _logLevelController;
+    private readonly ISettingsService? _settingsService;
     private string _lastOperationsSignature = string.Empty;
     private string _lastLogsSignature = string.Empty;
     private string _lastSessionsSignature = string.Empty;
     private int _operationsSyncQueued;
     private int _logsSyncQueued;
+    private bool _syncingVerboseState;
     private bool _disposed;
 
     [ObservableProperty]
@@ -52,6 +55,27 @@ public sealed partial class LogsHistoryViewModel : ViewModelBase, IDisposable
     [ObservableProperty]
     private string _logDirectoryPath;
 
+    [ObservableProperty]
+    private string _liveLogSearchQuery = string.Empty;
+
+    [ObservableProperty]
+    private string _selectedLogSeverityFilter = "All";
+
+    [ObservableProperty]
+    private bool _isVerboseDiagnosticsEnabled;
+
+    [ObservableProperty]
+    private bool _hasFilteredLiveLogs;
+
+    [ObservableProperty]
+    private string _liveLogSummary = string.Empty;
+
+    public bool IsFilterAll => string.Equals(SelectedLogSeverityFilter, "All", StringComparison.Ordinal);
+    public bool IsFilterDebug => string.Equals(SelectedLogSeverityFilter, "Debug", StringComparison.Ordinal);
+    public bool IsFilterInfo => string.Equals(SelectedLogSeverityFilter, "Information", StringComparison.Ordinal);
+    public bool IsFilterWarning => string.Equals(SelectedLogSeverityFilter, "Warning", StringComparison.Ordinal);
+    public bool IsFilterError => string.Equals(SelectedLogSeverityFilter, "Error", StringComparison.Ordinal);
+
     public LogsHistoryViewModel(
         IOperationEngine operationEngine,
         ILiveLogBuffer liveLogBuffer,
@@ -61,7 +85,9 @@ public sealed partial class LogsHistoryViewModel : ViewModelBase, IDisposable
         IWorkspaceContext workspace,
         IUiDispatcher dispatcher,
         IDeviceRegistry? deviceRegistry = null,
-        IRuntimeStoragePaths? runtimeStoragePaths = null)
+        IRuntimeStoragePaths? runtimeStoragePaths = null,
+        ILogLevelController? logLevelController = null,
+        ISettingsService? settingsService = null)
     {
         _operationEngine = operationEngine ?? throw new ArgumentNullException(nameof(operationEngine));
         _liveLogBuffer = liveLogBuffer ?? throw new ArgumentNullException(nameof(liveLogBuffer));
@@ -72,8 +98,13 @@ public sealed partial class LogsHistoryViewModel : ViewModelBase, IDisposable
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         _deviceRegistry = deviceRegistry;
         _runtimeStoragePaths = runtimeStoragePaths;
+        _logLevelController = logLevelController;
+        _settingsService = settingsService;
 
         _logDirectoryPath = _logExportService.LogDirectory;
+        _isVerboseDiagnosticsEnabled = _logLevelController?.IsVerboseEnabled
+            ?? _settingsService?.Current.VerboseDiagnosticsLogging
+            ?? false;
 
         _operationEngine.OperationUpdated += OnOperationUpdated;
         _operationEngine.HistoryCleared += OnExternalChanged;
@@ -91,9 +122,50 @@ public sealed partial class LogsHistoryViewModel : ViewModelBase, IDisposable
             _runtimeStoragePaths.PathsChanged += OnRuntimePathsChanged;
         }
 
+        if (_logLevelController is not null)
+        {
+            _logLevelController.VerboseChanged += OnVerboseLevelChanged;
+        }
+
         SynchronizeOperations();
         SynchronizeLiveLogs();
         _ = RefreshSessionsAsync();
+    }
+
+    partial void OnLiveLogSearchQueryChanged(string value) => SynchronizeLiveLogs();
+
+    partial void OnSelectedLogSeverityFilterChanged(string value)
+    {
+        OnPropertyChanged(nameof(IsFilterAll));
+        OnPropertyChanged(nameof(IsFilterDebug));
+        OnPropertyChanged(nameof(IsFilterInfo));
+        OnPropertyChanged(nameof(IsFilterWarning));
+        OnPropertyChanged(nameof(IsFilterError));
+        SynchronizeLiveLogs();
+    }
+
+    partial void OnIsVerboseDiagnosticsEnabledChanged(bool value)
+    {
+        if (_syncingVerboseState)
+        {
+            return;
+        }
+
+        _logLevelController?.SetVerbose(value);
+        if (_settingsService is not null)
+        {
+            var updated = _settingsService.Current with { VerboseDiagnosticsLogging = value };
+            _ = _settingsService.UpdateAsync(updated);
+        }
+    }
+
+    [RelayCommand]
+    private void SetLogSeverityFilter(string? filterKey)
+    {
+        if (!string.IsNullOrWhiteSpace(filterKey))
+        {
+            SelectedLogSeverityFilter = filterKey;
+        }
     }
 
     public ObservableCollection<OperationItemViewModel> Operations { get; } = [];
@@ -192,6 +264,37 @@ public sealed partial class LogsHistoryViewModel : ViewModelBase, IDisposable
         {
             _runtimeStoragePaths.PathsChanged -= OnRuntimePathsChanged;
         }
+
+        if (_logLevelController is not null)
+        {
+            _logLevelController.VerboseChanged -= OnVerboseLevelChanged;
+        }
+    }
+
+    private void OnVerboseLevelChanged(object? sender, bool enabled)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _dispatcher.Post(() =>
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _syncingVerboseState = true;
+            try
+            {
+                IsVerboseDiagnosticsEnabled = enabled;
+            }
+            finally
+            {
+                _syncingVerboseState = false;
+            }
+        });
     }
 
     private void OnRuntimePathsChanged(object? sender, EventArgs e) =>
@@ -286,8 +389,38 @@ public sealed partial class LogsHistoryViewModel : ViewModelBase, IDisposable
 
     private void SynchronizeLiveLogs()
     {
-        var entries = _liveLogBuffer.Entries.Take(150).ToArray();
-        var sig = string.Join('|', entries.Select(e => $"{e.Timestamp.UtcTicks}:{e.Severity}:{e.Source}:{e.Message}"));
+        var allEntries = _liveLogBuffer.Entries;
+        var filterKey = SelectedLogSeverityFilter;
+        var query = LiveLogSearchQuery?.Trim() ?? string.Empty;
+
+        var filtered = allEntries.Where(entry =>
+        {
+            var severityMatches = filterKey switch
+            {
+                "Debug" => entry.Severity == LiveLogSeverity.Debug,
+                "Information" => entry.Severity == LiveLogSeverity.Information,
+                "Warning" => entry.Severity is LiveLogSeverity.Warning or LiveLogSeverity.Error,
+                "Error" => entry.Severity == LiveLogSeverity.Error,
+                _ => true,
+            };
+            if (!severityMatches)
+            {
+                return false;
+            }
+
+            if (string.IsNullOrEmpty(query))
+            {
+                return true;
+            }
+
+            return entry.Source.Contains(query, StringComparison.OrdinalIgnoreCase)
+                || entry.Message.Contains(query, StringComparison.OrdinalIgnoreCase)
+                || entry.Severity.ToString().Contains(query, StringComparison.OrdinalIgnoreCase);
+        }).Take(150).ToArray();
+
+        var sig = $"{filterKey}|{query}|" + string.Join('|', filtered.Select(e => $"{e.Timestamp.UtcTicks}:{e.Severity}:{e.Source}:{e.Message}"));
+        HasFilteredLiveLogs = filtered.Length > 0;
+        LiveLogSummary = $"{filtered.Length} / {allEntries.Count}";
         if (string.Equals(sig, _lastLogsSignature, StringComparison.Ordinal))
         {
             return;
@@ -295,7 +428,7 @@ public sealed partial class LogsHistoryViewModel : ViewModelBase, IDisposable
 
         _lastLogsSignature = sig;
         LiveLogs.Clear();
-        foreach (var entry in entries)
+        foreach (var entry in filtered)
         {
             LiveLogs.Add($"[{entry.Timestamp.ToLocalTime():HH:mm:ss.fff}] [{entry.Severity}] ({entry.Source}) {entry.Message}");
         }

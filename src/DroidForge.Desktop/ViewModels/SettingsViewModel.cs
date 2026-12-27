@@ -34,6 +34,7 @@ public sealed partial class SettingsViewModel : ViewModelBase, IDisposable
     private readonly ICompanionApkLocator? _companionApkLocator;
     private readonly IEmbeddedMirrorSetupService? _embeddedMirrorSetupService;
     private readonly IDeviceRegistry? _deviceRegistry;
+    private readonly ILogLevelController? _logLevelController;
 
     [ObservableProperty]
     private string _adbPathOverride = string.Empty;
@@ -58,6 +59,9 @@ public sealed partial class SettingsViewModel : ViewModelBase, IDisposable
 
     [ObservableProperty]
     private bool _startInAdvancedMode;
+
+    [ObservableProperty]
+    private bool _verboseDiagnosticsLogging;
 
     [ObservableProperty]
     private AppThemeMode _themeMode = AppThemeMode.Dark;
@@ -166,7 +170,8 @@ public sealed partial class SettingsViewModel : ViewModelBase, IDisposable
         IHostFilePicker? filePicker = null,
         ICompanionApkLocator? companionApkLocator = null,
         IEmbeddedMirrorSetupService? embeddedMirrorSetupService = null,
-        IDeviceRegistry? deviceRegistry = null)
+        IDeviceRegistry? deviceRegistry = null,
+        ILogLevelController? logLevelController = null)
     {
         _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
         _maintenanceService = maintenanceService ?? throw new ArgumentNullException(nameof(maintenanceService));
@@ -180,6 +185,7 @@ public sealed partial class SettingsViewModel : ViewModelBase, IDisposable
         _companionApkLocator = companionApkLocator;
         _embeddedMirrorSetupService = embeddedMirrorSetupService;
         _deviceRegistry = deviceRegistry;
+        _logLevelController = logLevelController;
 
         RefreshStoragePaths();
         RefreshFfmpegStatus();
@@ -341,6 +347,7 @@ public sealed partial class SettingsViewModel : ViewModelBase, IDisposable
             CommandTimeoutSeconds = (int)Math.Round(CommandTimeoutSeconds ?? 20),
             MaskSerialNumbers = MaskSerialNumbers,
             StartInAdvancedMode = StartInAdvancedMode,
+            VerboseDiagnosticsLogging = VerboseDiagnosticsLogging,
             ThemeMode = ThemeMode,
             UiLanguageCode = SelectedUiLanguage?.Code ?? string.Empty,
             LogRetentionDays = (int)Math.Round(LogRetentionDays ?? 14),
@@ -371,6 +378,7 @@ public sealed partial class SettingsViewModel : ViewModelBase, IDisposable
         _workspace.MaskSerialNumbers = _settingsService.Current.MaskSerialNumbers;
         _workspace.ThemeMode = _settingsService.Current.ThemeMode;
         _workspace.UiLanguageCode = _settingsService.Current.UiLanguageCode;
+        _logLevelController?.SetVerbose(_settingsService.Current.VerboseDiagnosticsLogging);
         Strings.ApplyLanguage(_settingsService.Current.UiLanguageCode);
         LoadFromCurrent(_settingsService.Current);
 
@@ -593,6 +601,7 @@ public sealed partial class SettingsViewModel : ViewModelBase, IDisposable
         CommandTimeoutSeconds = settings.CommandTimeoutSeconds;
         MaskSerialNumbers = settings.MaskSerialNumbers;
         StartInAdvancedMode = settings.StartInAdvancedMode;
+        VerboseDiagnosticsLogging = settings.VerboseDiagnosticsLogging;
         ThemeMode = settings.ThemeMode;
         SelectedUiLanguage = AvailableUiLanguages.FirstOrDefault(l =>
             string.Equals(l.Code, settings.UiLanguageCode, StringComparison.OrdinalIgnoreCase))

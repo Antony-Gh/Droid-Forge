@@ -28,6 +28,8 @@ public sealed record AppSettings
 
     public bool StartInAdvancedMode { get; init; }
 
+    public bool VerboseDiagnosticsLogging { get; init; }
+
     public AppThemeMode ThemeMode { get; init; } = AppThemeMode.Dark;
 
     /// <summary>Optional UI language code override (empty = system default; e.g. en, es, fr, de, ar).</summary>

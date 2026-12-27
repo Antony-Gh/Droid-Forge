@@ -2218,4 +2218,31 @@
   <data name="FileMgrConflictOverwriteDesc" xml:space="preserve">
     <value>Prompt for explicit confirmation before replacing an existing file.</value>
   </data>
+  <data name="SettingsVerboseLoggingCheck" xml:space="preserve">
+    <value>Verbose diagnostic logging (Debug level for DFCP, ADB &amp; FFmpeg)</value>
+  </data>
+  <data name="LogsVerboseToggle" xml:space="preserve">
+    <value>Verbose (Debug)</value>
+  </data>
+  <data name="LogsSearchWatermark" xml:space="preserve">
+    <value>Filter live logs by source, message, or severity...</value>
+  </data>
+  <data name="LogsFilterAll" xml:space="preserve">
+    <value>All</value>
+  </data>
+  <data name="LogsFilterDebug" xml:space="preserve">
+    <value>Debug</value>
+  </data>
+  <data name="LogsFilterInfo" xml:space="preserve">
+    <value>Info</value>
+  </data>
+  <data name="LogsFilterWarning" xml:space="preserve">
+    <value>Warn+</value>
+  </data>
+  <data name="LogsFilterError" xml:space="preserve">
+    <value>Errors</value>
+  </data>
+  <data name="LogsNoMatchingEntries" xml:space="preserve">
+    <value>No log entries match the active severity filter or search query.</value>
+  </data>
 </root>

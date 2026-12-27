@@ -1,6 +1,7 @@
 using DroidForge.Application.Services;
 using DroidForge.Platform.Abstractions;
 using Serilog;
+using Serilog.Core;
 using Serilog.Events;
 
 namespace DroidForge.Infrastructure.Logging;
@@ -11,13 +12,18 @@ public static class LoggingConfiguration
         IPlatformService platformService,
         ILiveLogBuffer liveLogBuffer,
         int retentionDays = 14,
-        DeferredFileLogSink? deferredFileSink = null)
+        DeferredFileLogSink? deferredFileSink = null,
+        LoggingLevelSwitch? levelSwitch = null)
     {
         ArgumentNullException.ThrowIfNull(platformService);
         ArgumentNullException.ThrowIfNull(liveLogBuffer);
 
-        var config = new LoggerConfiguration()
-            .MinimumLevel.Information()
+        var config = new LoggerConfiguration();
+        config = levelSwitch is not null
+            ? config.MinimumLevel.ControlledBy(levelSwitch)
+            : config.MinimumLevel.Information();
+
+        config = config
             .MinimumLevel.Override("Microsoft", LogEventLevel.Warning)
             .Enrich.FromLogContext()
             .WriteTo.Sink(new LiveLogSink(liveLogBuffer));

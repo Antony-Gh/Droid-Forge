@@ -275,4 +275,36 @@ public sealed class InfrastructureTests : IDisposable
             Environment.SetEnvironmentVariable(PlatformServiceBase.DataDirectoryOverrideVariable, null);
         }
     }
+
+    [Fact]
+    public void SerilogLogLevelController_TogglesDebugEmissionAtRuntime()
+    {
+        var liveBuffer = new DroidForge.Application.Services.LiveLogBuffer(50);
+        var platform = PlatformServiceFactory.CreateForCurrentPlatform();
+        var controller = new SerilogLogLevelController();
+        using var serilog = LoggingConfiguration
+            .CreateLoggerConfiguration(platform, liveBuffer, deferredFileSink: null, levelSwitch: controller.LevelSwitch)
+            .CreateLogger();
+
+        Assert.False(controller.IsVerboseEnabled);
+        serilog.Debug("Hidden debug line before verbose toggle");
+        Assert.Empty(liveBuffer.Entries);
+
+        var eventFired = new List<bool>();
+        controller.VerboseChanged += (_, v) => eventFired.Add(v);
+        controller.SetVerbose(true);
+
+        Assert.True(controller.IsVerboseEnabled);
+        Assert.Equal([true], eventFired);
+
+        serilog.Debug("Visible debug DFCP trace");
+        var entry = Assert.Single(liveBuffer.Entries);
+        Assert.Equal(DroidForge.Application.Services.LiveLogSeverity.Debug, entry.Severity);
+        Assert.Contains("Visible debug DFCP trace", entry.Message, StringComparison.Ordinal);
+
+        controller.SetVerbose(false);
+        Assert.False(controller.IsVerboseEnabled);
+        serilog.Debug("Suppressed again");
+        Assert.Single(liveBuffer.Entries);
+    }
 }

@@ -175,6 +175,24 @@ public static class Strings
 
     public static string SettingsFfmpegUnavailable => GetOrDefault(nameof(SettingsFfmpegUnavailable), "FFmpeg manager unavailable.");
 
+    public static string SettingsVerboseLoggingCheck => GetOrDefault(nameof(SettingsVerboseLoggingCheck), "Verbose diagnostic logging (Debug level for DFCP, ADB & FFmpeg)");
+
+    public static string LogsVerboseToggle => GetOrDefault(nameof(LogsVerboseToggle), "Verbose (Debug)");
+
+    public static string LogsSearchWatermark => GetOrDefault(nameof(LogsSearchWatermark), "Filter live logs by source, message, or severity...");
+
+    public static string LogsFilterAll => GetOrDefault(nameof(LogsFilterAll), "All");
+
+    public static string LogsFilterDebug => GetOrDefault(nameof(LogsFilterDebug), "Debug");
+
+    public static string LogsFilterInfo => GetOrDefault(nameof(LogsFilterInfo), "Info");
+
+    public static string LogsFilterWarning => GetOrDefault(nameof(LogsFilterWarning), "Warn+");
+
+    public static string LogsFilterError => GetOrDefault(nameof(LogsFilterError), "Errors");
+
+    public static string LogsNoMatchingEntries => GetOrDefault(nameof(LogsNoMatchingEntries), "No log entries match the active severity filter or search query.");
+
     public static string ThemeModeDark => GetOrDefault(nameof(ThemeModeDark), "Dark");
 
     public static string ThemeModeLight => GetOrDefault(nameof(ThemeModeLight), "Light");

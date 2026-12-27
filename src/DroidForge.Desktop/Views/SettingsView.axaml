@@ -86,6 +86,11 @@
             <TextBlock Text="{loc:Localize SettingsStartAdvancedCheck}" TextWrapping="Wrap" />
           </CheckBox>
 
+          <CheckBox IsChecked="{Binding VerboseDiagnosticsLogging}"
+                    AutomationProperties.Name="{loc:Localize SettingsVerboseLoggingCheck}">
+            <TextBlock Text="{loc:Localize SettingsVerboseLoggingCheck}" TextWrapping="Wrap" />
+          </CheckBox>
+
           <Grid ColumnDefinitions="1*,170,1.2*" ColumnSpacing="12">
             <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="{loc:Localize SettingsAppearanceTheme}" />
             <ComboBox Grid.Column="1"
