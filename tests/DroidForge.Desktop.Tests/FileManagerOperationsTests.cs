@@ -121,13 +121,14 @@ public sealed class FileManagerOperationsTests
 
         // 2. Select OverwriteWithConfirmation policy & pick folder -> enqueues with exact policy & device
         vm.SelectedConflictPolicyOption = vm.ConflictPolicies.Single(p => p.Policy == TransferConflictPolicy.OverwriteWithConfirmation);
-        picker.NextDestinationFolder = @"E:\downloads";
+        var hostDestDir = Path.Combine(Path.GetTempPath(), "droidforge-dl-test");
+        picker.NextDestinationFolder = hostDestDir;
         await vm.DownloadSelectedCommand.ExecuteAsync(null);
 
         var dl = Assert.Single(queue.EnqueuedDownloads);
         Assert.Equal("DEV_A", dl.Serial);
         Assert.Equal("/storage/emulated/0/readme.txt", dl.RemoteSource.Value);
-        Assert.Equal(@"E:\downloads", dl.HostDestDir);
+        Assert.Equal(Path.GetFullPath(hostDestDir), dl.HostDestDir);
         Assert.Equal(TransferConflictPolicy.OverwriteWithConfirmation, dl.Policy);
         Assert.False(vm.IsOperationFeedbackSuccess);
 
@@ -422,7 +423,7 @@ public sealed class FileManagerOperationsTests
         // Select all 3 items (1 folder + 2 regular files)
         vm.SelectAllCommand.Execute(null);
         vm.SelectedConflictPolicyOption = vm.ConflictPolicies.Single(p => p.Policy == TransferConflictPolicy.Rename);
-        picker.NextDestinationFolder = @"E:\batch_downloads";
+        picker.NextDestinationFolder = Path.Combine(Path.GetTempPath(), "droidforge-batch-dl-test");
 
         await vm.DownloadSelectedCommand.ExecuteAsync(null);
 

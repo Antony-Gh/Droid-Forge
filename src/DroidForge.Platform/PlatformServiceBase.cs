@@ -72,14 +72,15 @@ public abstract class PlatformServiceBase : IPlatformService
             if (IsUsableAbsolutePath(ffmpegOverride))
             {
                 var trimmed = ffmpegOverride!.Trim().Trim('"');
-                var fileName = Path.GetFileName(trimmed);
+                var sepIdx = trimmed.LastIndexOfAny(['/', '\\']);
+                var fileName = sepIdx >= 0 ? trimmed[(sepIdx + 1)..] : trimmed;
                 var expectedExe = GetExecutableFileName("ffmpeg");
-                var dir = PathComparer.Equals(fileName, expectedExe)
-                    ? Path.GetDirectoryName(trimmed)
+                var dir = PathComparer.Equals(fileName, expectedExe) && sepIdx > 0
+                    ? trimmed[..sepIdx]
                     : trimmed;
                 if (IsUsableAbsolutePath(dir))
                 {
-                    locations.Add(new(dir!, ToolSource.UserConfigured));
+                    locations.Add(new(dir, ToolSource.UserConfigured));
                 }
             }
 

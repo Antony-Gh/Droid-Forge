@@ -1,4 +1,4 @@
-name: Release Packaging (Phase 7)
+name: Release Packaging & GitHub Release
 
 on:
   push:
@@ -12,10 +12,11 @@ on:
         default: '5.0.0'
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   verify:
+    name: Verify .NET 10 Solution (Release)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -26,6 +27,7 @@ jobs:
       - run: dotnet test DroidForge.sln -c Release --no-restore
 
   package-windows:
+    name: Package Windows x64 (.7z + .zip + .msi)
     needs: verify
     runs-on: windows-latest
     steps:
@@ -33,20 +35,25 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
-      - name: Build Windows Release Artifacts
+      - name: Build & Compress Windows Release Artifacts
         shell: pwsh
         run: |
-          $ver = "${{ github.event.inputs.version || github.ref_name }}".TrimStart('v')
+          $raw = "${{ github.event.inputs.version || github.ref_name }}"
+          $ver = $raw.TrimStart('v')
           .\scripts\package-windows.ps1 -Runtime win-x64 -Version $ver
+          $win7z = "artifacts/release/win-x64/DroidForge-v$ver-windows-x64.7z"
+          7z a -t7z -m0=lzma2 -mx=9 -mfb=64 -md=64m -ms=on -mmt=on $win7z .\artifacts\release\win-x64\publish\*
+          7z t $win7z
       - uses: actions/upload-artifact@v4
         with:
           name: droidforge-win-x64
           path: |
+            artifacts/release/win-x64/*.7z
             artifacts/release/win-x64/*.zip
             artifacts/release/win-x64/*.msi
-            artifacts/release/win-x64/SHA256SUMS.txt
 
   package-linux:
+    name: Package Linux x64 (.7z + .deb + .tar.gz)
     needs: verify
     runs-on: ubuntu-latest
     steps:
@@ -54,20 +61,28 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
-      - name: Build Linux Release Artifacts
+      - name: Install p7zip
         run: |
-          VER="${{ github.event.inputs.version || github.ref_name }}"
-          VER="${VER#v}"
+          sudo apt-get update
+          sudo apt-get install -y p7zip-full
+      - name: Build & Compress Linux Release Artifacts
+        run: |
+          RAW="${{ github.event.inputs.version || github.ref_name }}"
+          VER="${RAW#v}"
           bash ./scripts/package-linux.sh linux-x64 "$VER"
+          LINUX_7Z="$PWD/artifacts/release/linux-x64/DroidForge-v${VER}-linux-x64.7z"
+          (cd artifacts/release/linux-x64/publish && 7z a -t7z -m0=lzma2 -mx=9 -mfb=64 -md=64m -ms=on -mmt=on "$LINUX_7Z" .)
+          7z t "$LINUX_7Z"
       - uses: actions/upload-artifact@v4
         with:
           name: droidforge-linux-x64
           path: |
+            artifacts/release/linux-x64/*.7z
             artifacts/release/linux-x64/*.tar.gz
             artifacts/release/linux-x64/*.deb
-            artifacts/release/linux-x64/SHA256SUMS.txt
 
   package-macos:
+    name: Package macOS ARM64 & x64 (.dmg + .7z + .tar.gz)
     needs: verify
     runs-on: macos-latest
     steps:
@@ -75,20 +90,33 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
-      - name: Build macOS Release Artifacts
+      - name: Ensure p7zip is installed
         run: |
-          VER="${{ github.event.inputs.version || github.ref_name }}"
-          VER="${VER#v}"
-          bash ./scripts/package-macos.sh osx-arm64 "$VER"
+          if ! command -v 7z >/dev/null 2>&1; then
+            brew install p7zip
+          fi
+      - name: Build & Compress macOS ARM64 & x64 Artifacts
+        run: |
+          RAW="${{ github.event.inputs.version || github.ref_name }}"
+          VER="${RAW#v}"
+          for RID_PAIR in "osx-arm64:arm64" "osx-x64:x64"; do
+            RID="${RID_PAIR%%:*}"
+            ARCH_LABEL="${RID_PAIR##*:}"
+            bash ./scripts/package-macos.sh "$RID" "$VER"
+            MAC_7Z="$PWD/artifacts/release/$RID/DroidForge-v${VER}-macos-${ARCH_LABEL}.7z"
+            (cd "artifacts/release/$RID" && 7z a -t7z -m0=lzma2 -mx=9 -mfb=64 -md=64m -ms=on -mmt=on "$MAC_7Z" DroidForge.app)
+            7z t "$MAC_7Z"
+          done
       - uses: actions/upload-artifact@v4
         with:
-          name: droidforge-osx-arm64
+          name: droidforge-macos
           path: |
-            artifacts/release/osx-arm64/*.dmg
-            artifacts/release/osx-arm64/*.tar.gz
-            artifacts/release/osx-arm64/SHA256SUMS.txt
+            artifacts/release/osx-*/*.7z
+            artifacts/release/osx-*/*.dmg
+            artifacts/release/osx-*/*.tar.gz
 
   package-android-companion:
+    name: Package Android Companion APK (R8 Release + .7z)
     needs: verify
     runs-on: ubuntu-latest
     steps:
@@ -100,6 +128,8 @@ jobs:
           java-version: '17'
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-35 build-tools;35.0.0'
       - name: Setup Gradle Wrapper & Cache (8.10.2)
         uses: gradle/actions/setup-gradle@v4
       - name: Prepare Optional Signing Keystore
@@ -108,7 +138,7 @@ jobs:
           KEYSTORE_B64: ${{ secrets.DROIDFORGE_ANDROID_KEYSTORE_BASE64 }}
         run: |
           if [[ -n "$KEYSTORE_B64" ]]; then
-            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/droidforge-companion.jks"
+            printf '%s' "$KEYSTORE_B64" | tr -d '\r\n ' | base64 -d > "$RUNNER_TEMP/droidforge-companion.jks"
             echo "DROIDFORGE_ANDROID_KEYSTORE=$RUNNER_TEMP/droidforge-companion.jks" >> "$GITHUB_ENV"
           fi
       - name: Test & Assemble DroidForgeCompanion R8 Release APK
@@ -118,44 +148,104 @@ jobs:
           DROIDFORGE_ANDROID_KEY_ALIAS: ${{ secrets.DROIDFORGE_ANDROID_KEY_ALIAS }}
           DROIDFORGE_ANDROID_KEY_PASSWORD: ${{ secrets.DROIDFORGE_ANDROID_KEY_PASSWORD }}
         run: ./gradlew testReleaseUnitTest assembleRelease --no-daemon
-      - name: Package Companion APK & SHA-256 Checksum
+      - name: Package Companion APK & .7z Archive
         run: |
-          VER="${{ github.event.inputs.version || github.ref_name }}"
-          VER="${VER#v}"
+          sudo apt-get update
+          sudo apt-get install -y p7zip-full
+          RAW="${{ github.event.inputs.version || github.ref_name }}"
+          VER="${RAW#v}"
           mkdir -p artifacts/release/android
-          cp android/DroidForgeCompanion/app/build/outputs/apk/release/app-release.apk "artifacts/release/android/DroidForgeCompanion-${VER}-release.apk"
-          (cd artifacts/release/android && sha256sum "DroidForgeCompanion-${VER}-release.apk" > SHA256SUMS.txt)
+          APK_NAME="DroidForgeCompanion-${VER}-release.apk"
+          cp android/DroidForgeCompanion/app/build/outputs/apk/release/app-release.apk "artifacts/release/android/${APK_NAME}"
+          (cd artifacts/release/android && 7z a -t7z -m0=lzma2 -mx=9 -mfb=64 -md=64m -ms=on -mmt=on "DroidForge-v${VER}-android-companion.7z" "${APK_NAME}")
+          7z t "artifacts/release/android/DroidForge-v${VER}-android-companion.7z"
       - uses: actions/upload-artifact@v4
         with:
           name: droidforge-android-companion
           path: |
             artifacts/release/android/*.apk
-            artifacts/release/android/SHA256SUMS.txt
+            artifacts/release/android/*.7z
 
   publish-github-release:
+    name: Verify Checksums & Publish GitHub Release
     needs:
       - package-windows
       - package-linux
       - package-macos
       - package-android-companion
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - name: Download Built Artifacts
+      - uses: actions/checkout@v4
+      - name: Determine Release Tag & Version
+        id: tag_info
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            VER="${{ github.event.inputs.version }}"
+            VER="${VER#v}"
+            TAG="v${VER}"
+          else
+            TAG="${GITHUB_REF#refs/tags/}"
+            VER="${TAG#v}"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "ver=$VER" >> "$GITHUB_OUTPUT"
+      - name: Download All Built Artifacts
         uses: actions/download-artifact@v4
         with:
-          path: downloaded-artifacts
+          path: release_assets
+          merge-multiple: true
+      - name: Verify Archives & Generate Unified SHA256SUMS.txt + Release Notes
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y p7zip-full
+          VER="${{ steps.tag_info.outputs.ver }}"
+          TAG="${{ steps.tag_info.outputs.tag }}"
+          ROOT_WS="$PWD"
+          cd release_assets
+          shopt -s nullglob
+          for f in *.7z; do
+            echo "Verifying archive integrity: $f"
+            7z t "$f"
+          done
+          sha256sum *.7z *.zip *.msi *.tar.gz *.deb *.dmg *.apk > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+          python3 - "$ROOT_WS/CHANGELOG.md" "$VER" "$TAG" "${{ github.repository }}" "RELEASE_NOTES.md" << 'PYEOF'
+          import re, sys
+          changelog_path, ver, tag, repo, out_path = sys.argv[1:]
+          with open(changelog_path, encoding="utf-8") as fh:
+              text = fh.read()
+          m = re.search(rf"(?ms)^## \[{re.escape(ver)}\][^\n]*\n(.*?)(?=\n## \[|\Z)", text)
+          section = m.group(1).strip() if m else ""
+          header = (
+              f"# DroidForge {tag}\n\n"
+              f"Cross-platform release built and verified in GitHub Actions CI.\n\n"
+              f"### Downloads & Integrity\n"
+              f"All desktop `.7z` archives use Ultra LZMA2 compression alongside native platform installers (`.msi`, `.zip`, `.deb`, `.dmg`, `.tar.gz`), the R8-minified `DroidForgeCompanion` Android APK, and verified `SHA256SUMS.txt`.\n\n"
+          )
+          body = (f"### What's New in {tag}\n\n{section}\n" if section else "")
+          with open(out_path, "w", encoding="utf-8") as out:
+              out.write(header + body)
+          PYEOF
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          generate_release_notes: true
+          tag_name: ${{ steps.tag_info.outputs.tag }}
+          name: "DroidForge ${{ steps.tag_info.outputs.tag }}"
+          draft: false
+          prerelease: false
+          generate_release_notes: false
+          body_path: release_assets/RELEASE_NOTES.md
           files: |
-            downloaded-artifacts/**/*.zip
-            downloaded-artifacts/**/*.msi
-            downloaded-artifacts/**/*.tar.gz
-            downloaded-artifacts/**/*.deb
-            downloaded-artifacts/**/*.dmg
-            downloaded-artifacts/**/*.apk
-            downloaded-artifacts/**/SHA256SUMS.txt
+            release_assets/*.7z
+            release_assets/*.zip
+            release_assets/*.msi
+            release_assets/*.tar.gz
+            release_assets/*.deb
+            release_assets/*.dmg
+            release_assets/*.apk
+            release_assets/SHA256SUMS.txt
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
