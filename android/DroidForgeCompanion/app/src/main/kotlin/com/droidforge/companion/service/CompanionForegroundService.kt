@@ -437,6 +437,15 @@ class CompanionForegroundService : Service() {
 
         fun getRecentLogs(): List<String> = synchronized(logEntries) { logEntries.toList() }
 
+        internal fun filterLogs(entries: List<String>, warningsAndErrorsOnly: Boolean): List<String> =
+            if (!warningsAndErrorsOnly) {
+                entries
+            } else {
+                entries.filter { it.contains("[W]") || it.contains("[E]") }
+            }
+
+        internal fun recordAppLog(level: String, message: String) = appendLog(level, message)
+
         fun clearLogs() {
             synchronized(logEntries) {
                 logEntries.clear()

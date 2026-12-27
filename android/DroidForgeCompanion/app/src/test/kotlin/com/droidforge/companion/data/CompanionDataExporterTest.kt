@@ -1,8 +1,11 @@
 package com.droidforge.companion.data
 
 import com.droidforge.companion.protocol.CompanionProtocol
+import com.droidforge.companion.service.CompanionForegroundService
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CompanionDataExporterTest {
@@ -23,5 +26,30 @@ class CompanionDataExporterTest {
         assertEquals("h265", CompanionDataExporter.mapEncoderMimeToCodec("video/hevc", video = true))
         assertEquals("av1", CompanionDataExporter.mapEncoderMimeToCodec("video/av01", video = true))
         assertNull(CompanionDataExporter.mapEncoderMimeToCodec("video/x-vnd.on2.vp8", video = true))
+    }
+
+    @Test
+    fun contentUriDetectionAndSafTreeLabelFormattingHandleEdgeCases() {
+        assertTrue(CompanionDataExporter.isContentUri("content://com.android.externalstorage.documents/tree/primary%3ADCIM"))
+        assertTrue(CompanionDataExporter.isContentUri("  CONTENT://provider/doc/1"))
+        assertFalse(CompanionDataExporter.isContentUri("/storage/emulated/0/.AME/file.bin"))
+
+        assertEquals("SAF Folder (DCIM/Camera)", CompanionDataExporter.formatSafTreeLabel("primary:DCIM/Camera"))
+        assertEquals("SAF Backup Folder (Root)", CompanionDataExporter.formatSafTreeLabel("primary:"))
+        assertEquals("SAF Backup Folder", CompanionDataExporter.formatSafTreeLabel("   "))
+    }
+
+    @Test
+    fun dfcpLogFilteringShowsAllOrOnlyWarningsAndErrors() {
+        val sampleLogs = listOf(
+            "12:00:01.000 [I] CompanionForegroundService created",
+            "12:00:02.100 [W] DFCP handshake rejected: proof mismatch",
+            "12:00:03.250 [E] DFCP RPC 'backup.stream' threw IOException: closed",
+        )
+
+        assertEquals(3, CompanionForegroundService.filterLogs(sampleLogs, warningsAndErrorsOnly = false).size)
+        val warnErr = CompanionForegroundService.filterLogs(sampleLogs, warningsAndErrorsOnly = true)
+        assertEquals(2, warnErr.size)
+        assertFalse(warnErr.any { it.contains("[I]") })
     }
 }

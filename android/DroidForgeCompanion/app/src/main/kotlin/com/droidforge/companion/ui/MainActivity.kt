@@ -6,9 +6,12 @@ import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.Signature
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
+import android.provider.DocumentsContract
 import android.provider.Settings
 import android.view.View
 import android.widget.Button
@@ -21,6 +24,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import com.droidforge.companion.R
+import com.droidforge.companion.data.CompanionDataExporter
 import com.droidforge.companion.protocol.CompanionProtocol
 import com.droidforge.companion.service.CompanionForegroundService
 import java.security.MessageDigest
@@ -42,6 +46,13 @@ class MainActivity : AppCompatActivity() {
     private lateinit var permMediaBadge: TextView
     private lateinit var permNotificationsRow: View
     private lateinit var permNotificationsBadge: TextView
+    private lateinit var batteryOptimizationRow: View
+    private lateinit var batteryOptimizeButton: Button
+    private lateinit var permBatteryBadge: TextView
+    private lateinit var safStatusBadge: TextView
+    private lateinit var safFoldersDetailText: TextView
+    private lateinit var grantSafFolderButton: Button
+    private lateinit var revokeSafFoldersButton: Button
     private lateinit var allPermissionsBanner: TextView
 
     private lateinit var grantPermissionsButton: Button
@@ -50,9 +61,15 @@ class MainActivity : AppCompatActivity() {
     private lateinit var sha256FingerprintText: TextView
     private lateinit var copySha256Button: Button
     private lateinit var stopBridgeButton: Button
+    private lateinit var logFilterAllButton: Button
+    private lateinit var logFilterWarnErrButton: Button
+    private lateinit var expandLogsButton: Button
     private lateinit var dfcpLogText: TextView
     private lateinit var copyLogsButton: Button
     private lateinit var clearLogsButton: Button
+
+    private var warnAndErrorLogsOnly = false
+    private var logsExpanded = false
 
     private val bridgeStatusListener: (String, Boolean) -> Unit = { _, _ ->
         runOnUiThread { refreshBridgeStatus() }
@@ -77,6 +94,26 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private val safTreeLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocumentTree(),
+    ) { treeUri ->
+        if (treeUri != null) {
+            try {
+                contentResolver.takePersistableUriPermission(
+                    treeUri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+                val treeId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull() ?: treeUri.toString()
+                CompanionForegroundService.recordAppLog("I", "Granted persistent SAF folder access: $treeId")
+                showFeedback(getString(R.string.saf_granted_feedback), isWarning = false)
+            } catch (ex: SecurityException) {
+                CompanionForegroundService.recordAppLog("W", "Provider declined persistable SAF permission: ${ex.message}")
+                showFeedback("Could not persist SAF folder access: ${ex.message}", isWarning = true)
+            }
+            refreshAll()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -88,8 +125,23 @@ class MainActivity : AppCompatActivity() {
 
         grantPermissionsButton.setOnClickListener { requestMissingPermissions() }
         openSettingsButton.setOnClickListener { openAppSettings() }
+        batteryOptimizeButton.setOnClickListener { openBatteryOptimizationSettings() }
+        grantSafFolderButton.setOnClickListener { safTreeLauncher.launch(null) }
+        revokeSafFoldersButton.setOnClickListener { revokeAllSafFolders() }
         copySha256Button.setOnClickListener { copySha256ToClipboard() }
         stopBridgeButton.setOnClickListener { stopActiveBridge() }
+        logFilterAllButton.setOnClickListener {
+            warnAndErrorLogsOnly = false
+            refreshLogs()
+        }
+        logFilterWarnErrButton.setOnClickListener {
+            warnAndErrorLogsOnly = true
+            refreshLogs()
+        }
+        expandLogsButton.setOnClickListener {
+            logsExpanded = !logsExpanded
+            refreshLogs()
+        }
         copyLogsButton.setOnClickListener { copyLogsToClipboard() }
         clearLogsButton.setOnClickListener {
             CompanionForegroundService.clearLogs()
@@ -130,6 +182,13 @@ class MainActivity : AppCompatActivity() {
         permMediaBadge = findViewById(R.id.permMediaBadge)
         permNotificationsRow = findViewById(R.id.permNotificationsRow)
         permNotificationsBadge = findViewById(R.id.permNotificationsBadge)
+        batteryOptimizationRow = findViewById(R.id.batteryOptimizationRow)
+        batteryOptimizeButton = findViewById(R.id.batteryOptimizeButton)
+        permBatteryBadge = findViewById(R.id.permBatteryBadge)
+        safStatusBadge = findViewById(R.id.safStatusBadge)
+        safFoldersDetailText = findViewById(R.id.safFoldersDetailText)
+        grantSafFolderButton = findViewById(R.id.grantSafFolderButton)
+        revokeSafFoldersButton = findViewById(R.id.revokeSafFoldersButton)
         allPermissionsBanner = findViewById(R.id.allPermissionsBanner)
 
         grantPermissionsButton = findViewById(R.id.grantPermissionsButton)
@@ -138,6 +197,9 @@ class MainActivity : AppCompatActivity() {
         sha256FingerprintText = findViewById(R.id.sha256FingerprintText)
         copySha256Button = findViewById(R.id.copySha256Button)
         stopBridgeButton = findViewById(R.id.stopBridgeButton)
+        logFilterAllButton = findViewById(R.id.logFilterAllButton)
+        logFilterWarnErrButton = findViewById(R.id.logFilterWarnErrButton)
+        expandLogsButton = findViewById(R.id.expandLogsButton)
         dfcpLogText = findViewById(R.id.dfcpLogText)
         copyLogsButton = findViewById(R.id.copyLogsButton)
         clearLogsButton = findViewById(R.id.clearLogsButton)
@@ -182,15 +244,42 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshLogs() {
-        val entries = CompanionForegroundService.getRecentLogs()
-        if (entries.isEmpty()) {
-            dfcpLogText.text = getString(R.string.dfcp_logs_empty)
-            copyLogsButton.isEnabled = false
-            copyLogsButton.alpha = 0.50f
+        updateLogFilterControls()
+        val rawEntries = CompanionForegroundService.getRecentLogs()
+        val filtered = CompanionForegroundService.filterLogs(rawEntries, warnAndErrorLogsOnly)
+        dfcpLogText.maxLines = if (logsExpanded) Int.MAX_VALUE else 14
+
+        if (filtered.isEmpty()) {
+            dfcpLogText.text = if (rawEntries.isEmpty()) {
+                getString(R.string.dfcp_logs_empty)
+            } else {
+                getString(R.string.dfcp_logs_filtered_empty)
+            }
+            copyLogsButton.isEnabled = rawEntries.isNotEmpty()
+            copyLogsButton.alpha = if (rawEntries.isNotEmpty()) 1.0f else 0.50f
         } else {
-            dfcpLogText.text = entries.takeLast(16).joinToString("\n")
+            val slice = if (logsExpanded) filtered else filtered.takeLast(16)
+            dfcpLogText.text = slice.joinToString("\n")
             copyLogsButton.isEnabled = true
             copyLogsButton.alpha = 1.0f
+        }
+    }
+
+    private fun updateLogFilterControls() {
+        styleTogglePill(logFilterAllButton, active = !warnAndErrorLogsOnly)
+        styleTogglePill(logFilterWarnErrButton, active = warnAndErrorLogsOnly)
+        expandLogsButton.text = getString(
+            if (logsExpanded) R.string.action_collapse_logs else R.string.action_expand_logs,
+        )
+    }
+
+    private fun styleTogglePill(button: Button, active: Boolean) {
+        if (active) {
+            button.setBackgroundResource(R.drawable.bg_button_primary)
+            button.setTextColor(Color.WHITE)
+        } else {
+            button.setBackgroundResource(R.drawable.bg_button_secondary)
+            button.setTextColor(ContextCompat.getColor(this, R.color.df_text_primary))
         }
     }
 
@@ -233,10 +322,74 @@ class MainActivity : AppCompatActivity() {
             permNotificationsRow.visibility = View.GONE
         }
 
+        val batteryExempted = isIgnoringBatteryOptimizations()
+        if (batteryExempted) {
+            permBatteryBadge.text = getString(R.string.badge_exempted)
+            permBatteryBadge.setBackgroundResource(R.drawable.bg_badge_success)
+            permBatteryBadge.setTextColor(ContextCompat.getColor(this, R.color.df_success_fg))
+            batteryOptimizeButton.visibility = View.GONE
+        } else {
+            permBatteryBadge.text = getString(R.string.badge_restricted)
+            permBatteryBadge.setBackgroundResource(R.drawable.bg_badge_warning)
+            permBatteryBadge.setTextColor(ContextCompat.getColor(this, R.color.df_warning_fg))
+            batteryOptimizeButton.visibility = View.VISIBLE
+        }
+
+        refreshSafFolderSummary()
+
         val allGranted = contactsOk && callLogOk && smsOk && mediaOk && notifOk
         allPermissionsBanner.visibility = if (allGranted) View.VISIBLE else View.GONE
         grantPermissionsButton.isEnabled = !allGranted
         grantPermissionsButton.alpha = if (allGranted) 0.50f else 1.0f
+    }
+
+    private fun refreshSafFolderSummary() {
+        val persisted = contentResolver.persistedUriPermissions.filter { it.isReadPermission }
+        if (persisted.isEmpty()) {
+            safStatusBadge.text = getString(R.string.saf_badge_none)
+            safStatusBadge.setBackgroundResource(R.drawable.bg_badge_info)
+            safStatusBadge.setTextColor(ContextCompat.getColor(this, R.color.df_info_fg))
+            safFoldersDetailText.text = getString(R.string.saf_none_detail)
+            revokeSafFoldersButton.visibility = View.GONE
+        } else {
+            safStatusBadge.text = getString(R.string.saf_badge_count_format, persisted.size)
+            safStatusBadge.setBackgroundResource(R.drawable.bg_badge_success)
+            safStatusBadge.setTextColor(ContextCompat.getColor(this, R.color.df_success_fg))
+            safFoldersDetailText.text = persisted.joinToString("\n") { perm ->
+                val treeId = runCatching { DocumentsContract.getTreeDocumentId(perm.uri) }.getOrNull() ?: perm.uri.toString()
+                CompanionDataExporter.formatSafTreeLabel(treeId)
+            }
+            revokeSafFoldersButton.visibility = View.VISIBLE
+        }
+    }
+
+    private fun isIgnoringBatteryOptimizations(): Boolean {
+        val pm = getSystemService(PowerManager::class.java) ?: return false
+        return pm.isIgnoringBatteryOptimizations(packageName)
+    }
+
+    private fun openBatteryOptimizationSettings() {
+        val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+        try {
+            startActivity(intent)
+        } catch (_: Exception) {
+            openAppSettings()
+        }
+    }
+
+    private fun revokeAllSafFolders() {
+        val persisted = contentResolver.persistedUriPermissions.toList()
+        var revokedCount = 0
+        for (perm in persisted) {
+            try {
+                contentResolver.releasePersistableUriPermission(perm.uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                revokedCount++
+            } catch (_: SecurityException) {
+            }
+        }
+        CompanionForegroundService.recordAppLog("I", "Revoked $revokedCount persisted SAF backup folder permission(s)")
+        showFeedback(getString(R.string.saf_revoked_feedback), isWarning = false)
+        refreshAll()
     }
 
     private fun applyPermissionBadge(badge: TextView, granted: Boolean) {

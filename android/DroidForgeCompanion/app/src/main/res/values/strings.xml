@@ -38,4 +38,23 @@
     <string name="action_copy_logs">Copy Logs</string>
     <string name="action_clear_logs">Clear</string>
     <string name="copied_logs_feedback">DFCP session logs copied to clipboard.</string>
+    <string name="perm_battery_title">Unrestricted Battery</string>
+    <string name="perm_battery_desc">Prevents Doze throttling during long USB bridges and backups</string>
+    <string name="badge_exempted">Exempted</string>
+    <string name="badge_restricted">Optimized</string>
+    <string name="action_battery_settings">Allow</string>
+    <string name="saf_backup_title">SAF Folder Backup Access</string>
+    <string name="saf_backup_desc">Persisted Storage Access Framework folder grants for scoped Android 11+ backup streaming.</string>
+    <string name="saf_badge_none">None</string>
+    <string name="saf_badge_count_format">%d granted</string>
+    <string name="saf_none_detail">No persisted SAF folders granted yet. Tap Grant Folder to authorize scoped directories.</string>
+    <string name="action_grant_saf_folder">Grant Backup Folder</string>
+    <string name="action_revoke_saf_folders">Revoke All</string>
+    <string name="saf_granted_feedback">Persisted SAF backup folder access granted.</string>
+    <string name="saf_revoked_feedback">Revoked persisted SAF folder permissions.</string>
+    <string name="dfcp_logs_filtered_empty">No warning or error DFCP events match the active filter.</string>
+    <string name="log_filter_all">All</string>
+    <string name="log_filter_warn_err">Warn &amp; Err</string>
+    <string name="action_expand_logs">Expand</string>
+    <string name="action_collapse_logs">Collapse</string>
 </resources>
