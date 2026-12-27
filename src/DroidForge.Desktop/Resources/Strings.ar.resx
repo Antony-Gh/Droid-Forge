@@ -2214,4 +2214,16 @@
   <data name="DevMgrMirrorPoppedOutNote" xml:space="preserve">
     <value>تم فتح شاشة البث في نافذة منفصلة. أغلق النافذة أو اضغط تضمين بالداخل للعودة إلى العرض المدمج.</value>
   </data>
+  <data name="TransferGroupByFolder" xml:space="preserve">
+    <value>تجميع حسب المجلد</value>
+  </data>
+  <data name="TransferCancelBatch" xml:space="preserve">
+    <value>إلغاء الدفعة</value>
+  </data>
+  <data name="TransferRetryBatch" xml:space="preserve">
+    <value>إعادة الدفعة</value>
+  </data>
+  <data name="TransferToggleBatchTip" xml:space="preserve">
+    <value>توسيع أو طي دفعة نقل المجلد</value>
+  </data>
 </root>

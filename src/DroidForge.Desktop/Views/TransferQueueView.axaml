@@ -4,6 +4,171 @@
              xmlns:vm="using:DroidForge.Desktop.ViewModels"
              x:Class="DroidForge.Desktop.Views.TransferQueueView"
              x:DataType="vm:TransferQueueViewModel">
+  <UserControl.Resources>
+    <DataTemplate x:Key="TransferJobItemTemplate" x:DataType="vm:TransferJobItemViewModel">
+      <Border Classes="elevated-card fm-slide-in" Padding="10,7" Margin="0,0,0,5">
+        <Grid RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="4">
+
+          <!-- Row 0: Direction, Filename, Short ID, Device, State Badge & Actions -->
+          <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="10">
+            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+              <TextBlock Classes="h3" Text="{Binding DirectionGlyph}" VerticalAlignment="Center" />
+              <TextBlock Classes="h3"
+                         Text="{Binding FileName}"
+                         VerticalAlignment="Center"
+                         MaxWidth="280"
+                         TextTrimming="CharacterEllipsis"
+                         ToolTip.Tip="{Binding FileName}" />
+              <Border Classes="badge" Padding="6,1">
+                <TextBlock Classes="mono muted" FontSize="10.5" Text="{Binding DirectionLabel}" />
+              </Border>
+              <Border Classes="badge" Padding="6,1">
+                <TextBlock Classes="mono muted" FontSize="10.5" Text="{Binding DeviceDisplay}" />
+              </Border>
+              <TextBlock Classes="mono muted"
+                         FontSize="10.5"
+                         VerticalAlignment="Center"
+                         Text="{Binding ShortId, StringFormat='#{0}'}"
+                         ToolTip.Tip="{Binding JobId}" />
+            </StackPanel>
+
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+              <Border Classes="badge" Padding="7,2" IsVisible="{Binding IsQueued}">
+                <TextBlock FontSize="11" Classes="muted" Text="{Binding StateLabel}" />
+              </Border>
+              <Border Classes="badge-purple" Padding="7,2" IsVisible="{Binding IsRunning}">
+                <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                  <Ellipse Classes="fm-pulse-dot" Fill="{DynamicResource SecondaryPurpleBrush}" VerticalAlignment="Center" />
+                  <TextBlock FontSize="11" FontWeight="SemiBold" Text="{Binding StateLabel}" />
+                </StackPanel>
+              </Border>
+              <Border Classes="badge-success" Padding="7,2" IsVisible="{Binding IsCompleted}">
+                <TextBlock FontSize="11" FontWeight="SemiBold" Text="{Binding StateLabel}" />
+              </Border>
+              <Border Classes="badge-error" Padding="7,2" IsVisible="{Binding IsFailed}">
+                <TextBlock FontSize="11" FontWeight="SemiBold" Text="{Binding StateLabel}" />
+              </Border>
+              <Border Classes="badge-warning" Padding="7,2" IsVisible="{Binding IsInterrupted}">
+                <TextBlock FontSize="11" FontWeight="SemiBold" Text="{Binding StateLabel}" />
+              </Border>
+              <Border Classes="badge" Padding="7,2" IsVisible="{Binding IsCancelled}">
+                <TextBlock FontSize="11" Classes="secondary" Text="{Binding StateLabel}" />
+              </Border>
+
+              <Button Classes="secondary"
+                      Padding="8,3"
+                      FontSize="11"
+                      Command="{Binding CancelCommand}"
+                      IsVisible="{Binding CanCancel}">
+                <StackPanel Orientation="Horizontal" Spacing="4">
+                  <PathIcon Data="{StaticResource IconClose}" Width="10" Height="10" />
+                  <TextBlock Text="{loc:Localize ActionCancel}" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+              <Button Classes="primary"
+                      Padding="8,3"
+                      FontSize="11"
+                      Command="{Binding RetryCommand}"
+                      IsVisible="{Binding CanRetry}">
+                <StackPanel Orientation="Horizontal" Spacing="4">
+                  <PathIcon Data="{StaticResource IconRefresh}" Width="11" Height="11" />
+                  <TextBlock Text="{loc:Localize ActionRetry}" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+            </StackPanel>
+          </Grid>
+
+          <!-- Row 1: Source -> Destination -->
+          <Grid Grid.Row="1" ColumnDefinitions="*,Auto,*" ColumnSpacing="6">
+            <TextBlock Grid.Column="0"
+                       Classes="mono muted"
+                       FontSize="11"
+                       Text="{Binding SourcePath}"
+                       TextTrimming="CharacterEllipsis"
+                       ToolTip.Tip="{Binding SourcePath}" />
+            <PathIcon Grid.Column="1"
+                      Data="{StaticResource IconArrowRight}"
+                      Width="11"
+                      Height="11"
+                      Foreground="{DynamicResource TextMutedBrush}"
+                      VerticalAlignment="Center" />
+            <TextBlock Grid.Column="2"
+                       Classes="mono muted"
+                       FontSize="11"
+                       Text="{Binding DestinationPath}"
+                       TextTrimming="CharacterEllipsis"
+                       ToolTip.Tip="{Binding DestinationPath}" />
+          </Grid>
+
+          <!-- Row 2: Smooth Progress, Bytes, Observed Speed, Integrity Status & Timestamps -->
+          <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="10">
+            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+              <ProgressBar Classes="fm-smooth"
+                           Width="120"
+                           Height="5"
+                           Minimum="0"
+                           Maximum="100"
+                           Value="{Binding DisplayProgressValue}"
+                           IsVisible="{Binding HasDeterminateProgress}"
+                           VerticalAlignment="Center" />
+              <ProgressBar Width="120"
+                           Height="5"
+                           IsIndeterminate="True"
+                           IsVisible="{Binding ShowIndeterminateProgress}"
+                           VerticalAlignment="Center" />
+              <TextBlock Classes="mono secondary" FontSize="11" Text="{Binding ProgressPercentDisplay}" IsVisible="{Binding HasProgressPercent}" VerticalAlignment="Center" />
+              <TextBlock Classes="mono muted" FontSize="11" Text="{Binding BytesDisplay}" VerticalAlignment="Center" />
+              <TextBlock Classes="mono muted" FontSize="11" Text="{Binding SpeedDisplay}" IsVisible="{Binding HasSpeed}" VerticalAlignment="Center" />
+
+              <Border Classes="badge" Padding="6,1" IsVisible="{Binding IsIntegritySizeVerified}">
+                <TextBlock FontSize="10.5" Classes="secondary" Text="{Binding IntegrityBadgeText}" />
+              </Border>
+              <Border Classes="badge" Padding="6,1" IsVisible="{Binding IsIntegrityHashCalculated}">
+                <TextBlock FontSize="10.5" Text="{Binding IntegrityBadgeText}" />
+              </Border>
+              <Border Classes="badge-success" Padding="6,1" IsVisible="{Binding IsIntegrityHashVerified}">
+                <TextBlock FontSize="10.5" FontWeight="SemiBold" Text="{Binding IntegrityBadgeText}" />
+              </Border>
+              <Border Classes="badge-error" Padding="6,1" IsVisible="{Binding IsIntegrityVerificationFailed}">
+                <TextBlock FontSize="10.5" FontWeight="SemiBold" Text="{Binding IntegrityBadgeText}" />
+              </Border>
+              <TextBlock Classes="mono muted"
+                         FontSize="10.5"
+                         Text="{Binding ShortSha256Display}"
+                         IsVisible="{Binding HasLocalSha256}"
+                         ToolTip.Tip="{Binding LocalSha256}"
+                         VerticalAlignment="Center" />
+            </StackPanel>
+
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+              <StackPanel Orientation="Horizontal" Spacing="4">
+                <TextBlock Classes="muted" FontSize="10.5" Text="{loc:Localize TransferCreatedPrefix}" />
+                <TextBlock Classes="muted" FontSize="10.5" Text="{Binding CreatedAtDisplay}" />
+              </StackPanel>
+              <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding HasCompletedAt}">
+                <TextBlock Classes="muted" FontSize="10.5" Text="{loc:Localize TransferEndedPrefix}" />
+                <TextBlock Classes="muted" FontSize="10.5" Text="{Binding CompletedAtDisplay}" />
+              </StackPanel>
+            </StackPanel>
+          </Grid>
+
+          <!-- Row 3: Error / Partial File Details -->
+          <StackPanel Grid.Row="3" Spacing="2">
+            <TextBlock FontSize="11.5"
+                       Foreground="{DynamicResource ErrorBrush}"
+                       TextWrapping="Wrap"
+                       Text="{Binding ErrorMessage}"
+                       IsVisible="{Binding HasErrorMessage}" />
+            <TextBlock Classes="muted"
+                       FontSize="11"
+                       TextWrapping="Wrap"
+                       Text="{Binding PartialFileState}"
+                       IsVisible="{Binding HasPartialFileState}" />
+          </StackPanel>
+        </Grid>
+      </Border>
+    </DataTemplate>
+  </UserControl.Resources>
   <Border Classes="card" Padding="10,7">
     <StackPanel Spacing="0">
 
@@ -53,6 +218,12 @@
         </WrapPanel>
 
         <WrapPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right">
+          <CheckBox IsChecked="{Binding GroupByDestinationFolder, Mode=TwoWay}"
+                    Margin="0,2,8,2"
+                    Content="{loc:Localize TransferGroupByFolder}"
+                    FontSize="11.5"
+                    VerticalAlignment="Center"
+                    AutomationProperties.Name="{loc:Localize TransferGroupByFolder}" />
           <CheckBox IsChecked="{Binding ShowSelectedDeviceOnly, Mode=TwoWay}"
                     Margin="0,2,8,2"
                     Content="{loc:Localize TransferSelectedDeviceOnly}"
@@ -91,174 +262,88 @@
       <!-- Queue Jobs Body (Zero unused height when collapsed or idle!) -->
       <Border Margin="0,6,0,0" IsVisible="{Binding ShowJobsBody}">
         <ScrollViewer HorizontalScrollBarVisibility="Disabled"
-                      MaxHeight="190">
-          <ItemsControl ItemsSource="{Binding VisibleJobs}">
-            <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="vm:TransferJobItemViewModel">
-                <Border Classes="elevated-card fm-slide-in" Padding="10,7" Margin="0,0,0,5">
-                  <Grid RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="4">
-
-                    <!-- Row 0: Direction, Filename, Short ID, Device, State Badge & Actions -->
-                    <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="10">
-                      <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                        <TextBlock Classes="h3" Text="{Binding DirectionGlyph}" VerticalAlignment="Center" />
-                        <TextBlock Classes="h3"
-                                   Text="{Binding FileName}"
-                                   VerticalAlignment="Center"
-                                   MaxWidth="280"
-                                   TextTrimming="CharacterEllipsis"
-                                   ToolTip.Tip="{Binding FileName}" />
-                        <Border Classes="badge" Padding="6,1">
-                          <TextBlock Classes="mono muted" FontSize="10.5" Text="{Binding DirectionLabel}" />
-                        </Border>
-                        <Border Classes="badge" Padding="6,1">
-                          <TextBlock Classes="mono muted" FontSize="10.5" Text="{Binding DeviceDisplay}" />
-                        </Border>
-                        <TextBlock Classes="mono muted"
-                                   FontSize="10.5"
-                                   VerticalAlignment="Center"
-                                   Text="{Binding ShortId, StringFormat='#{0}'}"
-                                   ToolTip.Tip="{Binding JobId}" />
-                      </StackPanel>
-
-                      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                        <Border Classes="badge" Padding="7,2" IsVisible="{Binding IsQueued}">
-                          <TextBlock FontSize="11" Classes="muted" Text="{Binding StateLabel}" />
-                        </Border>
-                        <Border Classes="badge-purple" Padding="7,2" IsVisible="{Binding IsRunning}">
-                          <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
-                            <Ellipse Classes="fm-pulse-dot" Fill="{DynamicResource SecondaryPurpleBrush}" VerticalAlignment="Center" />
-                            <TextBlock FontSize="11" FontWeight="SemiBold" Text="{Binding StateLabel}" />
-                          </StackPanel>
-                        </Border>
-                        <Border Classes="badge-success" Padding="7,2" IsVisible="{Binding IsCompleted}">
-                          <TextBlock FontSize="11" FontWeight="SemiBold" Text="{Binding StateLabel}" />
-                        </Border>
-                        <Border Classes="badge-error" Padding="7,2" IsVisible="{Binding IsFailed}">
-                          <TextBlock FontSize="11" FontWeight="SemiBold" Text="{Binding StateLabel}" />
-                        </Border>
-                        <Border Classes="badge-warning" Padding="7,2" IsVisible="{Binding IsInterrupted}">
-                          <TextBlock FontSize="11" FontWeight="SemiBold" Text="{Binding StateLabel}" />
-                        </Border>
-                        <Border Classes="badge" Padding="7,2" IsVisible="{Binding IsCancelled}">
-                          <TextBlock FontSize="11" Classes="secondary" Text="{Binding StateLabel}" />
-                        </Border>
-
-                        <Button Classes="secondary"
-                                Padding="8,3"
-                                FontSize="11"
-                                Command="{Binding CancelCommand}"
-                                IsVisible="{Binding CanCancel}">
-                          <StackPanel Orientation="Horizontal" Spacing="4">
-                            <PathIcon Data="{StaticResource IconClose}" Width="10" Height="10" />
-                            <TextBlock Text="{loc:Localize ActionCancel}" VerticalAlignment="Center" />
-                          </StackPanel>
-                        </Button>
-                        <Button Classes="primary"
-                                Padding="8,3"
-                                FontSize="11"
-                                Command="{Binding RetryCommand}"
-                                IsVisible="{Binding CanRetry}">
-                          <StackPanel Orientation="Horizontal" Spacing="4">
-                            <PathIcon Data="{StaticResource IconRefresh}" Width="11" Height="11" />
-                            <TextBlock Text="{loc:Localize ActionRetry}" VerticalAlignment="Center" />
-                          </StackPanel>
-                        </Button>
-                      </StackPanel>
-                    </Grid>
-
-                    <!-- Row 1: Source -> Destination -->
-                    <Grid Grid.Row="1" ColumnDefinitions="*,Auto,*" ColumnSpacing="6">
-                      <TextBlock Grid.Column="0"
-                                 Classes="mono muted"
-                                 FontSize="11"
-                                 Text="{Binding SourcePath}"
-                                 TextTrimming="CharacterEllipsis"
-                                 ToolTip.Tip="{Binding SourcePath}" />
-                      <PathIcon Grid.Column="1"
-                                Data="{StaticResource IconArrowRight}"
-                                Width="11"
-                                Height="11"
-                                Foreground="{DynamicResource TextMutedBrush}"
-                                VerticalAlignment="Center" />
-                      <TextBlock Grid.Column="2"
-                                 Classes="mono muted"
-                                 FontSize="11"
-                                 Text="{Binding DestinationPath}"
-                                 TextTrimming="CharacterEllipsis"
-                                 ToolTip.Tip="{Binding DestinationPath}" />
-                    </Grid>
-
-                    <!-- Row 2: Smooth Progress, Bytes, Observed Speed, Integrity Status & Timestamps -->
-                    <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="10">
-                      <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                        <ProgressBar Classes="fm-smooth"
-                                     Width="120"
-                                     Height="5"
-                                     Minimum="0"
-                                     Maximum="100"
-                                     Value="{Binding DisplayProgressValue}"
-                                     IsVisible="{Binding HasDeterminateProgress}"
+                      MaxHeight="220">
+          <StackPanel Spacing="0">
+            <!-- Folder Batch Grouped View -->
+            <ItemsControl ItemsSource="{Binding VisibleGroups}" IsVisible="{Binding ShowGroupedJobs}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:TransferBatchGroupViewModel">
+                  <Border Classes="card" Padding="9,7" Margin="0,0,0,6">
+                    <StackPanel Spacing="6">
+                      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                        <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                          <Button Classes="secondary"
+                                  Margin="0,1,6,1"
+                                  Padding="5,2"
+                                  FontSize="11"
+                                  Content="{Binding ExpandToggleGlyph}"
+                                  Command="{Binding ToggleExpandedCommand}"
+                                  ToolTip.Tip="{loc:Localize TransferToggleBatchTip}" />
+                          <TextBlock Classes="h3" Text="{Binding DirectionGlyph}" Margin="0,0,6,0" VerticalAlignment="Center" />
+                          <TextBlock Classes="h3"
+                                     Text="{Binding FolderName}"
+                                     VerticalAlignment="Center"
+                                     MaxWidth="260"
+                                     TextTrimming="CharacterEllipsis"
+                                     Margin="0,0,8,0"
+                                     ToolTip.Tip="{Binding FolderPath}" />
+                          <Border Classes="badge" Padding="6,1" Margin="0,1,6,1">
+                            <TextBlock Classes="mono secondary" FontSize="10.5" Text="{Binding FileCountBadgeText}" />
+                          </Border>
+                          <Border Classes="badge" Padding="6,1" Margin="0,1,6,1">
+                            <TextBlock Classes="mono muted" FontSize="10.5" Text="{Binding DeviceDisplay}" />
+                          </Border>
+                          <ProgressBar Classes="fm-smooth"
+                                       Width="96"
+                                       Height="5"
+                                       Minimum="0"
+                                       Maximum="100"
+                                       Value="{Binding AggregateProgressValue}"
+                                       IsVisible="{Binding HasDeterminateProgress}"
+                                       Margin="0,0,8,0"
+                                       VerticalAlignment="Center" />
+                          <TextBlock Classes="mono muted"
+                                     FontSize="10.5"
+                                     Text="{Binding ProgressSummaryText}"
+                                     Margin="0,0,8,0"
                                      VerticalAlignment="Center" />
-                        <ProgressBar Width="120"
-                                     Height="5"
-                                     IsIndeterminate="True"
-                                     IsVisible="{Binding ShowIndeterminateProgress}"
+                          <TextBlock Classes="muted"
+                                     FontSize="10.5"
+                                     Text="{Binding BatchStatusText}"
                                      VerticalAlignment="Center" />
-                        <TextBlock Classes="mono secondary" FontSize="11" Text="{Binding ProgressPercentDisplay}" IsVisible="{Binding HasProgressPercent}" VerticalAlignment="Center" />
-                        <TextBlock Classes="mono muted" FontSize="11" Text="{Binding BytesDisplay}" VerticalAlignment="Center" />
-                        <TextBlock Classes="mono muted" FontSize="11" Text="{Binding SpeedDisplay}" IsVisible="{Binding HasSpeed}" VerticalAlignment="Center" />
+                        </WrapPanel>
 
-                        <Border Classes="badge" Padding="6,1" IsVisible="{Binding IsIntegritySizeVerified}">
-                          <TextBlock FontSize="10.5" Classes="secondary" Text="{Binding IntegrityBadgeText}" />
-                        </Border>
-                        <Border Classes="badge" Padding="6,1" IsVisible="{Binding IsIntegrityHashCalculated}">
-                          <TextBlock FontSize="10.5" Text="{Binding IntegrityBadgeText}" />
-                        </Border>
-                        <Border Classes="badge-success" Padding="6,1" IsVisible="{Binding IsIntegrityHashVerified}">
-                          <TextBlock FontSize="10.5" FontWeight="SemiBold" Text="{Binding IntegrityBadgeText}" />
-                        </Border>
-                        <Border Classes="badge-error" Padding="6,1" IsVisible="{Binding IsIntegrityVerificationFailed}">
-                          <TextBlock FontSize="10.5" FontWeight="SemiBold" Text="{Binding IntegrityBadgeText}" />
-                        </Border>
-                        <TextBlock Classes="mono muted"
-                                   FontSize="10.5"
-                                   Text="{Binding ShortSha256Display}"
-                                   IsVisible="{Binding HasLocalSha256}"
-                                   ToolTip.Tip="{Binding LocalSha256}"
-                                   VerticalAlignment="Center" />
-                      </StackPanel>
-
-                      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                        <StackPanel Orientation="Horizontal" Spacing="4">
-                          <TextBlock Classes="muted" FontSize="10.5" Text="{loc:Localize TransferCreatedPrefix}" />
-                          <TextBlock Classes="muted" FontSize="10.5" Text="{Binding CreatedAtDisplay}" />
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                          <Button Classes="secondary"
+                                  Padding="8,3"
+                                  FontSize="11"
+                                  Content="{loc:Localize TransferCancelBatch}"
+                                  Command="{Binding CancelBatchCommand}"
+                                  IsVisible="{Binding CanCancelBatch}" />
+                          <Button Classes="primary"
+                                  Padding="8,3"
+                                  FontSize="11"
+                                  Content="{loc:Localize TransferRetryBatch}"
+                                  Command="{Binding RetryBatchCommand}"
+                                  IsVisible="{Binding CanRetryBatch}" />
                         </StackPanel>
-                        <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding HasCompletedAt}">
-                          <TextBlock Classes="muted" FontSize="10.5" Text="{loc:Localize TransferEndedPrefix}" />
-                          <TextBlock Classes="muted" FontSize="10.5" Text="{Binding CompletedAtDisplay}" />
-                        </StackPanel>
-                      </StackPanel>
-                    </Grid>
+                      </Grid>
 
-                    <!-- Row 3: Error / Partial File Details -->
-                    <StackPanel Grid.Row="3" Spacing="2">
-                      <TextBlock FontSize="11.5"
-                                 Foreground="{DynamicResource ErrorBrush}"
-                                 TextWrapping="Wrap"
-                                 Text="{Binding ErrorMessage}"
-                                 IsVisible="{Binding HasErrorMessage}" />
-                      <TextBlock Classes="muted"
-                                 FontSize="11"
-                                 TextWrapping="Wrap"
-                                 Text="{Binding PartialFileState}"
-                                 IsVisible="{Binding HasPartialFileState}" />
+                      <ItemsControl ItemsSource="{Binding Items}"
+                                    ItemTemplate="{StaticResource TransferJobItemTemplate}"
+                                    Margin="14,2,0,0"
+                                    IsVisible="{Binding IsExpanded}" />
                     </StackPanel>
-                  </Grid>
-                </Border>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <!-- Flat Un-grouped View -->
+            <ItemsControl ItemsSource="{Binding VisibleJobs}"
+                          ItemTemplate="{StaticResource TransferJobItemTemplate}"
+                          IsVisible="{Binding ShowFlatJobs}" />
+          </StackPanel>
         </ScrollViewer>
       </Border>
     </StackPanel>

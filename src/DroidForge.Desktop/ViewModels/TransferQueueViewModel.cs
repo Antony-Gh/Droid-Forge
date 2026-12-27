@@ -375,6 +375,8 @@ public sealed partial class TransferQueueViewModel : ViewModelBase, IDisposable
     private readonly IWorkspaceContext _workspace;
     private readonly IUiDispatcher _dispatcher;
     private readonly Dictionary<Guid, TransferJobItemViewModel> _itemsById = new();
+    private readonly Dictionary<Guid, TransferBatchGroupViewModel> _groupByJobId = new();
+    private readonly HashSet<string> _collapsedGroupKeys = new(StringComparer.Ordinal);
     private readonly HashSet<Guid> _pendingJobActions = new();
 
     private bool _isSubscribed;
@@ -382,6 +384,9 @@ public sealed partial class TransferQueueViewModel : ViewModelBase, IDisposable
 
     [ObservableProperty]
     private bool _showSelectedDeviceOnly;
+
+    [ObservableProperty]
+    private bool _groupByDestinationFolder = true;
 
     [ObservableProperty]
     private int _activeCount;
@@ -424,9 +429,15 @@ public sealed partial class TransferQueueViewModel : ViewModelBase, IDisposable
 
     public ObservableCollection<TransferJobItemViewModel> VisibleJobs { get; } = [];
 
+    public ObservableCollection<TransferBatchGroupViewModel> VisibleGroups { get; } = [];
+
     public bool HasJobs => VisibleJobs.Count > 0;
 
     public bool ShowJobsBody => IsExpanded && HasJobs;
+
+    public bool ShowGroupedJobs => ShowJobsBody && GroupByDestinationFolder;
+
+    public bool ShowFlatJobs => ShowJobsBody && !GroupByDestinationFolder;
 
     public bool HasQueueError => !string.IsNullOrWhiteSpace(QueueErrorMessage);
 
@@ -449,6 +460,14 @@ public sealed partial class TransferQueueViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(ExpandToggleLabel));
         OnPropertyChanged(nameof(ExpandToggleGlyph));
         OnPropertyChanged(nameof(ShowJobsBody));
+        OnPropertyChanged(nameof(ShowGroupedJobs));
+        OnPropertyChanged(nameof(ShowFlatJobs));
+    }
+
+    partial void OnGroupByDestinationFolderChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ShowGroupedJobs));
+        OnPropertyChanged(nameof(ShowFlatJobs));
     }
 
     partial void OnRunningCountChanged(int value) => OnPropertyChanged(nameof(HasRunningJobs));
@@ -657,6 +676,11 @@ public sealed partial class TransferQueueViewModel : ViewModelBase, IDisposable
             }
             else
             {
+                if (_groupByJobId.TryGetValue(job.Id, out var group))
+                {
+                    group.RefreshMetrics();
+                }
+
                 UpdateCounters();
             }
         });
@@ -679,6 +703,11 @@ public sealed partial class TransferQueueViewModel : ViewModelBase, IDisposable
             foreach (var item in _itemsById.Values)
             {
                 item.DeviceDisplay = ResolveDeviceDisplay(item.DeviceSerial);
+            }
+
+            foreach (var group in VisibleGroups)
+            {
+                group.DeviceDisplay = ResolveDeviceDisplay(group.DeviceSerial);
             }
 
             if (ShowSelectedDeviceOnly)
@@ -736,7 +765,79 @@ public sealed partial class TransferQueueViewModel : ViewModelBase, IDisposable
             VisibleJobs.Add(item);
         }
 
+        _groupByJobId.Clear();
+        VisibleGroups.Clear();
+
+        var grouped = ordered
+            .GroupBy(item =>
+            {
+                var folderPath = ResolveBatchFolderPath(item.Job);
+                return (item.DeviceSerial, item.Direction, FolderPath: folderPath, Key: $"{item.DeviceSerial}|{(int)item.Direction}|{folderPath}");
+            })
+            .Select(g => new
+            {
+                g.Key,
+                Items = g.ToArray(),
+                MinPriority = g.Min(i => GetSortPriority(i.State)),
+                LatestAt = g.Max(i => i.Job.UpdatedAt ?? i.Job.CreatedAt),
+            })
+            .OrderBy(g => g.MinPriority)
+            .ThenByDescending(g => g.LatestAt);
+
+        foreach (var entry in grouped)
+        {
+            var isExpanded = !_collapsedGroupKeys.Contains(entry.Key.Key);
+            var deviceDisplay = entry.Items[0].DeviceDisplay;
+            var groupVm = new TransferBatchGroupViewModel(
+                entry.Key.Key,
+                entry.Key.DeviceSerial,
+                deviceDisplay,
+                entry.Key.Direction,
+                entry.Key.FolderPath,
+                entry.Items,
+                isExpanded,
+                CancelJobAsync,
+                RetryJobAsync,
+                OnGroupExpandedChanged);
+
+            VisibleGroups.Add(groupVm);
+            foreach (var item in entry.Items)
+            {
+                _groupByJobId[item.JobId] = groupVm;
+            }
+        }
+
         UpdateCounters();
+    }
+
+    private void OnGroupExpandedChanged(string groupKey, bool isExpanded)
+    {
+        if (isExpanded)
+        {
+            _collapsedGroupKeys.Remove(groupKey);
+        }
+        else
+        {
+            _collapsedGroupKeys.Add(groupKey);
+        }
+    }
+
+    private static string ResolveBatchFolderPath(TransferJob job)
+    {
+        if (string.IsNullOrWhiteSpace(job.DestinationPath))
+        {
+            return "(Unknown folder)";
+        }
+
+        if (job.Direction == TransferDirection.Upload)
+        {
+            var normalized = job.DestinationPath.Replace('\\', '/').TrimEnd('/');
+            var slash = normalized.LastIndexOf('/');
+            return slash > 0 ? normalized[..slash] : "/";
+        }
+
+        var dir = Path.GetDirectoryName(job.DestinationPath);
+        return string.IsNullOrWhiteSpace(dir) ? job.DestinationPath : dir;
     }
 
     private void UpdateCounters()
@@ -779,6 +880,8 @@ public sealed partial class TransferQueueViewModel : ViewModelBase, IDisposable
 
         OnPropertyChanged(nameof(HasJobs));
         OnPropertyChanged(nameof(ShowJobsBody));
+        OnPropertyChanged(nameof(ShowGroupedJobs));
+        OnPropertyChanged(nameof(ShowFlatJobs));
         OnPropertyChanged(nameof(HasTerminalJobs));
         ClearTerminalJobsCommand.NotifyCanExecuteChanged();
     }
@@ -800,4 +903,247 @@ public sealed partial class TransferQueueViewModel : ViewModelBase, IDisposable
         TransferJobState.Completed => 5,
         _ => 6,
     };
+}
+
+/// <summary>
+/// Collapsible folder-level batch container grouping related <see cref="TransferJobItemViewModel"/> entries
+/// sharing the same device, transfer direction, and destination folder.
+/// </summary>
+public sealed partial class TransferBatchGroupViewModel : ViewModelBase
+{
+    private readonly Func<Guid, Task> _cancelAction;
+    private readonly Func<Guid, Task> _retryAction;
+    private readonly Action<string, bool> _expandedChanged;
+
+    [ObservableProperty]
+    private bool _isExpanded;
+
+    [ObservableProperty]
+    private string _deviceDisplay;
+
+    [ObservableProperty]
+    private int _runningCount;
+
+    [ObservableProperty]
+    private int _queuedCount;
+
+    [ObservableProperty]
+    private int _completedCount;
+
+    [ObservableProperty]
+    private int _attentionCount;
+
+    [ObservableProperty]
+    private int _cancelledCount;
+
+    [ObservableProperty]
+    private double _aggregateProgressValue;
+
+    [ObservableProperty]
+    private bool _hasDeterminateProgress;
+
+    [ObservableProperty]
+    private string _progressSummaryText = string.Empty;
+
+    [ObservableProperty]
+    private string _batchStatusText = string.Empty;
+
+    public TransferBatchGroupViewModel(
+        string groupKey,
+        string deviceSerial,
+        string deviceDisplay,
+        TransferDirection direction,
+        string folderPath,
+        IReadOnlyList<TransferJobItemViewModel> items,
+        bool isExpanded,
+        Func<Guid, Task> cancelAction,
+        Func<Guid, Task> retryAction,
+        Action<string, bool> expandedChanged)
+    {
+        GroupKey = groupKey;
+        DeviceSerial = deviceSerial;
+        _deviceDisplay = deviceDisplay;
+        Direction = direction;
+        DirectionGlyph = direction == TransferDirection.Upload ? "↑" : "↓";
+        DirectionLabel = direction == TransferDirection.Upload ? "Upload" : "Download";
+        FolderPath = folderPath;
+        FolderName = ResolveFolderName(folderPath);
+        Items = new ObservableCollection<TransferJobItemViewModel>(items);
+        _isExpanded = isExpanded;
+        _cancelAction = cancelAction;
+        _retryAction = retryAction;
+        _expandedChanged = expandedChanged;
+
+        RefreshMetrics();
+    }
+
+    public string GroupKey { get; }
+
+    public string DeviceSerial { get; }
+
+    public TransferDirection Direction { get; }
+
+    public string DirectionGlyph { get; }
+
+    public string DirectionLabel { get; }
+
+    public string FolderPath { get; }
+
+    public string FolderName { get; }
+
+    public ObservableCollection<TransferJobItemViewModel> Items { get; }
+
+    public int ItemsCount => Items.Count;
+
+    public string FileCountBadgeText => ItemsCount == 1 ? "1 file" : $"{ItemsCount} files";
+
+    public string ExpandToggleGlyph => IsExpanded ? "▾" : "▸";
+
+    public bool HasRunningJobs => RunningCount > 0;
+
+    public bool HasAttentionJobs => AttentionCount > 0;
+
+    public bool HasCompletedJobs => CompletedCount > 0;
+
+    public bool CanCancelBatch => RunningCount + QueuedCount > 0;
+
+    public bool CanRetryBatch => AttentionCount > 0 || CancelledCount > 0;
+
+    partial void OnIsExpandedChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ExpandToggleGlyph));
+        _expandedChanged(GroupKey, value);
+    }
+
+    [RelayCommand]
+    public void ToggleExpanded() => IsExpanded = !IsExpanded;
+
+    [RelayCommand(CanExecute = nameof(CanCancelBatch))]
+    public async Task CancelBatchAsync()
+    {
+        var ids = Items.Where(i => i.CanCancel).Select(i => i.JobId).ToArray();
+        foreach (var id in ids)
+        {
+            await _cancelAction(id).ConfigureAwait(true);
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanRetryBatch))]
+    public async Task RetryBatchAsync()
+    {
+        var ids = Items.Where(i => i.CanRetry).Select(i => i.JobId).ToArray();
+        foreach (var id in ids)
+        {
+            await _retryAction(id).ConfigureAwait(true);
+        }
+    }
+
+    public void RefreshMetrics()
+    {
+        var running = 0;
+        var queued = 0;
+        var completed = 0;
+        var attention = 0;
+        var cancelled = 0;
+        long totalBytes = 0;
+        long transferredBytes = 0;
+        var allHaveKnownSizes = Items.Count > 0;
+
+        foreach (var item in Items)
+        {
+            switch (item.State)
+            {
+                case TransferJobState.Running:
+                    running++;
+                    break;
+                case TransferJobState.Queued:
+                    queued++;
+                    break;
+                case TransferJobState.Completed:
+                    completed++;
+                    break;
+                case TransferJobState.Failed:
+                case TransferJobState.Interrupted:
+                    attention++;
+                    break;
+                case TransferJobState.Cancelled:
+                    cancelled++;
+                    break;
+            }
+
+            if (item.Job.TotalBytes is > 0)
+            {
+                totalBytes += item.Job.TotalBytes.Value;
+                var itemTransferred = item.State == TransferJobState.Completed
+                    ? Math.Max(item.Job.TransferredBytes, item.Job.TotalBytes.Value)
+                    : Math.Min(item.Job.TransferredBytes, item.Job.TotalBytes.Value);
+                transferredBytes += itemTransferred;
+            }
+            else
+            {
+                allHaveKnownSizes = false;
+                transferredBytes += item.Job.TransferredBytes;
+            }
+        }
+
+        RunningCount = running;
+        QueuedCount = queued;
+        CompletedCount = completed;
+        AttentionCount = attention;
+        CancelledCount = cancelled;
+
+        if (Items.Count > 0 && completed == Items.Count)
+        {
+            AggregateProgressValue = 100.0;
+            HasDeterminateProgress = true;
+        }
+        else if (allHaveKnownSizes && totalBytes > 0)
+        {
+            AggregateProgressValue = Math.Clamp((transferredBytes * 100.0) / totalBytes, 0.0, 99.5);
+            HasDeterminateProgress = true;
+        }
+        else if (Items.Count > 0 && (completed > 0 || running > 0))
+        {
+            AggregateProgressValue = Math.Clamp((completed * 100.0) / Items.Count, 0.0, 99.5);
+            HasDeterminateProgress = true;
+        }
+        else
+        {
+            AggregateProgressValue = 0.0;
+            HasDeterminateProgress = false;
+        }
+
+        ProgressSummaryText = totalBytes > 0
+            ? $"{completed}/{Items.Count} done • {DisplayFormatters.FormatBytes(transferredBytes)} / {DisplayFormatters.FormatBytes(totalBytes)}"
+            : transferredBytes > 0
+                ? $"{completed}/{Items.Count} done • {DisplayFormatters.FormatBytes(transferredBytes)}"
+                : $"{completed}/{Items.Count} done";
+
+        var parts = new List<string>(4);
+        if (running > 0) parts.Add($"{running} running");
+        if (queued > 0) parts.Add($"{queued} queued");
+        if (attention > 0) parts.Add($"{attention} attention");
+        if (cancelled > 0) parts.Add($"{cancelled} cancelled");
+        BatchStatusText = parts.Count > 0 ? string.Join(" • ", parts) : "Completed";
+
+        OnPropertyChanged(nameof(HasRunningJobs));
+        OnPropertyChanged(nameof(HasAttentionJobs));
+        OnPropertyChanged(nameof(HasCompletedJobs));
+        OnPropertyChanged(nameof(CanCancelBatch));
+        OnPropertyChanged(nameof(CanRetryBatch));
+        CancelBatchCommand.NotifyCanExecuteChanged();
+        RetryBatchCommand.NotifyCanExecuteChanged();
+    }
+
+    private static string ResolveFolderName(string folderPath)
+    {
+        if (string.IsNullOrWhiteSpace(folderPath) || folderPath == "/")
+        {
+            return folderPath;
+        }
+
+        var trimmed = folderPath.TrimEnd('/', '\\');
+        var name = Path.GetFileName(trimmed);
+        return string.IsNullOrWhiteSpace(name) ? trimmed : name;
+    }
 }

@@ -2214,4 +2214,16 @@
   <data name="DevMgrMirrorPoppedOutNote" xml:space="preserve">
     <value>El visor espejo está abierto en una ventana separada. Ciérrala o haz clic en Acoplar para restaurar la vista integrada.</value>
   </data>
+  <data name="TransferGroupByFolder" xml:space="preserve">
+    <value>Agrupar por carpeta</value>
+  </data>
+  <data name="TransferCancelBatch" xml:space="preserve">
+    <value>Cancelar Lote</value>
+  </data>
+  <data name="TransferRetryBatch" xml:space="preserve">
+    <value>Reintentar Lote</value>
+  </data>
+  <data name="TransferToggleBatchTip" xml:space="preserve">
+    <value>Expandir o contraer este lote de transferencia</value>
+  </data>
 </root>

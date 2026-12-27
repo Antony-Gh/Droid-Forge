@@ -2214,4 +2214,16 @@
   <data name="DevMgrMirrorPoppedOutNote" xml:space="preserve">
     <value>La vue miroir est ouverte dans une fenêtre séparée. Fermez-la ou cliquez sur Ancrer pour revenir à la vue intégrée.</value>
   </data>
+  <data name="TransferGroupByFolder" xml:space="preserve">
+    <value>Grouper par dossier</value>
+  </data>
+  <data name="TransferCancelBatch" xml:space="preserve">
+    <value>Annuler le Lot</value>
+  </data>
+  <data name="TransferRetryBatch" xml:space="preserve">
+    <value>Réessayer le Lot</value>
+  </data>
+  <data name="TransferToggleBatchTip" xml:space="preserve">
+    <value>Développer ou réduire ce lot de transfert</value>
+  </data>
 </root>

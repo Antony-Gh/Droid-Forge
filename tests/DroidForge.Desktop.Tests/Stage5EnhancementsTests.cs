@@ -180,6 +180,166 @@ public sealed class Stage5EnhancementsTests : IDisposable
         Assert.False(vm.HasEmbeddedMirrorTelemetry);
     }
 
+    [AvaloniaFact]
+    public async Task TransferQueueViewModel_GroupsTransfersByDestinationFolder_AndTracksAggregateBatchProgress()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var destDirA = Path.Combine(_tempDir, ".AME");
+        var destDirB = Path.Combine(_tempDir, "DCIM");
+        var job1 = new TransferJob
+        {
+            Id = Guid.NewGuid(),
+            DeviceSerial = "PIX9TRN01",
+            Direction = TransferDirection.Download,
+            SourcePath = "/sdcard/.AME/alpha.bin",
+            DestinationPath = Path.Combine(destDirA, "alpha.bin"),
+            TotalBytes = 1000,
+            TransferredBytes = 1000,
+            State = TransferJobState.Completed,
+            CreatedAt = now.AddSeconds(-10),
+            CompletedAt = now.AddSeconds(-5),
+        };
+        var job2 = new TransferJob
+        {
+            Id = Guid.NewGuid(),
+            DeviceSerial = "PIX9TRN01",
+            Direction = TransferDirection.Download,
+            SourcePath = "/sdcard/.AME/beta.bin",
+            DestinationPath = Path.Combine(destDirA, "beta.bin"),
+            TotalBytes = 1000,
+            TransferredBytes = 500,
+            State = TransferJobState.Running,
+            CreatedAt = now.AddSeconds(-8),
+            UpdatedAt = now,
+        };
+        var job3 = new TransferJob
+        {
+            Id = Guid.NewGuid(),
+            DeviceSerial = "PIX9TRN01",
+            Direction = TransferDirection.Download,
+            SourcePath = "/sdcard/DCIM/photo.jpg",
+            DestinationPath = Path.Combine(destDirB, "photo.jpg"),
+            TotalBytes = 2000,
+            TransferredBytes = 0,
+            State = TransferJobState.Failed,
+            ErrorMessage = "Simulated failure",
+            CreatedAt = now.AddSeconds(-6),
+            UpdatedAt = now.AddSeconds(-4),
+        };
+
+        var fakeService = new FakeTransferQueueService([job1, job2, job3]);
+        var device = new AndroidDevice
+        {
+            Serial = "PIX9TRN01",
+            Engine = DeviceEngine.Adb,
+            Status = DeviceStatus.Online,
+            Mode = DeviceMode.System,
+            ConnectionType = ConnectionType.Usb,
+            RawState = "device",
+        };
+        var registry = new SingleOnlineRegistry(device);
+        var workspace = new WorkspaceContext();
+        var dispatcher = new AvaloniaUiDispatcher();
+
+        using var vm = new TransferQueueViewModel(fakeService, registry, workspace, dispatcher);
+
+        Assert.True(vm.GroupByDestinationFolder);
+        Assert.True(vm.ShowGroupedJobs);
+        Assert.False(vm.ShowFlatJobs);
+        Assert.Equal(2, vm.VisibleGroups.Count);
+
+        var ameGroup = Assert.Single(vm.VisibleGroups, g => g.FolderName == ".AME");
+        Assert.Equal(2, ameGroup.ItemsCount);
+        Assert.True(ameGroup.IsExpanded);
+        Assert.True(ameGroup.HasDeterminateProgress);
+        Assert.Equal(75.0, ameGroup.AggregateProgressValue, 1);
+        Assert.Contains("1/2 done", ameGroup.ProgressSummaryText, StringComparison.Ordinal);
+        Assert.True(ameGroup.CanCancelBatch);
+
+        // Collapse state is preserved across byte-progress ticks and toggle commands
+        ameGroup.ToggleExpandedCommand.Execute(null);
+        Assert.False(ameGroup.IsExpanded);
+
+        fakeService.EmitUpdate(job2 with { TransferredBytes = 800, UpdatedAt = now.AddSeconds(1) });
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(90.0, ameGroup.AggregateProgressValue, 1);
+        Assert.False(ameGroup.IsExpanded);
+
+        // Batch cancel cancels active jobs inside the batch, and batch retry retries failed jobs in DCIM
+        await ameGroup.CancelBatchCommand.ExecuteAsync(null);
+        Assert.Contains(job2.Id, fakeService.CancelledIds);
+
+        var dcimGroup = Assert.Single(vm.VisibleGroups, g => g.FolderName == "DCIM");
+        Assert.True(dcimGroup.CanRetryBatch);
+        await dcimGroup.RetryBatchCommand.ExecuteAsync(null);
+        Assert.Contains(job3.Id, fakeService.RetriedIds);
+
+        // Toggle flat vs grouped cleanly switches view visibility flags
+        vm.GroupByDestinationFolder = false;
+        Assert.False(vm.ShowGroupedJobs);
+        Assert.True(vm.ShowFlatJobs);
+    }
+
+    private sealed class FakeTransferQueueService(IReadOnlyList<TransferJob> initialJobs) : ITransferQueueService
+    {
+        private readonly List<TransferJob> _jobs = [.. initialJobs];
+        public List<Guid> CancelledIds { get; } = [];
+        public List<Guid> RetriedIds { get; } = [];
+        public IReadOnlyList<TransferJob> Jobs => _jobs;
+        public event EventHandler<TransferJob>? JobUpdated;
+
+        public Task InitializeAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public void StartQueuedJobs() { }
+
+        public Task<Result<TransferJob>> EnqueueDownloadAsync(
+            string serial,
+            RemotePath remoteSource,
+            string hostDestinationDirectory,
+            string? hostFileNameOverride = null,
+            TransferConflictPolicy conflictPolicy = TransferConflictPolicy.Skip,
+            string? expectedSha256 = null,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<Result<TransferJob>> EnqueueUploadAsync(
+            string serial,
+            string hostSourceFile,
+            RemotePath remoteDestinationDirectory,
+            string? remoteFileNameOverride = null,
+            TransferConflictPolicy conflictPolicy = TransferConflictPolicy.Skip,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<bool> CancelJobAsync(Guid jobId, CancellationToken cancellationToken = default)
+        {
+            CancelledIds.Add(jobId);
+            return Task.FromResult(true);
+        }
+
+        public Task<Result<TransferJob>> RetryJobAsync(Guid jobId, CancellationToken cancellationToken = default)
+        {
+            RetriedIds.Add(jobId);
+            var existing = _jobs.First(j => j.Id == jobId);
+            var retried = existing with { State = TransferJobState.Queued, ErrorMessage = null };
+            EmitUpdate(retried);
+            return Task.FromResult(Result<TransferJob>.Success(retried));
+        }
+
+        public Task<int> ClearTerminalJobsAsync(CancellationToken cancellationToken = default) => Task.FromResult(0);
+        public Task<TransferJob?> WaitForJobAsync(Guid jobId, CancellationToken cancellationToken = default) => Task.FromResult<TransferJob?>(null);
+
+        public void EmitUpdate(TransferJob updated)
+        {
+            var idx = _jobs.FindIndex(j => j.Id == updated.Id);
+            if (idx >= 0) _jobs[idx] = updated;
+            else _jobs.Add(updated);
+            JobUpdated?.Invoke(this, updated);
+        }
+
+        public void Dispose() { }
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
     private sealed class SingleOnlineRegistry(AndroidDevice device) : IDeviceRegistry
     {
         public IReadOnlyList<AndroidDevice> Devices { get; } = [device];

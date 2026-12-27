@@ -2260,4 +2260,16 @@
   <data name="DevMgrMirrorPoppedOutNote" xml:space="preserve">
     <value>Mirror viewport is open in a separate pop-out window. Close that window or click Dock Inline to resume inline display.</value>
   </data>
+  <data name="TransferGroupByFolder" xml:space="preserve">
+    <value>Group by folder</value>
+  </data>
+  <data name="TransferCancelBatch" xml:space="preserve">
+    <value>Cancel Batch</value>
+  </data>
+  <data name="TransferRetryBatch" xml:space="preserve">
+    <value>Retry Batch</value>
+  </data>
+  <data name="TransferToggleBatchTip" xml:space="preserve">
+    <value>Expand or collapse this folder transfer batch</value>
+  </data>
 </root>

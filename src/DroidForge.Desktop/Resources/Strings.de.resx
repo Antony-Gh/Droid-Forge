@@ -2214,4 +2214,16 @@
   <data name="DevMgrMirrorPoppedOutNote" xml:space="preserve">
     <value>Die Spiegelung ist in einem separaten Fenster geöffnet. Schließen Sie es oder klicken Sie auf Einbetten, um zur integrierten Ansicht zurückzukehren.</value>
   </data>
+  <data name="TransferGroupByFolder" xml:space="preserve">
+    <value>Nach Ordner gruppieren</value>
+  </data>
+  <data name="TransferCancelBatch" xml:space="preserve">
+    <value>Stapel abbrechen</value>
+  </data>
+  <data name="TransferRetryBatch" xml:space="preserve">
+    <value>Stapel wiederholen</value>
+  </data>
+  <data name="TransferToggleBatchTip" xml:space="preserve">
+    <value>Diesen Ordnerübertragungsstapel ein- oder ausklappen</value>
+  </data>
 </root>
