@@ -103,17 +103,20 @@ jobs:
             RID="${RID_PAIR%%:*}"
             ARCH_LABEL="${RID_PAIR##*:}"
             bash ./scripts/package-macos.sh "$RID" "$VER"
-            MAC_7Z="$PWD/artifacts/release/$RID/DroidForge-v${VER}-macos-${ARCH_LABEL}.7z"
+            MAC_7Z="$PWD/artifacts/release/macos/DroidForge-v${VER}-macos-${ARCH_LABEL}.7z"
+            mkdir -p artifacts/release/macos
             (cd "artifacts/release/$RID" && 7z a -t7z -m0=lzma2 -mx=9 -mfb=64 -md=64m -ms=on -mmt=on "$MAC_7Z" DroidForge.app)
             7z t "$MAC_7Z"
+            cp "artifacts/release/$RID/"*.dmg "artifacts/release/macos/"
+            cp "artifacts/release/$RID/"*.tar.gz "artifacts/release/macos/"
           done
       - uses: actions/upload-artifact@v4
         with:
           name: droidforge-macos
           path: |
-            artifacts/release/osx-*/*.7z
-            artifacts/release/osx-*/*.dmg
-            artifacts/release/osx-*/*.tar.gz
+            artifacts/release/macos/*.7z
+            artifacts/release/macos/*.dmg
+            artifacts/release/macos/*.tar.gz
 
   package-android-companion:
     name: Package Android Companion APK (R8 Release + .7z)
@@ -204,6 +207,7 @@ jobs:
           VER="${{ steps.tag_info.outputs.ver }}"
           TAG="${{ steps.tag_info.outputs.tag }}"
           ROOT_WS="$PWD"
+          find release_assets -mindepth 2 -type f -exec mv -f -t release_assets {} +
           cd release_assets
           shopt -s nullglob
           for f in *.7z; do
