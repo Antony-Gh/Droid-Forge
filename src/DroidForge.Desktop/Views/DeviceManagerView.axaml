@@ -285,13 +285,43 @@
                   <StackPanel Spacing="4">
                     <TextBlock FontWeight="SemiBold" FontSize="12.5" Text="{loc:Localize DevMgrEmbeddedTitle}" TextWrapping="Wrap" />
                     <TextBlock Classes="caption" Text="{Binding EmbeddedMirrorStatusText}" TextWrapping="Wrap" />
-                    <Border x:Name="EmbeddedAudioStatusChip"
-                            Classes="chip"
-                            Classes.active="{Binding IsEmbeddedAudioActive}"
-                            HorizontalAlignment="Left">
-                      <TextBlock Classes="caption" Text="{Binding EmbeddedAudioStatusText}" TextWrapping="Wrap" />
-                    </Border>
+                    <WrapPanel Orientation="Horizontal">
+                      <Border Classes="badge"
+                              Margin="0,0,6,2"
+                              IsVisible="{Binding HasEmbeddedMirrorTelemetry}"
+                              HorizontalAlignment="Left">
+                        <TextBlock Classes="mono" FontSize="11" Text="{Binding EmbeddedMirrorTelemetryText}" />
+                      </Border>
+                      <Border x:Name="EmbeddedAudioStatusChip"
+                              Classes="chip"
+                              Classes.active="{Binding IsEmbeddedAudioActive}"
+                              HorizontalAlignment="Left">
+                        <TextBlock Classes="caption" Text="{Binding EmbeddedAudioStatusText}" TextWrapping="Wrap" />
+                      </Border>
+                    </WrapPanel>
                   </StackPanel>
+
+                  <Border Classes="banner-error"
+                          Padding="10,7"
+                          IsVisible="{Binding HasEmbeddedMirrorError}">
+                    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                      <TextBlock Grid.Column="0" FontSize="11.5" Text="{Binding EmbeddedMirrorErrorBannerText}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                      <Button Grid.Column="1"
+                              Classes="secondary"
+                              Padding="8,3"
+                              FontSize="11.5"
+                              Content="{loc:Localize DevMgrViewLogs}"
+                              Command="{Binding OpenLogsAndHistoryCommand}"
+                              AutomationProperties.Name="{loc:Localize DevMgrViewLogs}" />
+                      <Button Grid.Column="2"
+                              Classes="secondary"
+                              Padding="8,3"
+                              FontSize="11.5"
+                              Content="{loc:Localize ActionDismiss}"
+                              Command="{Binding DismissEmbeddedMirrorErrorCommand}"
+                              AutomationProperties.Name="{loc:Localize ActionDismiss}" />
+                    </Grid>
+                  </Border>
 
                   <WrapPanel Orientation="Horizontal">
                     <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,10,4" VerticalAlignment="Center" IsVisible="{Binding !IsEmbeddedMirrorActive}">
@@ -321,6 +351,13 @@
                             IsEnabled="{Binding CanSetupEmbeddedMirror}"
                             IsVisible="{Binding !IsEmbeddedMirrorActive}"
                             AutomationProperties.Name="{loc:Localize DevMgrSetupEmbedded}" />
+                    <Button Classes="secondary"
+                            Content="{loc:Localize DevMgrPopoutMirror}"
+                            Margin="0,0,8,4"
+                            Command="{Binding RequestEmbeddedMirrorPopoutCommand}"
+                            IsEnabled="{Binding CanStopEmbeddedMirror}"
+                            IsVisible="{Binding IsEmbeddedMirrorActive}"
+                            AutomationProperties.Name="{loc:Localize DevMgrPopoutMirror}" />
                     <Button Classes="danger"
                             Content="{loc:Localize DevMgrStopEmbedded}"
                             Margin="0,0,0,4"
@@ -330,6 +367,12 @@
                             AutomationProperties.Name="{loc:Localize DevMgrStopEmbedded}" />
                   </WrapPanel>
 
+                  <Border Classes="elevated-card"
+                          Padding="10,8"
+                          IsVisible="{Binding IsEmbeddedMirrorPoppedOut}">
+                    <TextBlock Classes="secondary" Text="{loc:Localize DevMgrMirrorPoppedOutNote}" TextWrapping="Wrap" />
+                  </Border>
+
                   <Border IsVisible="{Binding IsEmbeddedMirrorActive}"
                           CornerRadius="8"
                           Background="{DynamicResource MirrorViewportBgBrush}"
@@ -337,7 +380,7 @@
                           BorderThickness="1"
                           Padding="6"
                           MaxHeight="540">
-                    <StackPanel Spacing="8">
+                    <StackPanel Spacing="8" IsVisible="{Binding !IsEmbeddedMirrorPoppedOut}">
                       <WrapPanel Orientation="Horizontal">
                         <Button Classes="secondary" Content="{loc:Localize DevMgrKeyBack}" Margin="0,0,6,4" Command="{Binding SendEmbeddedHardwareKeyCommand}" CommandParameter="4" />
                         <Button Classes="secondary" Content="{loc:Localize DevMgrKeyHome}" Margin="0,0,6,4" Command="{Binding SendEmbeddedHardwareKeyCommand}" CommandParameter="3" />

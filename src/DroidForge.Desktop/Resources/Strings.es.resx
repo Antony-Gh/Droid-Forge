@@ -2199,4 +2199,19 @@
   <data name="LogsNoMatchingEntries" xml:space="preserve">
     <value>Ningún registro coincide con el filtro o búsqueda actual.</value>
   </data>
+  <data name="DevMgrPopoutMirror" xml:space="preserve">
+    <value>Ventana Externa</value>
+  </data>
+  <data name="DevMgrPopinMirror" xml:space="preserve">
+    <value>Acoplar</value>
+  </data>
+  <data name="DevMgrViewLogs" xml:space="preserve">
+    <value>Ver Registros</value>
+  </data>
+  <data name="DevMgrMirrorPopoutTitle" xml:space="preserve">
+    <value>Espejo Limpio de DroidForge</value>
+  </data>
+  <data name="DevMgrMirrorPoppedOutNote" xml:space="preserve">
+    <value>El visor espejo está abierto en una ventana separada. Ciérrala o haz clic en Acoplar para restaurar la vista integrada.</value>
+  </data>
 </root>

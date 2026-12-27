@@ -16,6 +16,7 @@ using DroidForge.Core.ValueObjects;
 using DroidForge.Desktop.Converters;
 using DroidForge.Desktop.Navigation;
 using DroidForge.Desktop.Services;
+using DroidForge.Modules;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -171,6 +172,25 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
 
     [ObservableProperty]
     private decimal? _embeddedMirrorBitrateMbps = 8;
+
+    [ObservableProperty]
+    private string _embeddedMirrorTelemetryText = string.Empty;
+
+    [ObservableProperty]
+    private bool _hasEmbeddedMirrorTelemetry;
+
+    [ObservableProperty]
+    private bool _hasEmbeddedMirrorError;
+
+    [ObservableProperty]
+    private string _embeddedMirrorErrorBannerText = string.Empty;
+
+    [ObservableProperty]
+    private bool _isEmbeddedMirrorPoppedOut;
+
+    private long _fpsWindowStartTicks;
+    private int _fpsWindowFrames;
+    private double _measuredMirrorFps;
 
     public IReadOnlyList<string> EmbeddedMirrorCodecs { get; } = ["h264", "h265"];
 
@@ -387,6 +407,8 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
     }
 
     public event EventHandler? EmbeddedMirrorFrameRendered;
+
+    public event EventHandler? EmbeddedMirrorPopoutRequested;
 
     public bool CanExecuteQuickAction => CanRunAdbDeviceActions && !IsBusyQuickAction;
 
@@ -1303,11 +1325,20 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
             if (res.IsSuccess)
             {
                 IsEmbeddedMirrorActive = true;
+                HasEmbeddedMirrorError = false;
+                EmbeddedMirrorErrorBannerText = string.Empty;
+                HasEmbeddedMirrorTelemetry = false;
+                EmbeddedMirrorTelemetryText = string.Empty;
+                _fpsWindowStartTicks = 0;
+                _fpsWindowFrames = 0;
+                _measuredMirrorFps = 0;
                 EmbeddedMirrorStatusText = $"Clean-room mirroring active for {selected.DisplayName} (awaiting first keyframe...)";
                 _workspace.Notify($"Started clean-room embedded mirroring for {selected.DisplayName}.", NotificationTone.Success);
             }
             else
             {
+                HasEmbeddedMirrorError = true;
+                EmbeddedMirrorErrorBannerText = res.Error.Message;
                 _workspace.Notify(res.Error.Message, NotificationTone.Error);
             }
 
@@ -1496,7 +1527,23 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
 
         await _cleanMirrorService.StopAsync().ConfigureAwait(true);
         IsEmbeddedMirrorActive = false;
+        IsEmbeddedMirrorPoppedOut = false;
+        HasEmbeddedMirrorTelemetry = false;
+        EmbeddedMirrorTelemetryText = string.Empty;
         Synchronize();
+    }
+
+    [RelayCommand(CanExecute = nameof(CanStopEmbeddedMirror))]
+    private void RequestEmbeddedMirrorPopout() => EmbeddedMirrorPopoutRequested?.Invoke(this, EventArgs.Empty);
+
+    [RelayCommand]
+    private void OpenLogsAndHistory() => _workspace.NavigateTo(NavigationSectionId.LogsAndHistory);
+
+    [RelayCommand]
+    private void DismissEmbeddedMirrorError()
+    {
+        HasEmbeddedMirrorError = false;
+        EmbeddedMirrorErrorBannerText = string.Empty;
     }
 
     [RelayCommand(CanExecute = nameof(CanStopEmbeddedMirror))]
@@ -1669,6 +1716,30 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
                 existingBitmap?.Dispose();
             }
 
+            var nowTicks = Environment.TickCount64;
+            if (_fpsWindowStartTicks == 0)
+            {
+                _fpsWindowStartTicks = nowTicks;
+                _fpsWindowFrames = 1;
+            }
+            else
+            {
+                _fpsWindowFrames++;
+                var elapsedMs = nowTicks - _fpsWindowStartTicks;
+                if (elapsedMs >= 500)
+                {
+                    _measuredMirrorFps = (_fpsWindowFrames * 1000.0) / elapsedMs;
+                    _fpsWindowStartTicks = nowTicks;
+                    _fpsWindowFrames = 0;
+                }
+            }
+
+            var codecUpper = string.Equals(EmbeddedMirrorCodec, "h265", StringComparison.OrdinalIgnoreCase) ? "H265" : "H264";
+            var fpsSegment = _measuredMirrorFps > 0.1
+                ? $"{_measuredMirrorFps:F1} fps • "
+                : string.Empty;
+            EmbeddedMirrorTelemetryText = $"{frame.Width}×{frame.Height} • {fpsSegment}{codecUpper} • Frame #{e.FrameSequence}";
+            HasEmbeddedMirrorTelemetry = true;
             EmbeddedMirrorStatusText = $"Clean-room stream: {frame.Width}×{frame.Height} (frame #{e.FrameSequence})";
             EmbeddedMirrorFrameRendered?.Invoke(this, EventArgs.Empty);
         });
@@ -1684,8 +1755,21 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
             }
 
             IsEmbeddedMirrorActive = false;
+            IsEmbeddedMirrorPoppedOut = false;
             IsEmbeddedAudioActive = false;
+            HasEmbeddedMirrorTelemetry = false;
+            EmbeddedMirrorTelemetryText = string.Empty;
+            _fpsWindowStartTicks = 0;
+            _fpsWindowFrames = 0;
+            _measuredMirrorFps = 0;
             EmbeddedMirrorStatusText = reason;
+            if (!reason.StartsWith("Ended clean-room mirroring", StringComparison.Ordinal)
+                && !string.Equals(reason, "Mirroring stopped.", StringComparison.Ordinal))
+            {
+                HasEmbeddedMirrorError = true;
+                EmbeddedMirrorErrorBannerText = reason;
+            }
+
             EmbeddedAudioStatusText = ScrcpyDisableAudio
                 ? "Audio: Disabled (--no-audio)"
                 : "Audio: Ready (Android 10+ opt-in)";
@@ -2176,6 +2260,7 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         StartEmbeddedMirrorCommand.NotifyCanExecuteChanged();
         SetupEmbeddedMirrorCommand.NotifyCanExecuteChanged();
         StopEmbeddedMirrorCommand.NotifyCanExecuteChanged();
+        RequestEmbeddedMirrorPopoutCommand.NotifyCanExecuteChanged();
         ToggleEmbeddedAudioMuteCommand.NotifyCanExecuteChanged();
         SendEmbeddedHardwareKeyCommand.NotifyCanExecuteChanged();
         SetEmbeddedDisplayPowerCommand.NotifyCanExecuteChanged();

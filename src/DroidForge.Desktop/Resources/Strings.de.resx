@@ -2199,4 +2199,19 @@
   <data name="LogsNoMatchingEntries" xml:space="preserve">
     <value>Keine Protokolleinträge entsprechen dem aktuellen Filter oder Suchbegriff.</value>
   </data>
+  <data name="DevMgrPopoutMirror" xml:space="preserve">
+    <value>Externes Fenster</value>
+  </data>
+  <data name="DevMgrPopinMirror" xml:space="preserve">
+    <value>Einbetten</value>
+  </data>
+  <data name="DevMgrViewLogs" xml:space="preserve">
+    <value>Protokolle anzeigen</value>
+  </data>
+  <data name="DevMgrMirrorPopoutTitle" xml:space="preserve">
+    <value>DroidForge Clean-Room Spiegelung</value>
+  </data>
+  <data name="DevMgrMirrorPoppedOutNote" xml:space="preserve">
+    <value>Die Spiegelung ist in einem separaten Fenster geöffnet. Schließen Sie es oder klicken Sie auf Einbetten, um zur integrierten Ansicht zurückzukehren.</value>
+  </data>
 </root>

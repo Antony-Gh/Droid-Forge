@@ -2199,4 +2199,19 @@
   <data name="LogsNoMatchingEntries" xml:space="preserve">
     <value>لا توجد إدخالات سجل تطابق عامل التصفية أو عبارة البحث الحالية.</value>
   </data>
+  <data name="DevMgrPopoutMirror" xml:space="preserve">
+    <value>نافذة منبثقة</value>
+  </data>
+  <data name="DevMgrPopinMirror" xml:space="preserve">
+    <value>تضمين بالداخل</value>
+  </data>
+  <data name="DevMgrViewLogs" xml:space="preserve">
+    <value>عرض السجلات</value>
+  </data>
+  <data name="DevMgrMirrorPopoutTitle" xml:space="preserve">
+    <value>بث شاشة DroidForge المعزول</value>
+  </data>
+  <data name="DevMgrMirrorPoppedOutNote" xml:space="preserve">
+    <value>تم فتح شاشة البث في نافذة منفصلة. أغلق النافذة أو اضغط تضمين بالداخل للعودة إلى العرض المدمج.</value>
+  </data>
 </root>

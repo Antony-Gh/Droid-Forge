@@ -2199,4 +2199,19 @@
   <data name="LogsNoMatchingEntries" xml:space="preserve">
     <value>Aucune entrée ne correspond au filtre ou à la recherche.</value>
   </data>
+  <data name="DevMgrPopoutMirror" xml:space="preserve">
+    <value>Fenêtre Détachée</value>
+  </data>
+  <data name="DevMgrPopinMirror" xml:space="preserve">
+    <value>Ancrer</value>
+  </data>
+  <data name="DevMgrViewLogs" xml:space="preserve">
+    <value>Voir les Journaux</value>
+  </data>
+  <data name="DevMgrMirrorPopoutTitle" xml:space="preserve">
+    <value>Miroir Clean-Room DroidForge</value>
+  </data>
+  <data name="DevMgrMirrorPoppedOutNote" xml:space="preserve">
+    <value>La vue miroir est ouverte dans une fenêtre séparée. Fermez-la ou cliquez sur Ancrer pour revenir à la vue intégrée.</value>
+  </data>
 </root>

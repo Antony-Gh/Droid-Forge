@@ -1,0 +1,91 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:loc="using:DroidForge.Desktop.Localization"
+        xmlns:vm="using:DroidForge.Desktop.ViewModels"
+        x:Class="DroidForge.Desktop.Views.MirrorPopoutWindow"
+        x:DataType="vm:DeviceManagerViewModel"
+        Title="{loc:Localize DevMgrMirrorPopoutTitle}"
+        Icon="avares://DroidForge/Assets/droidforge.ico"
+        Width="520"
+        Height="860"
+        MinWidth="380"
+        MinHeight="560"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource AppBgBrush}">
+  <Grid RowDefinitions="Auto,*" Margin="10" RowSpacing="8">
+    <!-- Top Telemetry & Controls Bar -->
+    <Border Grid.Row="0" Classes="card" Padding="10,8">
+      <StackPanel Spacing="8">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+          <StackPanel Spacing="2" VerticalAlignment="Center">
+            <TextBlock Classes="h3" Text="{Binding EmbeddedMirrorStatusText}" TextTrimming="CharacterEllipsis" />
+            <WrapPanel Orientation="Horizontal" IsVisible="{Binding HasEmbeddedMirrorTelemetry}">
+              <Border Classes="badge" Margin="0,2,6,0">
+                <TextBlock Classes="mono" FontSize="11" Text="{Binding EmbeddedMirrorTelemetryText}" />
+              </Border>
+              <Border Classes="chip" Classes.active="{Binding IsEmbeddedAudioActive}" Margin="0,2,0,0">
+                <TextBlock Classes="caption" Text="{Binding EmbeddedAudioStatusText}" />
+              </Border>
+            </WrapPanel>
+          </StackPanel>
+
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <Button Classes="secondary"
+                    Content="{loc:Localize DevMgrPopinMirror}"
+                    Click="OnPopInClicked"
+                    AutomationProperties.Name="{loc:Localize DevMgrPopinMirror}" />
+            <Button Classes="danger"
+                    Content="{loc:Localize DevMgrStopEmbedded}"
+                    Command="{Binding StopEmbeddedMirrorCommand}"
+                    IsEnabled="{Binding CanStopEmbeddedMirror}"
+                    AutomationProperties.Name="{loc:Localize DevMgrStopEmbedded}" />
+          </StackPanel>
+        </Grid>
+
+        <WrapPanel Orientation="Horizontal">
+          <Button Classes="secondary" Content="{loc:Localize DevMgrKeyBack}" Margin="0,0,6,4" Command="{Binding SendEmbeddedHardwareKeyCommand}" CommandParameter="4" />
+          <Button Classes="secondary" Content="{loc:Localize DevMgrKeyHome}" Margin="0,0,6,4" Command="{Binding SendEmbeddedHardwareKeyCommand}" CommandParameter="3" />
+          <Button Classes="secondary" Content="{loc:Localize DevMgrKeyRecents}" Margin="0,0,6,4" Command="{Binding SendEmbeddedHardwareKeyCommand}" CommandParameter="187" />
+          <Button Classes="secondary" Content="{loc:Localize DevMgrKeyPower}" Margin="0,0,6,4" Command="{Binding SendEmbeddedHardwareKeyCommand}" CommandParameter="26" />
+          <Button Classes="secondary" Content="{loc:Localize DevMgrScreenOff}" Margin="0,0,6,4" Command="{Binding SetEmbeddedDisplayPowerCommand}" CommandParameter="off" />
+          <Button Classes="secondary" Content="{loc:Localize DevMgrScreenOn}" Margin="0,0,6,4" Command="{Binding SetEmbeddedDisplayPowerCommand}" CommandParameter="on" />
+          <Button Classes="secondary"
+                  Classes.primary="{Binding IsEmbeddedAudioMuted}"
+                  Command="{Binding ToggleEmbeddedAudioMuteCommand}"
+                  Margin="0,0,0,4"
+                  AutomationProperties.Name="{loc:Localize DevMgrAudioMuteTip}">
+            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+              <PathIcon Data="{StaticResource IconVolumeHigh}" Width="14" Height="14" IsVisible="{Binding !IsEmbeddedAudioMuted}" />
+              <PathIcon Data="{StaticResource IconVolumeMuted}" Width="14" Height="14" IsVisible="{Binding IsEmbeddedAudioMuted}" />
+              <TextBlock Text="{loc:Localize DevMgrAudioMute}" IsVisible="{Binding !IsEmbeddedAudioMuted}" VerticalAlignment="Center" />
+              <TextBlock Text="{loc:Localize DevMgrAudioUnmute}" IsVisible="{Binding IsEmbeddedAudioMuted}" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+        </WrapPanel>
+      </StackPanel>
+    </Border>
+
+    <!-- Resizable Mirror Viewport -->
+    <Border Grid.Row="1"
+            x:Name="PopoutMirrorFocusHost"
+            Focusable="True"
+            FlowDirection="LeftToRight"
+            CornerRadius="8"
+            Background="{DynamicResource MirrorViewportBgBrush}"
+            BorderBrush="{DynamicResource BorderSubtleBrush}"
+            BorderThickness="1"
+            Padding="6"
+            KeyDown="OnMirrorKeyDown"
+            KeyUp="OnMirrorKeyUp"
+            PointerWheelChanged="OnMirrorPointerWheelChanged">
+      <Image x:Name="PopoutMirrorImage"
+             FlowDirection="LeftToRight"
+             Source="{Binding EmbeddedMirrorBitmap}"
+             Stretch="Uniform"
+             PointerPressed="OnMirrorPointerPressed"
+             PointerMoved="OnMirrorPointerMoved"
+             PointerReleased="OnMirrorPointerReleased"
+             AutomationProperties.Name="{loc:Localize DevMgrEmbeddedTitle}" />
+    </Border>
+  </Grid>
+</Window>

@@ -2245,4 +2245,19 @@
   <data name="LogsNoMatchingEntries" xml:space="preserve">
     <value>No log entries match the active severity filter or search query.</value>
   </data>
+  <data name="DevMgrPopoutMirror" xml:space="preserve">
+    <value>Pop Out Window</value>
+  </data>
+  <data name="DevMgrPopinMirror" xml:space="preserve">
+    <value>Dock Inline</value>
+  </data>
+  <data name="DevMgrViewLogs" xml:space="preserve">
+    <value>View Logs</value>
+  </data>
+  <data name="DevMgrMirrorPopoutTitle" xml:space="preserve">
+    <value>DroidForge Clean-Room Mirror</value>
+  </data>
+  <data name="DevMgrMirrorPoppedOutNote" xml:space="preserve">
+    <value>Mirror viewport is open in a separate pop-out window. Close that window or click Dock Inline to resume inline display.</value>
+  </data>
 </root>

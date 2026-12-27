@@ -1,15 +1,23 @@
+using Avalonia.Headless.XUnit;
+using Avalonia.Threading;
 using DroidForge.Application;
 using DroidForge.Application.Operations;
 using DroidForge.Application.Services;
+using DroidForge.Application.UseCases;
+using DroidForge.Core.Entities;
 using DroidForge.Core.Enums;
 using DroidForge.Core.Interfaces;
 using DroidForge.Core.Models;
+using DroidForge.Core.Protocols;
 using DroidForge.Core.Results;
+using DroidForge.Core.ValueObjects;
 using DroidForge.Desktop.Navigation;
 using DroidForge.Desktop.Services;
 using DroidForge.Desktop.ViewModels;
+using DroidForge.Desktop.Views;
 using DroidForge.Infrastructure;
 using DroidForge.Infrastructure.Logging;
+using DroidForge.Modules;
 using DroidForge.Platform.Abstractions;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
@@ -103,6 +111,158 @@ public sealed class Stage5EnhancementsTests : IDisposable
         await Task.Delay(50);
         Assert.True(levelController.IsVerboseEnabled);
         Assert.True(settingsService.Current.VerboseDiagnosticsLogging);
+    }
+
+    [AvaloniaFact]
+    public async Task DeviceManagerViewModel_TracksMirrorTelemetry_PopoutWindowAndViewLogsOnError()
+    {
+        var mirror = new FakeCleanMirrorService();
+        var onlineDevice = new AndroidDevice
+        {
+            Serial = "PIX9MIR01",
+            Engine = DeviceEngine.Adb,
+            Status = DeviceStatus.Online,
+            Mode = DeviceMode.System,
+            ConnectionType = ConnectionType.Usb,
+            RawState = "device",
+        };
+        var registry = new SingleOnlineRegistry(onlineDevice);
+        var services = new ServiceCollection();
+        services.AddLogging(b => b.ClearProviders());
+        services.AddDroidForgeApplication();
+        services.AddDroidForgeInfrastructure(new TestPlatformService(_tempDir, _fakeBinDir));
+        services.AddDroidForgeDesktop();
+        services.AddSingleton<IDeviceRegistry>(registry);
+        services.AddSingleton<ICleanMirrorService>(mirror);
+        services.AddSingleton<IProcessRunner>(new DummyProcessRunner());
+
+        using var sp = services.BuildServiceProvider();
+        await sp.GetRequiredService<IOperationEngine>().InitializeAsync();
+
+        var workspace = sp.GetRequiredService<IWorkspaceContext>();
+        var vm = sp.GetRequiredService<DeviceManagerViewModel>();
+
+        // 1. Failing start surfaces mirror error banner & navigates to LogsAndHistory on View Logs click
+        mirror.StartFailure = Result.Failure(ErrorCode.ConnectionRefused, "DFCP mirror handshake failed");
+        await vm.StartEmbeddedMirrorCommand.ExecuteAsync(null);
+        Assert.True(vm.HasEmbeddedMirrorError);
+        Assert.Contains("DFCP mirror handshake failed", vm.EmbeddedMirrorErrorBannerText, StringComparison.Ordinal);
+
+        vm.OpenLogsAndHistoryCommand.Execute(null);
+        Assert.Equal(NavigationSectionId.LogsAndHistory, workspace.CurrentSection);
+
+        // 2. Successful start clears error banner, emits frames -> updates telemetry HUD, supports Popout window
+        mirror.StartFailure = null;
+        await vm.StartEmbeddedMirrorCommand.ExecuteAsync(null);
+        Assert.False(vm.HasEmbeddedMirrorError);
+        Assert.True(vm.IsEmbeddedMirrorActive);
+
+        mirror.EmitDummyFrame(onlineDevice.Serial, 1080, 2400, 12);
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(vm.HasEmbeddedMirrorTelemetry);
+        Assert.Contains("1080×2400", vm.EmbeddedMirrorTelemetryText, StringComparison.Ordinal);
+        Assert.Contains("H264", vm.EmbeddedMirrorTelemetryText, StringComparison.Ordinal);
+        Assert.Contains("Frame #12", vm.EmbeddedMirrorTelemetryText, StringComparison.Ordinal);
+
+        var popout = new MirrorPopoutWindow { DataContext = vm };
+        popout.Show();
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(vm.IsEmbeddedMirrorPoppedOut);
+        popout.Close();
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(vm.IsEmbeddedMirrorPoppedOut);
+
+        // 3. Abnormal termination sets error banner cleanly
+        mirror.EmitSessionEnded("Mirror stream closed unexpectedly (exit code 2).");
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(vm.IsEmbeddedMirrorActive);
+        Assert.True(vm.HasEmbeddedMirrorError);
+        Assert.False(vm.HasEmbeddedMirrorTelemetry);
+    }
+
+    private sealed class SingleOnlineRegistry(AndroidDevice device) : IDeviceRegistry
+    {
+        public IReadOnlyList<AndroidDevice> Devices { get; } = [device];
+        public AndroidDevice? SelectedDevice => device;
+        public ConnectionState ConnectionState { get; } = new()
+        {
+            AdbTool = new ToolInfo { Kind = ToolKind.Adb, Status = ToolStatus.Available, Path = "adb", Version = "35.0.2" },
+            FastbootTool = ToolInfo.NotChecked(ToolKind.Fastboot),
+        };
+        public IReadOnlyList<DeviceSession> Sessions => [];
+        public IReadOnlyList<MdnsWirelessService> DiscoveredWirelessServices => [];
+        public event EventHandler? StateChanged { add { } remove { } }
+        public void SelectDevice(string? serial) { }
+        public void InvalidateCache(string? serial = null) { }
+        public Task<Result<IReadOnlyList<AndroidDevice>>> RefreshAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<IReadOnlyList<AndroidDevice>>.Success(Devices));
+        public Task<Result<IReadOnlyList<MdnsWirelessService>>> RefreshWirelessServicesAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<IReadOnlyList<MdnsWirelessService>>.Success([]));
+    }
+
+    private sealed class FakeCleanMirrorService : ICleanMirrorService
+    {
+        public Result? StartFailure { get; set; }
+        public bool IsActive { get; private set; }
+        public string? ActiveDeviceSerial { get; private set; }
+        public MirrorAudioStatus AudioStatus { get; } = new(MirrorAudioState.Disabled, false, false, 1.0f, "Audio idle");
+        public bool IsAudioMuted { get; private set; }
+        public float AudioVolume { get; private set; } = 1.0f;
+        public event EventHandler<CleanMirrorFrameEventArgs>? FrameReceived;
+        public event EventHandler<string>? SessionEnded;
+        public event EventHandler<MirrorAudioStatus>? AudioStatusChanged;
+
+        public FfmpegStatusInfo GetFfmpegStatus() =>
+            new(true, "ffmpeg", "Test FFmpeg");
+
+        public Task<Result<FfmpegStatusInfo>> InstallFfmpegAsync(bool lgplLicenseAccepted, FfmpegReleaseDescriptor release, IProgress<string>? progress = null, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<FfmpegStatusInfo>.Success(GetFfmpegStatus()));
+
+        public Task<Result> StartAsync(string serial, CleanMirrorStartOptions? options = null, CompanionHelperProfile? profileOverride = null, CancellationToken cancellationToken = default)
+        {
+            if (StartFailure is { } err)
+            {
+                return Task.FromResult(err);
+            }
+
+            IsActive = true;
+            ActiveDeviceSerial = serial;
+            return Task.FromResult(Result.Success());
+        }
+
+        public void EmitDummyFrame(string serial, int width, int height, long seq)
+        {
+            var stride = width * 4;
+            var pixels = new byte[stride * height];
+            FrameReceived?.Invoke(this, new CleanMirrorFrameEventArgs(serial, new DecodedVideoFrame(width, height, stride, pixels), seq));
+        }
+
+        public void EmitSessionEnded(string reason)
+        {
+            IsActive = false;
+            ActiveDeviceSerial = null;
+            SessionEnded?.Invoke(this, reason);
+        }
+
+        public Task<Result> SendControlAsync(MirrorControlMessage message, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result.Success());
+
+        public void SetAudioMuted(bool muted) => IsAudioMuted = muted;
+        public void SetAudioVolume(float volume)
+        {
+            AudioVolume = volume;
+            AudioStatusChanged?.Invoke(this, AudioStatus with { Volume = volume });
+        }
+
+        public Task StopAsync()
+        {
+            IsActive = false;
+            ActiveDeviceSerial = null;
+            return Task.CompletedTask;
+        }
+
+        public void Dispose() { }
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
     private sealed class DummyProcessRunner : IProcessRunner

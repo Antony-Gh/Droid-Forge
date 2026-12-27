@@ -193,6 +193,16 @@ public static class Strings
 
     public static string LogsNoMatchingEntries => GetOrDefault(nameof(LogsNoMatchingEntries), "No log entries match the active severity filter or search query.");
 
+    public static string DevMgrPopoutMirror => GetOrDefault(nameof(DevMgrPopoutMirror), "Pop Out Window");
+
+    public static string DevMgrPopinMirror => GetOrDefault(nameof(DevMgrPopinMirror), "Dock Inline");
+
+    public static string DevMgrViewLogs => GetOrDefault(nameof(DevMgrViewLogs), "View Logs");
+
+    public static string DevMgrMirrorPopoutTitle => GetOrDefault(nameof(DevMgrMirrorPopoutTitle), "DroidForge Clean-Room Mirror");
+
+    public static string DevMgrMirrorPoppedOutNote => GetOrDefault(nameof(DevMgrMirrorPoppedOutNote), "Mirror viewport is open in a separate pop-out window. Close that window or click Dock Inline to resume inline display.");
+
     public static string ThemeModeDark => GetOrDefault(nameof(ThemeModeDark), "Dark");
 
     public static string ThemeModeLight => GetOrDefault(nameof(ThemeModeLight), "Light");
