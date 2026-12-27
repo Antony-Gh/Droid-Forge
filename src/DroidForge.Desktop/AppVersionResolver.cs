@@ -5,7 +5,7 @@ namespace DroidForge.Desktop;
 /// <summary>Resolves the displayable DroidForge desktop version from assembly metadata without stale fallbacks.</summary>
 internal static class AppVersionResolver
 {
-    internal const string FallbackVersion = "4.0.0";
+    internal const string FallbackVersion = "5.0.0";
 
     internal static string Resolve(Assembly assembly)
     {

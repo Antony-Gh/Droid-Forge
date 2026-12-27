@@ -7,9 +7,12 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release semantic version (e.g. 4.0.0)'
+        description: 'Release semantic version (e.g. 5.0.0)'
         required: true
-        default: '4.0.0'
+        default: '5.0.0'
+
+permissions:
+  contents: read
 
 jobs:
   verify:
@@ -128,3 +131,31 @@ jobs:
           path: |
             artifacts/release/android/*.apk
             artifacts/release/android/SHA256SUMS.txt
+
+  publish-github-release:
+    needs:
+      - package-windows
+      - package-linux
+      - package-macos
+      - package-android-companion
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download Built Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: downloaded-artifacts
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            downloaded-artifacts/**/*.zip
+            downloaded-artifacts/**/*.msi
+            downloaded-artifacts/**/*.tar.gz
+            downloaded-artifacts/**/*.deb
+            downloaded-artifacts/**/*.dmg
+            downloaded-artifacts/**/*.apk
+            downloaded-artifacts/**/SHA256SUMS.txt

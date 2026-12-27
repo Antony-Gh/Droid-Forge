@@ -2,6 +2,23 @@
 
 All notable changes to **DroidForge** are documented in this file.
 
+## [5.0.0] — 2026-12-27 (Full Audit Hardening, Pop-Out Mirroring, Folder Batch Queue & Android Companion Enhancements)
+
+- **Version Promotion & Release Automation**:
+  - Promoted shared workstation version metadata (`Directory.Build.props`, `AppVersionResolver.FallbackVersion`, `app.manifest`), `DroidForgeCompanion` (`versionCode = 50000`, `versionName = "5.0.0"`, `CompanionDataExporter`, `MainActivity`), packaging scripts (`package-windows.ps1`, `package-linux.sh`, `package-macos.sh`), `.github/workflows/release.yml` (with tag-triggered `publish-github-release` upload job), `build_and_publish.py` multi-platform build/compress/publish orchestrator, `README.md`, and architecture/matrix docs to `5.0.0`.
+- **Reliability, Hidden-Folder Selection & SQLite Test Stabilization**:
+  - Fixed dot-prefixed hidden folder (e.g. `.AME`) selection & download enablement in File Manager so valid hidden directories on local and Android storage resolve and transfer reliably without silent button disabling.
+  - Resolved DFCP ADB forward premature EOF race with retry + comprehensive on-device & host DFCP logging (`CompanionForegroundService` log buffer & log UI card).
+  - Hardened pooled SQLite migration handles (`DefaultTimeout = 15s`) and serialized SQLite integration suites via `[Collection("SqliteSerialCollection")]`.
+- **DFCP Socket Concurrency, Diagnostics Pull & Dynamic Verbose Logging**:
+  - Separated `acceptExecutor` and `clientExecutor` with `120s` idle socket timeout in `CompanionForegroundService`, added allowlisted `companion.logs` DFCP/1 RPC (`CompanionLockMode.Shared`), and integrated redacted `companion-dfcp-logs.txt` collection into `RepairCenterService.ExportDiagnosticsBundleAsync`.
+  - Introduced `ILogLevelController` (`SerilogLogLevelController`) and `AppSettings.VerboseDiagnosticsLogging` for live zero-restart Debug logging toggles in **Settings** and **Logs & History**, paired with live log severity filter pills and full-text search.
+- **Pop-Out Mirroring Viewport & Folder-Grouped Transfer Queue**:
+  - Extracted shared Avalonia input mapping into `MirrorInputHelper`, added standalone resizable `MirrorPopoutWindow`, live mirror FPS/codec/resolution telemetry HUD, and contextual session-error banners with direct **View Logs** navigation.
+  - Upgraded `TransferQueueViewModel` & `TransferQueueView` with collapsible destination-folder batch cards (`TransferBatchGroupViewModel`), aggregate byte/file progress bars, preserved collapse state across byte ticks, batch-level Cancel/Retry controls, and a `Group by folder` toggle across all 5 localization cultures.
+- **Android Companion Application Overhaul (`DroidForgeCompanion` v5.0.0)**:
+  - Integrated custom adaptive launcher icon & Material XML UI polish, persisted Storage Access Framework (`ACTION_OPEN_DOCUMENT_TREE`) folder backup permissions wired into `backup.roots` / `backup.stream`, real-time battery-optimization exemption readiness indicator (`PowerManager.isIgnoringBatteryOptimizations`) with 1-tap settings shortcut, and `All` / `Warn & Err` filterable & expandable DFCP log viewer.
+
 ## [4.0.0] — 2026-12-17 (Live Audio Mirroring, Reactive Localization, UI/UX Polish & Release Hardening)
 
 - **Version Promotion & Physical Verification Readiness (`REQ-08`)**:

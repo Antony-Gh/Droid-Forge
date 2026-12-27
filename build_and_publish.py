@@ -144,7 +144,7 @@ def get_default_version() -> str:
         if match:
             return match.group(1).strip().lstrip("v")
 
-    return "4.0.0"
+    return "5.0.0"
 
 
 def _compute_numeric_four_part(version: str) -> str:
@@ -1001,7 +1001,7 @@ def publish_github_release(
             text=True,
         )
         if tag_check.returncode != 0:
-            run_command(["git", "tag", "--no-sign", "-a", tag, "-m", release_name], check=False)
+            run_command(["git", "tag", "-a", tag, "-m", release_name], check=False)
         else:
             print(f"  Git tag '{tag}' already exists locally; keeping existing tag.")
         print("  Pushing git tag to remote origin...")
@@ -1138,7 +1138,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         description="One-click Build, Packaging, and GitHub Release Publisher for DroidForge"
     )
-    parser.add_argument("-v", "--version", default=None, help="Release version (e.g. 4.0.0 or v4.0.0)")
+    parser.add_argument("-v", "--version", default=None, help="Release version (e.g. 5.0.0 or v5.0.0)")
     parser.add_argument("--no-publish", action="store_true", help="Build local packages without publishing to GitHub")
     parser.add_argument("--publish-only", action="store_true", help="Skip building and publish existing files from releases/")
     parser.add_argument("--token", default=None, help="GitHub Personal Access Token for REST API publishing")
@@ -1307,10 +1307,10 @@ def main() -> None:
             f"- **macOS (Apple Silicon `.7z`)**: [`DroidForge-v{version}-macos-arm64.7z`](https://github.com/{owner}/{repo}/releases/download/{tag}/DroidForge-v{version}-macos-arm64.7z)\n"
             f"- **macOS (Intel x64 `.7z`)**: [`DroidForge-v{version}-macos-x64.7z`](https://github.com/{owner}/{repo}/releases/download/{tag}/DroidForge-v{version}-macos-x64.7z)\n\n"
             f"### Highlights\n"
-            f"- **Avalonia 11 Desktop + Headless CLI (`droidforge-cli`)**: Unified workstation & automation CLI across Windows, Linux, and macOS\n"
-            f"- **ADB Sync v2 & Persistent Transfer Queue**: Resume/retry queue, conflict policies (`Skip`, `Rename`, `Overwrite`), and host containment/reparse-point safety guards\n"
-            f"- **DroidForge Companion (DFCP/1 + Mutual Auth)**: Adaptive icon, DayNight card UI, MediaProjection clean mirroring, and PIN-authenticated control/export\n"
-            f"- **Full Hardware, Diagnostics, App, Backup, Repair, Firmware, Recovery & Unlock Centers**: Audited end-to-end with SQLite UTC history and redacted diagnostics exports\n"
+            f"- **Hidden Folder & Transfer Queue Batching**: Reliable dot-prefixed folder selection (`.AME`), collapsible destination-folder batch grouping, and aggregate byte/file progress\n"
+            f"- **Pop-Out Screen Mirroring & Telemetry HUD**: Standalone resizable `MirrorPopoutWindow`, live FPS/codec/resolution overlay, and direct View Logs error recovery\n"
+            f"- **DFCP Hardening & Dynamic Diagnostics**: Separated DFCP accept/client executors with idle timeout, `companion.logs` diagnostics pull, live verbose Debug log toggle, and filterable log viewer\n"
+            f"- **Android Companion v5.0.0 (`versionCode = 50000`)**: Persisted SAF folder backup access (`ACTION_OPEN_DOCUMENT_TREE`), battery-optimization readiness status, and filterable DFCP session logs\n"
         )
         publish_github_release(
             owner=owner,
