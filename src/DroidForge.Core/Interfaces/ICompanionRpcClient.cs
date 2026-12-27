@@ -36,6 +36,9 @@ public interface ICompanionSession : IAsyncDisposable
 
     Task<Result<CompanionCapabilities>> GetCapabilitiesAsync(CancellationToken cancellationToken = default);
 
+    Task<Result<IReadOnlyList<string>>> GetLogsAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result<IReadOnlyList<string>>.Success([]));
+
     Task<Result<IReadOnlyList<PimContactEntry>>> ExportContactsAsync(CancellationToken cancellationToken = default);
 
     Task<Result<IReadOnlyList<PimCallLogEntry>>> ExportCallLogsAsync(CancellationToken cancellationToken = default);

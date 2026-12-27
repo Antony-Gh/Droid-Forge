@@ -63,6 +63,7 @@ object CompanionProtocol {
     private val ALLOWLISTED_RPC_METHODS: Set<String> = setOf(
         "companion.ping",
         "companion.capabilities",
+        "companion.logs",
         "pim.contacts.export",
         "pim.calllog.export",
         "pim.sms.export",

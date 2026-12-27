@@ -88,6 +88,10 @@ public sealed class AdbCompanionRpcClientTests
                 Assert.True(caps.Value.ContactsGranted);
                 Assert.Equal(["h264"], caps.Value.SupportedVideoCodecs);
 
+                var companionLogs = await session.GetLogsAsync();
+                Assert.True(companionLogs.IsSuccess);
+                Assert.Contains("DFCP mutual authentication succeeded", Assert.Single(companionLogs.Value), StringComparison.Ordinal);
+
                 var contacts = await session.ExportContactsAsync();
                 Assert.True(contacts.IsSuccess);
                 Assert.Equal("Alice Helper", Assert.Single(contacts.Value).DisplayName);
@@ -313,6 +317,7 @@ public sealed class AdbCompanionRpcClientTests
             object resultObj = method switch
             {
                 "companion.ping" => new { pong = true },
+                "companion.logs" => new { items = new[] { "12:00:00.000 [I] DFCP mutual authentication succeeded" } },
                 "companion.capabilities" => new
                 {
                     sdkInt = 35,

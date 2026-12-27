@@ -68,7 +68,8 @@ public sealed class RepairCenterService(
     IDiagnosticReportRepository reportRepository,
     IOperationEngine operationEngine,
     TimeProvider timeProvider,
-    ILogger<RepairCenterService> logger) : IRepairCenterService
+    ILogger<RepairCenterService> logger,
+    ICompanionSessionService? companionSessionService = null) : IRepairCenterService
 {
     private static readonly JsonSerializerOptions ExportJsonOptions = new()
     {
@@ -501,11 +502,61 @@ public sealed class RepairCenterService(
                 await File.WriteAllTextAsync(Path.Combine(outDir, "meminfo.txt"), txtBuilder.ToString(), Encoding.UTF8, cancellationToken).ConfigureAwait(false);
             }
 
+            var companionSerialHint = report?.DeviceSerial ?? logcat?.DeviceSerial;
+            if (!string.IsNullOrWhiteSpace(companionSerialHint) && companionSessionService is not null)
+            {
+                await TryExportCompanionLogsAsync(companionSerialHint, outDir, cancellationToken).ConfigureAwait(false);
+            }
+
             return Result<string>.Success(outDir);
         }
         catch (Exception ex)
         {
             return Result<string>.Failure(ErrorCode.StorageError, $"Failed to export diagnostics: {ex.Message}");
+        }
+    }
+
+    private async Task TryExportCompanionLogsAsync(string serial, string outDir, CancellationToken cancellationToken)
+    {
+        if (companionSessionService is null)
+        {
+            return;
+        }
+
+        try
+        {
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeoutCts.CancelAfter(TimeSpan.FromSeconds(4));
+
+            var sessionRes = await companionSessionService.OpenVerifiedSessionAsync(serial, cancellationToken: timeoutCts.Token)
+                .ConfigureAwait(false);
+            if (!sessionRes.IsSuccess)
+            {
+                logger.LogDebug("Skipping companion DFCP log attachment for {Serial}: {Reason}", SerialMasker.Mask(serial), sessionRes.Error.Message);
+                return;
+            }
+
+            await using var session = sessionRes.Value;
+            var logsRes = await session.GetLogsAsync(timeoutCts.Token).ConfigureAwait(false);
+            if (logsRes.IsSuccess && logsRes.Value.Count > 0)
+            {
+                var rawText = string.Join(Environment.NewLine, logsRes.Value);
+                var (safeText, _) = LogcatPrivacyRedactor.Redact(rawText, serial);
+                var header = "# DroidForge Android Companion DFCP Logs\n";
+                await File.WriteAllTextAsync(
+                    Path.Combine(outDir, "companion-dfcp-logs.txt"),
+                    header + safeText + Environment.NewLine,
+                    Encoding.UTF8,
+                    cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.LogDebug("Timed out pulling companion DFCP logs during diagnostics export.");
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "Best-effort companion DFCP log pull failed during diagnostics export.");
         }
     }
 

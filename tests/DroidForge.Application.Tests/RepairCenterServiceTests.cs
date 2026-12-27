@@ -194,6 +194,82 @@ public sealed class RepairCenterServiceTests
         Assert.Equal(1, registry.RefreshCalls);
     }
 
+    [Fact]
+    public async Task ExportDiagnosticsBundleAsync_PullsAndRedactsCompanionDfcpLogsWhenAvailable()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), "droidforge-dfcp-bundle-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var adb = new FakeRepairAdbClient();
+            var diagClient = new FakeDiagnosticsClient();
+            var pkgClient = new FakePkgClient();
+            var registry = new OnlineRegistry("RF8N90ABCDE", sdkLevel: 35);
+            var repo = new InMemoryReportRepo();
+            var engine = new OperationEngine(
+                new InMemoryOpRepo(),
+                new AutoConfirm(true),
+                new DeviceLockManager(),
+                NullLogger<OperationEngine>.Instance,
+                TimeProvider.System);
+            var sessionService = new StubCompanionSessionService(
+                ["12:00:01.000 [I] Bound socket for RF8N90ABCDE email=dev@example.com"]);
+            var service = new RepairCenterService(
+                adb,
+                diagClient,
+                pkgClient,
+                registry,
+                repo,
+                engine,
+                TimeProvider.System,
+                NullLogger<RepairCenterService>.Instance,
+                sessionService);
+
+            var report = new DeviceHealthReport("id1", "RF8N90ABCDE", "Pixel 9", "15", DateTimeOffset.UtcNow, 95, HealthCheckStatus.Healthy, []);
+            var exportRes = await service.ExportDiagnosticsBundleAsync(report, null, null, tempDir);
+            Assert.True(exportRes.IsSuccess);
+
+            var companionLogPath = Path.Combine(exportRes.Value, "companion-dfcp-logs.txt");
+            Assert.True(File.Exists(companionLogPath));
+            var text = await File.ReadAllTextAsync(companionLogPath);
+            Assert.Contains("Bound socket", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("RF8N90ABCDE", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("dev@example.com", text, StringComparison.Ordinal);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    private sealed class StubCompanionSessionService(IReadOnlyList<string> logs) : ICompanionSessionService
+    {
+        public Task<Result<ICompanionSession>> OpenVerifiedSessionAsync(
+            string serial,
+            CompanionHelperProfile? profileOverride = null,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<ICompanionSession>.Success(new StubCompanionSession(logs)));
+    }
+
+    private sealed class StubCompanionSession(IReadOnlyList<string> logs) : ICompanionSession
+    {
+        public DeviceSerial DeviceSerial => DeviceSerial.Create("RF8N90ABCDE");
+        public int LocalForwardPort => 55500;
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        public Task<Result<long>> PingAsync(CancellationToken cancellationToken = default) => Task.FromResult(Result<long>.Success(1));
+        public Task<Result<CompanionCapabilities>> GetCapabilitiesAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<IReadOnlyList<string>>> GetLogsAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<IReadOnlyList<string>>.Success(logs));
+        public Task<Result<IReadOnlyList<PimContactEntry>>> ExportContactsAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<IReadOnlyList<PimCallLogEntry>>> ExportCallLogsAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<IReadOnlyList<PimSmsEntry>>> ExportSmsAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<IReadOnlyList<CompanionBackupRoot>>> GetBackupRootsAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<long>> StreamBackupFileAsync(string remotePath, Stream destination, IProgress<long>? bytesProgress = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    }
+
     private static RepairCenterService CreateService(
         IAdbClient adb,
         IAdbDiagnosticsClient diagClient,

@@ -47,6 +47,7 @@ public enum CompanionRpcMethod
     BackupStream = 7,
     MirrorStart = 8,
     MirrorStop = 9,
+    CompanionLogs = 10,
 }
 
 public static class CompanionRpcMethodCatalog
@@ -63,6 +64,7 @@ public static class CompanionRpcMethodCatalog
             ["backup.stream"] = CompanionRpcMethod.BackupStream,
             ["mirror.start"] = CompanionRpcMethod.MirrorStart,
             ["mirror.stop"] = CompanionRpcMethod.MirrorStop,
+            ["companion.logs"] = CompanionRpcMethod.CompanionLogs,
         };
 
     private static readonly IReadOnlyDictionary<CompanionRpcMethod, string> MethodToWire =
@@ -88,6 +90,7 @@ public static class CompanionRpcMethodCatalog
     {
         CompanionRpcMethod.CompanionPing
             or CompanionRpcMethod.CompanionCapabilities
+            or CompanionRpcMethod.CompanionLogs
             or CompanionRpcMethod.PimContactsExport
             or CompanionRpcMethod.PimCallLogExport
             or CompanionRpcMethod.PimSmsExport

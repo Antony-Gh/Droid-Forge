@@ -19,12 +19,14 @@ import com.droidforge.companion.R
 import com.droidforge.companion.data.CompanionDataExporter
 import com.droidforge.companion.protocol.CompanionProtocol
 import com.droidforge.companion.ui.MainActivity
+import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.EOFException
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.net.SocketTimeoutException
 import java.security.SecureRandom
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -44,7 +46,8 @@ class CompanionForegroundService : Service() {
     private val running = AtomicBoolean(false)
     private val authenticatedClientActive = AtomicBoolean(false)
     private val secureRandom = SecureRandom()
-    private var executor: ExecutorService? = null
+    private var acceptExecutor: ExecutorService? = null
+    private var clientExecutor: ExecutorService? = null
 
     @Volatile
     private var serverSocket: LocalServerSocket? = null
@@ -57,7 +60,8 @@ class CompanionForegroundService : Service() {
     override fun onCreate() {
         super.onCreate()
         exporter = CompanionDataExporter(this)
-        executor = Executors.newSingleThreadExecutor()
+        acceptExecutor = Executors.newSingleThreadExecutor()
+        clientExecutor = Executors.newCachedThreadPool()
         createNotificationChannel()
         appendLog("I", "CompanionForegroundService created")
     }
@@ -103,7 +107,7 @@ class CompanionForegroundService : Service() {
 
         if (running.compareAndSet(false, true)) {
             appendLog("I", "Starting DFCP accept loop on localabstract:${CompanionProtocol.COMPANION_SOCKET_NAME}")
-            executor?.execute(::runAcceptLoop)
+            acceptExecutor?.execute(::runAcceptLoop)
         } else {
             appendLog("I", "Rotated DFCP session token while accept loop is listening")
         }
@@ -118,7 +122,8 @@ class CompanionForegroundService : Service() {
         authenticatedClientActive.set(false)
         clearActiveToken()
         closeServerSocket()
-        executor?.shutdownNow()
+        acceptExecutor?.shutdownNow()
+        clientExecutor?.shutdownNow()
         updateStatus("Idle", active = false)
         super.onDestroy()
     }
@@ -150,8 +155,19 @@ class CompanionForegroundService : Service() {
                 appendLog("I", "Bound localabstract:${CompanionProtocol.COMPANION_SOCKET_NAME}; waiting for DFCP client")
                 while (running.get()) {
                     val client = server.accept() ?: continue
+                    if (authenticatedClientActive.get()) {
+                        appendLog("W", "Rejected concurrent DFCP client because an active session is already running")
+                        closeQuietly(client)
+                        continue
+                    }
+
                     appendLog("I", "Accepted incoming DFCP connection")
-                    handleClient(client)
+                    val workerPool = clientExecutor
+                    if (workerPool != null && !workerPool.isShutdown) {
+                        workerPool.execute { handleClient(client) }
+                    } else {
+                        handleClient(client)
+                    }
                 }
             }
         } catch (ex: IOException) {
@@ -196,12 +212,15 @@ class CompanionForegroundService : Service() {
                         }
 
                         try {
-                            socket.soTimeout = 0
+                            socket.soTimeout = IDLE_TIMEOUT_MS
                         } catch (ex: IOException) {
-                            appendLog("W", "Failed clearing post-auth socket timeout: ${ex.message}")
+                            appendLog("W", "Failed setting post-auth idle timeout: ${ex.message}")
                         }
 
-                        authenticatedClientActive.set(true)
+                        if (!authenticatedClientActive.compareAndSet(false, true)) {
+                            appendLog("W", "Rejected concurrent DFCP handshake after active session claim")
+                            return
+                        }
                         appendLog("I", "DFCP mutual authentication succeeded; session active")
                         updateStatus("Authenticated session active", active = true)
                         try {
@@ -222,6 +241,8 @@ class CompanionForegroundService : Service() {
                                 }
                                 dispatchRpcRequest(frame.payload, out)
                             }
+                        } catch (_: SocketTimeoutException) {
+                            appendLog("W", "DFCP session timed out after ${IDLE_TIMEOUT_MS / 1000}s idle; closing stale socket")
                         } finally {
                             authenticatedClientActive.set(false)
                             if (running.get()) {
@@ -231,6 +252,8 @@ class CompanionForegroundService : Service() {
                     }
                 }
             }
+        } catch (_: SocketTimeoutException) {
+            appendLog("W", "DFCP handshake timed out waiting for client frame")
         } catch (ex: EOFException) {
             appendLog("W", "DFCP session ended with unexpected EOF: ${ex.message}")
         } catch (ex: IOException) {
@@ -310,6 +333,7 @@ class CompanionForegroundService : Service() {
             val result: JSONObject = when (method) {
                 "companion.ping" -> JSONObject().put("pong", true)
                 "companion.capabilities" -> exporter.buildCapabilities()
+                "companion.logs" -> JSONObject().put("items", JSONArray(getRecentLogs()))
                 "pim.contacts.export" -> exporter.exportContacts()
                 "pim.calllog.export" -> exporter.exportCallLogs()
                 "pim.sms.export" -> exporter.exportSms()
@@ -395,6 +419,7 @@ class CompanionForegroundService : Service() {
         private const val CHANNEL_ID = "droidforge_companion_session"
         private const val NOTIFICATION_ID = 2001
         private const val HANDSHAKE_TIMEOUT_MS = 10_000
+        private const val IDLE_TIMEOUT_MS = 120_000
         private const val MAX_LOG_ENTRIES = 120
 
         private val lastStatus = AtomicReference("Idle")

@@ -43,6 +43,11 @@ public sealed class CompanionProtocolTests
         Assert.Equal("companion.ping", CompanionRpcMethodCatalog.ToWireName(ping));
         Assert.Equal(DeviceLockMode.Shared, CompanionRpcMethodCatalog.GetRequiredLockMode(ping));
 
+        Assert.True(CompanionRpcMethodCatalog.TryParse("companion.logs", out var logs));
+        Assert.Equal(CompanionRpcMethod.CompanionLogs, logs);
+        Assert.Equal("companion.logs", CompanionRpcMethodCatalog.ToWireName(logs));
+        Assert.Equal(DeviceLockMode.Shared, CompanionRpcMethodCatalog.GetRequiredLockMode(logs));
+
         Assert.True(CompanionRpcMethodCatalog.TryParse("pim.contacts.export", out var contacts));
         Assert.Equal(DeviceLockMode.Shared, CompanionRpcMethodCatalog.GetRequiredLockMode(contacts));
 

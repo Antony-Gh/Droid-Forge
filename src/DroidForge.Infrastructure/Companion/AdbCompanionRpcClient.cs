@@ -197,6 +197,15 @@ public sealed class AdbCompanionRpcClient(
         public Task<Result<CompanionCapabilities>> GetCapabilitiesAsync(CancellationToken cancellationToken = default) =>
             InvokeRpcAsync<CompanionCapabilities>(CompanionRpcMethod.CompanionCapabilities, new { }, cancellationToken);
 
+        public async Task<Result<IReadOnlyList<string>>> GetLogsAsync(CancellationToken cancellationToken = default)
+        {
+            var res = await InvokeRpcAsync<ItemsEnvelope<string>>(CompanionRpcMethod.CompanionLogs, new { }, cancellationToken)
+                .ConfigureAwait(false);
+            return res.IsSuccess
+                ? Result<IReadOnlyList<string>>.Success(res.Value.Items ?? [])
+                : Result<IReadOnlyList<string>>.Failure(res.Error);
+        }
+
         public async Task<Result<IReadOnlyList<PimContactEntry>>> ExportContactsAsync(CancellationToken cancellationToken = default)
         {
             var res = await InvokeRpcAsync<ItemsEnvelope<PimContactEntry>>(CompanionRpcMethod.PimContactsExport, new { }, cancellationToken)
