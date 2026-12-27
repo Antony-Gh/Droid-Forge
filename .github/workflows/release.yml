@@ -107,8 +107,8 @@ jobs:
             mkdir -p artifacts/release/macos
             (cd "artifacts/release/$RID" && 7z a -t7z -m0=lzma2 -mx=9 -mfb=64 -md=64m -ms=on -mmt=on "$MAC_7Z" DroidForge.app)
             7z t "$MAC_7Z"
-            cp "artifacts/release/$RID/"*.dmg "artifacts/release/macos/"
-            cp "artifacts/release/$RID/"*.tar.gz "artifacts/release/macos/"
+            cp -f "artifacts/release/$RID/"*.dmg "artifacts/release/macos/" 2>/dev/null || true
+            cp -f "artifacts/release/$RID/"*.tar.gz "artifacts/release/macos/" 2>/dev/null || true
           done
       - uses: actions/upload-artifact@v4
         with:
