@@ -1,0 +1,173 @@
+using DroidForge.Application.Services;
+using DroidForge.Core.Enums;
+using DroidForge.Core.Interfaces;
+using DroidForge.Core.Models;
+using DroidForge.Core.Results;
+using DroidForge.Core.ValueObjects;
+using DroidForge.Infrastructure.Adb;
+using DroidForge.Infrastructure.Samsung;
+using Xunit;
+
+namespace DroidForge.Infrastructure.Tests;
+
+public sealed class RootAndSamsungClientTests : IDisposable
+{
+    private readonly string _tempDir;
+
+    public RootAndSamsungClientTests()
+    {
+        _tempDir = Path.Combine(Path.GetTempPath(), "df-root-samsung-infra-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(_tempDir);
+    }
+
+    public void Dispose()
+    {
+        try
+        {
+            if (Directory.Exists(_tempDir)) Directory.Delete(_tempDir, recursive: true);
+        }
+        catch
+        {
+        }
+    }
+
+    [Fact]
+    public void RootMaintenanceClient_ValidatesModuleIdsSuPathsAndParsesModulesAndLs()
+    {
+        Assert.True(RootMaintenanceClient.ValidateModuleId("zygisk_lsposed", out var id, out _));
+        Assert.Equal("zygisk_lsposed", id);
+        Assert.False(RootMaintenanceClient.ValidateModuleId("../evil", out _, out _));
+        Assert.False(RootMaintenanceClient.ValidateModuleId("mod;rm -rf /", out _, out _));
+
+        Assert.True(RootMaintenanceClient.TryNormalizeSuBinary("/debug_ramdisk/su", out var su));
+        Assert.Equal("/debug_ramdisk/su", su);
+        Assert.False(RootMaintenanceClient.TryNormalizeSuBinary("/bin/sh", out _));
+
+        var rawMods = """
+            __MOD_BEGIN__
+            __ID=playintegrityfix
+            __DISABLED=1
+            __REMOVE=0
+            __UPDATE=0
+            name=Play Integrity Fix
+            version=v17.9
+            author=chiteroman
+            __MOD_END__
+            """;
+        var modules = RootMaintenanceClient.ParseModulesOutput(rawMods);
+        var mod = Assert.Single(modules);
+        Assert.Equal("playintegrityfix", mod.Id);
+        Assert.Equal("Play Integrity Fix", mod.Name);
+        Assert.False(mod.IsEnabled);
+        Assert.Equal("Disabled", mod.StatusBadge);
+
+        var rawLs = """
+            total 12
+            drwxr-xr-x 4 0 0 4096 2026-12-20 10:15 data
+            -rw-r--r-- 1 0 0 2048 2026-12-20 10:16 init.rc
+            lrw-r--r-- 1 0 0 11 2026-12-20 10:16 sdcard -> /storage/self/primary
+            """;
+        var entries = RootMaintenanceClient.ParseUnixLsOutput(RemotePath.Root, rawLs);
+        Assert.Equal(3, entries.Count);
+        Assert.Contains(entries, e => e.Name == "data" && e.IsDirectory && e.FullPath == "/data");
+        Assert.Contains(entries, e => e.Name == "init.rc" && e.IsRegularFile && e.Size == 2048);
+        Assert.Contains(entries, e => e.Name == "sdcard" && e.IsSymlink);
+    }
+
+    [Fact]
+    public void AdbParsers_ParseHeimdallVersion_HandlesCommonBanners()
+    {
+        Assert.Equal("1.4.2", AdbParsers.ParseHeimdallVersion("v1.4.2\n"));
+        Assert.Equal("2.1.0", AdbParsers.ParseHeimdallVersion("Heimdall v2.1.0"));
+        Assert.Null(AdbParsers.ParseHeimdallVersion("unexpected error"));
+    }
+
+    [Fact]
+    public async Task SamsungDownloadFlashClient_ReadsPropertiesAndRejectsInvalidPartitionNames()
+    {
+        var bootImg = Path.Combine(_tempDir, "boot.img");
+        await File.WriteAllBytesAsync(bootImg, [1, 2, 3, 4]);
+
+        var runner = new CapturingProcessRunner();
+        var client = new SamsungDownloadFlashClient(
+            new FakeSamsungAdbClient(),
+            new ReadyHeimdallRegistry(),
+            runner,
+            new StubSettingsService(),
+            TimeProvider.System);
+
+        var diag = await client.ReadSamsungAdbDiagnosticsAsync(DeviceSerial.Create("SAMTEST1"));
+        Assert.True(diag.IsSuccess);
+        Assert.Equal("SM-S928B", diag.Value.Model);
+        Assert.Equal("EUX", diag.Value.SalesCodeCsc);
+        Assert.Equal(0, diag.Value.KnoxWarrantyBit);
+
+        var badFlash = await client.FlashOdinPartitionsAsync(new Dictionary<string, string> { ["BOOT;EVIL"] = bootImg });
+        Assert.False(badFlash.IsSuccess);
+        Assert.Equal(ErrorCode.ValidationFailed, badFlash.Error.Code);
+
+        var okFlash = await client.FlashOdinPartitionsAsync(new Dictionary<string, string> { ["boot"] = bootImg }, noReboot: true);
+        Assert.True(okFlash.IsSuccess);
+        Assert.Contains("--BOOT", runner.LastArgs);
+        Assert.Contains("--no-reboot", runner.LastArgs);
+    }
+
+    private sealed class CapturingProcessRunner : IProcessRunner
+    {
+        public string[] LastArgs { get; private set; } = [];
+        public Task<ProcessResult> RunAsync(ProcessRequest request, CancellationToken cancellationToken = default)
+        {
+            LastArgs = [.. request.Arguments];
+            return Task.FromResult(new ProcessResult { ExitCode = 0, StandardOutput = "OK", Duration = TimeSpan.FromMilliseconds(5) });
+        }
+        public Task<BinaryProcessResult> RunBinaryAsync(ProcessRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    }
+
+    private sealed class FakeSamsungAdbClient : IAdbClient
+    {
+        public Task<Result<IReadOnlyList<DeviceListEntry>>> ListDevicesAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<IReadOnlyList<DeviceProperty>>> GetPropertiesAsync(DeviceSerial serial, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<IReadOnlyList<DeviceProperty>>.Success([
+                new DeviceProperty("ro.product.model", "SM-S928B"),
+                new DeviceProperty("ro.csc.sales_code", "EUX"),
+                new DeviceProperty("ro.boot.bootloader", "S928BXXU1"),
+                new DeviceProperty("gsm.version.baseband", "S928BXXU1MOD"),
+                new DeviceProperty("ro.boot.warranty_bit", "0x0"),
+            ]));
+        public Task<Result<BatteryInfo>> GetBatteryAsync(DeviceSerial serial, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<StorageInfo>> GetStorageAsync(DeviceSerial serial, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<StorageInfo>> GetSharedStorageAsync(DeviceSerial serial, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<string?>> GetUserDeviceNameAsync(DeviceSerial serial, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<string?>> GetKernelVersionAsync(DeviceSerial serial, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<TimeSpan>> GetUptimeAsync(DeviceSerial serial, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result> RebootAsync(DeviceSerial serial, RebootMode mode, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<string>> CheckMdnsAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<IReadOnlyList<MdnsWirelessService>>> ListMdnsServicesAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<string>> PairWirelessAsync(NetworkEndpoint endpoint, PairingCode code, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<string>> ConnectWirelessAsync(NetworkEndpoint endpoint, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<string>> DisconnectWirelessAsync(NetworkEndpoint endpoint, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result> StartServerAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result> KillServerAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    }
+
+    private sealed class ReadyHeimdallRegistry : IToolRegistry
+    {
+        public event EventHandler? ToolsChanged { add { } remove { } }
+        public ToolInfo Get(ToolKind kind) => new()
+        {
+            Kind = kind,
+            Status = ToolStatus.Available,
+            Path = OperatingSystem.IsWindows() ? @"C:\tools\heimdall.exe" : "/usr/bin/heimdall",
+            Version = "2.1.0",
+        };
+        public Task<IReadOnlyList<ToolInfo>> DetectAsync(CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<ToolInfo>>([Get(ToolKind.Heimdall)]);
+    }
+
+    private sealed class StubSettingsService : ISettingsService
+    {
+        public AppSettings Current => new();
+        public event EventHandler<AppSettings>? SettingsChanged { add { } remove { } }
+        public Task InitializeAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task<Result> UpdateAsync(AppSettings newSettings, CancellationToken cancellationToken = default) => Task.FromResult(Result.Success());
+    }
+}

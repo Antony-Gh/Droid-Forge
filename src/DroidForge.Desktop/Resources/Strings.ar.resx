@@ -2358,4 +2358,160 @@
   <data name="BusyUploadingSingleFileFormat" xml:space="preserve">
     <value>جدولة '{0}' ({1}/{2})...</value>
   </data>
+  <data name="BusyVerifyingRootTitle" xml:space="preserve">
+    <value>جاري التحقق من صلاحيات الجذر (Root)</value>
+  </data>
+  <data name="BusyVerifyingRootDetailFormat" xml:space="preserve">
+    <value>تنفيذ التحقق الصريح su -c id على {0}...</value>
+  </data>
+  <data name="BusyInstallingRootModuleTitle" xml:space="preserve">
+    <value>تثبيت وحدة Root</value>
+  </data>
+  <data name="BusyInstallingRootModuleDetailFormat" xml:space="preserve">
+    <value>جاري تثبيت وحدة Magisk/KernelSU '{0}'...</value>
+  </data>
+  <data name="BusyExtractingPartitionTitle" xml:space="preserve">
+    <value>استخراج صورة القسم</value>
+  </data>
+  <data name="BusyExtractingPartitionDetailFormat" xml:space="preserve">
+    <value>سحب صورة {0} من {1} والتحقق من SHA-256...</value>
+  </data>
+  <data name="BusyRootAppBackupTitle" xml:space="preserve">
+    <value>نسخ احتياطي Root (APK + بيانات خاصة)</value>
+  </data>
+  <data name="BusyRootAppBackupDetailFormat" xml:space="preserve">
+    <value>أرشفة APK + /data/user/0/{0} مع بيان SHA-256...</value>
+  </data>
+  <data name="BusyRootAppRestoreTitle" xml:space="preserve">
+    <value>استعادة بيانات التطبيق الخاصة</value>
+  </data>
+  <data name="BusyRootAppRestoreDetailFormat" xml:space="preserve">
+    <value>استعادة '{0}' مع ملكية UID وملصقات SELinux...</value>
+  </data>
+  <data name="BusyCapturingDmesgTitle" xml:space="preserve">
+    <value>التقاط سجل النواة (dmesg)</value>
+  </data>
+  <data name="BusyCapturingDmesgDetail" xml:space="preserve">
+    <value>قراءة سجلات النواة dmesg المنقحة عبر صلاحيات الجذر...</value>
+  </data>
+  <data name="BusyInspectingOdinTitle" xml:space="preserve">
+    <value>فحص حزمة Samsung Odin</value>
+  </data>
+  <data name="BusyInspectingOdinDetailFormat" xml:space="preserve">
+    <value>التحقق من بصمة .tar.md5 والترويسات للملف '{0}'...</value>
+  </data>
+  <data name="BusyFlashingOdinTitle" xml:space="preserve">
+    <value>تفليش نظام Samsung Odin</value>
+  </data>
+  <data name="BusyFlashingOdinDetailFormat" xml:space="preserve">
+    <value>استخراج وتفليش {0} حزمة Odin عبر Heimdall...</value>
+  </data>
+  <data name="SettingsHeimdallOverrideLabel" xml:space="preserve">
+    <value>مسار Heimdall المخصص (اختياري لوضع التنزيل Samsung)</value>
+  </data>
+  <data name="SettingsHeimdallOverrideWatermark" xml:space="preserve">
+    <value>اتركه فارغاً للكشف التلقائي في PATH / tools/heimdall</value>
+  </data>
+  <data name="SettingsHeimdallOverrideAutoName" xml:space="preserve">
+    <value>تجاوز مسار أداة Heimdall</value>
+  </data>
+  <data name="SettingsClearHeimdallOverrideAutoName" xml:space="preserve">
+    <value>مسح مسار Heimdall</value>
+  </data>
+  <data name="RepairDmesg" xml:space="preserve">
+    <value>سجل النواة dmesg</value>
+  </data>
+  <data name="RepairDmesgTip" xml:space="preserve">
+    <value>التقاط سجل النواة dmesg عبر صلاحيات الجذر المُتحقق منها</value>
+  </data>
+  <data name="BackupRootAppTitle" xml:space="preserve">
+    <value>Root: التطبيق + البيانات الخاصة (/data/user/0)</value>
+  </data>
+  <data name="BackupRootRequiresBadge" xml:space="preserve">
+    <value>Root + الوضع المتقدم</value>
+  </data>
+  <data name="BackupRootPackageWatermark" xml:space="preserve">
+    <value>معرف الحزمة (مثل com.example.app)</value>
+  </data>
+  <data name="BackupRootStartButton" xml:space="preserve">
+    <value>نسخ التطبيق + البيانات</value>
+  </data>
+  <data name="BackupRootIncludeApk" xml:space="preserve">
+    <value>تثبيت base.apk قبل استعادة /data/user/0</value>
+  </data>
+  <data name="BackupRootRestoreButton" xml:space="preserve">
+    <value>استعادة أرشيف...</value>
+  </data>
+  <data name="FileMgrRootBrowserTip" xml:space="preserve">
+    <value>تصفح المسارات المحمية / و /data عبر الجذر (للقراءة فقط افتراضياً)</value>
+  </data>
+  <data name="FileMgrRootWriteTip" xml:space="preserve">
+    <value>تمكين الإنشاء وإعادة التسمية والحذف بصلاحيات الجذر بعد التأكيد</value>
+  </data>
+  <data name="DevMgrRootTitle" xml:space="preserve">
+    <value>صلاحيات الجذر (Root) ووحدات Magisk / KernelSU واستخراج الأقسام</value>
+  </data>
+  <data name="DevMgrRootProbeButton" xml:space="preserve">
+    <value>فحص أولي</value>
+  </data>
+  <data name="DevMgrRootVerifyButton" xml:space="preserve">
+    <value>التحقق من الجذر</value>
+  </data>
+  <data name="DevMgrRootRefreshModulesButton" xml:space="preserve">
+    <value>تحديث الوحدات</value>
+  </data>
+  <data name="DevMgrRootInstallModuleButton" xml:space="preserve">
+    <value>تثبيت وحدة (.zip)...</value>
+  </data>
+  <data name="DevMgrRootDumpTargetLabel" xml:space="preserve">
+    <value>استخراج القسم:</value>
+  </data>
+  <data name="DevMgrRootDumpButton" xml:space="preserve">
+    <value>استخراج الصورة...</value>
+  </data>
+  <data name="DevMgrRootToggleModule" xml:space="preserve">
+    <value>تبديل</value>
+  </data>
+  <data name="DevMgrRootRemoveModule" xml:space="preserve">
+    <value>إزالة</value>
+  </data>
+  <data name="FirmwareModeStandard" xml:space="preserve">
+    <value>Fastboot / OTA</value>
+  </data>
+  <data name="FirmwareModeSamsungOdin" xml:space="preserve">
+    <value>Samsung Odin</value>
+  </data>
+  <data name="OdinSlotsTitle" xml:space="preserve">
+    <value>خانات رومات Samsung Odin (.tar / .tar.md5 / .pit)</value>
+  </data>
+  <data name="OdinSlotsSubtitle" xml:space="preserve">
+    <value>اختر ملفات BL و AP و CP و CSC (يمسح البيانات) أو HOME_CSC (يحفظ البيانات). يتم فحص .tar.md5 تلقائياً.</value>
+  </data>
+  <data name="OdinNoRebootCheck" xml:space="preserve">
+    <value>عدم إعادة التشغيل تلقائياً بعد تفليش Heimdall (--no-reboot)</value>
+  </data>
+  <data name="OdinNonBypassPolicyNote" xml:space="preserve">
+    <value>سياسة الأمان: يدعم DroidForge التفليش الرسمي Odin والتحقق من MD5 وفحص PIT ومعلومات CSC/Knox فقط، ولا يدعم تجاوز FRP أو الأقفال.</value>
+  </data>
+  <data name="OdinDeviceControlTitle" xml:space="preserve">
+    <value>وضع التنزيل Samsung وأداة Heimdall</value>
+  </data>
+  <data name="OdinReadSamsungInfo" xml:space="preserve">
+    <value>قراءة بيانات Samsung</value>
+  </data>
+  <data name="OdinRebootDownload" xml:space="preserve">
+    <value>إعادة التشغيل لوضع Download</value>
+  </data>
+  <data name="OdinDetectDownload" xml:space="preserve">
+    <value>كشف وضع Download</value>
+  </data>
+  <data name="OdinPrintPit" xml:space="preserve">
+    <value>قراءة PIT</value>
+  </data>
+  <data name="OdinValidatePlan" xml:space="preserve">
+    <value>التحقق من حزمة Odin</value>
+  </data>
+  <data name="OdinFlashFirmware" xml:space="preserve">
+    <value>تفليش النظام عبر Odin</value>
+  </data>
 </root>

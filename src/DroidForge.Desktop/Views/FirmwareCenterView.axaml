@@ -7,13 +7,23 @@
              x:DataType="vm:FirmwareCenterViewModel">
   <Grid RowDefinitions="Auto,Auto,*" RowSpacing="10" Margin="0,0,2,4">
 
-    <!-- Header & Safety Policy Banner -->
+    <!-- Header, Mode Switcher & Safety Policy Banner -->
     <Border Grid.Row="0" Classes="card" Padding="14,10">
-      <StackPanel Spacing="3">
-        <TextBlock Classes="h3" Text="{Binding DeviceBannerText}" TextWrapping="Wrap" />
-        <TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap"
-                   Text="{loc:Localize FirmwarePolicyNote}" />
-      </StackPanel>
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+        <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
+          <TextBlock Classes="h3" Text="{Binding DeviceBannerText}" TextWrapping="Wrap" />
+          <TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap"
+                     Text="{loc:Localize FirmwarePolicyNote}" />
+        </StackPanel>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+          <Button Classes="secondary" Classes.primary="{Binding IsStandardFirmwareMode}"
+                  Padding="11,6" Command="{Binding SetFirmwareModeCommand}" CommandParameter="standard"
+                  Content="{loc:Localize FirmwareModeStandard}" AutomationProperties.Name="{loc:Localize FirmwareModeStandard}" />
+          <Button Classes="secondary" Classes.primary="{Binding IsSamsungOdinMode}"
+                  Padding="11,6" Command="{Binding SetFirmwareModeCommand}" CommandParameter="odin"
+                  Content="{loc:Localize FirmwareModeSamsungOdin}" AutomationProperties.Name="{loc:Localize FirmwareModeSamsungOdin}" />
+        </StackPanel>
+      </Grid>
     </Border>
 
     <StackPanel Grid.Row="1" Spacing="6">
@@ -32,7 +42,8 @@
       </Border>
     </StackPanel>
 
-    <Grid Grid.Row="2" ColumnDefinitions="1*,1.35*" ColumnSpacing="10">
+    <Panel Grid.Row="2">
+    <Grid IsVisible="{Binding IsStandardFirmwareMode}" ColumnDefinitions="1*,1.35*" ColumnSpacing="10">
 
       <!-- Left Column: Import Local Firmware + Library -->
       <Grid Grid.Column="0" RowDefinitions="Auto,*" RowSpacing="10">
@@ -193,5 +204,136 @@
         </Grid>
       </Border>
     </Grid>
+
+    <!-- Samsung Odin / Download Mode (.tar / .tar.md5 / Heimdall) -->
+    <Grid IsVisible="{Binding IsSamsungOdinMode}" ColumnDefinitions="1.05*,1.25*" ColumnSpacing="10">
+
+      <!-- Left Column: Odin Slots (BL, AP, CP, CSC/HOME_CSC, USERDATA, PIT) -->
+      <Border Grid.Column="0" Classes="card" Padding="14">
+        <ScrollViewer>
+          <StackPanel Spacing="9">
+            <TextBlock Classes="h2" Text="{loc:Localize OdinSlotsTitle}" TextWrapping="Wrap" />
+            <TextBlock Classes="muted" FontSize="11" Text="{loc:Localize OdinSlotsSubtitle}" TextWrapping="Wrap" />
+
+            <StackPanel Spacing="3">
+              <TextBlock Classes="h3" Text="BL" FontSize="12" />
+              <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
+                <TextBlock Classes="mono secondary" FontSize="11" VerticalAlignment="Center" Text="{Binding OdinBlDisplay}" TextTrimming="CharacterEllipsis" />
+                <Button Grid.Column="1" Classes="secondary" Padding="9,4" Command="{Binding BrowseOdinSlotCommand}" CommandParameter="BL" Content="{loc:Localize ActionBrowse}" />
+                <Button Grid.Column="2" Classes="secondary" Padding="8,4" Command="{Binding ClearOdinSlotCommand}" CommandParameter="BL" Content="{loc:Localize ActionClear}" />
+              </Grid>
+            </StackPanel>
+
+            <StackPanel Spacing="3">
+              <TextBlock Classes="h3" Text="AP" FontSize="12" />
+              <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
+                <TextBlock Classes="mono secondary" FontSize="11" VerticalAlignment="Center" Text="{Binding OdinApDisplay}" TextTrimming="CharacterEllipsis" />
+                <Button Grid.Column="1" Classes="secondary" Padding="9,4" Command="{Binding BrowseOdinSlotCommand}" CommandParameter="AP" Content="{loc:Localize ActionBrowse}" />
+                <Button Grid.Column="2" Classes="secondary" Padding="8,4" Command="{Binding ClearOdinSlotCommand}" CommandParameter="AP" Content="{loc:Localize ActionClear}" />
+              </Grid>
+            </StackPanel>
+
+            <StackPanel Spacing="3">
+              <TextBlock Classes="h3" Text="CP" FontSize="12" />
+              <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
+                <TextBlock Classes="mono secondary" FontSize="11" VerticalAlignment="Center" Text="{Binding OdinCpDisplay}" TextTrimming="CharacterEllipsis" />
+                <Button Grid.Column="1" Classes="secondary" Padding="9,4" Command="{Binding BrowseOdinSlotCommand}" CommandParameter="CP" Content="{loc:Localize ActionBrowse}" />
+                <Button Grid.Column="2" Classes="secondary" Padding="8,4" Command="{Binding ClearOdinSlotCommand}" CommandParameter="CP" Content="{loc:Localize ActionClear}" />
+              </Grid>
+            </StackPanel>
+
+            <StackPanel Spacing="3">
+              <TextBlock Classes="h3" Text="CSC / HOME_CSC" FontSize="12" />
+              <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
+                <TextBlock Classes="mono secondary" FontSize="11" VerticalAlignment="Center" Text="{Binding OdinCscDisplay}" TextTrimming="CharacterEllipsis" />
+                <Button Grid.Column="1" Classes="secondary" Padding="9,4" Command="{Binding BrowseOdinSlotCommand}" CommandParameter="CSC" Content="{loc:Localize ActionBrowse}" />
+                <Button Grid.Column="2" Classes="secondary" Padding="8,4" Command="{Binding ClearOdinSlotCommand}" CommandParameter="CSC" Content="{loc:Localize ActionClear}" />
+              </Grid>
+            </StackPanel>
+
+            <StackPanel Spacing="3">
+              <TextBlock Classes="h3" Text="USERDATA" FontSize="12" />
+              <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
+                <TextBlock Classes="mono secondary" FontSize="11" VerticalAlignment="Center" Text="{Binding OdinUserdataDisplay}" TextTrimming="CharacterEllipsis" />
+                <Button Grid.Column="1" Classes="secondary" Padding="9,4" Command="{Binding BrowseOdinSlotCommand}" CommandParameter="Userdata" Content="{loc:Localize ActionBrowse}" />
+                <Button Grid.Column="2" Classes="secondary" Padding="8,4" Command="{Binding ClearOdinSlotCommand}" CommandParameter="Userdata" Content="{loc:Localize ActionClear}" />
+              </Grid>
+            </StackPanel>
+
+            <StackPanel Spacing="3">
+              <TextBlock Classes="h3" Text="PIT" FontSize="12" />
+              <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
+                <TextBlock Classes="mono secondary" FontSize="11" VerticalAlignment="Center" Text="{Binding OdinPitDisplay}" TextTrimming="CharacterEllipsis" />
+                <Button Grid.Column="1" Classes="secondary" Padding="9,4" Command="{Binding BrowseOdinSlotCommand}" CommandParameter="Pit" Content="{loc:Localize ActionBrowse}" />
+                <Button Grid.Column="2" Classes="secondary" Padding="8,4" Command="{Binding ClearOdinSlotCommand}" CommandParameter="Pit" Content="{loc:Localize ActionClear}" />
+              </Grid>
+            </StackPanel>
+
+            <CheckBox IsChecked="{Binding OdinNoReboot, Mode=TwoWay}" Content="{loc:Localize OdinNoRebootCheck}" FontSize="12" />
+
+            <Border Classes="banner-info" Padding="9,7">
+              <TextBlock FontSize="11" Text="{loc:Localize OdinNonBypassPolicyNote}" TextWrapping="Wrap" />
+            </Border>
+          </StackPanel>
+        </ScrollViewer>
+      </Border>
+
+      <!-- Right Column: Samsung Info, Download Mode, PIT & Audited Flash -->
+      <Border Grid.Column="1" Classes="card" Padding="14">
+        <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="10">
+          <StackPanel Grid.Row="0" Spacing="7">
+            <TextBlock Classes="h2" Text="{loc:Localize OdinDeviceControlTitle}" TextWrapping="Wrap" />
+            <TextBlock Classes="mono secondary" FontSize="11.5" Text="{Binding SamsungDiagnosticsBanner}" TextWrapping="Wrap" />
+            <TextBlock Classes="muted" FontSize="11.5" Text="{Binding SamsungDownloadBanner}" TextWrapping="Wrap" />
+            <WrapPanel Orientation="Horizontal">
+              <Button Classes="secondary" Margin="0,2,6,2" Padding="9,5" Command="{Binding ReadSamsungInfoCommand}" IsEnabled="{Binding CanReadSamsungAdb}"
+                      Content="{loc:Localize OdinReadSamsungInfo}" AutomationProperties.Name="{loc:Localize OdinReadSamsungInfo}" />
+              <Button Classes="secondary" Margin="0,2,6,2" Padding="9,5" Command="{Binding RebootToDownloadModeCommand}" IsEnabled="{Binding CanReadSamsungAdb}"
+                      Content="{loc:Localize OdinRebootDownload}" AutomationProperties.Name="{loc:Localize OdinRebootDownload}" />
+              <Button Classes="secondary" Margin="0,2,6,2" Padding="9,5" Command="{Binding DetectDownloadModeCommand}" IsEnabled="{Binding CanDetectDownloadMode}"
+                      Content="{loc:Localize OdinDetectDownload}" AutomationProperties.Name="{loc:Localize OdinDetectDownload}" />
+              <Button Classes="secondary" Margin="0,2,6,2" Padding="9,5" Command="{Binding PrintPitCommand}" IsEnabled="{Binding CanDetectDownloadMode}"
+                      Content="{loc:Localize OdinPrintPit}" AutomationProperties.Name="{loc:Localize OdinPrintPit}" />
+              <Button Classes="primary" Margin="0,2,6,2" Padding="10,5" Command="{Binding ValidateOdinPlanCommand}" IsEnabled="{Binding CanValidateOdin}"
+                      Content="{loc:Localize OdinValidatePlan}" AutomationProperties.Name="{loc:Localize OdinValidatePlan}" />
+              <Button Classes="danger" Margin="0,2,0,2" Padding="10,5" Command="{Binding FlashOdinFirmwareCommand}" IsEnabled="{Binding CanFlashOdin}"
+                      Content="{loc:Localize OdinFlashFirmware}" AutomationProperties.Name="{loc:Localize OdinFlashFirmware}" />
+            </WrapPanel>
+          </StackPanel>
+
+          <TextBlock Grid.Row="1" Classes="muted" FontSize="12" Text="{Binding OdinValidationSummary}" TextWrapping="Wrap" />
+
+          <ScrollViewer Grid.Row="2">
+            <ItemsControl ItemsSource="{Binding OdinChecks}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="models:FirmwareCompatibilityCheck">
+                  <Border Background="{DynamicResource ElevatedBgBrush}" CornerRadius="7" Padding="10,7" Margin="0,0,0,5"
+                          BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1">
+                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                      <TextBlock Grid.Column="0" Classes="mono muted" FontSize="11" VerticalAlignment="Center" Text="{Binding Index, StringFormat='#{0:00}'}" />
+                      <StackPanel Grid.Column="1" Spacing="1">
+                        <TextBlock FontWeight="SemiBold" FontSize="12" Text="{Binding Name}" TextWrapping="Wrap" />
+                        <TextBlock Classes="muted" FontSize="11" Text="{Binding Detail}" TextWrapping="Wrap" />
+                      </StackPanel>
+                      <Border Grid.Column="2" Padding="8,2" CornerRadius="8" VerticalAlignment="Center"
+                              Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1">
+                        <TextBlock FontSize="11" FontWeight="SemiBold" Text="{Binding Status}" />
+                      </Border>
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+
+          <Border Grid.Row="3" Classes="elevated-card" Padding="10,7" MaxHeight="110">
+            <ScrollViewer>
+              <SelectableTextBlock Classes="mono muted" FontSize="10.5" Text="{Binding SamsungPitOutputText}" TextWrapping="Wrap" />
+            </ScrollViewer>
+          </Border>
+        </Grid>
+      </Border>
+    </Grid>
+    </Panel>
   </Grid>
 </UserControl>

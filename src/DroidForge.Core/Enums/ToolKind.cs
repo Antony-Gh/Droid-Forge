@@ -7,4 +7,5 @@ public enum ToolKind
     Fastboot,
     Scrcpy,
     Ffmpeg,
+    Heimdall,
 }

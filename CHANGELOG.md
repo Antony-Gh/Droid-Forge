@@ -2,6 +2,16 @@
 
 All notable changes to **DroidForge** are documented in this file.
 
+## [7.0.0] — 2026-12-28 (Opt-In Root Toolkit, Samsung Odin / Download-Mode Flasher & Interactive WiX v5 Setup Wizard)
+
+- **Opt-In Root Toolkit (`IRootAccessService`, `IRootMaintenanceClient`, `RootAccessService`, `RootMaintenanceClient`)**:
+  - **Non-Intrusive Root Probing & Explicit User Verification**: Probes `su`, Magisk, KernelSU (`ksud`), and APatch presence without triggering superuser popups on connected phones; runs explicit `su -c id` verification only when initiated by the user and strictly gates all root state changes behind Advanced Mode + `RiskLevel.High` `ConfirmationRequest` + `DeviceLockMode.Exclusive`.
+  - **Magisk / KernelSU Module Management & Partition Extraction**: Lists `/data/adb/modules` (`disable` / `remove` / `update` markers), toggles module enable/removal flags, installs module `.zip`s via `magisk --install-module` / `ksud module install`, and extracts live `boot` / `init_boot` / `vendor_boot` / `recovery` images from `/dev/block/by-name/` with host SHA-256 verification.
+  - **Full App + Private `/data/user/0` Backup & Restore, Root File Browser & Kernel `dmesg`**: Backs up APK + private `/data/user/0/<pkg>` tarballs with SHA-256 manifests and restores ownership (`chown -R`) + SELinux labels (`restorecon -R`); adds confirmation-gated Root Browser mode to `FileManagerViewModel` and redacted kernel `dmesg` diagnostics capture + export attachment in `RepairCenterViewModel`.
+- **Samsung Odin / Download-Mode Firmware Center & Windows MSI Wizard (`ISamsungOdinService`, `SamsungTarMd5Inspector`, `Lz4FrameDecoder`, `Package.wxs`)**:
+  - **Pure-.NET `.tar` / `.tar.md5` / `.lz4` Inspector & Heimdall Integration**: Streams Samsung `BL`, `AP`, `CP`, `CSC` (factory wipe warning) / `HOME_CSC` (data-preserving), `USERDATA`, and `PIT` containers with embedded MD5 verification, path-traversal protection, and streaming LZ4 Frame extraction; wraps Heimdall cleanly alongside read-only CSC/Bootloader/Baseband/Knox ADB diagnostics and `adb reboot download` (strictly excluding FRP/lock-screen bypasses).
+  - **Interactive WiX v5 Setup Wizard**: Upgraded Windows `.msi` packaging with `WixToolset.UI.wixext` (`WixUI_InstallDir` Welcome -> MIT License -> Install Folder -> Progress -> Finish + Launch DroidForge), `-arch x64`, `DesktopShortcut`, `AllowSameVersionUpgrades="yes"`, and promoted Desktop, CLI, packaging metadata, docs, and `DroidForgeCompanion` (`versionCode = 70000`, `versionName = "7.0.0"`) to `7.0.0`.
+
 ## [6.0.0] — 2026-12-28 (Dynamic Mirror Rotation, Smooth Scroll, Viewport Drag-and-Drop, Determinate Downloads & Full Busy Localization)
 
 - **Embedded Mirroring Polish (`MirrorServerMain`, `DeviceManagerViewModel`, `MirrorInputHelper`, `DeviceManagerView`, `MirrorPopoutWindow`)**:

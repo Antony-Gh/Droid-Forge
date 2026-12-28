@@ -18,6 +18,9 @@ public sealed record AppSettings
     /// <summary>Explicit external scrcpy executable path (unbundled optional companion tool).</summary>
     public string? ScrcpyPathOverride { get; init; }
 
+    /// <summary>Explicit external Heimdall executable path (unbundled optional Samsung Download-Mode flasher).</summary>
+    public string? HeimdallPathOverride { get; init; }
+
     public bool AutoRefreshEnabled { get; init; } = true;
 
     public int AutoRefreshIntervalSeconds { get; init; } = 5;

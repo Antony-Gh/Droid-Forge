@@ -21,6 +21,7 @@ public sealed partial class RepairCenterViewModel : FeedbackViewModelBase, IDisp
     private readonly IClipboardService _clipboardService;
     private readonly IUiDispatcher _dispatcher;
     private readonly IDeviceMaintenanceService? _maintenanceService;
+    private readonly IRootAccessService? _rootAccessService;
     private readonly LogcatRingBuffer _liveBuffer = new(10_000);
     private CancellationTokenSource? _streamCts;
     private string? _activeSerial;
@@ -35,7 +36,8 @@ public sealed partial class RepairCenterViewModel : FeedbackViewModelBase, IDisp
         IHostFilePicker filePicker,
         IClipboardService clipboardService,
         IUiDispatcher dispatcher,
-        IDeviceMaintenanceService? maintenanceService = null)
+        IDeviceMaintenanceService? maintenanceService = null,
+        IRootAccessService? rootAccessService = null)
     {
         _repairService = repairService ?? throw new ArgumentNullException(nameof(repairService));
         _deviceRegistry = deviceRegistry ?? throw new ArgumentNullException(nameof(deviceRegistry));
@@ -44,6 +46,7 @@ public sealed partial class RepairCenterViewModel : FeedbackViewModelBase, IDisp
         _clipboardService = clipboardService ?? throw new ArgumentNullException(nameof(clipboardService));
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         _maintenanceService = maintenanceService;
+        _rootAccessService = rootAccessService;
 
         foreach (var wf in _repairService.MaintenanceWorkflows)
         {
@@ -52,6 +55,10 @@ public sealed partial class RepairCenterViewModel : FeedbackViewModelBase, IDisp
 
         _deviceRegistry.StateChanged += OnRegistryChanged;
         _workspace.SectionChanged += OnSectionChanged;
+        if (_rootAccessService is not null)
+        {
+            _rootAccessService.CapabilitiesChanged += OnRootCapabilitiesChanged;
+        }
 
         SynchronizeDeviceState();
         _ = LoadHistoryAsync();
@@ -118,9 +125,15 @@ public sealed partial class RepairCenterViewModel : FeedbackViewModelBase, IDisp
     [ObservableProperty]
     private LogcatCaptureResult? _lastLogcat;
 
+    [ObservableProperty]
+    private bool _isRootVerified;
+
+    private KernelDmesgCaptureResult? _lastDmesg;
+
     public bool CanRunDeviceChecks => IsDeviceAvailable && !IsBusy;
+    public bool CanCaptureDmesg => IsDeviceAvailable && !IsBusy && _rootAccessService is not null && IsRootVerified;
     public bool CanToggleLiveStream => IsDeviceAvailable || IsStreamingLogcat;
-    public bool CanExport => (CurrentReport is not null || LastLogcat is not null || _lastMemoryDiagnostics is not null || _liveBuffer.Count > 0) && !IsBusy;
+    public bool CanExport => (CurrentReport is not null || LastLogcat is not null || _lastMemoryDiagnostics is not null || _lastDmesg is not null || _liveBuffer.Count > 0) && !IsBusy;
     public bool IsBufferCrash => SelectedBuffer == LogcatBuffer.Crash;
     public bool IsBufferMain => SelectedBuffer == LogcatBuffer.Main;
     public bool IsBufferSystem => SelectedBuffer == LogcatBuffer.System;
@@ -433,6 +446,19 @@ public sealed partial class RepairCenterViewModel : FeedbackViewModelBase, IDisp
             }
 
             var res = await _repairService.ExportDiagnosticsBundleAsync(CurrentReport, exportLogcat, _lastMemoryDiagnostics, folder).ConfigureAwait(false);
+            if (res.IsSuccess && _lastDmesg is not null)
+            {
+                try
+                {
+                    var dmesgPath = Path.Combine(res.Value, "kernel-dmesg.txt");
+                    var header = $"# DroidForge Root Kernel dmesg Capture (PrivacyRedacted={_lastDmesg.PrivacyRedacted}, RedactedMatches={_lastDmesg.RedactedMatches})\n";
+                    await File.WriteAllTextAsync(dmesgPath, header + _lastDmesg.Content).ConfigureAwait(false);
+                }
+                catch
+                {
+                    // Best-effort attachment alongside diagnostics bundle.
+                }
+            }
             await DispatchAsync(() =>
             {
                 var tone = res.IsSuccess ? NotificationTone.Success : NotificationTone.Error;
@@ -443,6 +469,64 @@ public sealed partial class RepairCenterViewModel : FeedbackViewModelBase, IDisp
         finally
         {
             _dispatcher.Post(() => IsBusy = false);
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanCaptureDmesg))]
+    public async Task CaptureDmesgAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_activeSerial) || _rootAccessService is null || IsBusy)
+        {
+            return;
+        }
+
+        StopLiveStream();
+        IsBusy = true;
+        try
+        {
+            using var busy = _workspace.BeginBusyOperation(
+                Localization.Strings.BusyCapturingDmesgTitle,
+                Localization.Strings.BusyCapturingDmesgDetail);
+
+            var res = await _rootAccessService.CaptureKernelDmesgAsync(_activeSerial, PrivacyRedactionEnabled).ConfigureAwait(false);
+            await DispatchAsync(() =>
+            {
+                if (res.IsSuccess)
+                {
+                    _lastDmesg = res.Value;
+                    _rawCapturedLogcat = res.Value.Content;
+                    _liveBuffer.Clear();
+                    FilteredLogcatText = res.Value.Content;
+                    LogcatSummaryText = $"Captured {res.Value.LineCount} kernel dmesg line(s) via root • " +
+                                        (res.Value.PrivacyRedacted
+                                            ? $"Privacy filter active ({res.Value.RedactedMatches} redacted)"
+                                            : "Raw kernel buffer");
+                    SetFeedback(LogcatSummaryText, NotificationTone.Success);
+                }
+                else
+                {
+                    SetFeedback(res.Error.Message, NotificationTone.Error);
+                    _workspace.Notify(res.Error.Message, NotificationTone.Error);
+                }
+
+                NotifyCommandStates();
+            }).ConfigureAwait(false);
+        }
+        finally
+        {
+            _dispatcher.Post(() => IsBusy = false);
+        }
+    }
+
+    private void OnRootCapabilitiesChanged(object? sender, RootCapabilities caps)
+    {
+        if (string.Equals(caps.DeviceSerial, _activeSerial, StringComparison.Ordinal))
+        {
+            _dispatcher.Post(() =>
+            {
+                IsRootVerified = caps.IsRootGranted;
+                NotifyCommandStates();
+            });
         }
     }
 
@@ -669,8 +753,11 @@ public sealed partial class RepairCenterViewModel : FeedbackViewModelBase, IDisp
 
         _activeSerial = nextSerial;
         IsDeviceAvailable = ok;
+        IsRootVerified = (ok && nextSerial is not null)
+            && (_rootAccessService?.GetCachedCapabilities(nextSerial)?.IsRootGranted == true);
         if (!ok)
         {
+            _lastDmesg = null;
             _lastMemoryDiagnostics = null;
             TopMemoryProcesses.Clear();
             HasMemoryDiagnostics = false;
@@ -685,11 +772,13 @@ public sealed partial class RepairCenterViewModel : FeedbackViewModelBase, IDisp
     private void NotifyCommandStates()
     {
         OnPropertyChanged(nameof(CanRunDeviceChecks));
+        OnPropertyChanged(nameof(CanCaptureDmesg));
         OnPropertyChanged(nameof(CanToggleLiveStream));
         OnPropertyChanged(nameof(CanExport));
         RunHealthCheckCommand.NotifyCanExecuteChanged();
         InspectMemoryCommand.NotifyCanExecuteChanged();
         CaptureLogcatCommand.NotifyCanExecuteChanged();
+        CaptureDmesgCommand.NotifyCanExecuteChanged();
         ToggleLiveLogcatCommand.NotifyCanExecuteChanged();
         TogglePauseLogcatCommand.NotifyCanExecuteChanged();
         ExportDiagnosticsCommand.NotifyCanExecuteChanged();
@@ -718,5 +807,9 @@ public sealed partial class RepairCenterViewModel : FeedbackViewModelBase, IDisp
         StopLiveStream();
         _deviceRegistry.StateChanged -= OnRegistryChanged;
         _workspace.SectionChanged -= OnSectionChanged;
+        if (_rootAccessService is not null)
+        {
+            _rootAccessService.CapabilitiesChanged -= OnRootCapabilitiesChanged;
+        }
     }
 }

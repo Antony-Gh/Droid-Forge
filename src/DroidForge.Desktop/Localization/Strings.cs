@@ -299,6 +299,38 @@ public static class Strings
 
     public static string BusyUploadingSingleFileFormat => GetOrDefault(nameof(BusyUploadingSingleFileFormat), "Queuing '{0}' ({1}/{2})...");
 
+    public static string BusyVerifyingRootTitle => GetOrDefault(nameof(BusyVerifyingRootTitle), "Verifying Root Access");
+
+    public static string BusyVerifyingRootDetailFormat => GetOrDefault(nameof(BusyVerifyingRootDetailFormat), "Running explicit su -c id verification on {0}...");
+
+    public static string BusyInstallingRootModuleTitle => GetOrDefault(nameof(BusyInstallingRootModuleTitle), "Installing Root Module");
+
+    public static string BusyInstallingRootModuleDetailFormat => GetOrDefault(nameof(BusyInstallingRootModuleDetailFormat), "Installing Magisk/KernelSU module '{0}'...");
+
+    public static string BusyExtractingPartitionTitle => GetOrDefault(nameof(BusyExtractingPartitionTitle), "Extracting Partition Image");
+
+    public static string BusyExtractingPartitionDetailFormat => GetOrDefault(nameof(BusyExtractingPartitionDetailFormat), "Pulling {0} image from {1} & verifying SHA-256...");
+
+    public static string BusyRootAppBackupTitle => GetOrDefault(nameof(BusyRootAppBackupTitle), "Root App + Private Data Backup");
+
+    public static string BusyRootAppBackupDetailFormat => GetOrDefault(nameof(BusyRootAppBackupDetailFormat), "Archiving APK + /data/user/0/{0} with SHA-256 manifest...");
+
+    public static string BusyRootAppRestoreTitle => GetOrDefault(nameof(BusyRootAppRestoreTitle), "Restoring Private App Data");
+
+    public static string BusyRootAppRestoreDetailFormat => GetOrDefault(nameof(BusyRootAppRestoreDetailFormat), "Restoring '{0}' with UID ownership & SELinux labels...");
+
+    public static string BusyCapturingDmesgTitle => GetOrDefault(nameof(BusyCapturingDmesgTitle), "Capturing Kernel Ring Buffer");
+
+    public static string BusyCapturingDmesgDetail => GetOrDefault(nameof(BusyCapturingDmesgDetail), "Reading sanitized kernel dmesg diagnostics via root...");
+
+    public static string BusyInspectingOdinTitle => GetOrDefault(nameof(BusyInspectingOdinTitle), "Inspecting Samsung Odin Package");
+
+    public static string BusyInspectingOdinDetailFormat => GetOrDefault(nameof(BusyInspectingOdinDetailFormat), "Verifying .tar.md5 checksum & headers for '{0}'...");
+
+    public static string BusyFlashingOdinTitle => GetOrDefault(nameof(BusyFlashingOdinTitle), "Flashing Samsung Odin Firmware");
+
+    public static string BusyFlashingOdinDetailFormat => GetOrDefault(nameof(BusyFlashingOdinDetailFormat), "Extracting and flashing {0} Odin slot(s) via Heimdall...");
+
     public static string GetModuleTitle(NavigationSectionId id, string fallback) =>
         GetOrDefault($"ModuleTitle{id}", fallback);
 

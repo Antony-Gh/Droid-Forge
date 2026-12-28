@@ -88,6 +88,12 @@ public abstract class PlatformServiceBase : IPlatformService
             locations.Add(new(CombinePlatformPath(ApplicationDataDirectory, "tools", "ffmpeg"), ToolSource.DefaultSdkLocation));
         }
 
+        if (kind == ToolKind.Heimdall)
+        {
+            locations.Add(new(CombinePlatformPath(Environment.ApplicationBaseDirectory, "tools", "heimdall"), ToolSource.Bundled));
+            locations.Add(new(CombinePlatformPath(ApplicationDataDirectory, "tools", "heimdall"), ToolSource.DefaultSdkLocation));
+        }
+
         if (isPlatformTools)
         {
             var toolFolder = kind == ToolKind.Adb ? "adb" : "fastboot";

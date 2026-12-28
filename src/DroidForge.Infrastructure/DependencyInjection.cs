@@ -8,6 +8,7 @@ using DroidForge.Infrastructure.Fastboot;
 using DroidForge.Infrastructure.Logging;
 using DroidForge.Infrastructure.Mirror;
 using DroidForge.Infrastructure.Processes;
+using DroidForge.Infrastructure.Samsung;
 using DroidForge.Infrastructure.Storage;
 using DroidForge.Infrastructure.Usb;
 using DroidForge.Platform;
@@ -56,6 +57,8 @@ public static class DependencyInjection
         services.AddSingleton<IFastbootClient, FastbootClient>();
         services.AddSingleton<IFastbootFlashClient, FastbootFlashClient>();
         services.AddSingleton<IFastbootUnlockClient, FastbootUnlockClient>();
+        services.AddSingleton<IRootMaintenanceClient, RootMaintenanceClient>();
+        services.AddSingleton<ISamsungDownloadFlashClient, SamsungDownloadFlashClient>();
         services.AddSingleton<IUsbMonitor>(sp => UsbMonitorFactory.CreateForCurrentPlatform(sp.GetRequiredService<ILoggerFactory>()));
 
         services.AddSingleton<ISqliteConnectionFactory>(sp =>

@@ -2358,4 +2358,160 @@
   <data name="BusyUploadingSingleFileFormat" xml:space="preserve">
     <value>Encolando '{0}' ({1}/{2})...</value>
   </data>
+  <data name="BusyVerifyingRootTitle" xml:space="preserve">
+    <value>Verificando acceso root</value>
+  </data>
+  <data name="BusyVerifyingRootDetailFormat" xml:space="preserve">
+    <value>Ejecutando verificación explícita su -c id en {0}...</value>
+  </data>
+  <data name="BusyInstallingRootModuleTitle" xml:space="preserve">
+    <value>Instalando módulo root</value>
+  </data>
+  <data name="BusyInstallingRootModuleDetailFormat" xml:space="preserve">
+    <value>Instalando módulo Magisk/KernelSU '{0}'...</value>
+  </data>
+  <data name="BusyExtractingPartitionTitle" xml:space="preserve">
+    <value>Extrayendo imagen de partición</value>
+  </data>
+  <data name="BusyExtractingPartitionDetailFormat" xml:space="preserve">
+    <value>Extrayendo imagen {0} de {1} y verificando SHA-256...</value>
+  </data>
+  <data name="BusyRootAppBackupTitle" xml:space="preserve">
+    <value>Copia de seguridad root (APK + datos privados)</value>
+  </data>
+  <data name="BusyRootAppBackupDetailFormat" xml:space="preserve">
+    <value>Archivando APK + /data/user/0/{0} con manifiesto SHA-256...</value>
+  </data>
+  <data name="BusyRootAppRestoreTitle" xml:space="preserve">
+    <value>Restaurando datos privados de la app</value>
+  </data>
+  <data name="BusyRootAppRestoreDetailFormat" xml:space="preserve">
+    <value>Restaurando '{0}' con propietario UID y etiquetas SELinux...</value>
+  </data>
+  <data name="BusyCapturingDmesgTitle" xml:space="preserve">
+    <value>Capturando búfer del kernel (dmesg)</value>
+  </data>
+  <data name="BusyCapturingDmesgDetail" xml:space="preserve">
+    <value>Leyendo diagnósticos dmesg del kernel redactados mediante root...</value>
+  </data>
+  <data name="BusyInspectingOdinTitle" xml:space="preserve">
+    <value>Inspeccionando paquete Samsung Odin</value>
+  </data>
+  <data name="BusyInspectingOdinDetailFormat" xml:space="preserve">
+    <value>Verificando suma .tar.md5 y cabeceras de '{0}'...</value>
+  </data>
+  <data name="BusyFlashingOdinTitle" xml:space="preserve">
+    <value>Flasheando firmware Samsung Odin</value>
+  </data>
+  <data name="BusyFlashingOdinDetailFormat" xml:space="preserve">
+    <value>Extrayendo y flasheando {0} ranura(s) Odin con Heimdall...</value>
+  </data>
+  <data name="SettingsHeimdallOverrideLabel" xml:space="preserve">
+    <value>Ruta personalizada opcional de Heimdall (modo Download Samsung)</value>
+  </data>
+  <data name="SettingsHeimdallOverrideWatermark" xml:space="preserve">
+    <value>Dejar vacío para autodetectar Heimdall en PATH / tools/heimdall</value>
+  </data>
+  <data name="SettingsHeimdallOverrideAutoName" xml:space="preserve">
+    <value>Ruta personalizada del ejecutable Heimdall</value>
+  </data>
+  <data name="SettingsClearHeimdallOverrideAutoName" xml:space="preserve">
+    <value>Borrar ruta de Heimdall</value>
+  </data>
+  <data name="RepairDmesg" xml:space="preserve">
+    <value>Kernel dmesg</value>
+  </data>
+  <data name="RepairDmesgTip" xml:space="preserve">
+    <value>Capturar registros dmesg del kernel mediante acceso root verificado</value>
+  </data>
+  <data name="BackupRootAppTitle" xml:space="preserve">
+    <value>Root: APK + Datos privados (/data/user/0)</value>
+  </data>
+  <data name="BackupRootRequiresBadge" xml:space="preserve">
+    <value>Root + Avanzado</value>
+  </data>
+  <data name="BackupRootPackageWatermark" xml:space="preserve">
+    <value>ID de paquete (p. ej. com.example.app)</value>
+  </data>
+  <data name="BackupRootStartButton" xml:space="preserve">
+    <value>Respaldar APK + Datos</value>
+  </data>
+  <data name="BackupRootIncludeApk" xml:space="preserve">
+    <value>Instalar base.apk antes de restaurar /data/user/0</value>
+  </data>
+  <data name="BackupRootRestoreButton" xml:space="preserve">
+    <value>Restaurar archivo...</value>
+  </data>
+  <data name="FileMgrRootBrowserTip" xml:space="preserve">
+    <value>Explorar rutas protegidas / y /data mediante root verificado (Modo avanzado; solo lectura por defecto)</value>
+  </data>
+  <data name="FileMgrRootWriteTip" xml:space="preserve">
+    <value>Habilitar creación, renombrado y borrado con confirmación root (las raíces críticas siguen bloqueadas)</value>
+  </data>
+  <data name="DevMgrRootTitle" xml:space="preserve">
+    <value>Acceso Root, Magisk / KernelSU y Extracción de Particiones</value>
+  </data>
+  <data name="DevMgrRootProbeButton" xml:space="preserve">
+    <value>Sondear Root</value>
+  </data>
+  <data name="DevMgrRootVerifyButton" xml:space="preserve">
+    <value>Verificar Acceso Root</value>
+  </data>
+  <data name="DevMgrRootRefreshModulesButton" xml:space="preserve">
+    <value>Actualizar Módulos</value>
+  </data>
+  <data name="DevMgrRootInstallModuleButton" xml:space="preserve">
+    <value>Instalar Módulo (.zip)...</value>
+  </data>
+  <data name="DevMgrRootDumpTargetLabel" xml:space="preserve">
+    <value>Extraer Partición:</value>
+  </data>
+  <data name="DevMgrRootDumpButton" xml:space="preserve">
+    <value>Extraer Imagen...</value>
+  </data>
+  <data name="DevMgrRootToggleModule" xml:space="preserve">
+    <value>Alternar</value>
+  </data>
+  <data name="DevMgrRootRemoveModule" xml:space="preserve">
+    <value>Eliminar</value>
+  </data>
+  <data name="FirmwareModeStandard" xml:space="preserve">
+    <value>Fastboot / OTA</value>
+  </data>
+  <data name="FirmwareModeSamsungOdin" xml:space="preserve">
+    <value>Samsung Odin</value>
+  </data>
+  <data name="OdinSlotsTitle" xml:space="preserve">
+    <value>Ranuras de firmware Samsung Odin (.tar / .tar.md5 / .pit)</value>
+  </data>
+  <data name="OdinSlotsSubtitle" xml:space="preserve">
+    <value>Cargue BL, AP, CP, CSC (borra datos) o HOME_CSC (conserva datos). Las sumas .tar.md5 se verifican automáticamente.</value>
+  </data>
+  <data name="OdinNoRebootCheck" xml:space="preserve">
+    <value>No reiniciar automáticamente tras flashear con Heimdall (--no-reboot)</value>
+  </data>
+  <data name="OdinNonBypassPolicyNote" xml:space="preserve">
+    <value>Política sin omisiones: DroidForge admite solo flasheo oficial Odin, verificación MD5, PIT y diagnóstico CSC/Knox de solo lectura. No se incluyen omitidores FRP o de bloqueo.</value>
+  </data>
+  <data name="OdinDeviceControlTitle" xml:space="preserve">
+    <value>Modo Download Samsung y Flasheador Heimdall</value>
+  </data>
+  <data name="OdinReadSamsungInfo" xml:space="preserve">
+    <value>Leer Info Samsung</value>
+  </data>
+  <data name="OdinRebootDownload" xml:space="preserve">
+    <value>Reiniciar a Download</value>
+  </data>
+  <data name="OdinDetectDownload" xml:space="preserve">
+    <value>Detectar Modo Download</value>
+  </data>
+  <data name="OdinPrintPit" xml:space="preserve">
+    <value>Leer PIT</value>
+  </data>
+  <data name="OdinValidatePlan" xml:space="preserve">
+    <value>Validar Paquete Odin</value>
+  </data>
+  <data name="OdinFlashFirmware" xml:space="preserve">
+    <value>Flashear Firmware Odin</value>
+  </data>
 </root>

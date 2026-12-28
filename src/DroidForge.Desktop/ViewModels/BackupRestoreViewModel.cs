@@ -83,6 +83,7 @@ public sealed partial class BackupRestoreViewModel : FeedbackViewModelBase, IDis
     private readonly IHostFileOpener _fileOpener;
     private readonly IUiDispatcher _dispatcher;
     private readonly IPimSyncService? _pimSyncService;
+    private readonly IRootAccessService? _rootAccessService;
     private CancellationTokenSource? _activeCts;
     private IBusyOperationScope? _busyOverlayScope;
     private bool _disposed;
@@ -95,7 +96,8 @@ public sealed partial class BackupRestoreViewModel : FeedbackViewModelBase, IDis
         IHostFilePicker filePicker,
         IHostFileOpener fileOpener,
         IUiDispatcher dispatcher,
-        IPimSyncService? pimSyncService = null)
+        IPimSyncService? pimSyncService = null,
+        IRootAccessService? rootAccessService = null)
     {
         _backupService = backupService ?? throw new ArgumentNullException(nameof(backupService));
         _deviceRegistry = deviceRegistry ?? throw new ArgumentNullException(nameof(deviceRegistry));
@@ -104,6 +106,7 @@ public sealed partial class BackupRestoreViewModel : FeedbackViewModelBase, IDis
         _fileOpener = fileOpener ?? throw new ArgumentNullException(nameof(fileOpener));
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         _pimSyncService = pimSyncService;
+        _rootAccessService = rootAccessService;
 
         foreach (var preset in _backupService.DefaultPresets)
         {
@@ -116,7 +119,12 @@ public sealed partial class BackupRestoreViewModel : FeedbackViewModelBase, IDis
             "DroidForge Backups");
 
         _deviceRegistry.StateChanged += OnRegistryChanged;
+        _workspace.ModeChanged += OnWorkspaceModeChanged;
         _workspace.SectionChanged += OnSectionChanged;
+        if (_rootAccessService is not null)
+        {
+            _rootAccessService.CapabilitiesChanged += OnRootCapabilitiesChanged;
+        }
 
         SynchronizeDeviceState();
         _ = LoadBackupsAsync();
@@ -169,9 +177,26 @@ public sealed partial class BackupRestoreViewModel : FeedbackViewModelBase, IDis
     [ObservableProperty]
     private bool _overwriteExistingOnRestore;
 
+    [ObservableProperty]
+    private string _rootBackupPackageId = string.Empty;
+
+    [ObservableProperty]
+    private bool _rootRestoreIncludeApk = true;
+
+    [ObservableProperty]
+    private bool _isRootVerified;
+
+    [ObservableProperty]
+    private string _rootAppStatusText = "Requires Verified Root + Advanced Mode to back up or restore private /data/user/0 app data.";
+
     public bool HasSelectedBackup => SelectedBackup is not null;
     public bool HasBackups => Backups.Count > 0;
     public bool CanCreateBackup => IsDeviceAvailable && !IsBusy;
+    public bool CanRunRootAppBackup => IsDeviceAvailable && !IsBusy && IsRootVerified && _workspace.IsAdvancedMode && !string.IsNullOrWhiteSpace(RootBackupPackageId);
+    public bool CanRunRootAppRestore => IsDeviceAvailable && !IsBusy && IsRootVerified && _workspace.IsAdvancedMode;
+
+    partial void OnRootBackupPackageIdChanged(string value) => NotifyCommandStates();
+    partial void OnIsRootVerifiedChanged(bool value) => NotifyCommandStates();
 
     [RelayCommand(CanExecute = nameof(CanCreateBackup))]
     public async Task ExportUsbPimAsync()
@@ -558,6 +583,105 @@ public sealed partial class BackupRestoreViewModel : FeedbackViewModelBase, IDis
         }).ConfigureAwait(false);
     }
 
+    [RelayCommand(CanExecute = nameof(CanRunRootAppBackup))]
+    public async Task BackupAppWithPrivateDataAsync()
+    {
+        if (_rootAccessService is null || string.IsNullOrWhiteSpace(_activeSerial))
+        {
+            return;
+        }
+
+        var pkg = RootBackupPackageId.Trim();
+        var cts = ReplaceCts();
+        BeginBusy(Localization.Strings.BusyRootAppBackupTitle, string.Format(Localization.Strings.BusyRootAppBackupDetailFormat, pkg), null);
+        try
+        {
+            var res = await _rootAccessService.BackupAppAndPrivateDataAsync(
+                _activeSerial,
+                pkg,
+                DestinationDirectory,
+                _workspace.IsAdvancedMode,
+                cts.Token).ConfigureAwait(false);
+
+            await DispatchAsync(() =>
+            {
+                if (res.IsSuccess)
+                {
+                    var b = res.Value;
+                    RootAppStatusText = $"Root backup saved: {b.PackageName} ({BackupArchiveItemViewModel.FormatBytes(b.TotalBytes)}, UID {b.SourceUid}) -> {b.OutputDirectory}";
+                    SetFeedback(RootAppStatusText, isError: false);
+                    _workspace.Notify($"Backed up {b.PackageName} + /data/user/0 cleanly.", NotificationTone.Success);
+                }
+                else
+                {
+                    SetFeedback(res.Error.Message, isError: true);
+                    _workspace.Notify(res.Error.Message, NotificationTone.Error);
+                }
+            }).ConfigureAwait(false);
+        }
+        finally
+        {
+            EndBusy();
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanRunRootAppRestore))]
+    public async Task RestoreAppWithPrivateDataAsync()
+    {
+        if (_rootAccessService is null || string.IsNullOrWhiteSpace(_activeSerial))
+        {
+            return;
+        }
+
+        var folder = await _filePicker.PickDestinationFolderAsync("Select Root App Backup Folder (root-app-manifest.json)").ConfigureAwait(true);
+        if (string.IsNullOrWhiteSpace(folder))
+        {
+            return;
+        }
+
+        var cts = ReplaceCts();
+        BeginBusy(Localization.Strings.BusyRootAppRestoreTitle, string.Format(Localization.Strings.BusyRootAppRestoreDetailFormat, Path.GetFileName(folder)), null);
+        try
+        {
+            var res = await _rootAccessService.RestoreAppAndPrivateDataAsync(
+                _activeSerial,
+                folder,
+                RootRestoreIncludeApk,
+                _workspace.IsAdvancedMode,
+                cts.Token).ConfigureAwait(false);
+
+            await DispatchAsync(() =>
+            {
+                if (res.IsSuccess)
+                {
+                    var r = res.Value;
+                    RootAppStatusText = $"Restored {r.PackageName} ({r.OwnershipSummary}; {r.SelinuxRestoreStatus}).";
+                    SetFeedback(RootAppStatusText, isError: false);
+                    _workspace.Notify($"Restored {r.PackageName} private data + SELinux labels.", NotificationTone.Success);
+                }
+                else
+                {
+                    SetFeedback(res.Error.Message, isError: true);
+                    _workspace.Notify(res.Error.Message, NotificationTone.Error);
+                }
+            }).ConfigureAwait(false);
+        }
+        finally
+        {
+            EndBusy();
+        }
+    }
+
+    private void OnWorkspaceModeChanged(object? sender, EventArgs e) => _dispatcher.Post(SynchronizeDeviceState);
+
+    private void OnRootCapabilitiesChanged(object? sender, RootCapabilities caps)
+    {
+        if (string.Equals(caps.DeviceSerial, _activeSerial, StringComparison.Ordinal))
+        {
+            _dispatcher.Post(SynchronizeDeviceState);
+        }
+    }
+
     private void OnRegistryChanged(object? sender, EventArgs e) => _dispatcher.Post(SynchronizeDeviceState);
 
     private void OnSectionChanged(object? sender, NavigationSectionId section)
@@ -585,6 +709,16 @@ public sealed partial class BackupRestoreViewModel : FeedbackViewModelBase, IDis
 
         _activeSerial = nextSerial;
         IsDeviceAvailable = available;
+
+        var cachedCaps = (available && nextSerial is not null) ? _rootAccessService?.GetCachedCapabilities(nextSerial) : null;
+        IsRootVerified = cachedCaps?.IsRootGranted == true;
+        RootAppStatusText = !available
+            ? "Connect an authorized device in ADB System mode."
+            : !IsRootVerified
+                ? "Verify root access in Device Manager to unlock APK + /data/user/0 private backups."
+                : !_workspace.IsAdvancedMode
+                    ? "Root verified — switch to Advanced Mode to back up or restore private /data/user/0 app data."
+                    : $"Root Ready ({cachedCaps!.ProviderBadge}) — private /data/user/0 backup/restore with UID & SELinux restore active.";
 
         if (targetChanged)
         {
@@ -644,8 +778,12 @@ public sealed partial class BackupRestoreViewModel : FeedbackViewModelBase, IDis
         OnPropertyChanged(nameof(CanPreviewRestore));
         OnPropertyChanged(nameof(CanExecuteRestore));
         OnPropertyChanged(nameof(CanVerifyOrManage));
+        OnPropertyChanged(nameof(CanRunRootAppBackup));
+        OnPropertyChanged(nameof(CanRunRootAppRestore));
         StartBackupCommand.NotifyCanExecuteChanged();
         ExportUsbPimCommand.NotifyCanExecuteChanged();
+        BackupAppWithPrivateDataCommand.NotifyCanExecuteChanged();
+        RestoreAppWithPrivateDataCommand.NotifyCanExecuteChanged();
         VerifySelectedBackupCommand.NotifyCanExecuteChanged();
         PreviewRestoreCommand.NotifyCanExecuteChanged();
         ExecuteRestoreCommand.NotifyCanExecuteChanged();
@@ -680,7 +818,12 @@ public sealed partial class BackupRestoreViewModel : FeedbackViewModelBase, IDis
         if (_disposed) return;
         _disposed = true;
         _deviceRegistry.StateChanged -= OnRegistryChanged;
+        _workspace.ModeChanged -= OnWorkspaceModeChanged;
         _workspace.SectionChanged -= OnSectionChanged;
+        if (_rootAccessService is not null)
+        {
+            _rootAccessService.CapabilitiesChanged -= OnRootCapabilitiesChanged;
+        }
         try { _activeCts?.Cancel(); } catch { }
         _activeCts?.Dispose();
     }

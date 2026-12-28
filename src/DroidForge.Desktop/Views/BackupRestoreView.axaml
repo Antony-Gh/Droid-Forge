@@ -64,8 +64,8 @@
     <!-- Main Two-Column Workstation -->
     <Grid Grid.Row="2" ColumnDefinitions="1*,1.35*" ColumnSpacing="10">
 
-      <!-- Left Column: Create Backup + Archive Library -->
-      <Grid Grid.Column="0" RowDefinitions="Auto,*" RowSpacing="10">
+      <!-- Left Column: Create Backup + Root Private App Backup + Archive Library -->
+      <Grid Grid.Column="0" RowDefinitions="Auto,Auto,*" RowSpacing="10">
 
         <!-- New Backup Card -->
         <Border Grid.Row="0" Classes="card" Padding="14">
@@ -111,8 +111,37 @@
           </StackPanel>
         </Border>
 
-        <!-- Saved Backup Archives List -->
+        <!-- Root: Full App + /data/user/0 Private Data Backup & Restore -->
         <Border Grid.Row="1" Classes="card" Padding="12">
+          <StackPanel Spacing="7">
+            <WrapPanel Orientation="Horizontal">
+              <TextBlock Classes="h3" Text="{loc:Localize BackupRootAppTitle}" Margin="0,0,8,0" VerticalAlignment="Center" />
+              <Border Classes="badge" Padding="7,2" VerticalAlignment="Center">
+                <TextBlock FontSize="10.5" Text="{loc:Localize BackupRootRequiresBadge}" />
+              </Border>
+            </WrapPanel>
+            <TextBlock Classes="muted" FontSize="11" Text="{Binding RootAppStatusText}" TextWrapping="Wrap" />
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+              <TextBox Classes="mono" Text="{Binding RootBackupPackageId, Mode=TwoWay}"
+                       Watermark="{loc:Localize BackupRootPackageWatermark}" FontSize="11.5"
+                       AutomationProperties.Name="{loc:Localize BackupRootPackageWatermark}" />
+              <Button Grid.Column="1" Classes="primary" Padding="10,6" Command="{Binding BackupAppWithPrivateDataCommand}"
+                      IsEnabled="{Binding CanRunRootAppBackup}" Content="{loc:Localize BackupRootStartButton}"
+                      AutomationProperties.Name="{loc:Localize BackupRootStartButton}" />
+            </Grid>
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+              <CheckBox IsChecked="{Binding RootRestoreIncludeApk, Mode=TwoWay}" VerticalAlignment="Center"
+                        Content="{loc:Localize BackupRootIncludeApk}" FontSize="11.5"
+                        AutomationProperties.Name="{loc:Localize BackupRootIncludeApk}" />
+              <Button Grid.Column="1" Classes="secondary" Padding="10,5" Command="{Binding RestoreAppWithPrivateDataCommand}"
+                      IsEnabled="{Binding CanRunRootAppRestore}" Content="{loc:Localize BackupRootRestoreButton}"
+                      AutomationProperties.Name="{loc:Localize BackupRootRestoreButton}" />
+            </Grid>
+          </StackPanel>
+        </Border>
+
+        <!-- Saved Backup Archives List -->
+        <Border Grid.Row="2" Classes="card" Padding="12">
           <Grid RowDefinitions="Auto,*" RowSpacing="8">
             <TextBlock Classes="h3" Text="{loc:Localize BackupArchivesTitle}" TextWrapping="Wrap" />
             <ListBox Grid.Row="1" ItemsSource="{Binding Backups}" SelectedItem="{Binding SelectedBackup, Mode=TwoWay}" Background="Transparent">

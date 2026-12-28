@@ -534,6 +534,87 @@
             </StackPanel>
           </Border>
 
+          <!-- Opt-In Root Access, Magisk / KernelSU Modules & Live Partition Dump -->
+          <Border Classes="card">
+            <StackPanel Spacing="10">
+              <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                <StackPanel Spacing="2">
+                  <TextBlock Classes="h2" Text="{loc:Localize DevMgrRootTitle}" TextWrapping="Wrap" />
+                  <TextBlock Classes="muted" FontSize="11.5" Text="{Binding RootStatusSummary}" TextWrapping="Wrap" />
+                </StackPanel>
+                <Border Grid.Column="1" Classes="badge" VerticalAlignment="Center" Padding="8,3">
+                  <TextBlock FontSize="11" Classes="mono" Text="{Binding RootProviderBadge}" />
+                </Border>
+                <Border Grid.Column="2" Classes="badge" VerticalAlignment="Center" Padding="8,3">
+                  <TextBlock FontSize="11" Classes="mono" Text="{Binding RootSelinuxBadge}" />
+                </Border>
+              </Grid>
+
+              <WrapPanel Orientation="Horizontal">
+                <Button Classes="secondary" Content="{loc:Localize DevMgrRootProbeButton}" Command="{Binding ProbeRootCommand}"
+                        IsEnabled="{Binding CanProbeRoot}" Margin="0,0,8,6" AutomationProperties.Name="{loc:Localize DevMgrRootProbeButton}" />
+                <Button Classes="primary" Content="{loc:Localize DevMgrRootVerifyButton}" Command="{Binding VerifyRootAccessCommand}"
+                        IsEnabled="{Binding CanVerifyRoot}" Margin="0,0,8,6" AutomationProperties.Name="{loc:Localize DevMgrRootVerifyButton}" />
+                <Button Classes="secondary" Content="{loc:Localize DevMgrRootRefreshModulesButton}" Command="{Binding RefreshRootModulesCommand}"
+                        IsEnabled="{Binding CanRefreshRootModules}" Margin="0,0,8,6" AutomationProperties.Name="{loc:Localize DevMgrRootRefreshModulesButton}" />
+                <Button Classes="secondary" Content="{loc:Localize DevMgrRootInstallModuleButton}" Command="{Binding InstallRootModuleZipCommand}"
+                        IsEnabled="{Binding CanManageRootModules}" Margin="0,0,0,6" AutomationProperties.Name="{loc:Localize DevMgrRootInstallModuleButton}" />
+              </WrapPanel>
+
+              <!-- Boot / init_boot Extraction -->
+              <Border Classes="elevated-card" Padding="10,8" IsVisible="{Binding IsRootVerified}">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                  <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <TextBlock Classes="muted" FontSize="12" Text="{loc:Localize DevMgrRootDumpTargetLabel}" VerticalAlignment="Center" />
+                    <ComboBox Width="150"
+                              ItemsSource="{Binding RootPartitionTargets}"
+                              SelectedItem="{Binding SelectedRootPartition, Mode=TwoWay}"
+                              AutomationProperties.Name="{loc:Localize DevMgrRootDumpTargetLabel}" />
+                  </StackPanel>
+                  <Button Grid.Column="1" Classes="secondary" Content="{loc:Localize DevMgrRootDumpButton}"
+                          Command="{Binding ExtractRootPartitionCommand}" IsEnabled="{Binding CanExtractRootPartition}"
+                          AutomationProperties.Name="{loc:Localize DevMgrRootDumpButton}" />
+                </Grid>
+              </Border>
+
+              <TextBlock Classes="mono secondary" FontSize="11" Text="{Binding LastRootDumpSummary}" TextWrapping="Wrap"
+                         IsVisible="{Binding LastRootDumpSummary, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+
+              <!-- Magisk / KernelSU Modules List -->
+              <Border Classes="elevated-card" MaxHeight="190" IsVisible="{Binding HasRootModules}">
+                <ScrollViewer>
+                  <ItemsControl ItemsSource="{Binding RootModules}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="models:RootModuleInfo">
+                        <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="8" Margin="0,0,0,6">
+                          <StackPanel Spacing="1">
+                            <TextBlock FontWeight="SemiBold" FontSize="12" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Classes="mono muted" FontSize="10.5" Text="{Binding Version}" />
+                          </StackPanel>
+                          <Border Grid.Column="1" Classes="badge" Padding="7,2" VerticalAlignment="Center">
+                            <TextBlock FontSize="10.5" Text="{Binding StatusBadge}" />
+                          </Border>
+                          <Button Grid.Column="2" Classes="secondary" Padding="8,3" FontSize="11"
+                                  Content="{loc:Localize DevMgrRootToggleModule}"
+                                  Command="{Binding $parent[UserControl].((vm:DeviceManagerViewModel)DataContext).ToggleRootModuleEnabledCommand}"
+                                  CommandParameter="{Binding}"
+                                  IsEnabled="{Binding $parent[UserControl].((vm:DeviceManagerViewModel)DataContext).CanManageRootModules}"
+                                  AutomationProperties.Name="{Binding Name}" />
+                          <Button Grid.Column="3" Classes="danger" Padding="8,3" FontSize="11"
+                                  Content="{loc:Localize DevMgrRootRemoveModule}"
+                                  Command="{Binding $parent[UserControl].((vm:DeviceManagerViewModel)DataContext).ToggleRootModuleRemoveCommand}"
+                                  CommandParameter="{Binding}"
+                                  IsEnabled="{Binding $parent[UserControl].((vm:DeviceManagerViewModel)DataContext).CanManageRootModules}"
+                                  AutomationProperties.Name="{Binding Id}" />
+                        </Grid>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </ScrollViewer>
+              </Border>
+            </StackPanel>
+          </Border>
+
           <!-- Reusable Profiles, Multi-Device Fleet Runner & Universal Undo Journal -->
           <Border Classes="card">
             <StackPanel Spacing="10">

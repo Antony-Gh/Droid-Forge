@@ -27,6 +27,7 @@ public sealed class ToolLocator(
             ToolKind.Adb => "adb",
             ToolKind.Fastboot => "fastboot",
             ToolKind.Scrcpy => "scrcpy",
+            ToolKind.Heimdall => "heimdall",
             _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unsupported tool kind."),
         };
         var executableFileName = platformService.GetExecutableFileName(baseName);
@@ -97,6 +98,7 @@ public sealed class ToolLocator(
             ToolKind.Adb => "ADB was not found. Install Android SDK Platform-Tools or configure its path in Settings.",
             ToolKind.Fastboot => "Fastboot was not found. Install Android SDK Platform-Tools or configure its path in Settings.",
             ToolKind.Scrcpy => "scrcpy was not found (optional external tool). Install scrcpy via your OS package manager or set its executable path in Settings.",
+            ToolKind.Heimdall => "Heimdall was not found (optional Samsung Download Mode flasher). Install Heimdall or configure its executable path in Settings.",
             _ => "Executable was not found.",
         };
 
@@ -134,7 +136,7 @@ public sealed class ToolLocator(
         DateTimeOffset checkedAt,
         CancellationToken cancellationToken)
     {
-        var args = kind == ToolKind.Adb ? new[] { "version" } : new[] { "--version" };
+        var args = kind is ToolKind.Adb or ToolKind.Heimdall ? new[] { "version" } : new[] { "--version" };
         var result = await processRunner.RunAsync(
             new ProcessRequest
             {
@@ -261,6 +263,36 @@ public sealed class ToolLocator(
                 Source = source,
                 Version = fastbootVer,
                 Message = $"Fastboot {fastbootVer} detected.",
+                SearchedLocations = searchedLocations,
+                CheckedAt = checkedAt,
+            };
+        }
+        else if (kind == ToolKind.Heimdall)
+        {
+            var heimdallVer = AdbParsers.ParseHeimdallVersion(combinedOutput);
+            if (heimdallVer is null)
+            {
+                return new ToolInfo
+                {
+                    Kind = kind,
+                    Status = ToolStatus.Invalid,
+                    Path = executablePath,
+                    Source = source,
+                    Message = "Executable did not return a recognizable Heimdall version banner.",
+                    TechnicalDetails = LogSanitizer.Sanitize(combinedOutput),
+                    SearchedLocations = searchedLocations,
+                    CheckedAt = checkedAt,
+                };
+            }
+
+            return new ToolInfo
+            {
+                Kind = kind,
+                Status = ToolStatus.Available,
+                Path = executablePath,
+                Source = source,
+                Version = heimdallVer,
+                Message = $"Heimdall {heimdallVer} ready.",
                 SearchedLocations = searchedLocations,
                 CheckedAt = checkedAt,
             };

@@ -194,7 +194,37 @@ public static class FirmwareArchiveInspector
                 HasUnsafeArchiveEntries: hasUnsafeEntries);
         }
 
-        notes.Add("Unsupported archive extension. Expected .zip or .img.");
+        if (archivePath.EndsWith(".tar.md5", StringComparison.OrdinalIgnoreCase)
+            || archivePath.EndsWith(".tar", StringComparison.OrdinalIgnoreCase)
+            || archivePath.EndsWith(".pit", StringComparison.OrdinalIgnoreCase))
+        {
+            var slot = SamsungTarMd5Inspector.ClassifySlotByFileName(archivePath);
+            var odinPkg = await SamsungTarMd5Inspector.InspectAsync(slot, archivePath, cancellationToken).ConfigureAwait(false);
+            var odinKind = archivePath.EndsWith(".pit", StringComparison.OrdinalIgnoreCase)
+                ? FirmwareArchiveKind.SamsungPit
+                : odinPkg.HasEmbeddedMd5
+                    ? FirmwareArchiveKind.SamsungOdinTarMd5
+                    : FirmwareArchiveKind.SamsungOdinTar;
+            var mappedPartitions = odinPkg.Entries
+                .Select(e => new FirmwarePartitionEntry(e.EntryName, e.PartitionName, e.SizeBytes, e.IsAllowlistedForHeimdall))
+                .ToList();
+            return new FirmwareArchiveInspection(
+                ArchivePath: archivePath,
+                Kind: odinKind,
+                SizeBytes: fi.Length,
+                ComputedSha256: sha256,
+                DetectedBoard: null,
+                DetectedBuild: null,
+                DetectedSecurityPatch: null,
+                RequiredBootloaderVersion: null,
+                HasAndroidInfo: false,
+                HasPayloadBin: false,
+                Partitions: mappedPartitions,
+                Notes: odinPkg.Notes,
+                HasUnsafeArchiveEntries: odinPkg.HasUnsafeEntries || odinPkg.Md5Verified == false);
+        }
+
+        notes.Add("Unsupported archive extension. Expected .zip, .img, .tar, .tar.md5, or .pit.");
         return new FirmwareArchiveInspection(
             archivePath, FirmwareArchiveKind.Unknown, fi.Length, sha256,
             null, null, null, null, false, false, [], notes, HasUnsafeArchiveEntries: true);

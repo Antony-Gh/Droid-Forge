@@ -26,6 +26,9 @@
                   Content="{loc:Localize RepairScreenshot}" AutomationProperties.Name="{loc:Localize RepairScreenshot}" />
           <Button Classes="secondary" Margin="0,2,6,2" Padding="10,7" Command="{Binding CollectBugreportCommand}" IsEnabled="{Binding CanRunDeviceChecks}"
                   Content="{loc:Localize RepairBugreport}" AutomationProperties.Name="{loc:Localize RepairBugreport}" />
+          <Button Classes="secondary" Margin="0,2,6,2" Padding="10,7" Command="{Binding CaptureDmesgCommand}" IsEnabled="{Binding CanCaptureDmesg}"
+                  Content="{loc:Localize RepairDmesg}" AutomationProperties.Name="{loc:Localize RepairDmesg}"
+                  ToolTip.Tip="{loc:Localize RepairDmesgTip}" ToolTip.ShowOnDisabled="True" />
           <Button Classes="secondary" Margin="0,2,0,2" Padding="10,7" Command="{Binding ExportDiagnosticsCommand}" IsEnabled="{Binding CanExport}"
                   Content="{loc:Localize RepairExportReport}" AutomationProperties.Name="{loc:Localize RepairExportReport}" />
         </WrapPanel>

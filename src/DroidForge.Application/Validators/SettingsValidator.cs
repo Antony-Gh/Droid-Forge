@@ -76,6 +76,13 @@ public static class SettingsValidator
                 "scrcpy path override must be an absolute path to the scrcpy executable.");
         }
 
+        if (!string.IsNullOrWhiteSpace(settings.HeimdallPathOverride) && !IsAbsolutePath(settings.HeimdallPathOverride))
+        {
+            return Result.Failure(
+                ErrorCode.ValidationFailed,
+                "Heimdall path override must be an absolute path to the heimdall executable.");
+        }
+
         if (settings.CompanionProfile is { } cp && !string.IsNullOrWhiteSpace(cp.PackageName))
         {
             if (!AndroidPackageName.TryCreate(cp.PackageName.Trim(), out _, out var pkgErr))
@@ -174,6 +181,7 @@ public static class SettingsValidator
             AdbPathOverride = string.IsNullOrWhiteSpace(settings.AdbPathOverride) ? null : settings.AdbPathOverride.Trim(),
             FastbootPathOverride = string.IsNullOrWhiteSpace(settings.FastbootPathOverride) ? null : settings.FastbootPathOverride.Trim(),
             ScrcpyPathOverride = string.IsNullOrWhiteSpace(settings.ScrcpyPathOverride) ? null : settings.ScrcpyPathOverride.Trim(),
+            HeimdallPathOverride = string.IsNullOrWhiteSpace(settings.HeimdallPathOverride) ? null : settings.HeimdallPathOverride.Trim(),
             CompanionProfile = normalizedCompanion,
             PortForwardPresets = normalizedPresets,
         };

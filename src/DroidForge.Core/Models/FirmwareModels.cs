@@ -14,6 +14,9 @@ public enum FirmwareArchiveKind
     FastbootUpdateZip,
     OtaPayloadZip,
     SinglePartitionImage,
+    SamsungOdinTar,
+    SamsungOdinTarMd5,
+    SamsungPit,
 }
 
 public sealed record FirmwarePackageRecord(

@@ -35,6 +35,7 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
     private readonly IHostFileOpener? _hostFileOpener;
     private readonly IImageThumbnailDecoder? _thumbnailDecoder;
     private readonly IClipboardService? _clipboardService;
+    private readonly IRootAccessService? _rootAccessService;
 
     private readonly ConcurrentDictionary<Guid, string> _trackedJobNames = new();
     private readonly ConcurrentDictionary<(string Serial, string SourcePath), string> _pendingDownloadNames = new();
@@ -144,6 +145,40 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
 
     [ObservableProperty]
     private bool _isAdvancedMode;
+
+    [ObservableProperty]
+    private bool _isRootVerified;
+
+    [ObservableProperty]
+    private bool _isRootBrowserActive;
+
+    [ObservableProperty]
+    private bool _isRootWriteEnabled;
+
+    public bool CanToggleRootBrowser => IsDeviceBrowsable && !IsBusy && _rootAccessService is not null && IsRootVerified && IsAdvancedMode;
+
+    public bool CanToggleRootWrite => IsRootBrowserActive && CanToggleRootBrowser;
+
+    public string RootBrowserButtonLabel => IsRootBrowserActive ? "Root Browser: ON" : "Root Browser";
+
+    public string RootWriteButtonLabel => IsRootWriteEnabled ? "Root Writes: ON" : "Root Read-Only";
+
+    partial void OnIsRootBrowserActiveChanged(bool value)
+    {
+        if (!value)
+        {
+            IsRootWriteEnabled = false;
+        }
+        OnPropertyChanged(nameof(RootBrowserButtonLabel));
+        OnPropertyChanged(nameof(CanToggleRootWrite));
+        NotifyComputedStateChanged();
+    }
+
+    partial void OnIsRootWriteEnabledChanged(bool value)
+    {
+        OnPropertyChanged(nameof(RootWriteButtonLabel));
+        NotifyComputedStateChanged();
+    }
 
     [ObservableProperty]
     private RemoteFileItemViewModel? _selectedEntry;
@@ -306,7 +341,8 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
         IRemoteFilePreviewService? previewService = null,
         IHostFileOpener? hostFileOpener = null,
         IImageThumbnailDecoder? thumbnailDecoder = null,
-        IClipboardService? clipboardService = null)
+        IClipboardService? clipboardService = null,
+        IRootAccessService? rootAccessService = null)
     {
         _fileManagerService = fileManagerService ?? throw new ArgumentNullException(nameof(fileManagerService));
         _transferQueueService = transferQueueService ?? throw new ArgumentNullException(nameof(transferQueueService));
@@ -318,6 +354,7 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
         _hostFileOpener = hostFileOpener;
         _thumbnailDecoder = thumbnailDecoder;
         _clipboardService = clipboardService;
+        _rootAccessService = rootAccessService;
 
         TransferQueue = transferQueueViewModel
             ?? new TransferQueueViewModel(_transferQueueService, _deviceRegistry, _workspace, _dispatcher);
@@ -336,6 +373,10 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
         _workspace.FocusModeChanged += OnWorkspaceFocusModeChanged;
         _transferQueueService.JobUpdated += OnTransferJobUpdated;
         LocalizationService.Instance.LanguageChanged += OnLanguageChanged;
+        if (_rootAccessService is not null)
+        {
+            _rootAccessService.CapabilitiesChanged += OnRootCapabilitiesChanged;
+        }
 
         SynchronizeDeviceContext(triggerLoadIfActive: _workspace.CurrentSection == NavigationSectionId.FileManager);
     }
@@ -1537,6 +1578,34 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
                 return;
             }
 
+            if (IsRootBrowserActive && IsRootWriteEnabled && _rootAccessService is not null)
+            {
+                var failed = 0;
+                foreach (var target in targetPaths)
+                {
+                    var isDir = capturedEntries.FirstOrDefault(e => string.Equals(e.FullPath, target.Value, StringComparison.Ordinal))?.IsDirectory == true;
+                    var rr = await _rootAccessService.RootDeleteAsync(capturedSerial, target, isDir, _workspace.IsAdvancedMode, opToken).ConfigureAwait(true);
+                    if (!rr.IsSuccess)
+                    {
+                        if (rr.Error.Code == ErrorCode.ConfirmationDeclined)
+                        {
+                            SetOperationFeedback($"Deletion cancelled — {targetDescription} preserved.", isWarning: false, isError: false, isSuccess: false);
+                            return;
+                        }
+                        SetOperationFeedback($"Root delete failed: {rr.Error.Message}", isWarning: false, isError: true, isSuccess: false);
+                        failed++;
+                        break;
+                    }
+                }
+
+                if (failed == 0)
+                {
+                    SetOperationFeedback($"Deleted {targetPaths.Count} item(s) via Root Browser.", isWarning: false, isError: false, isSuccess: true);
+                    await RefreshIfStillViewingAsync(capturedSerial, capturedDirectory.Value).ConfigureAwait(true);
+                }
+                return;
+            }
+
             // Routed through FileManagerService -> OperationEngine + ModalConfirmationService (single confirmation covering all selected targets!).
             var (_, outcome) = await _fileManagerService.DeleteAsync(capturedSerial, targetPaths, opToken)
                 .ConfigureAwait(true);
@@ -1605,6 +1674,10 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
         _workspace.FocusModeChanged -= OnWorkspaceFocusModeChanged;
         _transferQueueService.JobUpdated -= OnTransferJobUpdated;
         LocalizationService.Instance.LanguageChanged -= OnLanguageChanged;
+        if (_rootAccessService is not null)
+        {
+            _rootAccessService.CapabilitiesChanged -= OnRootCapabilitiesChanged;
+        }
 
         CancelFeedbackAutoDismiss();
         CancelAndDisposeActiveThumbnails();
@@ -1636,6 +1709,30 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
         var opToken = BeginOperation();
         try
         {
+            if (IsRootBrowserActive && IsRootWriteEnabled && _rootAccessService is not null)
+            {
+                if (!RemotePath.TryCreate(
+                        capturedDirectory!.Value.IsRoot ? $"/{folderName}" : $"{capturedDirectory.Value.Value}/{folderName}",
+                        out var newRootDir)
+                    || newRootDir is not { } validRootDir)
+                {
+                    SetOperationFeedback("Invalid folder name.", isWarning: false, isError: true, isSuccess: false);
+                    return;
+                }
+
+                var rr = await _rootAccessService.RootCreateDirectoryAsync(capturedSerial!, validRootDir, _workspace.IsAdvancedMode, opToken).ConfigureAwait(true);
+                if (!rr.IsSuccess)
+                {
+                    SetOperationFeedback(rr.Error.Message, isWarning: rr.Error.Code == ErrorCode.ConfirmationDeclined, isError: rr.Error.Code != ErrorCode.ConfirmationDeclined, isSuccess: false);
+                    return;
+                }
+
+                CloseInlineEditor();
+                SetOperationFeedback($"Created folder '{validRootDir.FileName}' via Root Browser.", isWarning: false, isError: false, isSuccess: true);
+                await RefreshIfStillViewingAsync(capturedSerial!, capturedDirectory.Value).ConfigureAwait(true);
+                return;
+            }
+
             var (_, outcome) = await _fileManagerService.CreateDirectoryAsync(
                 capturedSerial!,
                 capturedDirectory!.Value,
@@ -1702,6 +1799,28 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
         var opToken = BeginOperation();
         try
         {
+            if (IsRootBrowserActive && IsRootWriteEnabled && _rootAccessService is not null)
+            {
+                var dstRaw = sourcePath.Value.Parent.IsRoot ? $"/{newName}" : $"{sourcePath.Value.Parent.Value}/{newName}";
+                if (!RemotePath.TryCreate(dstRaw, out var dstPath) || dstPath is not { } validDst)
+                {
+                    SetOperationFeedback("Invalid destination name.", isWarning: false, isError: true, isSuccess: false);
+                    return;
+                }
+
+                var rr = await _rootAccessService.RootRenameAsync(capturedSerial!, sourcePath.Value, validDst, _workspace.IsAdvancedMode, opToken).ConfigureAwait(true);
+                if (!rr.IsSuccess)
+                {
+                    SetOperationFeedback(rr.Error.Message, isWarning: rr.Error.Code == ErrorCode.ConfirmationDeclined, isError: rr.Error.Code != ErrorCode.ConfirmationDeclined, isSuccess: false);
+                    return;
+                }
+
+                CloseInlineEditor();
+                SetOperationFeedback($"Renamed '{capturedEntry.Name}' to '{validDst.FileName}' via Root Browser.", isWarning: false, isError: false, isSuccess: true);
+                await RefreshIfStillViewingAsync(capturedSerial!, capturedDirectory!.Value).ConfigureAwait(true);
+                return;
+            }
+
             var (_, outcome) = await _fileManagerService.RenameAsync(
                 capturedSerial!,
                 sourcePath.Value,
@@ -1960,7 +2079,36 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
 
         try
         {
-            var result = await _fileManagerService.ListDirectoryAsync(targetSerial, path, token).ConfigureAwait(false);
+            DroidForge.Core.Results.Result<DirectoryListingResult> result;
+            if (IsRootBrowserActive && _rootAccessService is not null && IsRootVerified && _workspace.IsAdvancedMode)
+            {
+                var rootListRes = await _rootAccessService.ListRootDirectoryAsync(targetSerial, path, _workspace.IsAdvancedMode, token).ConfigureAwait(false);
+                result = rootListRes.IsSuccess
+                    ? DroidForge.Core.Results.Result<DirectoryListingResult>.Success(new DirectoryListingResult
+                    {
+                        Path = path,
+                        Entries = rootListRes.Value,
+                        Capability = new DirectoryCapabilityInfo
+                        {
+                            Path = path,
+                            AccessState = IsRootWriteEnabled ? PathAccessState.Accessible : PathAccessState.ReadOnly,
+                            CanBrowse = true,
+                            CanCreateDirectory = IsRootWriteEnabled && !path.IsProtectedSystemRoot,
+                            CanUpload = false,
+                            CanRename = IsRootWriteEnabled && !path.IsProtectedSystemRoot,
+                            CanDelete = IsRootWriteEnabled && !path.IsProtectedSystemRoot,
+                            RestrictionNotice = IsRootWriteEnabled
+                                ? "Root Write Mode active (confirmation required; protected system roots blocked)."
+                                : "Root Read-Only browsing via su. Enable Root Writes for mkdir/rename/delete.",
+                        },
+                        UsedProtocolV2 = false,
+                    })
+                    : DroidForge.Core.Results.Result<DirectoryListingResult>.Failure(rootListRes.Error);
+            }
+            else
+            {
+                result = await _fileManagerService.ListDirectoryAsync(targetSerial, path, token).ConfigureAwait(false);
+            }
 
             if (!IsCurrentLoadValid(generation, targetSerial, token))
             {
@@ -2185,9 +2333,14 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
         _lastObservedMode = selected?.Mode;
         _lastObservedEngine = selected?.Engine;
         IsDeviceBrowsable = nextBrowsable;
+        IsRootVerified = nextBrowsable
+            && !string.IsNullOrWhiteSpace(nextSerial)
+            && (_rootAccessService?.GetCachedCapabilities(nextSerial)?.IsRootGranted == true);
 
         if (deviceChanged)
         {
+            IsRootBrowserActive = false;
+            IsRootWriteEnabled = false;
             InvalidateActiveLoads();
             CancelAndDisposeActiveOperation();
             CloseInlineEditor();
@@ -2718,6 +2871,51 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
         BeginCreateFolderCommand.NotifyCanExecuteChanged();
         BeginRenameCommand.NotifyCanExecuteChanged();
         DeleteSelectedCommand.NotifyCanExecuteChanged();
+        OnPropertyChanged(nameof(CanToggleRootBrowser));
+        OnPropertyChanged(nameof(CanToggleRootWrite));
+        ToggleRootBrowserCommand.NotifyCanExecuteChanged();
+        ToggleRootWriteCommand.NotifyCanExecuteChanged();
         NotifyExplorerStateChanged();
+    }
+
+    [RelayCommand(CanExecute = nameof(CanToggleRootBrowser))]
+    public async Task ToggleRootBrowserAsync()
+    {
+        if (!CanToggleRootBrowser) return;
+        IsRootBrowserActive = !IsRootBrowserActive;
+        var targetPath = IsRootBrowserActive ? RemotePath.Root : (CurrentPath ?? RemotePath.Create("/storage/emulated/0"));
+        if (!IsRootBrowserActive && targetPath.Value.StartsWith("/data", StringComparison.Ordinal))
+        {
+            targetPath = RemotePath.Create("/storage/emulated/0");
+        }
+        await NavigateToPathAsync(targetPath).ConfigureAwait(true);
+    }
+
+    [RelayCommand(CanExecute = nameof(CanToggleRootWrite))]
+    public async Task ToggleRootWriteAsync()
+    {
+        if (!CanToggleRootWrite) return;
+        IsRootWriteEnabled = !IsRootWriteEnabled;
+        if (CurrentPath is { } p)
+        {
+            await NavigateToPathAsync(p).ConfigureAwait(true);
+        }
+    }
+
+    private void OnRootCapabilitiesChanged(object? sender, RootCapabilities caps)
+    {
+        if (string.Equals(caps.DeviceSerial, _activeDeviceSerial, StringComparison.Ordinal))
+        {
+            _dispatcher.Post(() =>
+            {
+                IsRootVerified = caps.IsRootGranted;
+                if (!caps.IsRootGranted)
+                {
+                    IsRootBrowserActive = false;
+                    IsRootWriteEnabled = false;
+                }
+                NotifyComputedStateChanged();
+            });
+        }
     }
 }

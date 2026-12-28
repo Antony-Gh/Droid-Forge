@@ -342,6 +342,30 @@
               </Button>
 
               <Button Classes="secondary"
+                      Classes.primary="{Binding IsRootBrowserActive}"
+                      Command="{Binding ToggleRootBrowserCommand}"
+                      IsEnabled="{Binding CanToggleRootBrowser}"
+                      Padding="9,5"
+                      Margin="0,3,6,3"
+                      AutomationProperties.Name="{Binding RootBrowserButtonLabel}"
+                      ToolTip.Tip="{loc:Localize FileMgrRootBrowserTip}"
+                      ToolTip.ShowOnDisabled="True">
+                <TextBlock FontSize="12" Text="{Binding RootBrowserButtonLabel}" VerticalAlignment="Center" />
+              </Button>
+
+              <Button Classes="secondary"
+                      Classes.danger="{Binding IsRootWriteEnabled}"
+                      Command="{Binding ToggleRootWriteCommand}"
+                      IsVisible="{Binding IsRootBrowserActive}"
+                      IsEnabled="{Binding CanToggleRootWrite}"
+                      Padding="9,5"
+                      Margin="0,3,6,3"
+                      AutomationProperties.Name="{Binding RootWriteButtonLabel}"
+                      ToolTip.Tip="{loc:Localize FileMgrRootWriteTip}">
+                <TextBlock FontSize="12" Text="{Binding RootWriteButtonLabel}" VerticalAlignment="Center" />
+              </Button>
+
+              <Button Classes="secondary"
                       Command="{Binding ToggleShowHiddenFilesCommand}"
                       Padding="8,5"
                       Margin="0,3,6,3"

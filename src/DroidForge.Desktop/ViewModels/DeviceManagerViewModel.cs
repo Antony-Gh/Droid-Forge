@@ -43,6 +43,7 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
     private readonly IAppManagerService? _appManagerService;
     private readonly ITransferQueueService? _transferQueueService;
     private readonly ILocalApkInspector? _localApkInspector;
+    private readonly IRootAccessService? _rootAccessService;
     private readonly ILogger<DeviceManagerViewModel> _logger;
 
     private IReadOnlyList<DeviceProperty> _allProperties = [];
@@ -270,6 +271,53 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
     [ObservableProperty]
     private int _totalPropertyCount;
 
+    // -------------------------------------------------------------------------
+    // Root Access, Magisk / KernelSU Modules & Live Partition Extraction (v7.0.0)
+    // -------------------------------------------------------------------------
+
+    [ObservableProperty]
+    private bool _isBusyRootAction;
+
+    [ObservableProperty]
+    private bool _isRootSuPresent;
+
+    [ObservableProperty]
+    private bool _isRootVerified;
+
+    [ObservableProperty]
+    private string _rootProviderBadge = "Unverified";
+
+    [ObservableProperty]
+    private string _rootSelinuxBadge = "Unknown";
+
+    [ObservableProperty]
+    private string _rootStatusSummary = "Click 'Probe Root' (non-intrusive) or 'Verify Root Access' (su -c id).";
+
+    [ObservableProperty]
+    private RootPartitionTarget _selectedRootPartition = RootPartitionTarget.InitBoot;
+
+    [ObservableProperty]
+    private string _lastRootDumpSummary = string.Empty;
+
+    public ObservableCollection<RootModuleInfo> RootModules { get; } = [];
+
+    public IReadOnlyList<RootPartitionTarget> RootPartitionTargets { get; } = Enum.GetValues<RootPartitionTarget>();
+
+    public bool HasRootModules => RootModules.Count > 0;
+
+    public bool CanProbeRoot => CanRunAdbDeviceActions && _rootAccessService is not null && !IsBusyRootAction;
+
+    public bool CanVerifyRoot => CanRunAdbDeviceActions && _rootAccessService is not null && !IsBusyRootAction;
+
+    public bool CanManageRootModules => CanRunAdbDeviceActions && _rootAccessService is not null && IsRootVerified && IsAdvancedMode && !IsBusyRootAction;
+
+    public bool CanRefreshRootModules => CanRunAdbDeviceActions && _rootAccessService is not null && IsRootVerified && !IsBusyRootAction;
+
+    public bool CanExtractRootPartition => CanRunAdbDeviceActions && _rootAccessService is not null && IsRootVerified && IsAdvancedMode && !IsBusyRootAction;
+
+    partial void OnIsBusyRootActionChanged(bool value) => NotifyRootCommandsChanged();
+    partial void OnIsRootVerifiedChanged(bool value) => NotifyRootCommandsChanged();
+
     public DeviceManagerViewModel(
         IDeviceRegistry deviceRegistry,
         IDeviceMaintenanceService maintenanceService,
@@ -288,7 +336,8 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         IConfirmationService? confirmationService = null,
         IAppManagerService? appManagerService = null,
         ITransferQueueService? transferQueueService = null,
-        ILocalApkInspector? localApkInspector = null)
+        ILocalApkInspector? localApkInspector = null,
+        IRootAccessService? rootAccessService = null)
     {
         _deviceRegistry = deviceRegistry ?? throw new ArgumentNullException(nameof(deviceRegistry));
         _maintenanceService = maintenanceService ?? throw new ArgumentNullException(nameof(maintenanceService));
@@ -307,6 +356,7 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         _appManagerService = appManagerService;
         _transferQueueService = transferQueueService;
         _localApkInspector = localApkInspector;
+        _rootAccessService = rootAccessService;
         _logger = logger ?? NullLogger<DeviceManagerViewModel>.Instance;
 
         _deviceRegistry.StateChanged += OnExternalChanged;
@@ -325,6 +375,10 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         if (_settingsService is not null)
         {
             _settingsService.SettingsChanged += OnSettingsChanged;
+        }
+        if (_rootAccessService is not null)
+        {
+            _rootAccessService.CapabilitiesChanged += OnRootCapabilitiesChanged;
         }
 
         ReloadPortForwardPresets();
@@ -2283,6 +2337,10 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         {
             _settingsService.SettingsChanged -= OnSettingsChanged;
         }
+        if (_rootAccessService is not null)
+        {
+            _rootAccessService.CapabilitiesChanged -= OnRootCapabilitiesChanged;
+        }
     }
 
     private void OnSettingsChanged(object? sender, AppSettings e) => _dispatcher.Post(ReloadPortForwardPresets);
@@ -2611,6 +2669,17 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
             }
         }
 
+        // Sync cached root state for selected device cleanly (non-intrusive)
+        if (selected.Engine == DeviceEngine.Adb && selected.Status == DeviceStatus.Online && selected.Mode == DeviceMode.System)
+        {
+            ApplyRootCapabilitiesSnapshot(_rootAccessService?.GetCachedCapabilities(selected.Serial));
+        }
+        else
+        {
+            ApplyRootCapabilitiesSnapshot(null);
+        }
+        NotifyRootCommandsChanged();
+
         NotifyQuickActionCommands();
         RebootHint = CanReboot
             ? selected.Engine == DeviceEngine.Fastboot
@@ -2720,6 +2789,264 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         ApplyPortForwardPresetCommand.NotifyCanExecuteChanged();
         SavePortForwardPresetCommand.NotifyCanExecuteChanged();
         DeletePortForwardPresetCommand.NotifyCanExecuteChanged();
+        NotifyRootCommandsChanged();
+    }
+
+    private void NotifyRootCommandsChanged()
+    {
+        OnPropertyChanged(nameof(HasRootModules));
+        OnPropertyChanged(nameof(CanProbeRoot));
+        OnPropertyChanged(nameof(CanVerifyRoot));
+        OnPropertyChanged(nameof(CanRefreshRootModules));
+        OnPropertyChanged(nameof(CanManageRootModules));
+        OnPropertyChanged(nameof(CanExtractRootPartition));
+        ProbeRootCommand.NotifyCanExecuteChanged();
+        VerifyRootAccessCommand.NotifyCanExecuteChanged();
+        RefreshRootModulesCommand.NotifyCanExecuteChanged();
+        InstallRootModuleZipCommand.NotifyCanExecuteChanged();
+        ExtractRootPartitionCommand.NotifyCanExecuteChanged();
+    }
+
+    private void OnRootCapabilitiesChanged(object? sender, RootCapabilities caps)
+    {
+        if (string.Equals(_deviceRegistry.SelectedDevice?.Serial, caps.DeviceSerial, StringComparison.Ordinal))
+        {
+            _dispatcher.Post(() => ApplyRootCapabilitiesSnapshot(caps));
+        }
+    }
+
+    private void ApplyRootCapabilitiesSnapshot(RootCapabilities? caps)
+    {
+        if (caps is null)
+        {
+            IsRootSuPresent = false;
+            IsRootVerified = false;
+            RootProviderBadge = "Unverified";
+            RootSelinuxBadge = "Unknown";
+            RootStatusSummary = "Click 'Probe Root' (non-intrusive) or 'Verify Root Access' (su -c id).";
+            RootModules.Clear();
+            OnPropertyChanged(nameof(HasRootModules));
+            return;
+        }
+
+        IsRootSuPresent = caps.IsSuBinaryPresent;
+        IsRootVerified = caps.IsRootGranted;
+        RootProviderBadge = caps.ProviderBadge;
+        RootSelinuxBadge = caps.SelinuxMode ?? "Unknown";
+        RootStatusSummary = caps.StatusSummary;
+        NotifyRootCommandsChanged();
+    }
+
+    [RelayCommand(CanExecute = nameof(CanProbeRoot))]
+    public async Task ProbeRootAsync()
+    {
+        var selected = _deviceRegistry.SelectedDevice;
+        if (_rootAccessService is null || selected is null) return;
+
+        IsBusyRootAction = true;
+        try
+        {
+            var res = await _rootAccessService.ProbeCapabilitiesAsync(selected.Serial).ConfigureAwait(true);
+            if (res.IsSuccess)
+            {
+                ApplyRootCapabilitiesSnapshot(res.Value);
+                _workspace.Notify(res.Value.StatusSummary, res.Value.IsSuBinaryPresent ? NotificationTone.Info : NotificationTone.Warning);
+            }
+            else
+            {
+                _workspace.Notify(res.Error.Message, NotificationTone.Error);
+            }
+        }
+        finally
+        {
+            IsBusyRootAction = false;
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanVerifyRoot))]
+    public async Task VerifyRootAccessAsync()
+    {
+        var selected = _deviceRegistry.SelectedDevice;
+        if (_rootAccessService is null || selected is null) return;
+
+        IsBusyRootAction = true;
+        using var busy = _workspace.BeginBusyOperation(
+            Strings.BusyVerifyingRootTitle,
+            string.Format(Strings.BusyVerifyingRootDetailFormat, selected.DisplayName));
+        try
+        {
+            var res = await _rootAccessService.VerifyRootAccessAsync(selected.Serial).ConfigureAwait(true);
+            if (res.IsSuccess)
+            {
+                ApplyRootCapabilitiesSnapshot(res.Value);
+                _workspace.Notify(res.Value.StatusSummary, res.Value.IsRootGranted ? NotificationTone.Success : NotificationTone.Warning);
+                if (res.Value.IsRootGranted)
+                {
+                    await RefreshRootModulesCoreAsync(selected.Serial).ConfigureAwait(true);
+                }
+            }
+            else if (res.Error.Code != ErrorCode.ConfirmationDeclined)
+            {
+                _workspace.Notify(res.Error.Message, NotificationTone.Error);
+            }
+        }
+        finally
+        {
+            IsBusyRootAction = false;
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanRefreshRootModules))]
+    public async Task RefreshRootModulesAsync()
+    {
+        var selected = _deviceRegistry.SelectedDevice;
+        if (_rootAccessService is null || selected is null) return;
+
+        IsBusyRootAction = true;
+        try
+        {
+            await RefreshRootModulesCoreAsync(selected.Serial).ConfigureAwait(true);
+        }
+        finally
+        {
+            IsBusyRootAction = false;
+        }
+    }
+
+    private async Task RefreshRootModulesCoreAsync(string serial)
+    {
+        if (_rootAccessService is null) return;
+        var res = await _rootAccessService.ListModulesAsync(serial).ConfigureAwait(true);
+        if (res.IsSuccess)
+        {
+            RootModules.Clear();
+            foreach (var m in res.Value)
+            {
+                RootModules.Add(m);
+            }
+            OnPropertyChanged(nameof(HasRootModules));
+        }
+        else
+        {
+            _workspace.Notify(res.Error.Message, NotificationTone.Warning);
+        }
+    }
+
+    [RelayCommand]
+    public async Task ToggleRootModuleEnabledAsync(RootModuleInfo? module)
+    {
+        var selected = _deviceRegistry.SelectedDevice;
+        if (_rootAccessService is null || selected is null || module is null || !CanManageRootModules) return;
+
+        IsBusyRootAction = true;
+        try
+        {
+            var res = await _rootAccessService.SetModuleEnabledAsync(selected.Serial, module.Id, !module.IsEnabled, _workspace.IsAdvancedMode).ConfigureAwait(true);
+            if (res.IsSuccess)
+            {
+                _workspace.Notify($"Module '{module.Name}' {(!module.IsEnabled ? "enabled" : "disabled")} (reboot to apply).", NotificationTone.Success);
+                await RefreshRootModulesCoreAsync(selected.Serial).ConfigureAwait(true);
+            }
+            else if (res.Error.Code != ErrorCode.ConfirmationDeclined)
+            {
+                _workspace.Notify(res.Error.Message, NotificationTone.Error);
+            }
+        }
+        finally
+        {
+            IsBusyRootAction = false;
+        }
+    }
+
+    [RelayCommand]
+    public async Task ToggleRootModuleRemoveAsync(RootModuleInfo? module)
+    {
+        var selected = _deviceRegistry.SelectedDevice;
+        if (_rootAccessService is null || selected is null || module is null || !CanManageRootModules) return;
+
+        IsBusyRootAction = true;
+        try
+        {
+            var res = await _rootAccessService.SetModulePendingRemoveAsync(selected.Serial, module.Id, !module.PendingRemove, _workspace.IsAdvancedMode).ConfigureAwait(true);
+            if (res.IsSuccess)
+            {
+                _workspace.Notify($"Module '{module.Name}' removal marker updated (reboot to apply).", NotificationTone.Success);
+                await RefreshRootModulesCoreAsync(selected.Serial).ConfigureAwait(true);
+            }
+            else if (res.Error.Code != ErrorCode.ConfirmationDeclined)
+            {
+                _workspace.Notify(res.Error.Message, NotificationTone.Error);
+            }
+        }
+        finally
+        {
+            IsBusyRootAction = false;
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanManageRootModules))]
+    public async Task InstallRootModuleZipAsync()
+    {
+        var selected = _deviceRegistry.SelectedDevice;
+        if (_rootAccessService is null || _filePicker is null || selected is null) return;
+
+        var zipPath = await _filePicker.PickFileForUploadAsync("Select Magisk / KernelSU Module (.zip)").ConfigureAwait(true);
+        if (string.IsNullOrWhiteSpace(zipPath)) return;
+
+        IsBusyRootAction = true;
+        using var busy = _workspace.BeginBusyOperation(
+            Strings.BusyInstallingRootModuleTitle,
+            string.Format(Strings.BusyInstallingRootModuleDetailFormat, Path.GetFileName(zipPath)));
+        try
+        {
+            var res = await _rootAccessService.InstallModuleZipAsync(selected.Serial, zipPath, _workspace.IsAdvancedMode).ConfigureAwait(true);
+            if (res.IsSuccess)
+            {
+                _workspace.Notify(res.Value, NotificationTone.Success);
+                await RefreshRootModulesCoreAsync(selected.Serial).ConfigureAwait(true);
+            }
+            else if (res.Error.Code != ErrorCode.ConfirmationDeclined)
+            {
+                _workspace.Notify(res.Error.Message, NotificationTone.Error);
+            }
+        }
+        finally
+        {
+            IsBusyRootAction = false;
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanExtractRootPartition))]
+    public async Task ExtractRootPartitionAsync()
+    {
+        var selected = _deviceRegistry.SelectedDevice;
+        if (_rootAccessService is null || _filePicker is null || selected is null) return;
+
+        var folder = await _filePicker.PickDestinationFolderAsync($"Save {SelectedRootPartition} Partition Image").ConfigureAwait(true);
+        if (string.IsNullOrWhiteSpace(folder)) return;
+
+        IsBusyRootAction = true;
+        using var busy = _workspace.BeginBusyOperation(
+            Strings.BusyExtractingPartitionTitle,
+            string.Format(Strings.BusyExtractingPartitionDetailFormat, SelectedRootPartition, selected.DisplayName));
+        try
+        {
+            var res = await _rootAccessService.ExtractPartitionImageAsync(selected.Serial, SelectedRootPartition, folder, _workspace.IsAdvancedMode).ConfigureAwait(true);
+            if (res.IsSuccess)
+            {
+                var dump = res.Value;
+                LastRootDumpSummary = $"{dump.PartitionName} ({DisplayFormatters.FormatBytes(dump.SizeBytes)}) -> {dump.LocalOutputPath} • SHA-256: {dump.Sha256[..16]}...";
+                _workspace.Notify($"Extracted {dump.PartitionName} image (SHA-256 verified on host).", NotificationTone.Success);
+            }
+            else if (res.Error.Code != ErrorCode.ConfirmationDeclined)
+            {
+                _workspace.Notify(res.Error.Message, NotificationTone.Error);
+            }
+        }
+        finally
+        {
+            IsBusyRootAction = false;
+        }
     }
 
     private static string SanitizeFileToken(string? input)
