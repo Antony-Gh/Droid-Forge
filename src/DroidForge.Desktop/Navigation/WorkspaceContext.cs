@@ -14,6 +14,17 @@ public enum NotificationTone
     Error,
 }
 
+public sealed record BusyOperationSnapshot(
+    Guid OperationId,
+    string Title,
+    string Detail,
+    double? ProgressPercent);
+
+public interface IBusyOperationScope : IDisposable
+{
+    void ReportProgress(string detail, double? progressPercent = null);
+}
+
 /// <summary>
 /// Holds shared UI state across Normal Mode and Advanced Mode so switching modes or pages never loses
 /// selected device context, privacy preferences, or notifications.
@@ -38,6 +49,8 @@ public interface IWorkspaceContext
 
     NotificationTone NotificationTone { get; }
 
+    BusyOperationSnapshot? ActiveBusyOperation { get; }
+
     event EventHandler? ModeChanged;
 
     event EventHandler? PrivacyChanged;
@@ -52,16 +65,22 @@ public interface IWorkspaceContext
 
     event EventHandler? NotificationChanged;
 
+    event EventHandler? BusyOperationChanged;
+
     void NavigateTo(NavigationSectionId section);
 
     void Notify(string message, NotificationTone tone = NotificationTone.Info);
 
     void DismissNotification();
+
+    IBusyOperationScope BeginBusyOperation(string title, string? detail = null, double? progressPercent = null);
 }
 
 public sealed partial class WorkspaceContext : ObservableObject, IWorkspaceContext
 {
     private bool _syncingFromLocalization;
+    private readonly Lock _busyLock = new();
+    private readonly List<BusyOperationEntry> _busyStack = [];
 
     public WorkspaceContext()
     {
@@ -95,6 +114,17 @@ public sealed partial class WorkspaceContext : ObservableObject, IWorkspaceConte
     [ObservableProperty]
     private NotificationTone _notificationTone = NotificationTone.Info;
 
+    public BusyOperationSnapshot? ActiveBusyOperation
+    {
+        get
+        {
+            lock (_busyLock)
+            {
+                return _busyStack.Count > 0 ? _busyStack[^1].Snapshot : null;
+            }
+        }
+    }
+
     public event EventHandler? ModeChanged;
 
     public event EventHandler? PrivacyChanged;
@@ -108,6 +138,8 @@ public sealed partial class WorkspaceContext : ObservableObject, IWorkspaceConte
     public event EventHandler<NavigationSectionId>? SectionChanged;
 
     public event EventHandler? NotificationChanged;
+
+    public event EventHandler? BusyOperationChanged;
 
     partial void OnIsAdvancedModeChanged(bool value) => ModeChanged?.Invoke(this, EventArgs.Empty);
 
@@ -175,5 +207,94 @@ public sealed partial class WorkspaceContext : ObservableObject, IWorkspaceConte
     {
         NotificationMessage = null;
         NotificationChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    public IBusyOperationScope BeginBusyOperation(string title, string? detail = null, double? progressPercent = null)
+    {
+        var entry = new BusyOperationEntry(new BusyOperationSnapshot(
+            Guid.NewGuid(),
+            string.IsNullOrWhiteSpace(title) ? "Working..." : title.Trim(),
+            detail?.Trim() ?? string.Empty,
+            progressPercent is { } p && !double.IsNaN(p) ? Math.Clamp(p, 0.0, 100.0) : null));
+
+        lock (_busyLock)
+        {
+            _busyStack.Add(entry);
+        }
+
+        OnPropertyChanged(nameof(ActiveBusyOperation));
+        BusyOperationChanged?.Invoke(this, EventArgs.Empty);
+        return new BusyOperationScope(this, entry);
+    }
+
+    private void UpdateBusyEntry(BusyOperationEntry entry, string detail, double? progressPercent)
+    {
+        var isTop = false;
+        lock (_busyLock)
+        {
+            if (!_busyStack.Contains(entry))
+            {
+                return;
+            }
+
+            var nextProgress = progressPercent is { } p && !double.IsNaN(p)
+                ? Math.Clamp(p, 0.0, 100.0)
+                : entry.Snapshot.ProgressPercent;
+            entry.Snapshot = entry.Snapshot with
+            {
+                Detail = detail?.Trim() ?? string.Empty,
+                ProgressPercent = nextProgress,
+            };
+            isTop = ReferenceEquals(_busyStack[^1], entry);
+        }
+
+        if (isTop)
+        {
+            OnPropertyChanged(nameof(ActiveBusyOperation));
+            BusyOperationChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    private void EndBusyEntry(BusyOperationEntry entry)
+    {
+        var removed = false;
+        lock (_busyLock)
+        {
+            removed = _busyStack.Remove(entry);
+        }
+
+        if (removed)
+        {
+            OnPropertyChanged(nameof(ActiveBusyOperation));
+            BusyOperationChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    private sealed class BusyOperationEntry(BusyOperationSnapshot snapshot)
+    {
+        public BusyOperationSnapshot Snapshot { get; set; } = snapshot;
+    }
+
+    private sealed class BusyOperationScope(WorkspaceContext owner, BusyOperationEntry entry) : IBusyOperationScope
+    {
+        private int _disposed;
+
+        public void ReportProgress(string detail, double? progressPercent = null)
+        {
+            if (Volatile.Read(ref _disposed) != 0)
+            {
+                return;
+            }
+
+            owner.UpdateBusyEntry(entry, detail, progressPercent);
+        }
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) == 0)
+            {
+                owner.EndBusyEntry(entry);
+            }
+        }
     }
 }

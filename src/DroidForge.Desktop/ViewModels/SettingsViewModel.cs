@@ -448,6 +448,9 @@ public sealed partial class SettingsViewModel : ViewModelBase, IDisposable
         if (target is { Engine: DeviceEngine.Adb, Status: DeviceStatus.Online, Mode: DeviceMode.System }
             && _embeddedMirrorSetupService is not null)
         {
+            using var busy = _workspace.BeginBusyOperation(
+                "Pinning DroidForge Companion",
+                $"Inspecting & pinning installed companion signer on {target.DisplayName}...");
             var pinRes = await _embeddedMirrorSetupService.PinInstalledCompanionAsync(target.Serial).ConfigureAwait(true);
             if (pinRes.IsSuccess)
             {
@@ -546,8 +549,12 @@ public sealed partial class SettingsViewModel : ViewModelBase, IDisposable
         FfmpegInstallProgressText = "Starting verified LGPL-2.1 FFmpeg download...";
         try
         {
+            using var busy = _workspace.BeginBusyOperation(
+                "Installing LGPL-2.1 FFmpeg",
+                "Starting verified LGPL-2.1 FFmpeg download...");
             var progress = new Progress<string>(msg =>
             {
+                busy.ReportProgress(msg);
                 if (_dispatcher is not null && !_dispatcher.CheckAccess())
                 {
                     _dispatcher.Post(() => FfmpegInstallProgressText = msg);

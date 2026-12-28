@@ -108,8 +108,37 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private ConfirmationPromptViewModel? _activeConfirmation;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsShellInteractive))]
+    [NotifyPropertyChangedFor(nameof(IsShellInteractive), nameof(ShowBusyOverlay))]
     private bool _hasActiveConfirmation;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(
+        nameof(HasActiveBusyOperation),
+        nameof(ShowBusyOverlay),
+        nameof(BusyDialogTitle),
+        nameof(BusyDialogDetail),
+        nameof(HasBusyDialogDetail),
+        nameof(HasDeterminateBusyProgress),
+        nameof(BusyProgressValue),
+        nameof(BusyProgressPercentText),
+        nameof(IsShellInteractive))]
+    private BusyOperationSnapshot? _activeBusyOperation;
+
+    public bool HasActiveBusyOperation => ActiveBusyOperation is not null;
+
+    public bool ShowBusyOverlay => HasActiveBusyOperation && !HasActiveConfirmation && !IsCommandPaletteOpen;
+
+    public string BusyDialogTitle => ActiveBusyOperation?.Title ?? string.Empty;
+
+    public string BusyDialogDetail => ActiveBusyOperation?.Detail ?? string.Empty;
+
+    public bool HasBusyDialogDetail => !string.IsNullOrWhiteSpace(BusyDialogDetail);
+
+    public bool HasDeterminateBusyProgress => ActiveBusyOperation?.ProgressPercent is not null;
+
+    public double BusyProgressValue => Math.Clamp(ActiveBusyOperation?.ProgressPercent ?? 0.0, 0.0, 100.0);
+
+    public string BusyProgressPercentText => HasDeterminateBusyProgress ? $"{BusyProgressValue:0}%" : string.Empty;
 
     [ObservableProperty]
     private bool _isSidebarCollapsed;
@@ -118,10 +147,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private bool _isFocusMode;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsShellInteractive))]
+    [NotifyPropertyChangedFor(nameof(IsShellInteractive), nameof(ShowBusyOverlay))]
     private bool _isCommandPaletteOpen;
 
-    public bool IsShellInteractive => !HasActiveConfirmation && !IsCommandPaletteOpen;
+    public bool IsShellInteractive => !HasActiveConfirmation && !IsCommandPaletteOpen && !HasActiveBusyOperation;
 
     [ObservableProperty]
     private string _commandPaletteQuery = string.Empty;
@@ -212,11 +241,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         _workspace.PrivacyChanged += OnRegistryChanged;
         _workspace.FocusModeChanged += OnFocusModeChanged;
         _workspace.NotificationChanged += OnNotificationChanged;
+        _workspace.BusyOperationChanged += OnBusyOperationChanged;
         _deviceRegistry.StateChanged += OnRegistryChanged;
         _operationEngine.OperationUpdated += OnOperationUpdated;
         _confirmationService.PromptChanged += OnConfirmationChanged;
         LocalizationService.Instance.LanguageChanged += OnLocalizationChanged;
 
+        ActiveBusyOperation = _workspace.ActiveBusyOperation;
         ApplyNavigation(NavigationSectionId.Dashboard);
         SynchronizeHeaderAndStatus();
     }
@@ -330,6 +361,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         _workspace.PrivacyChanged -= OnRegistryChanged;
         _workspace.FocusModeChanged -= OnFocusModeChanged;
         _workspace.NotificationChanged -= OnNotificationChanged;
+        _workspace.BusyOperationChanged -= OnBusyOperationChanged;
         _deviceRegistry.StateChanged -= OnRegistryChanged;
         _operationEngine.OperationUpdated -= OnOperationUpdated;
         _confirmationService.PromptChanged -= OnConfirmationChanged;
@@ -489,6 +521,15 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         {
             ActiveConfirmation = _confirmationService.CurrentPrompt;
             HasActiveConfirmation = ActiveConfirmation is not null;
+        });
+
+    private void OnBusyOperationChanged(object? sender, EventArgs e) =>
+        _dispatcher.Post(() =>
+        {
+            if (!_disposed)
+            {
+                ActiveBusyOperation = _workspace.ActiveBusyOperation;
+            }
         });
 
     private void ApplyNavigation(NavigationSectionId section)

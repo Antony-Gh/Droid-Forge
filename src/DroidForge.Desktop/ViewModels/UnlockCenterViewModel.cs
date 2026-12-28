@@ -139,6 +139,7 @@ public sealed partial class UnlockCenterViewModel : FeedbackViewModelBase, IDisp
         IsBusy = true;
         try
         {
+            using var busy = _workspace.BeginBusyOperation("Unlocking Bootloader", "Executing audited Fastboot bootloader unlock workflow...");
             var res = await _unlockService.ExecuteAuditedUnlockAsync(_activeSerial, IsAdvancedMode, AcknowledgedDataErasure).ConfigureAwait(false);
             await DispatchAsync(() =>
             {

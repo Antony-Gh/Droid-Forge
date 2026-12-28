@@ -84,6 +84,7 @@ public sealed partial class BackupRestoreViewModel : FeedbackViewModelBase, IDis
     private readonly IUiDispatcher _dispatcher;
     private readonly IPimSyncService? _pimSyncService;
     private CancellationTokenSource? _activeCts;
+    private IBusyOperationScope? _busyOverlayScope;
     private bool _disposed;
     private string? _activeSerial;
 
@@ -194,10 +195,7 @@ public sealed partial class BackupRestoreViewModel : FeedbackViewModelBase, IDis
         }
 
         var cts = ReplaceCts();
-        IsBusy = true;
-        BusyPhase = "Exporting USB PIM";
-        BusyDetail = "Querying Contacts, SMS, and Call Logs via ADB content provider...";
-        ProgressPercent = 40;
+        BeginBusy("Exporting USB PIM", "Querying Contacts, SMS, and Call Logs via ADB content provider...", 40);
         NotifyCommandStates();
 
         try
@@ -236,7 +234,7 @@ public sealed partial class BackupRestoreViewModel : FeedbackViewModelBase, IDis
         finally
         {
             ProgressPercent = 100;
-            IsBusy = false;
+            EndBusy();
             NotifyCommandStates();
         }
     }
@@ -609,17 +607,23 @@ public sealed partial class BackupRestoreViewModel : FeedbackViewModelBase, IDis
                 ? $"{info.ProcessedFiles}/{info.TotalFiles} • {info.CurrentItem}"
                 : info.CurrentItem;
             ProgressPercent = info.Percent;
+            _busyOverlayScope?.ReportProgress(BusyDetail, info.Percent);
         });
 
-    private void BeginBusy(string phase, string detail)
+    private void BeginBusy(string phase, string detail, double? progressPercent = 0)
     {
         IsBusy = true;
         BusyPhase = phase;
         BusyDetail = detail;
-        ProgressPercent = 0;
+        ProgressPercent = progressPercent ?? 0;
+        Interlocked.Exchange(ref _busyOverlayScope, _workspace.BeginBusyOperation(phase, detail, progressPercent))?.Dispose();
     }
 
-    private void EndBusy() => _dispatcher.Post(() => IsBusy = false);
+    private void EndBusy() => _dispatcher.Post(() =>
+    {
+        IsBusy = false;
+        Interlocked.Exchange(ref _busyOverlayScope, null)?.Dispose();
+    });
 
     private void SetFeedback(string message, bool isError) =>
         base.SetFeedback(message, isError ? NotificationTone.Error : NotificationTone.Success);

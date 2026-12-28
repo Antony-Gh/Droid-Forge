@@ -1224,12 +1224,14 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
     private async Task ExecuteInstallPathsAsync(string serial, IReadOnlyList<string> picked)
     {
         var isBundleArchive = picked.Count == 1 && LocalApkInspector.IsBundleArchivePath(picked[0]);
+        var summary = isBundleArchive
+            ? $"Extracting & installing bundle '{Path.GetFileName(picked[0])}'..."
+            : (picked.Count == 1
+                ? $"Installing '{Path.GetFileName(picked[0])}'..."
+                : $"Installing split APK bundle ({picked.Count} APKs)...");
+        using var busy = _workspace.BeginBusyOperation("Installing Application", summary);
         SetFeedback(
-            isBundleArchive
-                ? $"Extracting & installing bundle '{Path.GetFileName(picked[0])}'..."
-                : (picked.Count == 1
-                    ? $"Installing '{Path.GetFileName(picked[0])}'..."
-                    : $"Installing split APK bundle ({picked.Count} APKs)..."),
+            summary,
             success: false,
             warning: false,
             error: false);

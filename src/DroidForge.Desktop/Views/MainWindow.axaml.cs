@@ -74,6 +74,11 @@ public partial class MainWindow : Window
             return;
         }
 
+        if (vm.HasActiveBusyOperation)
+        {
+            return;
+        }
+
         if (e.Key == Key.K && (e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta)))
         {
             vm.ToggleCommandPaletteCommand.Execute(null);

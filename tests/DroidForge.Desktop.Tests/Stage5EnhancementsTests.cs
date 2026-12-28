@@ -403,6 +403,82 @@ public sealed class Stage5EnhancementsTests : IDisposable
         Assert.Equal("مرحبا؟", msg3.Text);
     }
 
+    [AvaloniaFact]
+    public async Task MainWindowViewModel_ShowsAnimatedBusyOverlayAcrossNestedTasksAndYieldsDuringConfirmation()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging(b => b.ClearProviders());
+        services.AddDroidForgeApplication();
+        services.AddDroidForgeInfrastructure(new TestPlatformService(_tempDir, _fakeBinDir));
+        services.AddDroidForgeDesktop();
+        services.AddSingleton<IProcessRunner>(new DummyProcessRunner());
+
+        using var sp = services.BuildServiceProvider();
+        await sp.GetRequiredService<IOperationEngine>().InitializeAsync();
+
+        var workspace = sp.GetRequiredService<IWorkspaceContext>();
+        var confirmSvc = sp.GetRequiredService<Dialogs.ModalConfirmationService>();
+        var mainVm = sp.GetRequiredService<MainWindowViewModel>();
+        var mainWindow = new MainWindow { DataContext = mainVm };
+        mainWindow.Show();
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.False(mainVm.HasActiveBusyOperation);
+        Assert.False(mainVm.ShowBusyOverlay);
+        Assert.True(mainVm.IsShellInteractive);
+
+        using (var outer = workspace.BeginBusyOperation("Starting Embedded Mirroring", "Checking prerequisites..."))
+        {
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(mainVm.HasActiveBusyOperation);
+            Assert.True(mainVm.ShowBusyOverlay);
+            Assert.False(mainVm.IsShellInteractive);
+            Assert.Equal("Starting Embedded Mirroring", mainVm.BusyDialogTitle);
+            Assert.Equal("Checking prerequisites...", mainVm.BusyDialogDetail);
+            Assert.False(mainVm.HasDeterminateBusyProgress);
+
+            outer.ReportProgress("Downloading package...", 45);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("Downloading package...", mainVm.BusyDialogDetail);
+            Assert.True(mainVm.HasDeterminateBusyProgress);
+            Assert.Equal("45%", mainVm.BusyProgressPercentText);
+
+            // Nested inner scope temporarily takes precedence, then restores outer on dispose
+            using (var inner = workspace.BeginBusyOperation("Installing DroidForge Companion", "Pushing APK via ADB..."))
+            {
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal("Installing DroidForge Companion", mainVm.BusyDialogTitle);
+                Assert.Equal("Pushing APK via ADB...", mainVm.BusyDialogDetail);
+            }
+
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("Starting Embedded Mirroring", mainVm.BusyDialogTitle);
+
+            // Active confirmation prompt yields busy overlay cleanly so prompt stays interactive on top
+            var confirmTask = confirmSvc.ConfirmAsync(new ConfirmationRequest
+            {
+                Title = "Confirm Action",
+                Message = "Proceed?",
+            });
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(mainVm.HasActiveConfirmation);
+            Assert.False(mainVm.ShowBusyOverlay);
+
+            mainVm.ActiveConfirmation!.ConfirmCommand.Execute(null);
+            Assert.True(await confirmTask);
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(mainVm.HasActiveConfirmation);
+            Assert.True(mainVm.ShowBusyOverlay);
+        }
+
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(mainVm.HasActiveBusyOperation);
+        Assert.False(mainVm.ShowBusyOverlay);
+        Assert.True(mainVm.IsShellInteractive);
+        mainWindow.Close();
+        Dispatcher.UIThread.RunJobs();
+    }
+
     private sealed class FakeUpgradeMirrorSetupService(string apkPath) : IEmbeddedMirrorSetupService
     {
         private static readonly string Sha = new('B', 64);

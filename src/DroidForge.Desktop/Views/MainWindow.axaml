@@ -307,6 +307,63 @@
       </Border>
     </Grid>
 
+    <!-- Global Animated Loading / Busy Dialog Overlay -->
+    <Border x:Name="BusyOverlay"
+            Background="{DynamicResource ModalBackdropBrush}"
+            IsVisible="{Binding ShowBusyOverlay}"
+            AutomationProperties.Name="{Binding BusyDialogTitle}">
+      <Border x:Name="BusyCard"
+              Classes="card df-dialog-enter"
+              Width="440"
+              Padding="24,22"
+              HorizontalAlignment="Center"
+              VerticalAlignment="Center">
+        <StackPanel Spacing="16">
+          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="16">
+            <Panel Grid.Column="0" Width="46" Height="46" VerticalAlignment="Center">
+              <Ellipse Width="44"
+                       Height="44"
+                       Stroke="{DynamicResource BorderSubtleBrush}"
+                       StrokeThickness="3" />
+              <Border Classes="df-spinner-orbit"
+                      Width="44"
+                      Height="44"
+                      CornerRadius="22"
+                      BorderThickness="3,3,0,0"
+                      BorderBrush="{DynamicResource PrimaryBlueBrush}" />
+              <Border Classes="df-spinner-orbit-reverse"
+                      Width="28"
+                      Height="28"
+                      CornerRadius="14"
+                      BorderThickness="0,0,2.5,2.5"
+                      BorderBrush="{DynamicResource AccentCyanBrush}" />
+            </Panel>
+            <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
+              <TextBlock Classes="h2" Text="{Binding BusyDialogTitle}" TextWrapping="Wrap" />
+              <TextBlock Classes="secondary"
+                         Text="{Binding BusyDialogDetail}"
+                         TextWrapping="Wrap"
+                         IsVisible="{Binding HasBusyDialogDetail}" />
+            </StackPanel>
+            <TextBlock Grid.Column="2"
+                       Classes="mono"
+                       FontWeight="SemiBold"
+                       VerticalAlignment="Center"
+                       Text="{Binding BusyProgressPercentText}"
+                       IsVisible="{Binding HasDeterminateBusyProgress}" />
+          </Grid>
+
+          <ProgressBar IsIndeterminate="{Binding !HasDeterminateBusyProgress}"
+                       Minimum="0"
+                       Maximum="100"
+                       Value="{Binding BusyProgressValue}"
+                       Classes="fm-smooth"
+                       Height="6"
+                       CornerRadius="3" />
+        </StackPanel>
+      </Border>
+    </Border>
+
     <!-- Modal Confirmation Overlay -->
     <Border x:Name="ConfirmationOverlay"
             Background="{DynamicResource ModalBackdropBrush}"

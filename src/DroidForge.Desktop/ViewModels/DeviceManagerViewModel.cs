@@ -12,6 +12,7 @@ using DroidForge.Core.Enums;
 using DroidForge.Core.Interfaces;
 using DroidForge.Core.Models;
 using DroidForge.Core.Protocols;
+using DroidForge.Core.Results;
 using DroidForge.Core.ValueObjects;
 using DroidForge.Desktop.Converters;
 using DroidForge.Desktop.Navigation;
@@ -1195,6 +1196,9 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         IsBusyQuickAction = true;
         try
         {
+            using var busy = _workspace.BeginBusyOperation(
+                "Collecting ADB Bugreport",
+                $"Capturing diagnostic archive from {selected.DisplayName}...");
             _workspace.Notify($"Collecting adb bugreport from {selected.DisplayName} (this may take a few minutes)...", NotificationTone.Info);
             var (_, outcome) = await _maintenanceService.CaptureBugreportAsync(selected.Serial, destPath).ConfigureAwait(true);
             if (outcome.IsSuccess)
@@ -1357,6 +1361,10 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
             return false;
         }
 
+        using var busy = _workspace.BeginBusyOperation(
+            "Starting Embedded Mirroring",
+            $"Checking DroidForge Companion & FFmpeg on {selected.DisplayName}...");
+
         var bitrateMbps = Math.Clamp(EmbeddedMirrorBitrateMbps ?? 8m, 1m, 50m);
         var opts = new CleanMirrorStartOptions(
             MaxSize: ScrcpyMaxSize is > 0 ? (int)ScrcpyMaxSize.Value : 1280,
@@ -1388,6 +1396,7 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
                         ?? preflight.LocalApkDetails?.VersionCode?.ToString()
                         ?? "latest";
                     EmbeddedMirrorStatusText = $"Updating DroidForge Companion to v{targetVersion} on {selected.DisplayName}...";
+                    busy.ReportProgress($"Installing DroidForge Companion v{targetVersion} on {selected.DisplayName}...");
                     var installRes = await _embeddedMirrorSetupService
                         .InstallAndPinCompanionAsync(selected.Serial, preflight.LocalApkCandidate.FilePath)
                         .ConfigureAwait(true);
@@ -1417,6 +1426,7 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
             }
         }
 
+        busy.ReportProgress($"Connecting clean-room mirror stream on {selected.DisplayName}...");
         var res = await _cleanMirrorService.StartAsync(selected.Serial, opts).ConfigureAwait(true);
         if (!res.IsSuccess
             && _embeddedMirrorSetupService is not null
@@ -1429,6 +1439,7 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
                 return false;
             }
 
+            busy.ReportProgress($"Connecting clean-room mirror stream on {selected.DisplayName}...");
             res = await _cleanMirrorService.StartAsync(selected.Serial, opts).ConfigureAwait(true);
         }
 
@@ -1478,6 +1489,9 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         _switchingMirrorAudioOutput = true;
         try
         {
+            using var busy = _workspace.BeginBusyOperation(
+                "Switching Audio Output",
+                routeToPc ? "Routing device audio to PC speakers..." : "Restoring audio to phone speaker...");
             EmbeddedMirrorStatusText = routeToPc
                 ? "Switching audio output to PC speakers..."
                 : "Restoring audio output to phone speaker...";
@@ -1515,7 +1529,12 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
             return true;
         }
 
-        var preflightRes = await _embeddedMirrorSetupService.InspectPrerequisitesAsync(serial).ConfigureAwait(true);
+        Result<EmbeddedMirrorPreflightResult> preflightRes;
+        using (_workspace.BeginBusyOperation("Checking Mirror Prerequisites", $"Inspecting DroidForge Companion & FFmpeg on {displayName}..."))
+        {
+            preflightRes = await _embeddedMirrorSetupService.InspectPrerequisitesAsync(serial).ConfigureAwait(true);
+        }
+
         if (!preflightRes.IsSuccess)
         {
             _workspace.Notify(preflightRes.Error.Message, NotificationTone.Error);
@@ -1560,7 +1579,12 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
                     return false;
                 }
 
-                var installRes = await _embeddedMirrorSetupService.InstallAndPinCompanionAsync(serial, apk.FilePath).ConfigureAwait(true);
+                Result<CompanionVerificationResult> installRes;
+                using (_workspace.BeginBusyOperation("Installing DroidForge Companion", $"Installing & pinning '{Path.GetFileName(apk.FilePath)}' on {displayName}..."))
+                {
+                    installRes = await _embeddedMirrorSetupService.InstallAndPinCompanionAsync(serial, apk.FilePath).ConfigureAwait(true);
+                }
+
                 if (!installRes.IsSuccess)
                 {
                     _workspace.Notify(installRes.Error.Message, NotificationTone.Error);
@@ -1600,7 +1624,12 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
                     return false;
                 }
 
-                var pinRes = await _embeddedMirrorSetupService.PinInstalledCompanionAsync(serial).ConfigureAwait(true);
+                Result<CompanionVerificationResult> pinRes;
+                using (_workspace.BeginBusyOperation("Pinning DroidForge Companion", $"Pinning installed signer fingerprint on {displayName}..."))
+                {
+                    pinRes = await _embeddedMirrorSetupService.PinInstalledCompanionAsync(serial).ConfigureAwait(true);
+                }
+
                 if (!pinRes.IsSuccess || pinRes.Value.State != CompanionVerificationState.Verified)
                 {
                     _workspace.Notify(pinRes.IsSuccess ? pinRes.Value.Summary : pinRes.Error.Message, NotificationTone.Warning);
@@ -1625,7 +1654,11 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
                     return false;
                 }
 
-                var installRes = await _embeddedMirrorSetupService.InstallAndPinCompanionAsync(serial, picked).ConfigureAwait(true);
+                Result<CompanionVerificationResult> installRes;
+                using (_workspace.BeginBusyOperation("Installing DroidForge Companion", $"Installing & pinning '{Path.GetFileName(picked)}' on {displayName}..."))
+                {
+                    installRes = await _embeddedMirrorSetupService.InstallAndPinCompanionAsync(serial, picked).ConfigureAwait(true);
+                }
                 if (!installRes.IsSuccess || installRes.Value.State != CompanionVerificationState.Verified)
                 {
                     _workspace.Notify(installRes.IsSuccess ? installRes.Value.Summary : installRes.Error.Message, NotificationTone.Warning);

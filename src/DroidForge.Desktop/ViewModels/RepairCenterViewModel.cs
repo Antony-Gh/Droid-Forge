@@ -252,6 +252,7 @@ public sealed partial class RepairCenterViewModel : FeedbackViewModelBase, IDisp
         IsBusy = true;
         try
         {
+            using var busy = _workspace.BeginBusyOperation("Running Device Health Check", "Gathering battery, storage, thermal, and system diagnostics...");
             var res = await _repairService.RunHealthReportAsync(_activeSerial).ConfigureAwait(false);
             await DispatchAsync(async () =>
             {
@@ -412,6 +413,7 @@ public sealed partial class RepairCenterViewModel : FeedbackViewModelBase, IDisp
         IsBusy = true;
         try
         {
+            using var busy = _workspace.BeginBusyOperation("Exporting Diagnostics Bundle", "Collecting sanitized report, logcat, and DFCP Companion logs...");
             var exportLogcat = LastLogcat;
             if (exportLogcat is null && _liveBuffer.Count > 0 && !string.IsNullOrWhiteSpace(_activeSerial))
             {
@@ -476,6 +478,7 @@ public sealed partial class RepairCenterViewModel : FeedbackViewModelBase, IDisp
         IsBusy = true;
         try
         {
+            using var busy = _workspace.BeginBusyOperation("Collecting ADB Bugreport", "Capturing device bugreport archive (this may take a few minutes)...");
             var (_, outcome) = await _maintenanceService.CaptureBugreportAsync(_activeSerial, path).ConfigureAwait(false);
             await DispatchAsync(() =>
             {
