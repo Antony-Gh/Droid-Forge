@@ -51,8 +51,8 @@ class CompanionDataExporter(context: Context) {
 
     @Throws(JSONException::class)
     fun buildCapabilities(): JSONObject {
-        var versionName = "5.1.0"
-        var versionCode = 50100L
+        var versionName = "5.2.0"
+        var versionCode = 50200L
         try {
             val pkg = appContext.packageManager.getPackageInfo(appContext.packageName, 0)
             pkg.versionName?.let { versionName = it }

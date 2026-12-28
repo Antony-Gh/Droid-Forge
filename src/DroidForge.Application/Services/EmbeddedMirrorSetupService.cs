@@ -118,7 +118,25 @@ public sealed class EmbeddedMirrorSetupService(
 
         if (companionStatus?.State == CompanionVerificationState.Verified)
         {
-            // Check whether a local build offers an explicit newer Release versionCode to upgrade cleanly.
+            if (localCandidate is not null
+                && localDetails is not null
+                && IsLocalApkUpgradeCandidate(
+                    localDetails,
+                    companionStatus.InstalledVersionCode,
+                    companionStatus.ObservedSignerSha256,
+                    checkSignerDifference: false))
+            {
+                return Result<EmbeddedMirrorPreflightResult>.Success(new EmbeddedMirrorPreflightResult(
+                    EmbeddedMirrorSetupAction.UpgradeAndPinLocalApk,
+                    ffmpegStatus.IsAvailable,
+                    ffmpegStatus,
+                    companionStatus,
+                    localCandidate,
+                    localDetails,
+                    BuildProfileFromApk(localDetails),
+                    $"Local DroidForge Companion v{localDetails.VersionName ?? localDetails.VersionCode?.ToString() ?? "?"} ready to update & pin on {device.DisplayName}."));
+            }
+
             var action = ffmpegStatus.IsAvailable
                 ? EmbeddedMirrorSetupAction.Ready
                 : EmbeddedMirrorSetupAction.FfmpegMissing;
@@ -170,19 +188,16 @@ public sealed class EmbeddedMirrorSetupService(
                 probed?.ObservedSignerSha256,
                 cancellationToken).ConfigureAwait(false);
 
-            var localSha = localDetails.Signing?.Sha256Fingerprint;
-            var needsUpgrade = isInstalledOnDevice
-                && localDetails.VersionCode is { } localVer
-                && probed?.InstalledVersionCode is { } deviceVer
-                && localVer > deviceVer;
-            var signerDiffersFromLocal = isInstalledOnDevice
-                && !string.IsNullOrWhiteSpace(observedOnDeviceSha)
-                && !string.IsNullOrWhiteSpace(localSha)
-                && !string.Equals(observedOnDeviceSha, localSha, StringComparison.OrdinalIgnoreCase);
+            var shouldUpgrade = isInstalledOnDevice
+                && IsLocalApkUpgradeCandidate(
+                    localDetails,
+                    probed?.InstalledVersionCode,
+                    observedOnDeviceSha,
+                    checkSignerDifference: true);
 
             var proposedFromLocal = BuildProfileFromApk(localDetails);
 
-            if (!isInstalledOnDevice || needsUpgrade || signerDiffersFromLocal || companionStatus?.State == CompanionVerificationState.Mismatch)
+            if (!isInstalledOnDevice || shouldUpgrade || companionStatus?.State == CompanionVerificationState.Mismatch)
             {
                 var action = isInstalledOnDevice
                     ? EmbeddedMirrorSetupAction.UpgradeAndPinLocalApk
@@ -244,6 +259,30 @@ public sealed class EmbeddedMirrorSetupService(
             localDetails,
             null,
             $"No local DroidForge Companion APK was found and '{effectivePackageId}' could not be auto-pinned from the device. Select the APK file to install & pin."));
+    }
+
+    private static bool IsLocalApkUpgradeCandidate(
+        LocalApkInspection localDetails,
+        long? installedVersionCode,
+        string? observedOnDeviceSha,
+        bool checkSignerDifference)
+    {
+        if (localDetails.VersionCode is { } localVer
+            && installedVersionCode is { } deviceVer
+            && localVer > deviceVer)
+        {
+            return true;
+        }
+
+        if (!checkSignerDifference)
+        {
+            return false;
+        }
+
+        var localSha = localDetails.Signing?.Sha256Fingerprint;
+        return !string.IsNullOrWhiteSpace(observedOnDeviceSha)
+            && !string.IsNullOrWhiteSpace(localSha)
+            && !string.Equals(observedOnDeviceSha, localSha, StringComparison.OrdinalIgnoreCase);
     }
 
     public async Task<Result<CompanionVerificationResult>> InstallAndPinCompanionAsync(

@@ -11,7 +11,7 @@ namespace DroidForge.Desktop.Views;
 public partial class MirrorPopoutWindow : Window
 {
     private DeviceManagerViewModel? _hookedVm;
-    private bool _isPointerDown;
+    private readonly MirrorPointerSession _pointerSession = new();
     private WindowState _restoreWindowState = WindowState.Normal;
 
     public bool IsFullScreen { get; private set; }
@@ -114,42 +114,17 @@ public partial class MirrorPopoutWindow : Window
         }
     }
 
-    private void OnMirrorPointerPressed(object? sender, PointerPressedEventArgs e)
-    {
-        PopoutMirrorFocusHost?.Focus();
-        if (e.GetCurrentPoint(PopoutMirrorImage).Properties.IsRightButtonPressed)
-        {
-            if (_hookedVm is not null)
-            {
-                _ = _hookedVm.SendEmbeddedHardwareKeyCommand.ExecuteAsync("4");
-            }
+    private void OnMirrorPointerPressed(object? sender, PointerPressedEventArgs e) =>
+        _pointerSession.HandlePointerPressed(PopoutMirrorImage, PopoutMirrorFocusHost, _hookedVm, e);
 
-            e.Handled = true;
-            return;
-        }
+    private void OnMirrorPointerMoved(object? sender, PointerEventArgs e) =>
+        _pointerSession.HandlePointerMoved(PopoutMirrorImage, _hookedVm, e);
 
-        _isPointerDown = true;
-        MirrorInputHelper.ForwardPointer(PopoutMirrorImage, _hookedVm, MirrorTouchAction.Down, e);
-    }
+    private void OnMirrorPointerReleased(object? sender, PointerReleasedEventArgs e) =>
+        _pointerSession.HandlePointerReleased(PopoutMirrorImage, _hookedVm, e);
 
-    private void OnMirrorPointerMoved(object? sender, PointerEventArgs e)
-    {
-        if (_isPointerDown)
-        {
-            MirrorInputHelper.ForwardPointer(PopoutMirrorImage, _hookedVm, MirrorTouchAction.Move, e);
-        }
-    }
-
-    private void OnMirrorPointerReleased(object? sender, PointerReleasedEventArgs e)
-    {
-        if (!_isPointerDown)
-        {
-            return;
-        }
-
-        _isPointerDown = false;
-        MirrorInputHelper.ForwardPointer(PopoutMirrorImage, _hookedVm, MirrorTouchAction.Up, e);
-    }
+    private void OnMirrorPointerCaptureLost(object? sender, PointerCaptureLostEventArgs e) =>
+        _pointerSession.HandlePointerCaptureLost(_hookedVm);
 
     private void OnMirrorPointerWheelChanged(object? sender, PointerWheelEventArgs e) =>
         MirrorInputHelper.ForwardWheel(PopoutMirrorImage, _hookedVm, e);

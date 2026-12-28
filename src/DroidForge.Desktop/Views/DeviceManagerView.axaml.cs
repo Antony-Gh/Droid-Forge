@@ -11,7 +11,7 @@ public partial class DeviceManagerView : UserControl
 {
     private DeviceManagerViewModel? _hookedVm;
     private MirrorPopoutWindow? _popoutWindow;
-    private bool _isPointerDown;
+    private readonly MirrorPointerSession _pointerSession = new();
 
     public DeviceManagerView()
     {
@@ -102,42 +102,17 @@ public partial class DeviceManagerView : UserControl
         return win;
     }
 
-    private void OnMirrorPointerPressed(object? sender, PointerPressedEventArgs e)
-    {
-        EmbeddedMirrorViewportFocusHost?.Focus();
-        if (e.GetCurrentPoint(EmbeddedMirrorImage).Properties.IsRightButtonPressed)
-        {
-            if (_hookedVm is not null)
-            {
-                _ = _hookedVm.SendEmbeddedHardwareKeyCommand.ExecuteAsync("4");
-            }
+    private void OnMirrorPointerPressed(object? sender, PointerPressedEventArgs e) =>
+        _pointerSession.HandlePointerPressed(EmbeddedMirrorImage, EmbeddedMirrorViewportFocusHost, _hookedVm, e);
 
-            e.Handled = true;
-            return;
-        }
+    private void OnMirrorPointerMoved(object? sender, PointerEventArgs e) =>
+        _pointerSession.HandlePointerMoved(EmbeddedMirrorImage, _hookedVm, e);
 
-        _isPointerDown = true;
-        MirrorInputHelper.ForwardPointer(EmbeddedMirrorImage, _hookedVm, MirrorTouchAction.Down, e);
-    }
+    private void OnMirrorPointerReleased(object? sender, PointerReleasedEventArgs e) =>
+        _pointerSession.HandlePointerReleased(EmbeddedMirrorImage, _hookedVm, e);
 
-    private void OnMirrorPointerMoved(object? sender, PointerEventArgs e)
-    {
-        if (_isPointerDown)
-        {
-            MirrorInputHelper.ForwardPointer(EmbeddedMirrorImage, _hookedVm, MirrorTouchAction.Move, e);
-        }
-    }
-
-    private void OnMirrorPointerReleased(object? sender, PointerReleasedEventArgs e)
-    {
-        if (!_isPointerDown)
-        {
-            return;
-        }
-
-        _isPointerDown = false;
-        MirrorInputHelper.ForwardPointer(EmbeddedMirrorImage, _hookedVm, MirrorTouchAction.Up, e);
-    }
+    private void OnMirrorPointerCaptureLost(object? sender, PointerCaptureLostEventArgs e) =>
+        _pointerSession.HandlePointerCaptureLost(_hookedVm);
 
     private void OnMirrorPointerWheelChanged(object? sender, PointerWheelEventArgs e) =>
         MirrorInputHelper.ForwardWheel(EmbeddedMirrorImage, _hookedVm, e);

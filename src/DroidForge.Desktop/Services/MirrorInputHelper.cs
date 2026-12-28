@@ -142,15 +142,27 @@ public static class MirrorInputHelper
         return true;
     }
 
-    public static void ForwardPointer(
+    public static bool ForwardPointer(
         Image? mirrorImage,
         DeviceManagerViewModel? vm,
         MirrorTouchAction action,
-        PointerEventArgs e)
+        PointerEventArgs e) =>
+        ForwardPointer(mirrorImage, vm, action, e, out _, out _);
+
+    public static bool ForwardPointer(
+        Image? mirrorImage,
+        DeviceManagerViewModel? vm,
+        MirrorTouchAction action,
+        PointerEventArgs e,
+        out double normalizedX,
+        out double normalizedY)
     {
+        normalizedX = 0.0;
+        normalizedY = 0.0;
+
         if (vm is null || mirrorImage is null)
         {
-            return;
+            return false;
         }
 
         var pos = e.GetPosition(mirrorImage);
@@ -160,14 +172,15 @@ public static class MirrorInputHelper
                 vm.EmbeddedMirrorBitmap?.PixelSize,
                 pos,
                 clampOutside,
-                out var nx,
-                out var ny))
+                out normalizedX,
+                out normalizedY))
         {
-            return;
+            return false;
         }
 
         var buttons = e.GetCurrentPoint(mirrorImage).Properties.IsLeftButtonPressed ? (ushort)1 : (ushort)0;
-        _ = vm.SendEmbeddedPointerAsync(action, nx, ny, buttons);
+        _ = vm.SendEmbeddedPointerAsync(action, normalizedX, normalizedY, buttons);
+        return true;
     }
 
     public static void ForwardWheel(
@@ -194,5 +207,109 @@ public static class MirrorInputHelper
 
         _ = vm.SendEmbeddedScrollGestureAsync(nx, ny, e.Delta.Y);
         e.Handled = true;
+    }
+}
+
+/// <summary>
+/// Tracks an active pointer-down gesture for an embedded mirror viewport with pointer capture
+/// so fast drags outside the centered frame still emit <see cref="MirrorTouchAction.Up"/> cleanly.
+/// </summary>
+internal sealed class MirrorPointerSession
+{
+    private bool _isPointerDown;
+    private double _lastNormalizedX;
+    private double _lastNormalizedY;
+
+    public void HandlePointerPressed(
+        Image? mirrorImage,
+        Control? focusHost,
+        DeviceManagerViewModel? vm,
+        PointerPressedEventArgs e)
+    {
+        focusHost?.Focus();
+        if (e.GetCurrentPoint(mirrorImage).Properties.IsRightButtonPressed)
+        {
+            if (vm is not null)
+            {
+                _ = vm.SendEmbeddedHardwareKeyCommand.ExecuteAsync("4");
+            }
+
+            e.Handled = true;
+            return;
+        }
+
+        if (MirrorInputHelper.ForwardPointer(mirrorImage, vm, MirrorTouchAction.Down, e, out var nx, out var ny))
+        {
+            _isPointerDown = true;
+            _lastNormalizedX = nx;
+            _lastNormalizedY = ny;
+            e.Pointer.Capture(mirrorImage);
+            e.Handled = true;
+        }
+        else
+        {
+            _isPointerDown = false;
+        }
+    }
+
+    public void HandlePointerMoved(
+        Image? mirrorImage,
+        DeviceManagerViewModel? vm,
+        PointerEventArgs e)
+    {
+        if (!_isPointerDown)
+        {
+            return;
+        }
+
+        if (MirrorInputHelper.ForwardPointer(mirrorImage, vm, MirrorTouchAction.Move, e, out var nx, out var ny))
+        {
+            _lastNormalizedX = nx;
+            _lastNormalizedY = ny;
+            e.Handled = true;
+        }
+    }
+
+    public void HandlePointerReleased(
+        Image? mirrorImage,
+        DeviceManagerViewModel? vm,
+        PointerReleasedEventArgs e)
+    {
+        if (!_isPointerDown)
+        {
+            return;
+        }
+
+        _isPointerDown = false;
+        if (MirrorInputHelper.ForwardPointer(mirrorImage, vm, MirrorTouchAction.Up, e, out var nx, out var ny))
+        {
+            _lastNormalizedX = nx;
+            _lastNormalizedY = ny;
+        }
+        else if (vm is not null)
+        {
+            _ = vm.SendEmbeddedPointerAsync(MirrorTouchAction.Up, _lastNormalizedX, _lastNormalizedY, buttons: 0);
+        }
+
+        if (Equals(e.Pointer.Captured, mirrorImage))
+        {
+            e.Pointer.Capture(null);
+        }
+
+        e.Handled = true;
+    }
+
+    public void HandlePointerCaptureLost(DeviceManagerViewModel? vm)
+    {
+        if (!_isPointerDown)
+        {
+            return;
+        }
+
+        _isPointerDown = false;
+        if (vm is not null)
+        {
+            _ = vm.SendEmbeddedPointerAsync(MirrorTouchAction.Up, _lastNormalizedX, _lastNormalizedY, buttons: 0);
+        }
     }
 }

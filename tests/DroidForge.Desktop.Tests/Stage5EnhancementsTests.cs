@@ -232,6 +232,64 @@ public sealed class Stage5EnhancementsTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task DeviceManagerViewModel_TouchControlUsesPhysicalDisplayResolutionAndAdaptsToLandscapeStream()
+    {
+        var mirror = new FakeCleanMirrorService();
+        var onlineDevice = new AndroidDevice
+        {
+            Serial = "PIX9TOUCH1",
+            Engine = DeviceEngine.Adb,
+            Status = DeviceStatus.Online,
+            Mode = DeviceMode.System,
+            ConnectionType = ConnectionType.Usb,
+            RawState = "device",
+        };
+        var registry = new SingleOnlineRegistry(onlineDevice);
+        var runner = new WmSizeDummyProcessRunner("Physical size: 1080x2400");
+        var services = new ServiceCollection();
+        services.AddLogging(b => b.ClearProviders());
+        services.AddDroidForgeApplication();
+        services.AddDroidForgeInfrastructure(new TestPlatformService(_tempDir, _fakeBinDir));
+        services.AddDroidForgeDesktop();
+        services.AddSingleton<IDeviceRegistry>(registry);
+        services.AddSingleton<ICleanMirrorService>(mirror);
+        services.AddSingleton<IProcessRunner>(runner);
+
+        using var sp = services.BuildServiceProvider();
+        await sp.GetRequiredService<IOperationEngine>().InitializeAsync();
+        await sp.GetRequiredService<IDeviceMaintenanceService>().RedetectToolsAsync();
+
+        var vm = sp.GetRequiredService<DeviceManagerViewModel>();
+        await vm.StartEmbeddedMirrorCommand.ExecuteAsync(null);
+        for (var i = 0; i < 20; i++)
+        {
+            Dispatcher.UIThread.RunJobs();
+            await Task.Delay(15);
+        }
+
+        // Portrait video stream is downscaled (576x1280), but touch message must carry true physical display size (1080x2400).
+        mirror.EmitDummyFrame(onlineDevice.Serial, 576, 1280, 1);
+        Dispatcher.UIThread.RunJobs();
+
+        await vm.SendEmbeddedPointerAsync(MirrorTouchAction.Down, 0.5, 0.25, 1);
+        var portraitMsg = Assert.IsType<MirrorTouchControlMessage>(Assert.Single(mirror.SentControls));
+        Assert.Equal((ushort)1080, portraitMsg.ScreenWidth);
+        Assert.Equal((ushort)2400, portraitMsg.ScreenHeight);
+        Assert.Equal((ushort)32768, portraitMsg.NormalizedX);
+        Assert.Equal((ushort)16384, portraitMsg.NormalizedY);
+
+        // Landscape video stream (1280x576) flips target dimensions automatically to 2400x1080.
+        mirror.EmitDummyFrame(onlineDevice.Serial, 1280, 576, 2);
+        Dispatcher.UIThread.RunJobs();
+
+        await vm.SendEmbeddedPointerAsync(MirrorTouchAction.Up, 1.0, 1.0, 0);
+        Assert.Equal(2, mirror.SentControls.Count);
+        var landscapeMsg = Assert.IsType<MirrorTouchControlMessage>(mirror.SentControls[1]);
+        Assert.Equal((ushort)2400, landscapeMsg.ScreenWidth);
+        Assert.Equal((ushort)1080, landscapeMsg.ScreenHeight);
+    }
+
+    [AvaloniaFact]
     public async Task TransferQueueViewModel_GroupsTransfersByDestinationFolder_AndTracksAggregateBatchProgress()
     {
         var now = DateTimeOffset.UtcNow;
@@ -415,6 +473,7 @@ public sealed class Stage5EnhancementsTests : IDisposable
     {
         public Result? StartFailure { get; set; }
         public CleanMirrorStartOptions? LastStartOptions { get; private set; }
+        public List<MirrorControlMessage> SentControls { get; } = [];
         public bool IsActive { get; private set; }
         public string? ActiveDeviceSerial { get; private set; }
         public MirrorAudioStatus AudioStatus { get; } = new(MirrorAudioState.Disabled, false, false, 1.0f, "Audio idle");
@@ -457,8 +516,11 @@ public sealed class Stage5EnhancementsTests : IDisposable
             SessionEnded?.Invoke(this, reason);
         }
 
-        public Task<Result> SendControlAsync(MirrorControlMessage message, CancellationToken cancellationToken = default) =>
-            Task.FromResult(Result.Success());
+        public Task<Result> SendControlAsync(MirrorControlMessage message, CancellationToken cancellationToken = default)
+        {
+            SentControls.Add(message);
+            return Task.FromResult(Result.Success());
+        }
 
         public void SetAudioMuted(bool muted) => IsAudioMuted = muted;
         public void SetAudioVolume(float volume)
@@ -488,6 +550,20 @@ public sealed class Stage5EnhancementsTests : IDisposable
     {
         public Task<ProcessResult> RunAsync(ProcessRequest request, CancellationToken cancellationToken = default) =>
             Task.FromResult(new ProcessResult { ExitCode = 0, StandardOutput = string.Empty });
+    }
+
+    private sealed class WmSizeDummyProcessRunner(string wmSizeOutput) : IProcessRunner
+    {
+        public Task<ProcessResult> RunAsync(ProcessRequest request, CancellationToken cancellationToken = default)
+        {
+            var args = string.Join(' ', request.Arguments);
+            var stdout = args.Equals("version", StringComparison.Ordinal)
+                ? "Android Debug Bridge version 1.0.41\nVersion 35.0.2"
+                : args.Contains("wm size", StringComparison.Ordinal)
+                    ? wmSizeOutput
+                    : string.Empty;
+            return Task.FromResult(new ProcessResult { ExitCode = 0, StandardOutput = stdout });
+        }
     }
 
     private sealed class TestPlatformService(string dataDir, string binDir) : IPlatformService

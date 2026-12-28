@@ -116,6 +116,7 @@
              PointerPressed="OnMirrorPointerPressed"
              PointerMoved="OnMirrorPointerMoved"
              PointerReleased="OnMirrorPointerReleased"
+             PointerCaptureLost="OnMirrorPointerCaptureLost"
              AutomationProperties.Name="{loc:Localize DevMgrEmbeddedTitle}" />
     </Border>
   </Grid>

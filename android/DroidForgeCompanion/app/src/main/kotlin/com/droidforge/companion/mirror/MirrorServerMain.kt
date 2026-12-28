@@ -714,7 +714,7 @@ class MirrorServerMain private constructor(
             }
         }
 
-        fun queryDisplaySize(): Size {
+        private fun tryQueryDisplaySizeViaDisplayManagerGlobal(): Size? {
             try {
                 val dmGlobal = Class.forName("android.hardware.display.DisplayManagerGlobal")
                 val instance = dmGlobal.getMethod("getInstance").invoke(null)
@@ -729,10 +729,38 @@ class MirrorServerMain private constructor(
                         return size
                     }
                 }
-            } catch (_: Exception) {
+            } catch (ex: Exception) {
+                logWarn("DisplayManagerGlobal.getDisplayInfo(0) unavailable (${ex.javaClass.simpleName}): ${ex.message}")
             }
-            return cachedLogicalSize ?: Size(1080, 2400)
+            return null
         }
+
+        private fun tryQueryDisplaySizeViaWindowManager(): Size? {
+            try {
+                val wmg = Class.forName("android.view.WindowManagerGlobal")
+                val wm = wmg.getMethod("getWindowManagerService").invoke(null) ?: return null
+                val point = android.graphics.Point()
+                wm.javaClass.getMethod("getBaseDisplaySize", Int::class.javaPrimitiveType, android.graphics.Point::class.java)
+                    .invoke(wm, 0, point)
+                if (point.x > 0 && point.y > 0) {
+                    val size = Size(point.x, point.y)
+                    cachedLogicalSize = size
+                    lastLogicalQueryMs = SystemClock.uptimeMillis()
+                    return size
+                }
+            } catch (ex: Exception) {
+                logWarn("WindowManagerGlobal.getBaseDisplaySize(0) unavailable (${ex.javaClass.simpleName}): ${ex.message}")
+            }
+            return null
+        }
+
+        fun tryQueryLogicalDisplaySize(): Size? =
+            tryQueryDisplaySizeViaDisplayManagerGlobal()
+                ?: tryQueryDisplaySizeViaWindowManager()
+                ?: cachedLogicalSize
+
+        fun queryDisplaySize(): Size =
+            tryQueryLogicalDisplaySize() ?: Size(1080, 2400)
 
         private fun resolveInputTargetSize(fallbackWidth: Int, fallbackHeight: Int): Size {
             val now = SystemClock.uptimeMillis()
@@ -740,8 +768,8 @@ class MirrorServerMain private constructor(
             if (cached != null && now - lastLogicalQueryMs < 500L) {
                 return cached
             }
-            val queried = queryDisplaySize()
-            if (queried.width > 0 && queried.height > 0) {
+            val queried = tryQueryLogicalDisplaySize()
+            if (queried != null && queried.width > 0 && queried.height > 0) {
                 return queried
             }
             return Size(maxOf(1, fallbackWidth), maxOf(1, fallbackHeight))
@@ -869,8 +897,10 @@ class MirrorServerMain private constructor(
             }
 
             val targetSize = resolveInputTargetSize(msg.screenWidth, msg.screenHeight)
-            val x = (msg.normalizedX / 65535.0f) * targetSize.width
-            val y = (msg.normalizedY / 65535.0f) * targetSize.height
+            val maxX = (targetSize.width - 1).coerceAtLeast(1).toFloat()
+            val maxY = (targetSize.height - 1).coerceAtLeast(1).toFloat()
+            val x = ((msg.normalizedX / 65535.0f) * targetSize.width).coerceIn(0.0f, maxX)
+            val y = ((msg.normalizedY / 65535.0f) * targetSize.height).coerceIn(0.0f, maxY)
             val props = arrayOf(
                 MotionEvent.PointerProperties().apply {
                     id = msg.pointerId.toInt()
@@ -894,7 +924,7 @@ class MirrorServerMain private constructor(
                 props,
                 coords,
                 0,
-                msg.buttons,
+                0,
                 1.0f,
                 1.0f,
                 0,

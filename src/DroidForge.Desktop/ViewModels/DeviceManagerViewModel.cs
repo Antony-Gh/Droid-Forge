@@ -202,6 +202,7 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
     private long _fpsWindowStartTicks;
     private int _fpsWindowFrames;
     private double _measuredMirrorFps;
+    private PixelSize? _mirrorDeviceDisplaySize;
 
     public IReadOnlyList<string> EmbeddedMirrorCodecs { get; } = ["h264", "h265"];
 
@@ -1366,6 +1367,21 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
 
         _cleanMirrorService.SetAudioMuted(IsEmbeddedAudioMuted);
         _cleanMirrorService.SetAudioVolume((float)Math.Clamp(EmbeddedAudioVolume / 100.0, 0.0, 1.0));
+        _mirrorDeviceDisplaySize = null;
+
+        if (_embeddedMirrorSetupService is not null)
+        {
+            var upgradeCheck = await _embeddedMirrorSetupService.InspectPrerequisitesAsync(selected.Serial).ConfigureAwait(true);
+            if (upgradeCheck.IsSuccess && upgradeCheck.Value.Action == EmbeddedMirrorSetupAction.UpgradeAndPinLocalApk)
+            {
+                var upgraded = await EnsureEmbeddedMirrorReadyAsync(selected.Serial, selected.DisplayName).ConfigureAwait(true);
+                if (!upgraded)
+                {
+                    Synchronize();
+                    return false;
+                }
+            }
+        }
 
         var res = await _cleanMirrorService.StartAsync(selected.Serial, opts).ConfigureAwait(true);
         if (!res.IsSuccess
@@ -1384,6 +1400,7 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
 
         if (res.IsSuccess)
         {
+            _ = RefreshMirrorDeviceDisplaySizeAsync(selected.Serial);
             IsEmbeddedMirrorActive = true;
             HasEmbeddedMirrorError = false;
             EmbeddedMirrorErrorBannerText = string.Empty;
@@ -1628,6 +1645,7 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         }
 
         await _cleanMirrorService.StopAsync().ConfigureAwait(true);
+        _mirrorDeviceDisplaySize = null;
         IsEmbeddedMirrorActive = false;
         IsEmbeddedMirrorPoppedOut = false;
         IsEmbeddedMirrorFullScreen = false;
@@ -1740,9 +1758,7 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
             return;
         }
 
-        var bmpSize = EmbeddedMirrorBitmap?.PixelSize ?? new PixelSize(1080, 2400);
-        var w = (ushort)Math.Clamp(bmpSize.Width, 1, ushort.MaxValue);
-        var h = (ushort)Math.Clamp(bmpSize.Height, 1, ushort.MaxValue);
+        var (w, h) = ResolveMirrorTouchTargetResolution();
         var nx = (ushort)Math.Clamp(Math.Round(normalizedX * 65535.0), 0, 65535);
         var startNy = (ushort)Math.Clamp(Math.Round(normalizedY * 65535.0), 0, 65535);
         var deltaNorm = Math.Clamp(wheelDeltaY * 0.08, -0.25, 0.25);
@@ -1760,15 +1776,87 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
             return;
         }
 
-        var bmpSize = EmbeddedMirrorBitmap?.PixelSize ?? new PixelSize(1080, 2400);
+        var (w, h) = ResolveMirrorTouchTargetResolution();
         var nx = (ushort)Math.Clamp(Math.Round(normalizedX * 65535.0), 0, 65535);
         var ny = (ushort)Math.Clamp(Math.Round(normalizedY * 65535.0), 0, 65535);
-        var w = (ushort)Math.Clamp(bmpSize.Width, 1, ushort.MaxValue);
-        var h = (ushort)Math.Clamp(bmpSize.Height, 1, ushort.MaxValue);
         var pressure = action == MirrorTouchAction.Up ? (ushort)0 : (ushort)65535;
 
         await _cleanMirrorService.SendControlAsync(
             new MirrorTouchControlMessage(action, PointerId: 0L, nx, ny, w, h, pressure, buttons)).ConfigureAwait(false);
+    }
+
+    private (ushort Width, ushort Height) ResolveMirrorTouchTargetResolution()
+    {
+        var bmpSize = EmbeddedMirrorBitmap?.PixelSize;
+        var target = _mirrorDeviceDisplaySize ?? bmpSize ?? new PixelSize(1080, 2400);
+        if (bmpSize is { Width: > 0, Height: > 0 } streamSize)
+        {
+            var streamLandscape = streamSize.Width > streamSize.Height;
+            var targetLandscape = target.Width > target.Height;
+            if (streamLandscape != targetLandscape)
+            {
+                target = new PixelSize(target.Height, target.Width);
+            }
+        }
+
+        return (
+            (ushort)Math.Clamp(target.Width, 1, ushort.MaxValue),
+            (ushort)Math.Clamp(target.Height, 1, ushort.MaxValue));
+    }
+
+    private async Task RefreshMirrorDeviceDisplaySizeAsync(string serial)
+    {
+        try
+        {
+            var outcome = await _maintenanceService.GetDeveloperQuickStateAsync(serial).ConfigureAwait(false);
+            if (!outcome.IsSuccess || string.IsNullOrWhiteSpace(outcome.Value.DisplayGeometrySummary))
+            {
+                return;
+            }
+
+            if (TryParseDisplayDimensions(outcome.Value.DisplayGeometrySummary, out var width, out var height))
+            {
+                _dispatcher.Post(() =>
+                {
+                    if (!_disposed
+                        && string.Equals(_deviceRegistry.SelectedDevice?.Serial, serial, StringComparison.Ordinal))
+                    {
+                        _mirrorDeviceDisplaySize = new PixelSize(width, height);
+                    }
+                });
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Best-effort display geometry query failed while starting embedded mirror.");
+        }
+    }
+
+    private static bool TryParseDisplayDimensions(string summary, out int width, out int height)
+    {
+        width = 0;
+        height = 0;
+
+        foreach (var token in summary.Split([' ', '@', ',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var sep = token.IndexOfAny(['x', 'X', '×']);
+            if (sep <= 0 || sep + 1 >= token.Length)
+            {
+                continue;
+            }
+
+            if (int.TryParse(token[..sep], out var w)
+                && int.TryParse(token[(sep + 1)..], out var h)
+                && w is >= 100 and <= 16384
+                && h is >= 100 and <= 16384)
+            {
+                width = w;
+                height = h;
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private void OnCleanMirrorFrameReceived(object? sender, CleanMirrorFrameEventArgs e)
@@ -1869,6 +1957,7 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
             _fpsWindowStartTicks = 0;
             _fpsWindowFrames = 0;
             _measuredMirrorFps = 0;
+            _mirrorDeviceDisplaySize = null;
             EmbeddedMirrorStatusText = reason;
             if (!reason.StartsWith("Ended clean-room mirroring", StringComparison.Ordinal)
                 && !string.Equals(reason, "Mirroring stopped.", StringComparison.Ordinal))

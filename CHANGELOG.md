@@ -2,6 +2,14 @@
 
 All notable changes to **DroidForge** are documented in this file.
 
+## [5.2.0] — 2026-12-28 (Embedded Mirror Pointer Capture, Companion Auto-Upgrade & Touch Synchronization)
+
+- **Embedded Mirror Touch Coordinate & Companion Version Sync Fixes (`DeviceManagerViewModel`, `EmbeddedMirrorSetupService`, `MirrorInputHelper`, `MirrorServerMain`)**:
+  - Fixed `EmbeddedMirrorSetupService.InspectPrerequisitesAsync` so a Verified but older on-device Companion (such as `4.0.0` `versionCode = 3`) is automatically flagged for `UpgradeAndPinLocalApk` when a newer local Release Companion APK is present, and wired `StartEmbeddedMirrorCoreAsync` to trigger the upgrade preflight cleanly before opening the mirror session.
+  - Updated `DeviceManagerViewModel.SendEmbeddedPointerAsync` and `SendEmbeddedScrollGestureAsync` to resolve and send the phone's true physical/override display resolution (adapting automatically to portrait/landscape video stream orientation) instead of sending the downscaled video frame size (`576×1280`).
+  - Extracted shared `MirrorPointerSession` with Avalonia `Pointer.Capture`, `PointerCaptureLost` release synthesis, `e.Handled = true` scroll isolation, and verified non-letterbox hit gating across both `DeviceManagerView` and `MirrorPopoutWindow`.
+  - Added multi-source Android display dimension queries (`DisplayManagerGlobal` + `WindowManagerGlobal` fallback), out-of-bounds clamping, and standard `TOOL_TYPE_FINGER` (`buttonState = 0`) `MotionEvent` injection in `MirrorServerMain`, and promoted Desktop, CLI, packaging metadata, docs, and `DroidForgeCompanion` (`versionCode = 50200`, `versionName = "5.2.0"`) to `5.2.0`.
+
 ## [5.1.0] — 2026-12-28 (Embedded Mirror Freeze Fix, PC/Phone Audio Output Selector & Full Screen Mode)
 
 - **Embedded Video Stream Freeze Fix (`FfmpegPipeVideoDecoder` & `MirrorServerMain`)**:

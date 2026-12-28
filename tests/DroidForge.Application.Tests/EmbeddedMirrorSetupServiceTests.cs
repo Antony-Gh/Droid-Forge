@@ -126,6 +126,62 @@ public sealed class EmbeddedMirrorSetupServiceTests
     }
 
     [Fact]
+    public async Task InspectPrerequisitesAsync_WhenVerifiedCompanionIsOlderThanLocalApk_ProposesUpgradeAndPinLocalApk()
+    {
+        var settings = new FakeSettingsService();
+        await settings.UpdateAsync(settings.Current with
+        {
+            CompanionProfile = new CompanionHelperProfile
+            {
+                DisplayName = "DroidForge Companion",
+                PackageName = "com.droidforge.companion",
+                ExpectedSignerSha256 = SampleSha,
+                MinVersionCode = 3,
+                AllowBaseApkPullFallback = true,
+            },
+        });
+
+        var verifier = new FakeCompanionVerificationService
+        {
+            OnInspect = (_, _) => Result<CompanionVerificationResult>.Success(
+                new CompanionVerificationResult(
+                    CompanionVerificationState.Verified,
+                    CompanionVerificationSource.DumpsysSignatures,
+                    "Verified",
+                    [],
+                    InstalledVersionCode: 3,
+                    InstalledVersionName: "4.0.0",
+                    ObservedSignerSha256: SampleSha)),
+        };
+
+        var localPath = Path.Combine(Path.GetTempPath(), "DroidForgeCompanion-5.2.0-release.apk");
+        var apkInspector = new FakeLocalApkInspector(new LocalApkInspection
+        {
+            SourcePaths = [localPath],
+            Kind = LocalApkPackageKind.SingleApk,
+            DisplayTitle = "DroidForge Companion",
+            PackageName = "com.droidforge.companion",
+            VersionCode = 50200,
+            VersionName = "5.2.0",
+            Signing = new LocalApkSigningSummary("APK Sig v2", "CN=DroidForge", "CN=DroidForge", SampleSha, null, null),
+        });
+
+        var sut = new EmbeddedMirrorSetupService(
+            new FakeDeviceRegistry(),
+            settings,
+            verifier,
+            new FakeAppManagerService(),
+            apkInspector,
+            new FakeFfmpegToolManager(true, "/usr/bin/ffmpeg"),
+            new FakeCompanionApkLocator([new CompanionApkCandidate(localPath, true, "Packaged Tools Companion Folder")]));
+
+        var preflight = await sut.InspectPrerequisitesAsync("DEV01");
+        Assert.True(preflight.IsSuccess);
+        Assert.Equal(EmbeddedMirrorSetupAction.UpgradeAndPinLocalApk, preflight.Value.Action);
+        Assert.Equal(50200L, preflight.Value.ProposedProfile?.MinVersionCode);
+    }
+
+    [Fact]
     public async Task InspectPrerequisitesAsync_RequestsPickCompanionApk_WhenNotOnDeviceOrHost()
     {
         var verifier = new FakeCompanionVerificationService
