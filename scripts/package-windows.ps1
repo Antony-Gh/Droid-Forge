@@ -136,12 +136,27 @@ function Resolve-WixExecutable {
     return $null
 }
 
+function Ensure-WixExtension([string]$WixExePath, [string]$ExtensionSpec, [string]$ExtensionId) {
+    $installed = (& $WixExePath extension list -g 2>$null | Out-String)
+    if ($installed -notmatch [regex]::Escape($ExtensionId)) {
+        Write-Host "Installing global WiX extension $ExtensionSpec..."
+        & $WixExePath extension add -g $ExtensionSpec | Out-Host
+        if ($LASTEXITCODE -ne 0) { throw "Failed to install WiX extension $ExtensionSpec." }
+    }
+}
+
 $WixExe = Resolve-WixExecutable
 if ($WixExe) {
     $MsiVersion = Resolve-MsiProductVersion $Version
+    $WixArch = if ($Runtime -eq "win-arm64") { "arm64" } else { "x64" }
+    Ensure-WixExtension -WixExePath $WixExe -ExtensionSpec "WixToolset.UI.wixext/5.0.2" -ExtensionId "WixToolset.UI.wixext"
+    Ensure-WixExtension -WixExePath $WixExe -ExtensionSpec "WixToolset.Util.wixext/5.0.2" -ExtensionId "WixToolset.Util.wixext"
     $MsiPath = Join-Path $OutRoot "DroidForge-$Version-$Runtime.msi"
-    Write-Host "Building MSI installer ($MsiPath, MSI ProductVersion $MsiVersion) using $WixExe..."
+    Write-Host "Building MSI installer ($MsiPath, MSI ProductVersion $MsiVersion, Arch $WixArch) using $WixExe..."
     & $WixExe build (Join-Path $RepoRoot "tools\packaging\windows\Package.wxs") `
+        -arch $WixArch `
+        -ext WixToolset.UI.wixext `
+        -ext WixToolset.Util.wixext `
         -d "ProductVersion=$MsiVersion" `
         -d "PublishDir=$PublishDir" `
         -d "IconPath=$(Join-Path $RepoRoot 'tools\packaging\icons\droidforge.ico')" `

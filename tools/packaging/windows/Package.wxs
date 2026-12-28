@@ -1,14 +1,46 @@
-<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
   <Package Name="DroidForge"
            Manufacturer="DroidForge Contributors"
            Version="$(var.ProductVersion)"
            UpgradeCode="{8F2E7D14-3B6A-4E21-9D4C-1A8B7E6F5023}"
            Scope="perUser">
-    <MajorUpgrade DowngradeErrorMessage="A newer version of DroidForge is already installed." />
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="A newer version of DroidForge is already installed." />
     <MediaTemplate EmbedCab="yes" />
 
     <Icon Id="DroidForgeIcon" SourceFile="$(var.IconPath)" />
     <Property Id="ARPPRODUCTICON" Value="DroidForgeIcon" />
+    <SetProperty Id="ARPINSTALLLOCATION" Value="[INSTALLFOLDER]" After="CostFinalize" />
+
+    <!-- Full interactive setup wizard: Welcome -> License -> Install Folder -> Progress -> Finish (+ Launch DroidForge) -->
+    <WixVariable Id="WixUILicenseRtf" Value="$(sys.SOURCEFILEDIR)License.rtf" />
+    <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
+
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Launch DroidForge" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
+    <SetProperty Id="WixShellExecTarget"
+                 Value="[INSTALLFOLDER]DroidForge.exe"
+                 After="CostFinalize"
+                 Sequence="both" />
+    <CustomAction Id="LaunchDroidForge"
+                  DllEntry="WixShellExec"
+                  Impersonate="yes"
+                  BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" />
+    <UI>
+      <Publish Dialog="ExitDialog"
+               Control="Finish"
+               Property="WixShellExecTarget"
+               Value="[INSTALLFOLDER]DroidForge.exe"
+               Order="1"
+               Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 and NOT Installed" />
+      <Publish Dialog="ExitDialog"
+               Control="Finish"
+               Event="DoAction"
+               Value="LaunchDroidForge"
+               Order="2"
+               Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 and NOT Installed" />
+    </UI>
 
     <StandardDirectory Id="LocalAppDataFolder">
       <Directory Id="ProgramsFolderLocal" Name="Programs">
@@ -20,9 +52,12 @@
       <Directory Id="ApplicationProgramsFolder" Name="DroidForge" />
     </StandardDirectory>
 
+    <StandardDirectory Id="DesktopFolder" />
+
     <Feature Id="MainApplication" Title="DroidForge Workstation" Level="1">
       <Files Directory="INSTALLFOLDER" Include="$(var.PublishDir)\**" />
       <ComponentRef Id="StartMenuShortcut" />
+      <ComponentRef Id="DesktopShortcut" />
     </Feature>
 
     <Component Id="StartMenuShortcut" Directory="ApplicationProgramsFolder" Guid="{A7C931B2-95F0-4C61-B2A3-4E5D891F0C44}">
@@ -34,6 +69,16 @@
                 Icon="DroidForgeIcon" />
       <RemoveFolder Id="RemoveAppProgramsFolder" On="uninstall" />
       <RegistryValue Root="HKCU" Key="Software\DroidForge" Name="installed" Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+
+    <Component Id="DesktopShortcut" Directory="DesktopFolder" Guid="{E4B792D1-68F2-47A9-8E31-9C4D5F2A71B8}">
+      <Shortcut Id="DroidForgeDesktopShortcut"
+                Name="DroidForge"
+                Description="Control. Diagnose. Engineer."
+                Target="[INSTALLFOLDER]DroidForge.exe"
+                WorkingDirectory="INSTALLFOLDER"
+                Icon="DroidForgeIcon" />
+      <RegistryValue Root="HKCU" Key="Software\DroidForge" Name="desktop_shortcut" Type="integer" Value="1" KeyPath="yes" />
     </Component>
   </Package>
 </Wix>

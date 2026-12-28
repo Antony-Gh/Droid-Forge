@@ -816,6 +816,16 @@ def package_windows_release(
     elif (wix_exe := find_wix()) is not None:
         print_step(f"Building Windows MSI Installer ({rid}) via WiX Toolset ({wix_exe})")
         msi_version = _resolve_msi_product_version(version)
+        wix_arch = "arm64" if rid == "win-arm64" else "x64"
+        ext_list_proc = run_command([str(wix_exe), "extension", "list", "-g"], check=False)
+        installed_exts = ext_list_proc.stdout if hasattr(ext_list_proc, "stdout") and ext_list_proc.stdout else ""
+        for ext_id, ext_spec in [
+            ("WixToolset.UI.wixext", "WixToolset.UI.wixext/5.0.2"),
+            ("WixToolset.Util.wixext", "WixToolset.Util.wixext/5.0.2"),
+        ]:
+            if ext_id not in installed_exts:
+                run_command([str(wix_exe), "extension", "add", "-g", ext_spec], check=False)
+
         msi_name = f"DroidForge-Setup-{version}-{rid}.msi"
         msi_out = (RELEASES_DIR if include_raw else BUILD_TMP_DIR) / msi_name
         if msi_out.exists():
@@ -825,6 +835,9 @@ def package_windows_release(
             str(wix_exe),
             "build",
             str(WIX_PACKAGE_WXS),
+            "-arch", wix_arch,
+            "-ext", "WixToolset.UI.wixext",
+            "-ext", "WixToolset.Util.wixext",
             "-d", f"ProductVersion={msi_version}",
             "-d", f"PublishDir={staging.resolve()}",
             "-d", f"IconPath={ICON_ICO_PATH.resolve()}",

@@ -255,12 +255,19 @@ public sealed class ReleaseReadinessTests
         Assert.NotNull(repoRoot);
 
         XNamespace wixNamespace = "http://wixtoolset.org/schemas/v4/wxs";
+        XNamespace wixUiNamespace = "http://wixtoolset.org/schemas/v4/wxs/ui";
         var wxsPath = Path.Combine(repoRoot!, "tools", "packaging", "windows", "Package.wxs");
         var wxsDoc = XDocument.Load(wxsPath);
         var packageElement = wxsDoc.Root?.Element(wixNamespace + "Package");
         Assert.NotNull(packageElement);
         Assert.Equal("$(var.ProductVersion)", packageElement!.Attribute("Version")?.Value);
         Assert.Equal("{8F2E7D14-3B6A-4E21-9D4C-1A8B7E6F5023}", packageElement.Attribute("UpgradeCode")?.Value);
+        Assert.Equal("yes", packageElement.Element(wixNamespace + "MajorUpgrade")?.Attribute("AllowSameVersionUpgrades")?.Value);
+        var wixUi = packageElement.Element(wixUiNamespace + "WixUI");
+        Assert.NotNull(wixUi);
+        Assert.Equal("WixUI_InstallDir", wixUi!.Attribute("Id")?.Value);
+        Assert.NotNull(packageElement.Elements(wixNamespace + "Component").SingleOrDefault(e => e.Attribute("Id")?.Value == "DesktopShortcut"));
+        Assert.True(File.Exists(Path.Combine(repoRoot!, "tools", "packaging", "windows", "License.rtf")));
 
         XNamespace appxNamespace = "http://schemas.microsoft.com/appx/manifest/foundation/windows10";
         var appxPath = Path.Combine(repoRoot!, "tools", "packaging", "windows", "AppxManifest.xml.template");
