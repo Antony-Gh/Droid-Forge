@@ -116,11 +116,32 @@ function Resolve-MsiProductVersion([string]$SemVer) {
     throw "Unsupported version format for MSI ProductVersion: $SemVer"
 }
 
-if (Get-Command wix -ErrorAction SilentlyContinue) {
+function Resolve-WixExecutable {
+    $cmd = Get-Command wix -ErrorAction SilentlyContinue
+    if ($cmd) { return $cmd.Source }
+
+    $candidates = @(
+        (Join-Path $RepoRoot ".dotnet\tools\wix.exe")
+    )
+    if ($env:USERPROFILE) { $candidates += (Join-Path $env:USERPROFILE ".dotnet\tools\wix.exe") }
+    if ($HOME) { $candidates += (Join-Path $HOME ".dotnet\tools\wix.exe") }
+    if ($env:DOTNET_CLI_HOME) { $candidates += (Join-Path $env:DOTNET_CLI_HOME ".dotnet\tools\wix.exe") }
+    if ($env:DOTNET_ROOT) { $candidates += (Join-Path $env:DOTNET_ROOT "tools\wix.exe") }
+
+    foreach ($candidate in $candidates) {
+        if ($candidate -and (Test-Path $candidate)) {
+            return $candidate
+        }
+    }
+    return $null
+}
+
+$WixExe = Resolve-WixExecutable
+if ($WixExe) {
     $MsiVersion = Resolve-MsiProductVersion $Version
     $MsiPath = Join-Path $OutRoot "DroidForge-$Version-$Runtime.msi"
-    Write-Host "Building MSI installer ($MsiPath, MSI ProductVersion $MsiVersion)..."
-    & wix build (Join-Path $RepoRoot "tools\packaging\windows\Package.wxs") `
+    Write-Host "Building MSI installer ($MsiPath, MSI ProductVersion $MsiVersion) using $WixExe..."
+    & $WixExe build (Join-Path $RepoRoot "tools\packaging\windows\Package.wxs") `
         -d "ProductVersion=$MsiVersion" `
         -d "PublishDir=$PublishDir" `
         -d "IconPath=$(Join-Path $RepoRoot 'tools\packaging\icons\droidforge.ico')" `
@@ -131,7 +152,7 @@ if (Get-Command wix -ErrorAction SilentlyContinue) {
         & signtool sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /sha1 $env:SIGN_CERT_THUMBPRINT $MsiPath
     }
 } else {
-    Write-Host "WiX Toolset v5 not found on PATH; skipping .msi creation (portable .zip created)."
+    Write-Host "WiX Toolset v5 not found on PATH or in .dotnet\tools; skipping .msi creation (portable .zip created)."
 }
 
 # Generate SHA256SUMS.txt

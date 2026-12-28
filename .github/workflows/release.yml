@@ -35,6 +35,16 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
+      - name: Ensure WiX Toolset v5
+        shell: pwsh
+        run: |
+          $wixTools = Join-Path $env:USERPROFILE ".dotnet\tools"
+          if (-not (Get-Command wix -ErrorAction SilentlyContinue) -and -not (Test-Path (Join-Path $wixTools "wix.exe"))) {
+            dotnet tool install --global wix --version 5.0.2
+          }
+          if (Test-Path $wixTools) {
+            "$wixTools" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          }
       - name: Build & Compress Windows Release Artifacts
         shell: pwsh
         run: |

@@ -130,6 +130,54 @@ def find_dotnet() -> Path:
     )
 
 
+def find_wix() -> Optional[Path]:
+    """Locate WiX Toolset v5 (`wix`) on PATH, .NET tool directories, or Windows PATH registry."""
+    which = shutil.which("wix")
+    if which:
+        return Path(which)
+
+    exe_name = "wix.exe" if sys.platform.startswith("win") else "wix"
+    candidates: List[Path] = [
+        ROOT_DIR / ".dotnet" / "tools" / exe_name,
+        Path.home() / ".dotnet" / "tools" / exe_name,
+    ]
+    user_profile = os.environ.get("USERPROFILE")
+    if user_profile:
+        candidates.append(Path(user_profile) / ".dotnet" / "tools" / exe_name)
+    dotnet_cli_home = os.environ.get("DOTNET_CLI_HOME")
+    if dotnet_cli_home:
+        candidates.append(Path(dotnet_cli_home) / ".dotnet" / "tools" / exe_name)
+    dotnet_root = os.environ.get("DOTNET_ROOT")
+    if dotnet_root:
+        candidates.append(Path(dotnet_root) / "tools" / exe_name)
+
+    if sys.platform.startswith("win"):
+        try:
+            import winreg
+
+            for root_key, subkey in (
+                (winreg.HKEY_CURRENT_USER, r"Environment"),
+                (winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"),
+            ):
+                try:
+                    with winreg.OpenKey(root_key, subkey) as key:
+                        raw_path, _ = winreg.QueryValueEx(key, "Path")
+                        for entry in str(raw_path).split(";"):
+                            expanded = os.path.expandvars(entry.strip().strip('"'))
+                            if expanded:
+                                candidates.append(Path(expanded) / exe_name)
+                except OSError:
+                    pass
+        except Exception:
+            pass
+
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+
+    return None
+
+
 def get_default_version() -> str:
     """Read default semantic version from Directory.Build.props, falling back to Android build.gradle.kts."""
     if DIRECTORY_BUILD_PROPS.exists():
@@ -763,8 +811,10 @@ def package_windows_release(
     results.append(archive_7z)
 
     # Optional WiX Toolset v5 MSI installer
-    if WIX_PACKAGE_WXS.is_file() and ICON_ICO_PATH.is_file() and shutil.which("wix"):
-        print_step(f"Building Windows MSI Installer ({rid}) via WiX Toolset")
+    if not WIX_PACKAGE_WXS.is_file() or not ICON_ICO_PATH.is_file():
+        print_warning("WiX packaging template or icon is missing; skipping .msi installer creation.")
+    elif (wix_exe := find_wix()) is not None:
+        print_step(f"Building Windows MSI Installer ({rid}) via WiX Toolset ({wix_exe})")
         msi_version = _resolve_msi_product_version(version)
         msi_name = f"DroidForge-Setup-{version}-{rid}.msi"
         msi_out = (RELEASES_DIR if include_raw else BUILD_TMP_DIR) / msi_name
@@ -772,7 +822,7 @@ def package_windows_release(
             msi_out.unlink()
 
         wix_cmd = [
-            "wix",
+            str(wix_exe),
             "build",
             str(WIX_PACKAGE_WXS),
             "-d", f"ProductVersion={msi_version}",
@@ -791,7 +841,7 @@ def package_windows_release(
         else:
             print_warning("WiX MSI build failed; continuing with portable .7z release archive.")
     else:
-        print_warning("WiX Toolset v5 (`wix`) not found on PATH; skipping .msi installer creation.")
+        print_warning("WiX Toolset v5 (`wix`) not found on PATH or in .dotnet/tools; skipping .msi installer creation.")
 
     return results
 
