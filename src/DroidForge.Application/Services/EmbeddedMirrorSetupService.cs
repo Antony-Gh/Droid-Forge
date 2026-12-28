@@ -423,8 +423,10 @@ public sealed class EmbeddedMirrorSetupService(
         }
 
         var candidates = companionApkLocator.DiscoverLocalApks();
-        foreach (var candidate in candidates)
+        var matches = new List<(int PriorityIndex, CompanionApkCandidate Candidate, LocalApkInspection Details)>();
+        for (var i = 0; i < candidates.Count; i++)
         {
+            var candidate = candidates[i];
             cancellationToken.ThrowIfCancellationRequested();
             var inspectRes = await localApkInspector.InspectAsync([candidate.FilePath], cancellationToken: cancellationToken)
                 .ConfigureAwait(false);
@@ -435,11 +437,23 @@ public sealed class EmbeddedMirrorSetupService(
 
             if (string.Equals(inspectRes.Value.PackageName, expectedPackageId, StringComparison.Ordinal))
             {
-                return (candidate, inspectRes.Value);
+                matches.Add((i, candidate, inspectRes.Value));
             }
         }
 
-        return (null, null);
+        if (matches.Count == 0)
+        {
+            return (null, null);
+        }
+
+        var best = matches
+            .OrderByDescending(m => m.Details.Signing is not null && !string.IsNullOrWhiteSpace(m.Details.Signing.Sha256Fingerprint))
+            .ThenByDescending(m => m.Details.VersionCode ?? 0L)
+            .ThenByDescending(m => m.Candidate.IsReleaseBuild)
+            .ThenBy(m => m.PriorityIndex)
+            .First();
+
+        return (best.Candidate, best.Details);
     }
 
     private async Task<string?> ResolveInstalledSha256Async(

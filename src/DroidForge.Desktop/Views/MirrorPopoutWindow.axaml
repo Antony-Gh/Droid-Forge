@@ -10,7 +10,7 @@
         Height="860"
         MinWidth="380"
         MinHeight="560"
-        WindowStartupLocation="CenterOwner"
+        WindowStartupLocation="CenterScreen"
         Background="{DynamicResource AppBgBrush}">
   <Grid x:Name="RootLayoutGrid" RowDefinitions="Auto,*" Margin="10" RowSpacing="8">
     <!-- Top Telemetry & Controls Bar -->
@@ -106,6 +106,7 @@
             Padding="6"
             KeyDown="OnMirrorKeyDown"
             KeyUp="OnMirrorKeyUp"
+            TextInput="OnMirrorTextInput"
             PointerWheelChanged="OnMirrorPointerWheelChanged">
       <Image x:Name="PopoutMirrorImage"
              FlowDirection="LeftToRight"

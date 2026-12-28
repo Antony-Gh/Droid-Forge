@@ -296,4 +296,17 @@ class MirrorServerMainTest {
             MirrorServerMain.resolveDisplayStrategyOrder(35),
         )
     }
+
+    @Test
+    fun partitionTextForInjection_SplitsAsciiAndArabicOrEmojiSegmentsCleanly() {
+        val segments = MirrorServerMain.partitionTextForInjection("Hi مرحبا! 😀") { ch ->
+            ch.code in 0x20..0x7E
+        }
+
+        assertEquals(4, segments.size)
+        assertEquals(MirrorServerMain.TextInjectionSegment("Hi ", true), segments[0])
+        assertEquals(MirrorServerMain.TextInjectionSegment("مرحبا", false), segments[1])
+        assertEquals(MirrorServerMain.TextInjectionSegment("! ", true), segments[2])
+        assertEquals(MirrorServerMain.TextInjectionSegment("😀", false), segments[3])
+    }
 }

@@ -2,10 +2,20 @@
 
 All notable changes to **DroidForge** are documented in this file.
 
+## [5.3.0] — 2026-12-28 (Multi-Language / Arabic Keyboard Input, Shift+Enter Messaging & Taskbar-Preserving Fullscreen)
+
+- **International / Arabic Keyboard Typing & Full PC Keyboard Simulation (`MirrorInputHelper`, `DeviceManagerViewModel`, `MirrorServerMain`)**:
+  - Updated `MirrorInputHelper` with OS-layout `TextInput` forwarding (`HandleTextInput` + `FilterInjectableText`) while preserving raw Android `KeyEvent` dispatch (`KeyDown`/`KeyUp`) for `Enter` (send), `Shift + Enter` (newline, with `META_SHIFT_ON | META_SHIFT_LEFT_ON`), `Backspace`, `Delete`, `Tab`, navigation keys, modifier keys, function keys, and `Ctrl`/`Meta` shortcuts (excluding `AltGr` `Control + Alt`).
+  - Added `SendEmbeddedDirectTextAsync` in `DeviceManagerViewModel` and wired `TextInput="OnMirrorTextInput"` on both `EmbeddedMirrorViewportFocusHost` and `PopoutMirrorFocusHost`.
+  - Updated `MirrorServerMain.injectText` (`partitionTextForInjection`) to combine native `KeyCharacterMap` key events for ASCII with synchronized `INJECT_INPUT_EVENT_MODE_WAIT_FOR_FINISH` (`2`) `KEYCODE_PASTE` clipboard injection for Arabic, accented, and emoji segments, and tracked authentic `ACTION_DOWN` timestamps in `injectKey`.
+- **Taskbar & Title-Bar Preserving Fullscreen Window & Clean Minimize (`MirrorPopoutWindow`, `DeviceManagerView`)**:
+  - Updated `MirrorPopoutWindow.SetFullScreen` to use `WindowState.Maximized` with `SystemDecorations.Full` and `ExtendClientAreaToDecorationsHint = false`, keeping the Windows title bar and taskbar visible and synchronizing native Maximize/Restore transitions via `OnPropertyChanged`.
+  - Switched `EnsurePopoutWindow()` from owned `win.Show(owner)` to independent top-level `win.Show()` (with `owner.Closed` cleanup) so minimizing goes cleanly to the Windows taskbar without leaving a floating owned-window bar overlapping the PC screen, and promoted Desktop, CLI, packaging metadata, docs, and `DroidForgeCompanion` (`versionCode = 50300`, `versionName = "5.3.0"`) to `5.3.0`.
+
 ## [5.2.0] — 2026-12-28 (Embedded Mirror Pointer Capture, Companion Auto-Upgrade & Touch Synchronization)
 
 - **Embedded Mirror Touch Coordinate & Companion Version Sync Fixes (`DeviceManagerViewModel`, `EmbeddedMirrorSetupService`, `MirrorInputHelper`, `MirrorServerMain`)**:
-  - Fixed `EmbeddedMirrorSetupService.InspectPrerequisitesAsync` so a Verified but older on-device Companion (such as `4.0.0` `versionCode = 3`) is automatically flagged for `UpgradeAndPinLocalApk` when a newer local Release Companion APK is present, and wired `StartEmbeddedMirrorCoreAsync` to trigger the upgrade preflight cleanly before opening the mirror session.
+  - Fixed `EmbeddedMirrorSetupService.InspectPrerequisitesAsync` and `FindMatchingLocalApkAsync` to select the highest signed `VersionCode` across local Companion APKs and flag stale Verified Companions (`4.0.0` / `5.0.0`) for `UpgradeAndPinLocalApk`, and wired `DeviceManagerViewModel.StartEmbeddedMirrorCoreAsync` to check the installed Companion version and automatically install same-signer newer APKs before starting mirroring.
   - Updated `DeviceManagerViewModel.SendEmbeddedPointerAsync` and `SendEmbeddedScrollGestureAsync` to resolve and send the phone's true physical/override display resolution (adapting automatically to portrait/landscape video stream orientation) instead of sending the downscaled video frame size (`576×1280`).
   - Extracted shared `MirrorPointerSession` with Avalonia `Pointer.Capture`, `PointerCaptureLost` release synthesis, `e.Handled = true` scroll isolation, and verified non-letterbox hit gating across both `DeviceManagerView` and `MirrorPopoutWindow`.
   - Added multi-source Android display dimension queries (`DisplayManagerGlobal` + `WindowManagerGlobal` fallback), out-of-bounds clamping, and standard `TOOL_TYPE_FINGER` (`buttonState = 0`) `MotionEvent` injection in `MirrorServerMain`, and promoted Desktop, CLI, packaging metadata, docs, and `DroidForgeCompanion` (`versionCode = 50200`, `versionName = "5.2.0"`) to `5.2.0`.

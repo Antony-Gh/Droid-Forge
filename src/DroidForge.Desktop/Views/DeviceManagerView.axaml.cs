@@ -88,17 +88,27 @@ public partial class DeviceManagerView : UserControl
             DataContext = _hookedVm,
         };
         _popoutWindow = win;
-        win.Closed += (_, _) => _popoutWindow = null;
 
+        EventHandler? ownerClosedHandler = null;
         if (TopLevel.GetTopLevel(this) is Window owner)
         {
-            win.Show(owner);
-        }
-        else
-        {
-            win.Show();
+            ownerClosedHandler = (_, _) => win.Close();
+            owner.Closed += ownerClosedHandler;
         }
 
+        win.Closed += (_, _) =>
+        {
+            if (ownerClosedHandler is not null && TopLevel.GetTopLevel(this) is Window currentOwner)
+            {
+                currentOwner.Closed -= ownerClosedHandler;
+            }
+
+            _popoutWindow = null;
+        };
+
+        // Open as an independent unowned top-level window so Windows minimizes it cleanly to the taskbar
+        // instead of shrinking it into a floating owned-window bar overlapping the PC screen.
+        win.Show();
         return win;
     }
 
@@ -122,4 +132,7 @@ public partial class DeviceManagerView : UserControl
 
     private void OnMirrorKeyUp(object? sender, KeyEventArgs e) =>
         MirrorInputHelper.HandleKeyEvent(EmbeddedMirrorViewportFocusHost, _hookedVm, MirrorKeyAction.Up, e);
+
+    private void OnMirrorTextInput(object? sender, TextInputEventArgs e) =>
+        MirrorInputHelper.HandleTextInput(_hookedVm, e);
 }

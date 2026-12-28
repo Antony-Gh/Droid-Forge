@@ -170,11 +170,14 @@ public sealed class Stage5EnhancementsTests : IDisposable
         Assert.True(vm.IsEmbeddedMirrorPoppedOut);
         Assert.False(vm.IsEmbeddedMirrorFullScreen);
 
-        // Full screen toggle & restore
+        // Full screen toggle & restore keeps native taskbar & title bar visible (Maximized + SystemDecorations.Full)
         popout.SetFullScreen(true);
         Dispatcher.UIThread.RunJobs();
         Assert.True(popout.IsFullScreen);
         Assert.True(vm.IsEmbeddedMirrorFullScreen);
+        Assert.Equal(Avalonia.Controls.WindowState.Maximized, popout.WindowState);
+        Assert.Equal(Avalonia.Controls.SystemDecorations.Full, popout.SystemDecorations);
+        Assert.False(popout.ExtendClientAreaToDecorationsHint);
 
         // Switch audio output live from PC Speakers -> Phone Speaker without closing popout/fullscreen window
         Assert.True(vm.MirrorAudioOutputToPc);
@@ -193,6 +196,8 @@ public sealed class Stage5EnhancementsTests : IDisposable
         Dispatcher.UIThread.RunJobs();
         Assert.False(popout.IsFullScreen);
         Assert.False(vm.IsEmbeddedMirrorFullScreen);
+        Assert.Equal(Avalonia.Controls.WindowState.Normal, popout.WindowState);
+        Assert.Equal(Avalonia.Controls.SystemDecorations.Full, popout.SystemDecorations);
 
         popout.Close();
         Dispatcher.UIThread.RunJobs();
@@ -287,6 +292,170 @@ public sealed class Stage5EnhancementsTests : IDisposable
         var landscapeMsg = Assert.IsType<MirrorTouchControlMessage>(mirror.SentControls[1]);
         Assert.Equal((ushort)2400, landscapeMsg.ScreenWidth);
         Assert.Equal((ushort)1080, landscapeMsg.ScreenHeight);
+    }
+
+    [AvaloniaFact]
+    public async Task StartEmbeddedMirror_AutoInstallsLatestCompanionApkBeforeStartingMirroring_WhenSameSignerOlderVersionIsInstalled()
+    {
+        var mirror = new FakeCleanMirrorService();
+        var setup = new FakeUpgradeMirrorSetupService(@"C:\tools\DroidForgeCompanion-5.3.0-release.apk");
+        var onlineDevice = new AndroidDevice
+        {
+            Serial = "PIX9UPG01",
+            Engine = DeviceEngine.Adb,
+            Status = DeviceStatus.Online,
+            Mode = DeviceMode.System,
+            ConnectionType = ConnectionType.Usb,
+            RawState = "device",
+        };
+        var registry = new SingleOnlineRegistry(onlineDevice);
+        var services = new ServiceCollection();
+        services.AddLogging(b => b.ClearProviders());
+        services.AddDroidForgeApplication();
+        services.AddDroidForgeInfrastructure(new TestPlatformService(_tempDir, _fakeBinDir));
+        services.AddDroidForgeDesktop();
+        services.AddSingleton<IDeviceRegistry>(registry);
+        services.AddSingleton<ICleanMirrorService>(mirror);
+        services.AddSingleton<IEmbeddedMirrorSetupService>(setup);
+        services.AddSingleton<IProcessRunner>(new DummyProcessRunner());
+
+        using var sp = services.BuildServiceProvider();
+        await sp.GetRequiredService<IOperationEngine>().InitializeAsync();
+
+        var vm = sp.GetRequiredService<DeviceManagerViewModel>();
+        await vm.StartEmbeddedMirrorCommand.ExecuteAsync(null);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Equal(@"C:\tools\DroidForgeCompanion-5.3.0-release.apk", Assert.Single(setup.InstalledPaths));
+        Assert.True(vm.IsEmbeddedMirrorActive);
+    }
+
+    [AvaloniaFact]
+    public void MirrorInputHelper_RoutesArabicTextInputAndShiftEnterVsEnterProperly()
+    {
+        var mirror = new FakeCleanMirrorService();
+        var onlineDevice = new AndroidDevice
+        {
+            Serial = "PIX9KEY01",
+            Engine = DeviceEngine.Adb,
+            Status = DeviceStatus.Online,
+            Mode = DeviceMode.System,
+            ConnectionType = ConnectionType.Usb,
+            RawState = "device",
+        };
+        var registry = new SingleOnlineRegistry(onlineDevice);
+        var services = new ServiceCollection();
+        services.AddLogging(b => b.ClearProviders());
+        services.AddDroidForgeApplication();
+        services.AddDroidForgeInfrastructure(new TestPlatformService(_tempDir, _fakeBinDir));
+        services.AddDroidForgeDesktop();
+        services.AddSingleton<IDeviceRegistry>(registry);
+        services.AddSingleton<ICleanMirrorService>(mirror);
+        services.AddSingleton<IProcessRunner>(new DummyProcessRunner());
+
+        using var sp = services.BuildServiceProvider();
+        var vm = sp.GetRequiredService<DeviceManagerViewModel>();
+        vm.IsEmbeddedMirrorActive = true;
+        vm.EmbeddedMirrorInputText = "draft in box";
+        var host = new Avalonia.Controls.Border { Focusable = true };
+
+        // Enter alone -> KEYCODE_ENTER with metaState = 0
+        var enterArgs = new Avalonia.Input.KeyEventArgs { Key = Avalonia.Input.Key.Enter, KeyModifiers = Avalonia.Input.KeyModifiers.None };
+        Assert.True(MirrorInputHelper.HandleKeyEvent(host, vm, MirrorKeyAction.Down, enterArgs));
+
+        // Shift + Enter -> KEYCODE_ENTER with META_SHIFT_ON | META_SHIFT_LEFT_ON (0x41)
+        var shiftEnterArgs = new Avalonia.Input.KeyEventArgs { Key = Avalonia.Input.Key.Enter, KeyModifiers = Avalonia.Input.KeyModifiers.Shift };
+        Assert.True(MirrorInputHelper.HandleKeyEvent(host, vm, MirrorKeyAction.Down, shiftEnterArgs));
+
+        // Plain printable keys & AltGr defer to OS keyboard layout / TextInput instead of emitting raw US ASCII keycodes
+        var plainA = new Avalonia.Input.KeyEventArgs { Key = Avalonia.Input.Key.A, KeyModifiers = Avalonia.Input.KeyModifiers.None };
+        Assert.False(MirrorInputHelper.HandleKeyEvent(host, vm, MirrorKeyAction.Down, plainA));
+
+        var altGrAt = new Avalonia.Input.KeyEventArgs { Key = Avalonia.Input.Key.D2, KeyModifiers = Avalonia.Input.KeyModifiers.Control | Avalonia.Input.KeyModifiers.Alt };
+        Assert.False(MirrorInputHelper.HandleKeyEvent(host, vm, MirrorKeyAction.Down, altGrAt));
+
+        // Ctrl+V shortcut is forwarded as Android KeyEvent
+        var ctrlV = new Avalonia.Input.KeyEventArgs { Key = Avalonia.Input.Key.V, KeyModifiers = Avalonia.Input.KeyModifiers.Control };
+        Assert.True(MirrorInputHelper.HandleKeyEvent(host, vm, MirrorKeyAction.Down, ctrlV));
+
+        // TextInput forwards Arabic text directly and ignores Enter control noise
+        var crNoise = new Avalonia.Input.TextInputEventArgs { Text = "\r\n" };
+        Assert.False(MirrorInputHelper.HandleTextInput(vm, crNoise));
+
+        var arabicInput = new Avalonia.Input.TextInputEventArgs { Text = "مرحبا؟" };
+        Assert.True(MirrorInputHelper.HandleTextInput(vm, arabicInput));
+        Assert.Equal("draft in box", vm.EmbeddedMirrorInputText);
+
+        Assert.Equal(4, mirror.SentControls.Count);
+        var msg0 = Assert.IsType<MirrorKeyControlMessage>(mirror.SentControls[0]);
+        Assert.Equal(66, msg0.AndroidKeyCode);
+        Assert.Equal(0, msg0.MetaState);
+
+        var msg1 = Assert.IsType<MirrorKeyControlMessage>(mirror.SentControls[1]);
+        Assert.Equal(66, msg1.AndroidKeyCode);
+        Assert.Equal(0x41, msg1.MetaState);
+
+        var msg2 = Assert.IsType<MirrorKeyControlMessage>(mirror.SentControls[2]);
+        Assert.Equal(50, msg2.AndroidKeyCode);
+        Assert.Equal(0x3000, msg2.MetaState);
+
+        var msg3 = Assert.IsType<MirrorTextControlMessage>(mirror.SentControls[3]);
+        Assert.Equal("مرحبا؟", msg3.Text);
+    }
+
+    private sealed class FakeUpgradeMirrorSetupService(string apkPath) : IEmbeddedMirrorSetupService
+    {
+        private static readonly string Sha = new('B', 64);
+        public List<string> InstalledPaths { get; } = [];
+
+        public Task<Result<EmbeddedMirrorPreflightResult>> InspectPrerequisitesAsync(string serial, CancellationToken cancellationToken = default)
+        {
+            var status = new CompanionVerificationResult(
+                CompanionVerificationState.Verified,
+                CompanionVerificationSource.DumpsysSignatures,
+                "Verified",
+                [],
+                InstalledVersionCode: 3,
+                InstalledVersionName: "4.0.0",
+                ObservedSignerSha256: Sha);
+            var candidate = new CompanionApkCandidate(apkPath, true, "Packaged Tools Companion Folder");
+            var details = new LocalApkInspection
+            {
+                SourcePaths = [apkPath],
+                Kind = LocalApkPackageKind.SingleApk,
+                DisplayTitle = "DroidForge Companion",
+                PackageName = CompanionProtocolConstants.DefaultCompanionPackageId,
+                VersionCode = 50300,
+                VersionName = "5.3.0",
+                Signing = new LocalApkSigningSummary("APK Sig v2", "CN=DroidForge", "CN=DroidForge", Sha, null, null),
+            };
+
+            return Task.FromResult(Result<EmbeddedMirrorPreflightResult>.Success(new EmbeddedMirrorPreflightResult(
+                EmbeddedMirrorSetupAction.UpgradeAndPinLocalApk,
+                true,
+                new FfmpegStatusInfo(true, "ffmpeg", "Ready"),
+                status,
+                candidate,
+                details,
+                null,
+                "Update available")));
+        }
+
+        public Task<Result<CompanionVerificationResult>> InstallAndPinCompanionAsync(string serial, string localApkPath, CancellationToken cancellationToken = default)
+        {
+            InstalledPaths.Add(localApkPath);
+            return Task.FromResult(Result<CompanionVerificationResult>.Success(new CompanionVerificationResult(
+                CompanionVerificationState.Verified,
+                CompanionVerificationSource.DumpsysSignatures,
+                "Updated",
+                [],
+                InstalledVersionCode: 50300,
+                InstalledVersionName: "5.3.0",
+                ObservedSignerSha256: Sha)));
+        }
+
+        public Task<Result<CompanionVerificationResult>> PinInstalledCompanionAsync(string serial, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
     }
 
     [AvaloniaFact]

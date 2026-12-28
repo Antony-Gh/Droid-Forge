@@ -32,22 +32,27 @@ public partial class MirrorPopoutWindow : Window
         }
 
         IsFullScreen = fullScreen;
+        // Keep full OS decorations & non-extended client area so the Windows title bar and taskbar remain visible,
+        // and minimizing cleanly collapses to the taskbar without overlapping the PC screen.
+        ExtendClientAreaToDecorationsHint = false;
+        SystemDecorations = SystemDecorations.Full;
+
         if (fullScreen)
         {
-            _restoreWindowState = WindowState == WindowState.FullScreen ? WindowState.Normal : WindowState;
-            ExtendClientAreaToDecorationsHint = true;
-            SystemDecorations = SystemDecorations.None;
-            WindowState = WindowState.FullScreen;
+            _restoreWindowState = WindowState is WindowState.FullScreen or WindowState.Maximized or WindowState.Minimized
+                ? WindowState.Normal
+                : WindowState;
+            WindowState = WindowState.Maximized;
             if (RootLayoutGrid is not null)
             {
-                RootLayoutGrid.Margin = new Thickness(4);
+                RootLayoutGrid.Margin = new Thickness(6);
             }
         }
         else
         {
-            ExtendClientAreaToDecorationsHint = false;
-            SystemDecorations = SystemDecorations.Full;
-            WindowState = _restoreWindowState == WindowState.FullScreen ? WindowState.Normal : _restoreWindowState;
+            WindowState = _restoreWindowState is WindowState.FullScreen or WindowState.Maximized or WindowState.Minimized
+                ? WindowState.Normal
+                : _restoreWindowState;
             if (RootLayoutGrid is not null)
             {
                 RootLayoutGrid.Margin = new Thickness(10);
@@ -57,6 +62,38 @@ public partial class MirrorPopoutWindow : Window
         if (_hookedVm is not null)
         {
             _hookedVm.IsEmbeddedMirrorFullScreen = fullScreen;
+        }
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property != WindowStateProperty)
+        {
+            return;
+        }
+
+        var nextState = change.GetNewValue<WindowState>();
+        if (nextState == WindowState.Minimized)
+        {
+            return;
+        }
+
+        var nowMaximized = nextState is WindowState.Maximized or WindowState.FullScreen;
+        if (IsFullScreen == nowMaximized)
+        {
+            return;
+        }
+
+        IsFullScreen = nowMaximized;
+        if (RootLayoutGrid is not null)
+        {
+            RootLayoutGrid.Margin = nowMaximized ? new Thickness(6) : new Thickness(10);
+        }
+
+        if (_hookedVm is not null)
+        {
+            _hookedVm.IsEmbeddedMirrorFullScreen = nowMaximized;
         }
     }
 
@@ -134,4 +171,7 @@ public partial class MirrorPopoutWindow : Window
 
     private void OnMirrorKeyUp(object? sender, KeyEventArgs e) =>
         MirrorInputHelper.HandleKeyEvent(PopoutMirrorFocusHost, _hookedVm, MirrorKeyAction.Up, e);
+
+    private void OnMirrorTextInput(object? sender, TextInputEventArgs e) =>
+        MirrorInputHelper.HandleTextInput(_hookedVm, e);
 }

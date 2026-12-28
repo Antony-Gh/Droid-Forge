@@ -1374,7 +1374,41 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
             var upgradeCheck = await _embeddedMirrorSetupService.InspectPrerequisitesAsync(selected.Serial).ConfigureAwait(true);
             if (upgradeCheck.IsSuccess && upgradeCheck.Value.Action == EmbeddedMirrorSetupAction.UpgradeAndPinLocalApk)
             {
-                var upgraded = await EnsureEmbeddedMirrorReadyAsync(selected.Serial, selected.DisplayName).ConfigureAwait(true);
+                var preflight = upgradeCheck.Value;
+                var observedSha = preflight.CompanionStatus?.ObservedSignerSha256;
+                var localSha = preflight.LocalApkDetails?.Signing?.Sha256Fingerprint;
+                var sameVerifiedSigner = !string.IsNullOrWhiteSpace(observedSha)
+                    && !string.IsNullOrWhiteSpace(localSha)
+                    && string.Equals(observedSha, localSha, StringComparison.OrdinalIgnoreCase);
+
+                bool upgraded;
+                if (sameVerifiedSigner && preflight.LocalApkCandidate is not null)
+                {
+                    var targetVersion = preflight.LocalApkDetails?.VersionName
+                        ?? preflight.LocalApkDetails?.VersionCode?.ToString()
+                        ?? "latest";
+                    EmbeddedMirrorStatusText = $"Updating DroidForge Companion to v{targetVersion} on {selected.DisplayName}...";
+                    var installRes = await _embeddedMirrorSetupService
+                        .InstallAndPinCompanionAsync(selected.Serial, preflight.LocalApkCandidate.FilePath)
+                        .ConfigureAwait(true);
+                    if (!installRes.IsSuccess || installRes.Value.State != CompanionVerificationState.Verified)
+                    {
+                        var reason = installRes.IsSuccess ? installRes.Value.Summary : installRes.Error.Message;
+                        HasEmbeddedMirrorError = true;
+                        EmbeddedMirrorErrorBannerText = reason;
+                        _workspace.Notify(reason, NotificationTone.Error);
+                        Synchronize();
+                        return false;
+                    }
+
+                    _workspace.Notify($"Updated DroidForge Companion to v{targetVersion} on {selected.DisplayName}.", NotificationTone.Success);
+                    upgraded = true;
+                }
+                else
+                {
+                    upgraded = await EnsureEmbeddedMirrorReadyAsync(selected.Serial, selected.DisplayName).ConfigureAwait(true);
+                }
+
                 if (!upgraded)
                 {
                     Synchronize();
@@ -1739,6 +1773,16 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         {
             _workspace.Notify(res.Error.Message, NotificationTone.Warning);
         }
+    }
+
+    public Task SendEmbeddedDirectTextAsync(string? text)
+    {
+        if (_cleanMirrorService is null || !IsEmbeddedMirrorActive || string.IsNullOrEmpty(text))
+        {
+            return Task.CompletedTask;
+        }
+
+        return _cleanMirrorService.SendControlAsync(new MirrorTextControlMessage(text));
     }
 
     public Task SendEmbeddedRawKeyAsync(MirrorKeyAction action, int androidKeyCode, int metaState = 0)

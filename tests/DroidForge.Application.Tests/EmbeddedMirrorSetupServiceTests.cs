@@ -126,7 +126,7 @@ public sealed class EmbeddedMirrorSetupServiceTests
     }
 
     [Fact]
-    public async Task InspectPrerequisitesAsync_WhenVerifiedCompanionIsOlderThanLocalApk_ProposesUpgradeAndPinLocalApk()
+    public async Task InspectPrerequisitesAsync_WhenVerifiedCompanionIsOlderThanLocalApk_PicksHighestVersionAndProposesUpgrade()
     {
         var settings = new FakeSettingsService();
         await settings.UpdateAsync(settings.Current with
@@ -154,16 +154,30 @@ public sealed class EmbeddedMirrorSetupServiceTests
                     ObservedSignerSha256: SampleSha)),
         };
 
-        var localPath = Path.Combine(Path.GetTempPath(), "DroidForgeCompanion-5.2.0-release.apk");
-        var apkInspector = new FakeLocalApkInspector(new LocalApkInspection
+        var olderPath = Path.Combine(Path.GetTempPath(), "DroidForgeCompanion-5.0.0-release.apk");
+        var latestPath = Path.Combine(Path.GetTempPath(), "DroidForgeCompanion-5.3.0-release.apk");
+        var apkInspector = new FakeLocalApkInspectorByPath(new Dictionary<string, LocalApkInspection>(StringComparer.OrdinalIgnoreCase)
         {
-            SourcePaths = [localPath],
-            Kind = LocalApkPackageKind.SingleApk,
-            DisplayTitle = "DroidForge Companion",
-            PackageName = "com.droidforge.companion",
-            VersionCode = 50200,
-            VersionName = "5.2.0",
-            Signing = new LocalApkSigningSummary("APK Sig v2", "CN=DroidForge", "CN=DroidForge", SampleSha, null, null),
+            [olderPath] = new()
+            {
+                SourcePaths = [olderPath],
+                Kind = LocalApkPackageKind.SingleApk,
+                DisplayTitle = "DroidForge Companion",
+                PackageName = "com.droidforge.companion",
+                VersionCode = 50000,
+                VersionName = "5.0.0",
+                Signing = new LocalApkSigningSummary("APK Sig v2", "CN=DroidForge", "CN=DroidForge", SampleSha, null, null),
+            },
+            [latestPath] = new()
+            {
+                SourcePaths = [latestPath],
+                Kind = LocalApkPackageKind.SingleApk,
+                DisplayTitle = "DroidForge Companion",
+                PackageName = "com.droidforge.companion",
+                VersionCode = 50300,
+                VersionName = "5.3.0",
+                Signing = new LocalApkSigningSummary("APK Sig v2", "CN=DroidForge", "CN=DroidForge", SampleSha, null, null),
+            },
         });
 
         var sut = new EmbeddedMirrorSetupService(
@@ -173,12 +187,17 @@ public sealed class EmbeddedMirrorSetupServiceTests
             new FakeAppManagerService(),
             apkInspector,
             new FakeFfmpegToolManager(true, "/usr/bin/ffmpeg"),
-            new FakeCompanionApkLocator([new CompanionApkCandidate(localPath, true, "Packaged Tools Companion Folder")]));
+            new FakeCompanionApkLocator(
+            [
+                new CompanionApkCandidate(olderPath, true, "Packaged Tools Companion Folder"),
+                new CompanionApkCandidate(latestPath, true, "User Data Tools Folder"),
+            ]));
 
         var preflight = await sut.InspectPrerequisitesAsync("DEV01");
         Assert.True(preflight.IsSuccess);
         Assert.Equal(EmbeddedMirrorSetupAction.UpgradeAndPinLocalApk, preflight.Value.Action);
-        Assert.Equal(50200L, preflight.Value.ProposedProfile?.MinVersionCode);
+        Assert.Equal(latestPath, preflight.Value.LocalApkCandidate?.FilePath);
+        Assert.Equal(50300L, preflight.Value.ProposedProfile?.MinVersionCode);
     }
 
     [Fact]
@@ -297,6 +316,17 @@ public sealed class EmbeddedMirrorSetupServiceTests
             Task.FromResult(inspection is null
                 ? Result<LocalApkInspection>.Failure(ErrorCode.ToolNotFound, "No APK")
                 : Result<LocalApkInspection>.Success(inspection));
+    }
+
+    private sealed class FakeLocalApkInspectorByPath(IReadOnlyDictionary<string, LocalApkInspection> map) : ILocalApkInspector
+    {
+        public Task<Result<LocalApkInspection>> InspectAsync(IReadOnlyList<string> sourcePaths, string? targetDeviceAbi = null, CancellationToken cancellationToken = default)
+        {
+            var path = sourcePaths.FirstOrDefault() ?? string.Empty;
+            return Task.FromResult(map.TryGetValue(path, out var inspection)
+                ? Result<LocalApkInspection>.Success(inspection)
+                : Result<LocalApkInspection>.Failure(ErrorCode.ToolNotFound, "No APK"));
+        }
     }
 
     private sealed class FakeCompanionApkLocator(IReadOnlyList<CompanionApkCandidate> candidates) : ICompanionApkLocator

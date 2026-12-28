@@ -457,6 +457,7 @@
                               Background="Transparent"
                               KeyDown="OnMirrorKeyDown"
                               KeyUp="OnMirrorKeyUp"
+                              TextInput="OnMirrorTextInput"
                               PointerWheelChanged="OnMirrorPointerWheelChanged"
                               AutomationProperties.Name="{loc:Localize DevMgrEmbeddedTitle}">
                         <Image x:Name="EmbeddedMirrorImage"

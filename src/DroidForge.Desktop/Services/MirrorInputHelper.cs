@@ -17,41 +17,74 @@ public static class MirrorInputHelper
         var meta = 0;
         if (modifiers.HasFlag(KeyModifiers.Shift))
         {
-            meta |= 0x1; // KeyEvent.META_SHIFT_ON
+            meta |= 0x41; // META_SHIFT_ON | META_SHIFT_LEFT_ON
         }
 
         if (modifiers.HasFlag(KeyModifiers.Alt))
         {
-            meta |= 0x2; // KeyEvent.META_ALT_ON
+            meta |= 0x12; // META_ALT_ON | META_ALT_LEFT_ON
         }
 
         if (modifiers.HasFlag(KeyModifiers.Control))
         {
-            meta |= 0x1000; // KeyEvent.META_CTRL_ON
+            meta |= 0x3000; // META_CTRL_ON | META_CTRL_LEFT_ON
         }
 
         if (modifiers.HasFlag(KeyModifiers.Meta))
         {
-            meta |= 0x10000; // KeyEvent.META_META_ON
+            meta |= 0x30000; // META_META_ON | META_META_LEFT_ON
         }
 
         return meta;
     }
 
+    public static bool IsCommandModifierShortcut(KeyModifiers modifiers)
+    {
+        // On Windows/Linux, AltGr (Control + Alt) is used to type localized printable characters (e.g. @, \, €), not shortcuts.
+        var hasCtrlShortcut = modifiers.HasFlag(KeyModifiers.Control) && !modifiers.HasFlag(KeyModifiers.Alt);
+        return hasCtrlShortcut || modifiers.HasFlag(KeyModifiers.Meta);
+    }
+
+    public static bool IsPrintableCharacterKey(Key key) => key switch
+    {
+        >= Key.A and <= Key.Z => true,
+        >= Key.D0 and <= Key.D9 => true,
+        >= Key.NumPad0 and <= Key.NumPad9 => true,
+        Key.Space => true,
+        Key.Add or Key.Subtract or Key.Multiply or Key.Divide or Key.Decimal => true,
+        Key.Oem1 or Key.OemPlus or Key.OemComma or Key.OemMinus or Key.OemPeriod
+            or Key.Oem2 or Key.Oem3 or Key.Oem4 or Key.Oem5 or Key.Oem6 or Key.Oem7 or Key.Oem8 or Key.Oem102 => true,
+        _ => false,
+    };
+
     public static int MapAvaloniaKeyToAndroidKeyCode(Key key) => key switch
     {
-        Key.Enter or Key.Return => 66,
-        Key.Back => 67,
-        Key.Escape => 4,
-        Key.Tab => 61,
-        Key.Space => 62,
-        Key.Delete => 112,
+        Key.Enter or Key.Return => 66,  // KEYCODE_ENTER
+        Key.Back => 67,                 // KEYCODE_DEL
+        Key.Escape => 4,                // KEYCODE_BACK
+        Key.Tab => 61,                  // KEYCODE_TAB
+        Key.Space => 62,                // KEYCODE_SPACE
+        Key.Delete => 112,              // KEYCODE_FORWARD_DEL
+        Key.Insert => 124,              // KEYCODE_INSERT
+        Key.PageUp => 92,               // KEYCODE_PAGE_UP
+        Key.PageDown => 93,             // KEYCODE_PAGE_DOWN
         Key.Up => 19,
         Key.Down => 20,
         Key.Left => 21,
         Key.Right => 22,
         Key.Home => 122,
         Key.End => 123,
+        Key.LeftShift => 59,            // KEYCODE_SHIFT_LEFT
+        Key.RightShift => 60,           // KEYCODE_SHIFT_RIGHT
+        Key.LeftCtrl => 113,            // KEYCODE_CTRL_LEFT
+        Key.RightCtrl => 114,           // KEYCODE_CTRL_RIGHT
+        Key.LeftAlt => 57,              // KEYCODE_ALT_LEFT
+        Key.RightAlt => 58,             // KEYCODE_ALT_RIGHT
+        Key.LWin => 117,                // KEYCODE_META_LEFT
+        Key.RWin => 118,                // KEYCODE_META_RIGHT
+        Key.CapsLock => 115,            // KEYCODE_CAPS_LOCK
+        Key.NumLock => 143,             // KEYCODE_NUM_LOCK
+        >= Key.F1 and <= Key.F12 => 131 + (key - Key.F1),
         >= Key.A and <= Key.Z => 29 + (key - Key.A),
         >= Key.D0 and <= Key.D9 => 7 + (key - Key.D0),
         >= Key.NumPad0 and <= Key.NumPad9 => 144 + (key - Key.NumPad0),
@@ -82,6 +115,13 @@ public static class MirrorInputHelper
             return true;
         }
 
+        // Let OS keyboard layouts / IME translate printable characters (Arabic, French, German, symbols, etc.) via TextInput,
+        // unless a Ctrl/Meta shortcut is active (Ctrl+A, Ctrl+C, Ctrl+V, etc.).
+        if (IsPrintableCharacterKey(e.Key) && !IsCommandModifierShortcut(e.KeyModifiers))
+        {
+            return false;
+        }
+
         var androidKeyCode = MapAvaloniaKeyToAndroidKeyCode(e.Key);
         if (androidKeyCode < 0)
         {
@@ -92,6 +132,49 @@ public static class MirrorInputHelper
         _ = vm.SendEmbeddedRawKeyAsync(action, androidKeyCode, metaState);
         e.Handled = true;
         return true;
+    }
+
+    public static bool HandleTextInput(
+        DeviceManagerViewModel? vm,
+        TextInputEventArgs e)
+    {
+        if (vm is null || !vm.IsEmbeddedMirrorActive || string.IsNullOrEmpty(e.Text))
+        {
+            return false;
+        }
+
+        // Control keys (Enter, Backspace, Tab, Escape) are dispatched with exact Shift/Ctrl modifiers by HandleKeyEvent.
+        var filtered = FilterInjectableText(e.Text);
+        if (string.IsNullOrEmpty(filtered))
+        {
+            return false;
+        }
+
+        _ = vm.SendEmbeddedDirectTextAsync(filtered);
+        e.Handled = true;
+        return true;
+    }
+
+    public static string FilterInjectableText(string rawText)
+    {
+        if (string.IsNullOrEmpty(rawText))
+        {
+            return string.Empty;
+        }
+
+        Span<char> buffer = rawText.Length <= 256
+            ? stackalloc char[rawText.Length]
+            : new char[rawText.Length];
+        var len = 0;
+        foreach (var ch in rawText)
+        {
+            if (ch >= ' ' && ch != '\x7f')
+            {
+                buffer[len++] = ch;
+            }
+        }
+
+        return len == 0 ? string.Empty : new string(buffer[..len]);
     }
 
     public static bool TryNormalizePointerPosition(

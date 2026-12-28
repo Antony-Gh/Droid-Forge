@@ -699,6 +699,7 @@ class MirrorServerMain private constructor(
 
     private inner class DisplayController {
         private var downTimeMs: Long = 0L
+        private val keyDownTimes: HashMap<Int, Long> = HashMap()
         @Volatile
         private var cachedLogicalSize: Size? = null
         private var lastLogicalQueryMs: Long = 0L
@@ -938,8 +939,14 @@ class MirrorServerMain private constructor(
         fun injectKey(msg: ControlMessage) {
             val now = SystemClock.uptimeMillis()
             val action = if (msg.action.toInt() == 0) KeyEvent.ACTION_DOWN else KeyEvent.ACTION_UP
+            val downTime = if (action == KeyEvent.ACTION_DOWN) {
+                keyDownTimes[msg.androidKeyCode] = now
+                now
+            } else {
+                keyDownTimes.remove(msg.androidKeyCode) ?: now
+            }
             val ev = KeyEvent(
-                now,
+                downTime,
                 now,
                 action,
                 msg.androidKeyCode,
@@ -956,13 +963,26 @@ class MirrorServerMain private constructor(
         fun injectText(text: String) {
             if (text.isEmpty()) return
             val kcm = KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD)
-            val events = kcm.getEvents(text.toCharArray()) ?: return
-            for (ev in events) {
-                injectInputEvent(ev)
+            val segments = partitionTextForInjection(text) { ch ->
+                !Character.isSurrogate(ch) && kcm.getEvents(charArrayOf(ch)) != null
+            }
+            for (segment in segments) {
+                if (segment.nativeKeyMappable) {
+                    val events = kcm.getEvents(segment.text.toCharArray())
+                    if (events != null) {
+                        for (ev in events) {
+                            injectInputEvent(ev)
+                        }
+                    } else {
+                        setClipboard(segment.text, pasteAfterSet = true, waitForPasteFinish = true)
+                    }
+                } else {
+                    setClipboard(segment.text, pasteAfterSet = true, waitForPasteFinish = true)
+                }
             }
         }
 
-        fun setClipboard(text: String, pasteAfterSet: Boolean) {
+        fun setClipboard(text: String, pasteAfterSet: Boolean, waitForPasteFinish: Boolean = false) {
             try {
                 val smClass = Class.forName("android.os.ServiceManager")
                 val binder = smClass.getMethod("getService", String::class.java).invoke(null, "clipboard") ?: return
@@ -994,19 +1014,36 @@ class MirrorServerMain private constructor(
 
                 if (pasteAfterSet) {
                     val now = SystemClock.uptimeMillis()
-                    injectInputEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_PASTE, 0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, InputDevice.SOURCE_KEYBOARD))
-                    injectInputEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_PASTE, 0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, InputDevice.SOURCE_KEYBOARD))
+                    // Mode 2 (WAIT_FOR_FINISH) ensures target EditText finishes pasting before a rapid next Unicode char overwrites clipboard.
+                    val injectMode = if (waitForPasteFinish) 2 else 0
+                    injectInputEvent(
+                        KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_PASTE, 0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, InputDevice.SOURCE_KEYBOARD),
+                        injectMode,
+                    )
+                    injectInputEvent(
+                        KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_PASTE, 0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, InputDevice.SOURCE_KEYBOARD),
+                        injectMode,
+                    )
                 }
-            } catch (_: Exception) {
+            } catch (ex: Exception) {
+                logWarn("setClipboard failed (${ex.javaClass.simpleName}): ${ex.message}")
             }
         }
 
-        private fun injectInputEvent(event: InputEvent) {
+        private fun injectInputEvent(event: InputEvent, mode: Int = 0) {
             try {
                 val imClass = Class.forName("android.hardware.input.InputManager")
                 val im = imClass.getMethod("getInstance").invoke(null)
-                imClass.getMethod("injectInputEvent", InputEvent::class.java, Int::class.javaPrimitiveType)
-                    .invoke(im, event, 0)
+                val injectMethod = imClass.getMethod("injectInputEvent", InputEvent::class.java, Int::class.javaPrimitiveType)
+                try {
+                    injectMethod.invoke(im, event, mode)
+                } catch (ex: Exception) {
+                    if (mode != 0) {
+                        injectMethod.invoke(im, event, 0)
+                    } else {
+                        throw ex
+                    }
+                }
             } catch (ex: Exception) {
                 logWarn("injectInputEvent failed (${ex.javaClass.simpleName}): ${ex.message}")
             } finally {
@@ -1016,6 +1053,8 @@ class MirrorServerMain private constructor(
             }
         }
     }
+
+    data class TextInjectionSegment(val text: String, val nativeKeyMappable: Boolean)
 
     enum class MirrorDisplayStrategy {
         SURFACE_CONTROL,
@@ -1048,6 +1087,45 @@ class MirrorServerMain private constructor(
             }
             val detail = if (error != null) " (${error.javaClass.simpleName}: ${error.message})" else ""
             System.err.println("[DFCP-Mirror ERROR] $message$detail")
+        }
+
+        fun partitionTextForInjection(
+            text: String,
+            isNativeMappable: (Char) -> Boolean,
+        ): List<TextInjectionSegment> {
+            if (text.isEmpty()) return emptyList()
+            val segments = ArrayList<TextInjectionSegment>()
+            val current = StringBuilder()
+            var currentNative = isNativeMappable(text[0])
+
+            var i = 0
+            while (i < text.length) {
+                val ch = text[i]
+                if (Character.isHighSurrogate(ch) && i + 1 < text.length && Character.isLowSurrogate(text[i + 1])) {
+                    if (currentNative && current.isNotEmpty()) {
+                        segments.add(TextInjectionSegment(current.toString(), true))
+                        current.clear()
+                    }
+                    currentNative = false
+                    current.append(ch).append(text[i + 1])
+                    i += 2
+                    continue
+                }
+
+                val mappable = isNativeMappable(ch)
+                if (mappable != currentNative && current.isNotEmpty()) {
+                    segments.add(TextInjectionSegment(current.toString(), currentNative))
+                    current.clear()
+                }
+                currentNative = mappable
+                current.append(ch)
+                i++
+            }
+
+            if (current.isNotEmpty()) {
+                segments.add(TextInjectionSegment(current.toString(), currentNative))
+            }
+            return segments
         }
 
         fun resolveDisplayStrategyOrder(sdkInt: Int): List<MirrorDisplayStrategy> =
