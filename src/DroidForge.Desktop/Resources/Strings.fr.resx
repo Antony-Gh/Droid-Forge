@@ -2226,4 +2226,22 @@
   <data name="TransferToggleBatchTip" xml:space="preserve">
     <value>Développer ou réduire ce lot de transfert</value>
   </data>
+  <data name="DevMgrFullscreenMirror" xml:space="preserve">
+    <value>Plein Écran</value>
+  </data>
+  <data name="DevMgrExitFullscreenMirror" xml:space="preserve">
+    <value>Quitter le Plein Écran</value>
+  </data>
+  <data name="DevMgrAudioOutputLabel" xml:space="preserve">
+    <value>Son :</value>
+  </data>
+  <data name="DevMgrAudioOutputPc" xml:space="preserve">
+    <value>Haut-parleurs PC</value>
+  </data>
+  <data name="DevMgrAudioOutputPhone" xml:space="preserve">
+    <value>Haut-parleur Téléphone</value>
+  </data>
+  <data name="DevMgrAudioOutputTip" xml:space="preserve">
+    <value>Choisir si le son est diffusé sur le PC ou directement sur le téléphone</value>
+  </data>
 </root>

@@ -114,6 +114,22 @@ public sealed class FfmpegMirrorDecoderTests : IDisposable
         Assert.Equal(expectedTopDown, frames[1].Pixels);
     }
 
+    [Fact]
+    public void BuildFfmpegArguments_OmitsNobufferWhichDropsRawAnnexBFramesOnPipe_AndEnablesLowDelayFlushing()
+    {
+        var args = FfmpegPipeVideoDecoder.BuildFfmpegArguments("h264");
+
+        // Regression: "-fflags nobuffer" + "-probesize 32" causes FFmpeg Lavf62+ to stall/freeze on pipe:0 raw H264/HEVC streams.
+        Assert.DoesNotContain("nobuffer", args);
+        Assert.Contains("-flags", args);
+        Assert.Contains("low_delay", args);
+        Assert.Contains("-flush_packets", args);
+        Assert.Contains("1", args);
+        Assert.Contains("-probesize", args);
+        Assert.Contains("2048", args);
+        Assert.Contains("h264", args);
+    }
+
     private static byte[] BuildBgraBmp(int width, int height, bool topDown, byte[] pixelBytes)
     {
         var totalSize = 54 + pixelBytes.Length;

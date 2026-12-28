@@ -12,7 +12,7 @@
         MinHeight="560"
         WindowStartupLocation="CenterOwner"
         Background="{DynamicResource AppBgBrush}">
-  <Grid RowDefinitions="Auto,*" Margin="10" RowSpacing="8">
+  <Grid x:Name="RootLayoutGrid" RowDefinitions="Auto,*" Margin="10" RowSpacing="8">
     <!-- Top Telemetry & Controls Bar -->
     <Border Grid.Row="0" Classes="card" Padding="10,8">
       <StackPanel Spacing="8">
@@ -30,6 +30,16 @@
           </StackPanel>
 
           <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <Button Classes="secondary"
+                    Content="{loc:Localize DevMgrFullscreenMirror}"
+                    Click="OnToggleFullScreenClicked"
+                    IsVisible="{Binding !IsEmbeddedMirrorFullScreen}"
+                    AutomationProperties.Name="{loc:Localize DevMgrFullscreenMirror}" />
+            <Button Classes="primary"
+                    Content="{loc:Localize DevMgrExitFullscreenMirror}"
+                    Click="OnToggleFullScreenClicked"
+                    IsVisible="{Binding IsEmbeddedMirrorFullScreen}"
+                    AutomationProperties.Name="{loc:Localize DevMgrExitFullscreenMirror}" />
             <Button Classes="secondary"
                     Content="{loc:Localize DevMgrPopinMirror}"
                     Click="OnPopInClicked"
@@ -49,9 +59,27 @@
           <Button Classes="secondary" Content="{loc:Localize DevMgrKeyPower}" Margin="0,0,6,4" Command="{Binding SendEmbeddedHardwareKeyCommand}" CommandParameter="26" />
           <Button Classes="secondary" Content="{loc:Localize DevMgrScreenOff}" Margin="0,0,6,4" Command="{Binding SetEmbeddedDisplayPowerCommand}" CommandParameter="off" />
           <Button Classes="secondary" Content="{loc:Localize DevMgrScreenOn}" Margin="0,0,6,4" Command="{Binding SetEmbeddedDisplayPowerCommand}" CommandParameter="on" />
+          <StackPanel Orientation="Horizontal" Spacing="4" Margin="0,0,8,4" VerticalAlignment="Center" ToolTip.Tip="{loc:Localize DevMgrAudioOutputTip}">
+            <TextBlock Classes="muted" FontSize="11" Text="{loc:Localize DevMgrAudioOutputLabel}" VerticalAlignment="Center" Margin="0,0,2,0" />
+            <Button Classes="secondary"
+                    Classes.primary="{Binding MirrorAudioOutputToPc}"
+                    Padding="8,3"
+                    FontSize="11"
+                    Content="{loc:Localize DevMgrAudioOutputPc}"
+                    Command="{Binding SetMirrorAudioOutputCommand}"
+                    CommandParameter="pc" />
+            <Button Classes="secondary"
+                    Classes.primary="{Binding IsMirrorAudioOutputPhone}"
+                    Padding="8,3"
+                    FontSize="11"
+                    Content="{loc:Localize DevMgrAudioOutputPhone}"
+                    Command="{Binding SetMirrorAudioOutputCommand}"
+                    CommandParameter="phone" />
+          </StackPanel>
           <Button Classes="secondary"
                   Classes.primary="{Binding IsEmbeddedAudioMuted}"
                   Command="{Binding ToggleEmbeddedAudioMuteCommand}"
+                  IsEnabled="{Binding MirrorAudioOutputToPc}"
                   Margin="0,0,0,4"
                   AutomationProperties.Name="{loc:Localize DevMgrAudioMuteTip}">
             <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">

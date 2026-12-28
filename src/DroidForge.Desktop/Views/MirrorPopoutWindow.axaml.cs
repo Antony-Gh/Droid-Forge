@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -11,12 +12,52 @@ public partial class MirrorPopoutWindow : Window
 {
     private DeviceManagerViewModel? _hookedVm;
     private bool _isPointerDown;
+    private WindowState _restoreWindowState = WindowState.Normal;
+
+    public bool IsFullScreen { get; private set; }
 
     public MirrorPopoutWindow()
     {
         InitializeComponent();
         DataContextChanged += OnWindowDataContextChanged;
         Closed += OnWindowClosed;
+        AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
+    }
+
+    public void SetFullScreen(bool fullScreen)
+    {
+        if (IsFullScreen == fullScreen)
+        {
+            return;
+        }
+
+        IsFullScreen = fullScreen;
+        if (fullScreen)
+        {
+            _restoreWindowState = WindowState == WindowState.FullScreen ? WindowState.Normal : WindowState;
+            ExtendClientAreaToDecorationsHint = true;
+            SystemDecorations = SystemDecorations.None;
+            WindowState = WindowState.FullScreen;
+            if (RootLayoutGrid is not null)
+            {
+                RootLayoutGrid.Margin = new Thickness(4);
+            }
+        }
+        else
+        {
+            ExtendClientAreaToDecorationsHint = false;
+            SystemDecorations = SystemDecorations.Full;
+            WindowState = _restoreWindowState == WindowState.FullScreen ? WindowState.Normal : _restoreWindowState;
+            if (RootLayoutGrid is not null)
+            {
+                RootLayoutGrid.Margin = new Thickness(10);
+            }
+        }
+
+        if (_hookedVm is not null)
+        {
+            _hookedVm.IsEmbeddedMirrorFullScreen = fullScreen;
+        }
     }
 
     private void OnWindowDataContextChanged(object? sender, EventArgs e)
@@ -27,6 +68,7 @@ public partial class MirrorPopoutWindow : Window
             _hookedVm = vm;
             _hookedVm.EmbeddedMirrorFrameRendered += OnEmbeddedMirrorFrameRendered;
             _hookedVm.IsEmbeddedMirrorPoppedOut = true;
+            _hookedVm.IsEmbeddedMirrorFullScreen = IsFullScreen;
         }
     }
 
@@ -35,8 +77,10 @@ public partial class MirrorPopoutWindow : Window
         if (_hookedVm is not null)
         {
             _hookedVm.IsEmbeddedMirrorPoppedOut = false;
+            _hookedVm.IsEmbeddedMirrorFullScreen = false;
         }
 
+        IsFullScreen = false;
         Unhook();
     }
 
@@ -53,6 +97,22 @@ public partial class MirrorPopoutWindow : Window
         PopoutMirrorImage?.InvalidateVisual();
 
     private void OnPopInClicked(object? sender, RoutedEventArgs e) => Close();
+
+    private void OnToggleFullScreenClicked(object? sender, RoutedEventArgs e) => SetFullScreen(!IsFullScreen);
+
+    private void OnWindowKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.F11)
+        {
+            SetFullScreen(!IsFullScreen);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape && IsFullScreen)
+        {
+            SetFullScreen(false);
+            e.Handled = true;
+        }
+    }
 
     private void OnMirrorPointerPressed(object? sender, PointerPressedEventArgs e)
     {

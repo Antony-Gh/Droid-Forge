@@ -64,21 +64,7 @@ public sealed class FfmpegPipeVideoDecoder(ILogger<FfmpegPipeVideoDecoder> logge
             RedirectStandardError = true,
         };
 
-        string[] args =
-        [
-            "-hide_banner",
-            "-loglevel", "error",
-            "-fflags", "nobuffer",
-            "-flags", "low_delay",
-            "-probesize", "32",
-            "-analyzeduration", "0",
-            "-f", inputFormat,
-            "-i", "pipe:0",
-            "-f", "image2pipe",
-            "-vcodec", "bmp",
-            "-pix_fmt", "bgra",
-            "pipe:1",
-        ];
+        string[] args = [.. BuildFfmpegArguments(inputFormat)];
         foreach (var arg in args)
         {
             psi.ArgumentList.Add(arg);
@@ -115,9 +101,39 @@ public sealed class FfmpegPipeVideoDecoder(ILogger<FfmpegPipeVideoDecoder> logge
             }
         }, CancellationToken.None);
 
-        _stdoutLoop = Task.Run(() => ReadBmpStreamAsync(proc.StandardOutput.BaseStream, onFrameDecoded, loopToken), CancellationToken.None);
+        _stdoutLoop = Task.Run(async () =>
+        {
+            try
+            {
+                await ReadBmpStreamAsync(proc.StandardOutput.BaseStream, onFrameDecoded, loopToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (loopToken.IsCancellationRequested)
+            {
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "FFmpeg video stdout decoder loop ended with {ExceptionType}.", ex.GetType().Name);
+            }
+        }, CancellationToken.None);
         return Task.FromResult(Result.Success());
     }
+
+    internal static IReadOnlyList<string> BuildFfmpegArguments(string inputFormat) =>
+    [
+        "-hide_banner",
+        "-loglevel", "error",
+        "-flags", "low_delay",
+        "-fpsprobesize", "0",
+        "-probesize", "2048",
+        "-analyzeduration", "0",
+        "-f", inputFormat,
+        "-i", "pipe:0",
+        "-flush_packets", "1",
+        "-f", "image2pipe",
+        "-vcodec", "bmp",
+        "-pix_fmt", "bgra",
+        "pipe:1",
+    ];
 
     public async Task<Result> FeedEncodedPacketAsync(ReadOnlyMemory<byte> encodedBytes, CancellationToken cancellationToken = default)
     {

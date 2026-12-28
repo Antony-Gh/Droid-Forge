@@ -170,6 +170,8 @@ class MirrorServerMain private constructor(
             setInteger(MediaFormat.KEY_FRAME_RATE, options.maxFps)
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
+            // Repeat previous surface frame every 100 ms so static screens immediately flush and keep telemetry alive.
+            setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000L)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 setInteger(MediaFormat.KEY_MAX_FPS_TO_ENCODER, options.maxFps)
             }

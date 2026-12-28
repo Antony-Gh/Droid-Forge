@@ -2226,4 +2226,22 @@
   <data name="TransferToggleBatchTip" xml:space="preserve">
     <value>Expandir o contraer este lote de transferencia</value>
   </data>
+  <data name="DevMgrFullscreenMirror" xml:space="preserve">
+    <value>Pantalla Completa</value>
+  </data>
+  <data name="DevMgrExitFullscreenMirror" xml:space="preserve">
+    <value>Salir de Pantalla Completa</value>
+  </data>
+  <data name="DevMgrAudioOutputLabel" xml:space="preserve">
+    <value>Sonido:</value>
+  </data>
+  <data name="DevMgrAudioOutputPc" xml:space="preserve">
+    <value>Altavoces PC</value>
+  </data>
+  <data name="DevMgrAudioOutputPhone" xml:space="preserve">
+    <value>Altavoz del Teléfono</value>
+  </data>
+  <data name="DevMgrAudioOutputTip" xml:space="preserve">
+    <value>Elige si el audio se reproduce en el PC o directamente en el teléfono</value>
+  </data>
 </root>

@@ -337,6 +337,23 @@
                                      Value="{Binding EmbeddedMirrorBitrateMbps}"
                                      AutomationProperties.Name="{loc:Localize DevMgrEmbeddedMbps}" />
                     </StackPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="4" Margin="0,0,10,4" VerticalAlignment="Center" ToolTip.Tip="{loc:Localize DevMgrAudioOutputTip}">
+                      <TextBlock Classes="muted" FontSize="11.5" Text="{loc:Localize DevMgrAudioOutputLabel}" VerticalAlignment="Center" Margin="0,0,2,0" />
+                      <Button Classes="secondary"
+                              Classes.primary="{Binding MirrorAudioOutputToPc}"
+                              Padding="8,4"
+                              FontSize="11.5"
+                              Content="{loc:Localize DevMgrAudioOutputPc}"
+                              Command="{Binding SetMirrorAudioOutputCommand}"
+                              CommandParameter="pc" />
+                      <Button Classes="secondary"
+                              Classes.primary="{Binding IsMirrorAudioOutputPhone}"
+                              Padding="8,4"
+                              FontSize="11.5"
+                              Content="{loc:Localize DevMgrAudioOutputPhone}"
+                              Command="{Binding SetMirrorAudioOutputCommand}"
+                              CommandParameter="phone" />
+                    </StackPanel>
                     <Button Classes="primary"
                             Content="{loc:Localize DevMgrStartEmbedded}"
                             Margin="0,0,8,4"
@@ -358,6 +375,13 @@
                             IsEnabled="{Binding CanStopEmbeddedMirror}"
                             IsVisible="{Binding IsEmbeddedMirrorActive}"
                             AutomationProperties.Name="{loc:Localize DevMgrPopoutMirror}" />
+                    <Button Classes="secondary"
+                            Content="{loc:Localize DevMgrFullscreenMirror}"
+                            Margin="0,0,8,4"
+                            Command="{Binding RequestEmbeddedMirrorFullScreenCommand}"
+                            IsEnabled="{Binding CanStopEmbeddedMirror}"
+                            IsVisible="{Binding IsEmbeddedMirrorActive}"
+                            AutomationProperties.Name="{loc:Localize DevMgrFullscreenMirror}" />
                     <Button Classes="danger"
                             Content="{loc:Localize DevMgrStopEmbedded}"
                             Margin="0,0,0,4"
@@ -395,7 +419,7 @@
                                  AutomationProperties.Name="{loc:Localize DevMgrEmbeddedInputWatermark}" />
                         <Button Classes="secondary" Content="{loc:Localize DevMgrSendText}" Margin="0,0,6,4" Command="{Binding SendEmbeddedTextCommand}" AutomationProperties.Name="{loc:Localize DevMgrSendText}" />
                         <Button Classes="secondary" Content="{loc:Localize DevMgrSetAndPaste}" Margin="0,0,6,4" Command="{Binding SendEmbeddedClipboardCommand}" AutomationProperties.Name="{loc:Localize DevMgrSetAndPaste}" />
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" IsVisible="{Binding MirrorAudioOutputToPc}">
                           <Button x:Name="EmbeddedAudioMuteButton"
                                   Classes="secondary"
                                   Classes.primary="{Binding IsEmbeddedAudioMuted}"

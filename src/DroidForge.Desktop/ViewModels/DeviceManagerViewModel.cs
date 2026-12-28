@@ -188,6 +188,17 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
     [ObservableProperty]
     private bool _isEmbeddedMirrorPoppedOut;
 
+    [ObservableProperty]
+    private bool _isEmbeddedMirrorFullScreen;
+
+    [ObservableProperty]
+    private bool _mirrorAudioOutputToPc = true;
+
+    public bool IsMirrorAudioOutputPhone => !MirrorAudioOutputToPc;
+
+    private bool _syncingAudioOutputToggle;
+    private bool _switchingMirrorAudioOutput;
+
     private long _fpsWindowStartTicks;
     private int _fpsWindowFrames;
     private double _measuredMirrorFps;
@@ -398,6 +409,20 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
 
     partial void OnScrcpyDisableAudioChanged(bool value)
     {
+        if (!_syncingAudioOutputToggle)
+        {
+            _syncingAudioOutputToggle = true;
+            try
+            {
+                MirrorAudioOutputToPc = !value;
+                OnPropertyChanged(nameof(IsMirrorAudioOutputPhone));
+            }
+            finally
+            {
+                _syncingAudioOutputToggle = false;
+            }
+        }
+
         if (!IsEmbeddedMirrorActive)
         {
             EmbeddedAudioStatusText = value
@@ -406,9 +431,28 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         }
     }
 
+    partial void OnMirrorAudioOutputToPcChanged(bool value)
+    {
+        OnPropertyChanged(nameof(IsMirrorAudioOutputPhone));
+        if (!_syncingAudioOutputToggle)
+        {
+            _syncingAudioOutputToggle = true;
+            try
+            {
+                ScrcpyDisableAudio = !value;
+            }
+            finally
+            {
+                _syncingAudioOutputToggle = false;
+            }
+        }
+    }
+
     public event EventHandler? EmbeddedMirrorFrameRendered;
 
     public event EventHandler? EmbeddedMirrorPopoutRequested;
+
+    public event EventHandler? EmbeddedMirrorFullScreenRequested;
 
     public bool CanExecuteQuickAction => CanRunAdbDeviceActions && !IsBusyQuickAction;
 
@@ -1296,56 +1340,114 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         IsBusyQuickAction = true;
         try
         {
-            var bitrateMbps = Math.Clamp(EmbeddedMirrorBitrateMbps ?? 8m, 1m, 50m);
-            var opts = new CleanMirrorStartOptions(
-                MaxSize: ScrcpyMaxSize is > 0 ? (int)ScrcpyMaxSize.Value : 1280,
-                MaxFps: ScrcpyMaxFps is > 0 ? (int)ScrcpyMaxFps.Value : 60,
-                VideoBitrateBps: (int)(bitrateMbps * 1_000_000m),
-                VideoCodec: string.Equals(EmbeddedMirrorCodec, "h265", StringComparison.OrdinalIgnoreCase) ? "h265" : "h264",
-                IncludeAudio: !ScrcpyDisableAudio);
+            await StartEmbeddedMirrorCoreAsync(selected).ConfigureAwait(true);
+            Synchronize();
+        }
+        finally
+        {
+            IsBusyQuickAction = false;
+        }
+    }
 
-            _cleanMirrorService.SetAudioMuted(IsEmbeddedAudioMuted);
-            _cleanMirrorService.SetAudioVolume((float)Math.Clamp(EmbeddedAudioVolume / 100.0, 0.0, 1.0));
+    private async Task<bool> StartEmbeddedMirrorCoreAsync(AndroidDevice selected)
+    {
+        if (_cleanMirrorService is null)
+        {
+            return false;
+        }
 
-            var res = await _cleanMirrorService.StartAsync(selected.Serial, opts).ConfigureAwait(true);
-            if (!res.IsSuccess
-                && _embeddedMirrorSetupService is not null
-                && IsRecoverableEmbeddedPrerequisiteError(res.Error))
+        var bitrateMbps = Math.Clamp(EmbeddedMirrorBitrateMbps ?? 8m, 1m, 50m);
+        var opts = new CleanMirrorStartOptions(
+            MaxSize: ScrcpyMaxSize is > 0 ? (int)ScrcpyMaxSize.Value : 1280,
+            MaxFps: ScrcpyMaxFps is > 0 ? (int)ScrcpyMaxFps.Value : 60,
+            VideoBitrateBps: (int)(bitrateMbps * 1_000_000m),
+            VideoCodec: string.Equals(EmbeddedMirrorCodec, "h265", StringComparison.OrdinalIgnoreCase) ? "h265" : "h264",
+            IncludeAudio: MirrorAudioOutputToPc);
+
+        _cleanMirrorService.SetAudioMuted(IsEmbeddedAudioMuted);
+        _cleanMirrorService.SetAudioVolume((float)Math.Clamp(EmbeddedAudioVolume / 100.0, 0.0, 1.0));
+
+        var res = await _cleanMirrorService.StartAsync(selected.Serial, opts).ConfigureAwait(true);
+        if (!res.IsSuccess
+            && _embeddedMirrorSetupService is not null
+            && IsRecoverableEmbeddedPrerequisiteError(res.Error))
+        {
+            var ready = await EnsureEmbeddedMirrorReadyAsync(selected.Serial, selected.DisplayName).ConfigureAwait(true);
+            if (!ready)
             {
-                var ready = await EnsureEmbeddedMirrorReadyAsync(selected.Serial, selected.DisplayName).ConfigureAwait(true);
-                if (!ready)
-                {
-                    Synchronize();
-                    return;
-                }
-
-                res = await _cleanMirrorService.StartAsync(selected.Serial, opts).ConfigureAwait(true);
+                Synchronize();
+                return false;
             }
 
-            if (res.IsSuccess)
+            res = await _cleanMirrorService.StartAsync(selected.Serial, opts).ConfigureAwait(true);
+        }
+
+        if (res.IsSuccess)
+        {
+            IsEmbeddedMirrorActive = true;
+            HasEmbeddedMirrorError = false;
+            EmbeddedMirrorErrorBannerText = string.Empty;
+            HasEmbeddedMirrorTelemetry = false;
+            EmbeddedMirrorTelemetryText = string.Empty;
+            _fpsWindowStartTicks = 0;
+            _fpsWindowFrames = 0;
+            _measuredMirrorFps = 0;
+            EmbeddedMirrorStatusText = $"Clean-room mirroring active for {selected.DisplayName} (awaiting first keyframe...)";
+            _workspace.Notify(
+                $"Started clean-room mirroring ({(MirrorAudioOutputToPc ? "PC audio" : "Phone speaker")}) for {selected.DisplayName}.",
+                NotificationTone.Success);
+            return true;
+        }
+
+        HasEmbeddedMirrorError = true;
+        EmbeddedMirrorErrorBannerText = res.Error.Message;
+        _workspace.Notify(res.Error.Message, NotificationTone.Error);
+        return false;
+    }
+
+    [RelayCommand]
+    public async Task SetMirrorAudioOutputAsync(string? target)
+    {
+        var routeToPc = string.Equals(target, "pc", StringComparison.OrdinalIgnoreCase);
+        var changed = MirrorAudioOutputToPc != routeToPc;
+        MirrorAudioOutputToPc = routeToPc;
+
+        if (!changed || !IsEmbeddedMirrorActive || _cleanMirrorService is null || IsBusyQuickAction)
+        {
+            return;
+        }
+
+        var selected = _deviceRegistry.SelectedDevice;
+        if (selected is null)
+        {
+            return;
+        }
+
+        IsBusyQuickAction = true;
+        _switchingMirrorAudioOutput = true;
+        try
+        {
+            EmbeddedMirrorStatusText = routeToPc
+                ? "Switching audio output to PC speakers..."
+                : "Restoring audio output to phone speaker...";
+            await _cleanMirrorService.StopAsync().ConfigureAwait(true);
+            var restarted = await StartEmbeddedMirrorCoreAsync(selected).ConfigureAwait(true);
+            if (!restarted)
             {
-                IsEmbeddedMirrorActive = true;
-                HasEmbeddedMirrorError = false;
-                EmbeddedMirrorErrorBannerText = string.Empty;
-                HasEmbeddedMirrorTelemetry = false;
-                EmbeddedMirrorTelemetryText = string.Empty;
-                _fpsWindowStartTicks = 0;
-                _fpsWindowFrames = 0;
-                _measuredMirrorFps = 0;
-                EmbeddedMirrorStatusText = $"Clean-room mirroring active for {selected.DisplayName} (awaiting first keyframe...)";
-                _workspace.Notify($"Started clean-room embedded mirroring for {selected.DisplayName}.", NotificationTone.Success);
+                IsEmbeddedMirrorActive = false;
+                IsEmbeddedMirrorPoppedOut = false;
+                IsEmbeddedMirrorFullScreen = false;
             }
-            else
+            else if (!routeToPc)
             {
-                HasEmbeddedMirrorError = true;
-                EmbeddedMirrorErrorBannerText = res.Error.Message;
-                _workspace.Notify(res.Error.Message, NotificationTone.Error);
+                EmbeddedAudioStatusText = "Audio: Disabled (--no-audio)";
             }
 
             Synchronize();
         }
         finally
         {
+            _switchingMirrorAudioOutput = false;
             IsBusyQuickAction = false;
         }
     }
@@ -1528,6 +1630,7 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         await _cleanMirrorService.StopAsync().ConfigureAwait(true);
         IsEmbeddedMirrorActive = false;
         IsEmbeddedMirrorPoppedOut = false;
+        IsEmbeddedMirrorFullScreen = false;
         HasEmbeddedMirrorTelemetry = false;
         EmbeddedMirrorTelemetryText = string.Empty;
         Synchronize();
@@ -1535,6 +1638,9 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
 
     [RelayCommand(CanExecute = nameof(CanStopEmbeddedMirror))]
     private void RequestEmbeddedMirrorPopout() => EmbeddedMirrorPopoutRequested?.Invoke(this, EventArgs.Empty);
+
+    [RelayCommand(CanExecute = nameof(CanStopEmbeddedMirror))]
+    private void RequestEmbeddedMirrorFullScreen() => EmbeddedMirrorFullScreenRequested?.Invoke(this, EventArgs.Empty);
 
     [RelayCommand]
     private void OpenLogsAndHistory() => _workspace.NavigateTo(NavigationSectionId.LogsAndHistory);
@@ -1749,13 +1855,14 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
     {
         _dispatcher.Post(() =>
         {
-            if (_disposed)
+            if (_disposed || _switchingMirrorAudioOutput)
             {
                 return;
             }
 
             IsEmbeddedMirrorActive = false;
             IsEmbeddedMirrorPoppedOut = false;
+            IsEmbeddedMirrorFullScreen = false;
             IsEmbeddedAudioActive = false;
             HasEmbeddedMirrorTelemetry = false;
             EmbeddedMirrorTelemetryText = string.Empty;
@@ -1770,7 +1877,7 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
                 EmbeddedMirrorErrorBannerText = reason;
             }
 
-            EmbeddedAudioStatusText = ScrcpyDisableAudio
+            EmbeddedAudioStatusText = !MirrorAudioOutputToPc
                 ? "Audio: Disabled (--no-audio)"
                 : "Audio: Ready (Android 10+ opt-in)";
             Synchronize();
@@ -2008,7 +2115,7 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
             if (_cleanMirrorService is not null && !_cleanMirrorService.IsActive)
             {
                 IsEmbeddedAudioActive = false;
-                EmbeddedAudioStatusText = ScrcpyDisableAudio
+                EmbeddedAudioStatusText = !MirrorAudioOutputToPc
                     ? "Audio: Disabled (--no-audio)"
                     : "Audio: Ready (Android 10+ opt-in)";
             }
@@ -2158,7 +2265,7 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
                     ? $"Embedded clean-room mirroring ready ({ff.SourceDescription})."
                     : "Embedded clean-room mirroring requires LGPL FFmpeg (configure or install to tools/ffmpeg).";
                 IsEmbeddedAudioActive = false;
-                EmbeddedAudioStatusText = ScrcpyDisableAudio
+                EmbeddedAudioStatusText = !MirrorAudioOutputToPc
                     ? "Audio: Disabled (--no-audio)"
                     : "Audio: Ready (Android 10+ opt-in)";
             }
@@ -2261,6 +2368,7 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         SetupEmbeddedMirrorCommand.NotifyCanExecuteChanged();
         StopEmbeddedMirrorCommand.NotifyCanExecuteChanged();
         RequestEmbeddedMirrorPopoutCommand.NotifyCanExecuteChanged();
+        RequestEmbeddedMirrorFullScreenCommand.NotifyCanExecuteChanged();
         ToggleEmbeddedAudioMuteCommand.NotifyCanExecuteChanged();
         SendEmbeddedHardwareKeyCommand.NotifyCanExecuteChanged();
         SetEmbeddedDisplayPowerCommand.NotifyCanExecuteChanged();

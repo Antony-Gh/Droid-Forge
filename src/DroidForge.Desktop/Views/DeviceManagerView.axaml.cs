@@ -36,6 +36,7 @@ public partial class DeviceManagerView : UserControl
         {
             _hookedVm.EmbeddedMirrorFrameRendered -= OnEmbeddedMirrorFrameRendered;
             _hookedVm.EmbeddedMirrorPopoutRequested -= OnEmbeddedMirrorPopoutRequested;
+            _hookedVm.EmbeddedMirrorFullScreenRequested -= OnEmbeddedMirrorFullScreenRequested;
             _hookedVm = null;
         }
 
@@ -44,6 +45,7 @@ public partial class DeviceManagerView : UserControl
             _hookedVm = vm;
             _hookedVm.EmbeddedMirrorFrameRendered += OnEmbeddedMirrorFrameRendered;
             _hookedVm.EmbeddedMirrorPopoutRequested += OnEmbeddedMirrorPopoutRequested;
+            _hookedVm.EmbeddedMirrorFullScreenRequested += OnEmbeddedMirrorFullScreenRequested;
         }
     }
 
@@ -57,10 +59,28 @@ public partial class DeviceManagerView : UserControl
             return;
         }
 
+        var win = EnsurePopoutWindow();
+        win.SetFullScreen(false);
+        win.Activate();
+    }
+
+    private void OnEmbeddedMirrorFullScreenRequested(object? sender, EventArgs e)
+    {
+        if (_hookedVm is null || !_hookedVm.IsEmbeddedMirrorActive)
+        {
+            return;
+        }
+
+        var win = EnsurePopoutWindow();
+        win.SetFullScreen(true);
+        win.Activate();
+    }
+
+    private MirrorPopoutWindow EnsurePopoutWindow()
+    {
         if (_popoutWindow is not null)
         {
-            _popoutWindow.Activate();
-            return;
+            return _popoutWindow;
         }
 
         var win = new MirrorPopoutWindow
@@ -78,6 +98,8 @@ public partial class DeviceManagerView : UserControl
         {
             win.Show();
         }
+
+        return win;
     }
 
     private void OnMirrorPointerPressed(object? sender, PointerPressedEventArgs e)

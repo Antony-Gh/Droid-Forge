@@ -168,9 +168,36 @@ public sealed class Stage5EnhancementsTests : IDisposable
         popout.Show();
         Dispatcher.UIThread.RunJobs();
         Assert.True(vm.IsEmbeddedMirrorPoppedOut);
+        Assert.False(vm.IsEmbeddedMirrorFullScreen);
+
+        // Full screen toggle & restore
+        popout.SetFullScreen(true);
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(popout.IsFullScreen);
+        Assert.True(vm.IsEmbeddedMirrorFullScreen);
+
+        // Switch audio output live from PC Speakers -> Phone Speaker without closing popout/fullscreen window
+        Assert.True(vm.MirrorAudioOutputToPc);
+        Assert.True(mirror.LastStartOptions?.IncludeAudio);
+        await vm.SetMirrorAudioOutputCommand.ExecuteAsync("phone");
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(vm.MirrorAudioOutputToPc);
+        Assert.True(vm.IsMirrorAudioOutputPhone);
+        Assert.True(vm.ScrcpyDisableAudio);
+        Assert.False(mirror.LastStartOptions?.IncludeAudio);
+        Assert.True(vm.IsEmbeddedMirrorActive);
+        Assert.True(vm.IsEmbeddedMirrorPoppedOut);
+        Assert.True(vm.IsEmbeddedMirrorFullScreen);
+
+        popout.SetFullScreen(false);
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(popout.IsFullScreen);
+        Assert.False(vm.IsEmbeddedMirrorFullScreen);
+
         popout.Close();
         Dispatcher.UIThread.RunJobs();
         Assert.False(vm.IsEmbeddedMirrorPoppedOut);
+        Assert.False(vm.IsEmbeddedMirrorFullScreen);
 
         // 3. Abnormal termination sets error banner cleanly
         mirror.EmitSessionEnded("Mirror stream closed unexpectedly (exit code 2).");
@@ -363,6 +390,7 @@ public sealed class Stage5EnhancementsTests : IDisposable
     private sealed class FakeCleanMirrorService : ICleanMirrorService
     {
         public Result? StartFailure { get; set; }
+        public CleanMirrorStartOptions? LastStartOptions { get; private set; }
         public bool IsActive { get; private set; }
         public string? ActiveDeviceSerial { get; private set; }
         public MirrorAudioStatus AudioStatus { get; } = new(MirrorAudioState.Disabled, false, false, 1.0f, "Audio idle");
@@ -385,6 +413,7 @@ public sealed class Stage5EnhancementsTests : IDisposable
                 return Task.FromResult(err);
             }
 
+            LastStartOptions = options;
             IsActive = true;
             ActiveDeviceSerial = serial;
             return Task.FromResult(Result.Success());
@@ -416,8 +445,14 @@ public sealed class Stage5EnhancementsTests : IDisposable
 
         public Task StopAsync()
         {
+            var prevSerial = ActiveDeviceSerial;
             IsActive = false;
             ActiveDeviceSerial = null;
+            if (prevSerial is not null)
+            {
+                SessionEnded?.Invoke(this, $"Ended clean-room mirroring for {prevSerial}.");
+            }
+
             return Task.CompletedTask;
         }
 
