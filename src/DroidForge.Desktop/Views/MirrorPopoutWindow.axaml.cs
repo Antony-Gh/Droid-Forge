@@ -22,6 +22,13 @@ public partial class MirrorPopoutWindow : Window
         DataContextChanged += OnWindowDataContextChanged;
         Closed += OnWindowClosed;
         AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
+
+        if (PopoutMirrorFocusHost is not null)
+        {
+            PopoutMirrorFocusHost.AddHandler(DragDrop.DragOverEvent, OnMirrorDragOver);
+            PopoutMirrorFocusHost.AddHandler(DragDrop.DragLeaveEvent, OnMirrorDragLeave);
+            PopoutMirrorFocusHost.AddHandler(DragDrop.DropEvent, OnMirrorDrop);
+        }
     }
 
     public void SetFullScreen(bool fullScreen)
@@ -174,4 +181,13 @@ public partial class MirrorPopoutWindow : Window
 
     private void OnMirrorTextInput(object? sender, TextInputEventArgs e) =>
         MirrorInputHelper.HandleTextInput(_hookedVm, e);
+
+    private void OnMirrorDragOver(object? sender, DragEventArgs e) =>
+        MirrorInputHelper.HandleViewportDragOver(PopoutMirrorFocusHost, _hookedVm, e);
+
+    private void OnMirrorDragLeave(object? sender, RoutedEventArgs e) =>
+        MirrorInputHelper.HandleViewportDragLeave(PopoutMirrorFocusHost);
+
+    private void OnMirrorDrop(object? sender, DragEventArgs e) =>
+        MirrorInputHelper.HandleViewportDrop(PopoutMirrorFocusHost, _hookedVm, e);
 }

@@ -227,6 +227,38 @@ public sealed partial class WorkspaceContext : ObservableObject, IWorkspaceConte
         return new BusyOperationScope(this, entry);
     }
 
+    public static bool TryExtractProgressPercent(string? message, out double percent)
+    {
+        percent = 0.0;
+        if (string.IsNullOrWhiteSpace(message))
+        {
+            return false;
+        }
+
+        var pctIdx = message.IndexOf('%');
+        if (pctIdx <= 0)
+        {
+            return false;
+        }
+
+        var start = pctIdx - 1;
+        while (start >= 0 && (char.IsDigit(message[start]) || message[start] == '.'))
+        {
+            start--;
+        }
+
+        var slice = message[(start + 1)..pctIdx];
+        if (double.TryParse(slice, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var parsed)
+            && !double.IsNaN(parsed)
+            && !double.IsInfinity(parsed))
+        {
+            percent = Math.Clamp(parsed, 0.0, 100.0);
+            return true;
+        }
+
+        return false;
+    }
+
     private void UpdateBusyEntry(BusyOperationEntry entry, string detail, double? progressPercent)
     {
         var isTop = false;

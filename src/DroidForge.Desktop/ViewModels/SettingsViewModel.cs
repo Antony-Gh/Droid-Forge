@@ -449,8 +449,8 @@ public sealed partial class SettingsViewModel : ViewModelBase, IDisposable
             && _embeddedMirrorSetupService is not null)
         {
             using var busy = _workspace.BeginBusyOperation(
-                "Pinning DroidForge Companion",
-                $"Inspecting & pinning installed companion signer on {target.DisplayName}...");
+                Strings.BusyPinningCompanionTitle,
+                Strings.BusyPinningCompanionGenericDetail);
             var pinRes = await _embeddedMirrorSetupService.PinInstalledCompanionAsync(target.Serial).ConfigureAwait(true);
             if (pinRes.IsSuccess)
             {
@@ -550,11 +550,13 @@ public sealed partial class SettingsViewModel : ViewModelBase, IDisposable
         try
         {
             using var busy = _workspace.BeginBusyOperation(
-                "Installing LGPL-2.1 FFmpeg",
-                "Starting verified LGPL-2.1 FFmpeg download...");
+                Strings.BusyDownloadingFfmpegTitle,
+                Strings.BusyDownloadingFfmpegDetail,
+                0);
             var progress = new Progress<string>(msg =>
             {
-                busy.ReportProgress(msg);
+                double? pct = WorkspaceContext.TryExtractProgressPercent(msg, out var parsed) ? parsed : null;
+                busy.ReportProgress(msg, pct);
                 if (_dispatcher is not null && !_dispatcher.CheckAccess())
                 {
                     _dispatcher.Post(() => FfmpegInstallProgressText = msg);

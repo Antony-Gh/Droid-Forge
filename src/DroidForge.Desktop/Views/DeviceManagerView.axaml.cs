@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using DroidForge.Core.Protocols;
 using DroidForge.Desktop.Services;
 using DroidForge.Desktop.ViewModels;
@@ -19,6 +20,13 @@ public partial class DeviceManagerView : UserControl
         DataContextChanged += OnViewDataContextChanged;
         AttachedToVisualTree += OnAttachedToVisualTree;
         DetachedFromVisualTree += OnDetachedFromVisualTree;
+
+        if (EmbeddedMirrorViewportFocusHost is not null)
+        {
+            EmbeddedMirrorViewportFocusHost.AddHandler(DragDrop.DragOverEvent, OnMirrorDragOver);
+            EmbeddedMirrorViewportFocusHost.AddHandler(DragDrop.DragLeaveEvent, OnMirrorDragLeave);
+            EmbeddedMirrorViewportFocusHost.AddHandler(DragDrop.DropEvent, OnMirrorDrop);
+        }
     }
 
     private void OnViewDataContextChanged(object? sender, EventArgs e) =>
@@ -135,4 +143,13 @@ public partial class DeviceManagerView : UserControl
 
     private void OnMirrorTextInput(object? sender, TextInputEventArgs e) =>
         MirrorInputHelper.HandleTextInput(_hookedVm, e);
+
+    private void OnMirrorDragOver(object? sender, DragEventArgs e) =>
+        MirrorInputHelper.HandleViewportDragOver(EmbeddedMirrorViewportFocusHost, _hookedVm, e);
+
+    private void OnMirrorDragLeave(object? sender, RoutedEventArgs e) =>
+        MirrorInputHelper.HandleViewportDragLeave(EmbeddedMirrorViewportFocusHost);
+
+    private void OnMirrorDrop(object? sender, DragEventArgs e) =>
+        MirrorInputHelper.HandleViewportDrop(EmbeddedMirrorViewportFocusHost, _hookedVm, e);
 }

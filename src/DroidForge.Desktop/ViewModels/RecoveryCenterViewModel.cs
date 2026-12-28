@@ -137,7 +137,9 @@ public sealed partial class RecoveryCenterViewModel : FeedbackViewModelBase, IDi
         IsBusy = true;
         try
         {
-            using var busy = _workspace.BeginBusyOperation("Sideloading OTA Package", $"Streaming '{Path.GetFileName(OtaPackagePath)}' over ADB sideload...");
+            using var busy = _workspace.BeginBusyOperation(
+                Localization.Strings.BusySideloadingOtaTitle,
+                string.Format(Localization.Strings.BusySideloadingOtaDetailFormat, Path.GetFileName(OtaPackagePath)));
             var res = await _recoveryService.SideloadOtaPackageAsync(_activeSerial, OtaPackagePath, ExpectedSha256).ConfigureAwait(false);
             await DispatchAsync(() =>
             {

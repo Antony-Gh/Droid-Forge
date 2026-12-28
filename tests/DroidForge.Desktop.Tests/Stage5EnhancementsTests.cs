@@ -298,7 +298,7 @@ public sealed class Stage5EnhancementsTests : IDisposable
     public async Task StartEmbeddedMirror_AutoInstallsLatestCompanionApkBeforeStartingMirroring_WhenSameSignerOlderVersionIsInstalled()
     {
         var mirror = new FakeCleanMirrorService();
-        var setup = new FakeUpgradeMirrorSetupService(@"C:\tools\DroidForgeCompanion-5.4.0-release.apk");
+        var setup = new FakeUpgradeMirrorSetupService(@"C:\tools\DroidForgeCompanion-6.0.0-release.apk");
         var onlineDevice = new AndroidDevice
         {
             Serial = "PIX9UPG01",
@@ -326,7 +326,7 @@ public sealed class Stage5EnhancementsTests : IDisposable
         await vm.StartEmbeddedMirrorCommand.ExecuteAsync(null);
         Dispatcher.UIThread.RunJobs();
 
-        Assert.Equal(@"C:\tools\DroidForgeCompanion-5.4.0-release.apk", Assert.Single(setup.InstalledPaths));
+        Assert.Equal(@"C:\tools\DroidForgeCompanion-6.0.0-release.apk", Assert.Single(setup.InstalledPaths));
         Assert.True(vm.IsEmbeddedMirrorActive);
     }
 
@@ -479,6 +479,160 @@ public sealed class Stage5EnhancementsTests : IDisposable
         Dispatcher.UIThread.RunJobs();
     }
 
+    [AvaloniaFact]
+    public async Task DeviceManagerViewModel_SmoothScrollEmitsInterpolatedMoveSteps_AndTryExtractProgressPercentWorks()
+    {
+        var mirror = new FakeCleanMirrorService();
+        var onlineDevice = new AndroidDevice
+        {
+            Serial = "PIX9SCRL1",
+            Engine = DeviceEngine.Adb,
+            Status = DeviceStatus.Online,
+            Mode = DeviceMode.System,
+            ConnectionType = ConnectionType.Usb,
+            RawState = "device",
+        };
+        var registry = new SingleOnlineRegistry(onlineDevice);
+        var services = new ServiceCollection();
+        services.AddLogging(b => b.ClearProviders());
+        services.AddDroidForgeApplication();
+        services.AddDroidForgeInfrastructure(new TestPlatformService(_tempDir, _fakeBinDir));
+        services.AddDroidForgeDesktop();
+        services.AddSingleton<IDeviceRegistry>(registry);
+        services.AddSingleton<ICleanMirrorService>(mirror);
+        services.AddSingleton<IProcessRunner>(new DummyProcessRunner());
+
+        using var sp = services.BuildServiceProvider();
+        var vm = sp.GetRequiredService<DeviceManagerViewModel>();
+        vm.IsEmbeddedMirrorActive = true;
+
+        await vm.SendEmbeddedScrollGestureAsync(0.5, 0.5, 1.0);
+        Assert.Equal(6, mirror.SentControls.Count); // 1 Down + 4 interpolated Move + 1 Up
+        Assert.Equal(MirrorTouchAction.Down, Assert.IsType<MirrorTouchControlMessage>(mirror.SentControls[0]).Action);
+        for (var i = 1; i <= 4; i++)
+        {
+            Assert.Equal(MirrorTouchAction.Move, Assert.IsType<MirrorTouchControlMessage>(mirror.SentControls[i]).Action);
+        }
+
+        Assert.Equal(MirrorTouchAction.Up, Assert.IsType<MirrorTouchControlMessage>(mirror.SentControls[5]).Action);
+
+        Assert.True(WorkspaceContext.TryExtractProgressPercent("Downloading LGPL FFmpeg 7.1... 48% (24.0 / 50.0 MB)", out var pct));
+        Assert.Equal(48.0, pct, 1);
+        Assert.True(WorkspaceContext.TryExtractProgressPercent("Verifying SHA-256 checksum... 96%", out var pct2));
+        Assert.Equal(96.0, pct2, 1);
+        Assert.False(WorkspaceContext.TryExtractProgressPercent("Checking status...", out _));
+    }
+
+    [AvaloniaFact]
+    public async Task DeviceManagerViewModel_MirrorDropRoutesApksToInstallAndFilesToUploadQueue()
+    {
+        var apkFile = Path.Combine(_tempDir, "sample.apk");
+        var mediaFile = Path.Combine(_tempDir, "photo.jpg");
+        File.WriteAllBytes(apkFile, [0x50, 0x4B, 0x03, 0x04]);
+        File.WriteAllText(mediaFile, "image-data");
+
+        var appMgr = new FakeDropAppManagerService();
+        var transferQueue = new FakeDropTransferQueueService();
+        var onlineDevice = new AndroidDevice
+        {
+            Serial = "PIX9DRP01",
+            Engine = DeviceEngine.Adb,
+            Status = DeviceStatus.Online,
+            Mode = DeviceMode.System,
+            ConnectionType = ConnectionType.Usb,
+            RawState = "device",
+        };
+        var registry = new SingleOnlineRegistry(onlineDevice);
+        var confirm = new AutoApproveDropConfirmation();
+        var services = new ServiceCollection();
+        services.AddLogging(b => b.ClearProviders());
+        services.AddDroidForgeApplication();
+        services.AddDroidForgeInfrastructure(new TestPlatformService(_tempDir, _fakeBinDir));
+        services.AddDroidForgeDesktop();
+        services.AddSingleton<IDeviceRegistry>(registry);
+        services.AddSingleton<IConfirmationService>(confirm);
+        services.AddSingleton<IAppManagerService>(appMgr);
+        services.AddSingleton<ITransferQueueService>(transferQueue);
+        services.AddSingleton<IProcessRunner>(new DummyProcessRunner());
+
+        using var sp = services.BuildServiceProvider();
+        var vm = sp.GetRequiredService<DeviceManagerViewModel>();
+        await vm.HandleMirrorFileDropAsync([apkFile, mediaFile]);
+
+        Assert.Equal(1, confirm.CallCount);
+        Assert.Equal(apkFile, Assert.Single(appMgr.InstalledPaths));
+        var uploaded = Assert.Single(transferQueue.UploadedFiles);
+        Assert.Equal(mediaFile, uploaded.HostFile);
+        Assert.Equal("/sdcard/Download", uploaded.RemoteDir);
+        Assert.True(transferQueue.Started);
+    }
+
+    private sealed class AutoApproveDropConfirmation : IConfirmationService
+    {
+        public int CallCount { get; private set; }
+        public Task<bool> ConfirmAsync(ConfirmationRequest request, CancellationToken cancellationToken = default)
+        {
+            CallCount++;
+            return Task.FromResult(true);
+        }
+    }
+
+    private sealed class FakeDropAppManagerService : IAppManagerService
+    {
+        public List<string> InstalledPaths { get; } = [];
+        public Task<Result<IReadOnlyList<AndroidPackageSummary>>> ListPackagesAsync(string serial, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<AndroidPackageDetails>> GetPackageDetailsAsync(string serial, AndroidPackageName packageName, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<(OperationRecord Record, Result<string> Outcome)> InstallApksAsync(string serial, IReadOnlyList<string> localApkPaths, ApkInstallOptions? options = null, CancellationToken cancellationToken = default)
+        {
+            InstalledPaths.AddRange(localApkPaths);
+            return Task.FromResult((new OperationRecord
+            {
+                Id = Guid.NewGuid(),
+                Name = "Install",
+                Category = OperationCategory.Applications,
+                Risk = RiskLevel.Low,
+                DeviceSerial = serial,
+                State = OperationState.Completed,
+                CreatedAt = DateTimeOffset.UtcNow,
+            }, Result<string>.Success("Installed")));
+        }
+        public Task<(OperationRecord Record, Result Outcome)> UninstallPackageAsync(string serial, AndroidPackageSummary package, bool keepData = false, bool allowSystemUserUninstall = false, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<(OperationRecord Record, Result Outcome)> SetPackageEnabledAsync(string serial, AndroidPackageSummary package, bool enabled, bool allowSystemModification = false, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<(OperationRecord Record, Result Outcome)> ForceStopPackageAsync(string serial, AndroidPackageName packageName, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<(OperationRecord Record, Result<string> Outcome)> ExportApkAsync(string serial, AndroidPackageSummary package, string hostDestinationDirectory, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    }
+
+    private sealed class FakeDropTransferQueueService : ITransferQueueService
+    {
+        public List<(string HostFile, string RemoteDir)> UploadedFiles { get; } = [];
+        public bool Started { get; private set; }
+        public IReadOnlyList<TransferJob> Jobs => [];
+        public event EventHandler<TransferJob>? JobUpdated { add { } remove { } }
+        public Task InitializeAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public void StartQueuedJobs() => Started = true;
+        public Task<Result<TransferJob>> EnqueueDownloadAsync(string serial, RemotePath remoteSource, string hostDestinationDirectory, string? hostFileNameOverride = null, TransferConflictPolicy conflictPolicy = TransferConflictPolicy.Skip, string? expectedSha256 = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<TransferJob>> EnqueueUploadAsync(string serial, string hostSourceFile, RemotePath remoteDestinationDirectory, string? remoteFileNameOverride = null, TransferConflictPolicy conflictPolicy = TransferConflictPolicy.Skip, CancellationToken cancellationToken = default)
+        {
+            UploadedFiles.Add((hostSourceFile, remoteDestinationDirectory.Value));
+            return Task.FromResult(Result<TransferJob>.Success(new TransferJob
+            {
+                Id = Guid.NewGuid(),
+                DeviceSerial = serial,
+                Direction = TransferDirection.Upload,
+                SourcePath = hostSourceFile,
+                DestinationPath = $"{remoteDestinationDirectory.Value}/{Path.GetFileName(hostSourceFile)}",
+                State = TransferJobState.Queued,
+                CreatedAt = DateTimeOffset.UtcNow,
+            }));
+        }
+        public Task<bool> CancelJobAsync(Guid jobId, CancellationToken cancellationToken = default) => Task.FromResult(false);
+        public Task<Result<TransferJob>> RetryJobAsync(Guid jobId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<int> ClearTerminalJobsAsync(CancellationToken cancellationToken = default) => Task.FromResult(0);
+        public Task<TransferJob?> WaitForJobAsync(Guid jobId, CancellationToken cancellationToken = default) => Task.FromResult<TransferJob?>(null);
+        public void Dispose() { }
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
     private sealed class FakeUpgradeMirrorSetupService(string apkPath) : IEmbeddedMirrorSetupService
     {
         private static readonly string Sha = new('B', 64);
@@ -501,8 +655,8 @@ public sealed class Stage5EnhancementsTests : IDisposable
                 Kind = LocalApkPackageKind.SingleApk,
                 DisplayTitle = "DroidForge Companion",
                 PackageName = CompanionProtocolConstants.DefaultCompanionPackageId,
-                VersionCode = 50400,
-                VersionName = "5.4.0",
+                VersionCode = 60000,
+                VersionName = "6.0.0",
                 Signing = new LocalApkSigningSummary("APK Sig v2", "CN=DroidForge", "CN=DroidForge", Sha, null, null),
             };
 
@@ -525,8 +679,8 @@ public sealed class Stage5EnhancementsTests : IDisposable
                 CompanionVerificationSource.DumpsysSignatures,
                 "Updated",
                 [],
-                InstalledVersionCode: 50400,
-                InstalledVersionName: "5.4.0",
+                InstalledVersionCode: 60000,
+                InstalledVersionName: "6.0.0",
                 ObservedSignerSha256: Sha)));
         }
 

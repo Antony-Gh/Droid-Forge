@@ -680,7 +680,7 @@ public sealed class Phase9DesktopViewModelTests : IDisposable
         await vm.SendEmbeddedClipboardCommand.ExecuteAsync(null);
         await vm.SendEmbeddedRawKeyAsync(MirrorKeyAction.Down, 66);
         await vm.SendEmbeddedScrollGestureAsync(0.5, 0.5, 1.0);
-        Assert.Equal(8, cleanMirror.SentControls.Count); // 1 Touch + 2 NavKeys + 1 Clipboard + 1 RawKey + 3 Scroll Touch
+        Assert.Equal(11, cleanMirror.SentControls.Count); // 1 Touch + 2 NavKeys + 1 Clipboard + 1 RawKey + 6 Smooth Scroll Touch
         Assert.Equal(string.Empty, vm.EmbeddedMirrorInputText);
 
         await vm.StopEmbeddedMirrorCommand.ExecuteAsync(null);

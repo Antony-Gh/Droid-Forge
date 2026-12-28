@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Platform.Storage;
 using DroidForge.Core.Protocols;
 using DroidForge.Desktop.ViewModels;
 
@@ -290,6 +291,50 @@ public static class MirrorInputHelper
 
         _ = vm.SendEmbeddedScrollGestureAsync(nx, ny, e.Delta.Y);
         e.Handled = true;
+    }
+
+    public static void HandleViewportDragOver(Control? focusHost, DeviceManagerViewModel? vm, DragEventArgs e)
+    {
+        if (vm is not null && vm.IsEmbeddedMirrorActive && e.DataTransfer.Contains(DataFormat.File))
+        {
+            focusHost?.Classes.Set("drop-target", true);
+            e.DragEffects = DragDropEffects.Copy;
+            e.Handled = true;
+            return;
+        }
+
+        focusHost?.Classes.Set("drop-target", false);
+        e.DragEffects = DragDropEffects.None;
+    }
+
+    public static void HandleViewportDragLeave(Control? focusHost) =>
+        focusHost?.Classes.Set("drop-target", false);
+
+    public static void HandleViewportDrop(Control? focusHost, DeviceManagerViewModel? vm, DragEventArgs e)
+    {
+        focusHost?.Classes.Set("drop-target", false);
+        if (vm is null || !vm.IsEmbeddedMirrorActive || !e.DataTransfer.Contains(DataFormat.File))
+        {
+            return;
+        }
+
+        var files = e.DataTransfer.TryGetFiles();
+        if (files is null)
+        {
+            return;
+        }
+
+        var localPaths = files
+            .Select(f => f.TryGetLocalPath())
+            .Where(p => !string.IsNullOrWhiteSpace(p))
+            .Cast<string>()
+            .ToArray();
+
+        if (localPaths.Length > 0)
+        {
+            e.Handled = true;
+            _ = vm.HandleMirrorFileDropAsync(localPaths);
+        }
     }
 }
 

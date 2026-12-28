@@ -1229,7 +1229,7 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
             : (picked.Count == 1
                 ? $"Installing '{Path.GetFileName(picked[0])}'..."
                 : $"Installing split APK bundle ({picked.Count} APKs)...");
-        using var busy = _workspace.BeginBusyOperation("Installing Application", summary);
+        using var busy = _workspace.BeginBusyOperation(Localization.Strings.BusyInstallingAppTitle, summary);
         SetFeedback(
             summary,
             success: false,

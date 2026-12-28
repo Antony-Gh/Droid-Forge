@@ -253,7 +253,9 @@ public sealed partial class FirmwareCenterViewModel : FeedbackViewModelBase, IDi
         IsBusy = true;
         try
         {
-            using var busy = _workspace.BeginBusyOperation("Flashing Firmware Package", $"Executing audited Fastboot flash for '{Path.GetFileName(SelectedPackage.ArchivePath)}'...");
+            using var busy = _workspace.BeginBusyOperation(
+                Localization.Strings.BusyFlashingFirmwareTitle,
+                string.Format(Localization.Strings.BusyFlashingFirmwareDetailFormat, Path.GetFileName(SelectedPackage.ArchivePath)));
             var res = await _firmwareService.FlashVerifiedPackageAsync(_activeSerial, SelectedPackage.Id, IsAdvancedMode).ConfigureAwait(false);
             await DispatchAsync(async () =>
             {

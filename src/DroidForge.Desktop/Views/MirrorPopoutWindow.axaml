@@ -96,7 +96,9 @@
     <!-- Resizable Mirror Viewport -->
     <Border Grid.Row="1"
             x:Name="PopoutMirrorFocusHost"
+            Classes="fm-drop-row"
             Focusable="True"
+            DragDrop.AllowDrop="True"
             FlowDirection="LeftToRight"
             ClipToBounds="True"
             CornerRadius="8"

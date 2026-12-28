@@ -450,7 +450,9 @@
                         </StackPanel>
                       </WrapPanel>
                       <Border x:Name="EmbeddedMirrorViewportFocusHost"
+                              Classes="fm-drop-row"
                               Focusable="True"
+                              DragDrop.AllowDrop="True"
                               FlowDirection="LeftToRight"
                               HorizontalAlignment="Center"
                               ClipToBounds="True"

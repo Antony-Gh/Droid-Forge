@@ -157,82 +157,111 @@ class MirrorServerMain private constructor(
     private fun streamEncodedVideo(
         out: OutputStream,
         displayController: DisplayController,
-        sourceSize: Size,
-        encodeSize: Size,
+        initialSourceSize: Size,
+        initialEncodeSize: Size,
     ) {
         val mime = if (options.codec.equals("h265", ignoreCase = true)) {
             MediaFormat.MIMETYPE_VIDEO_HEVC
         } else {
             MediaFormat.MIMETYPE_VIDEO_AVC
         }
-        val format = MediaFormat.createVideoFormat(mime, encodeSize.width, encodeSize.height).apply {
-            setInteger(MediaFormat.KEY_BIT_RATE, options.bitrateBps)
-            setInteger(MediaFormat.KEY_FRAME_RATE, options.maxFps)
-            setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
-            // Repeat previous surface frame every 100 ms so static screens immediately flush and keep telemetry alive.
-            setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000L)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                setInteger(MediaFormat.KEY_MAX_FPS_TO_ENCODER, options.maxFps)
-            }
-        }
 
-        val codec = MediaCodec.createEncoderByType(mime)
-        var mirrorDisplay: DisplayController.MirrorDisplayHandle? = null
-        var inputSurface: Surface? = null
-        try {
-            codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-            inputSurface = codec.createInputSurface()
-            mirrorDisplay = displayController.createMirrorDisplay("droidforge-mirror", sourceSize, encodeSize, inputSurface)
-            codec.start()
+        var activeSourceSize = initialSourceSize
+        var activeEncodeSize = initialEncodeSize
 
-            val info = MediaCodec.BufferInfo()
-            while (running.get()) {
-                val index = codec.dequeueOutputBuffer(info, 20_000L)
-                if (index >= 0) {
-                    try {
-                        val encoded = codec.getOutputBuffer(index)
-                        if (encoded != null && info.size > 0) {
-                            encoded.position(info.offset)
-                            encoded.limit(info.offset + info.size)
-                            val packetBytes = ByteArray(info.size)
-                            encoded.get(packetBytes)
-
-                            var flags = 0
-                            if ((info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) {
-                                flags = flags or CompanionProtocol.MEDIA_FLAG_CONFIG.toInt()
-                            }
-                            if ((info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0) {
-                                flags = flags or CompanionProtocol.MEDIA_FLAG_KEYFRAME.toInt()
-                            }
-
-                            val pts = maxOf(0L, info.presentationTimeUs)
-                            CompanionProtocol.writeMirrorMediaPacket(
-                                out,
-                                outLock,
-                                CompanionProtocol.MEDIA_KIND_VIDEO,
-                                flags.toByte(),
-                                pts,
-                                packetBytes,
-                            )
-                        }
-                    } finally {
-                        codec.releaseOutputBuffer(index, false)
-                    }
-                    if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
-                        break
-                    }
+        while (running.get()) {
+            val format = MediaFormat.createVideoFormat(mime, activeEncodeSize.width, activeEncodeSize.height).apply {
+                setInteger(MediaFormat.KEY_BIT_RATE, options.bitrateBps)
+                setInteger(MediaFormat.KEY_FRAME_RATE, options.maxFps)
+                setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+                setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
+                // Repeat previous surface frame every 100 ms so static screens immediately flush and keep telemetry alive.
+                setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000L)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    setInteger(MediaFormat.KEY_MAX_FPS_TO_ENCODER, options.maxFps)
                 }
             }
-        } finally {
+
+            val codec = MediaCodec.createEncoderByType(mime)
+            var mirrorDisplay: DisplayController.MirrorDisplayHandle? = null
+            var inputSurface: Surface? = null
+            var restartForRotation = false
             try {
-                codec.stop()
-            } catch (ex: Exception) {
-                logWarn("Error stopping video MediaCodec: ${ex.message}")
+                codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                inputSurface = codec.createInputSurface()
+                mirrorDisplay = displayController.createMirrorDisplay("droidforge-mirror", activeSourceSize, activeEncodeSize, inputSurface)
+                codec.start()
+
+                val info = MediaCodec.BufferInfo()
+                var lastRotationPollMs = SystemClock.uptimeMillis()
+                while (running.get()) {
+                    val index = codec.dequeueOutputBuffer(info, 20_000L)
+                    if (index >= 0) {
+                        try {
+                            val encoded = codec.getOutputBuffer(index)
+                            if (encoded != null && info.size > 0) {
+                                encoded.position(info.offset)
+                                encoded.limit(info.offset + info.size)
+                                val packetBytes = ByteArray(info.size)
+                                encoded.get(packetBytes)
+
+                                var flags = 0
+                                if ((info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) {
+                                    flags = flags or CompanionProtocol.MEDIA_FLAG_CONFIG.toInt()
+                                }
+                                if ((info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0) {
+                                    flags = flags or CompanionProtocol.MEDIA_FLAG_KEYFRAME.toInt()
+                                }
+
+                                val pts = maxOf(0L, info.presentationTimeUs)
+                                CompanionProtocol.writeMirrorMediaPacket(
+                                    out,
+                                    outLock,
+                                    CompanionProtocol.MEDIA_KIND_VIDEO,
+                                    flags.toByte(),
+                                    pts,
+                                    packetBytes,
+                                )
+                            }
+                        } finally {
+                            codec.releaseOutputBuffer(index, false)
+                        }
+                        if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                            break
+                        }
+                    }
+
+                    val nowMs = SystemClock.uptimeMillis()
+                    if (nowMs - lastRotationPollMs >= 250L) {
+                        lastRotationPollMs = nowMs
+                        val observedSize = displayController.tryQueryLogicalDisplaySize()
+                        if (observedSize != null && (observedSize.width != activeSourceSize.width || observedSize.height != activeSourceSize.height)) {
+                            val nextEncodeSize = computeScaledSize(observedSize.width, observedSize.height, options.maxSize)
+                            logInfo(
+                                "Mirror orientation changed (${activeSourceSize.width}x${activeSourceSize.height} -> " +
+                                    "${observedSize.width}x${observedSize.height}); reconfiguring encoder to ${nextEncodeSize.width}x${nextEncodeSize.height}.",
+                            )
+                            activeSourceSize = observedSize
+                            activeEncodeSize = nextEncodeSize
+                            restartForRotation = true
+                            break
+                        }
+                    }
+                }
+            } finally {
+                try {
+                    codec.stop()
+                } catch (ex: Exception) {
+                    logWarn("Error stopping video MediaCodec: ${ex.message}")
+                }
+                codec.release()
+                inputSurface?.release()
+                mirrorDisplay?.release()
             }
-            codec.release()
-            inputSurface?.release()
-            mirrorDisplay?.release()
+
+            if (!restartForRotation) {
+                break
+            }
         }
     }
 
@@ -766,7 +795,7 @@ class MirrorServerMain private constructor(
         private fun resolveInputTargetSize(fallbackWidth: Int, fallbackHeight: Int): Size {
             val now = SystemClock.uptimeMillis()
             val cached = cachedLogicalSize
-            if (cached != null && now - lastLogicalQueryMs < 500L) {
+            if (cached != null && now - lastLogicalQueryMs < 150L) {
                 return cached
             }
             val queried = tryQueryLogicalDisplaySize()

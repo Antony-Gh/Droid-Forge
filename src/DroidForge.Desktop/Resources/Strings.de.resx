@@ -2244,4 +2244,118 @@
   <data name="DevMgrAudioOutputTip" xml:space="preserve">
     <value>Wählen Sie, ob der Ton über den PC oder direkt über das Telefon wiedergegeben wird</value>
   </data>
+  <data name="BusyStartingMirrorTitle" xml:space="preserve">
+    <value>Eingebettete Spiegelung wird gestartet</value>
+  </data>
+  <data name="BusyCheckingCompanionDetailFormat" xml:space="preserve">
+    <value>DroidForge Companion &amp; FFmpeg auf {0} werden geprüft...</value>
+  </data>
+  <data name="BusyUpdatingCompanionDetailFormat" xml:space="preserve">
+    <value>DroidForge Companion v{0} wird auf {1} installiert...</value>
+  </data>
+  <data name="BusyConnectingMirrorDetailFormat" xml:space="preserve">
+    <value>Clean-Room-Spiegelstream auf {0} wird verbunden...</value>
+  </data>
+  <data name="BusyCheckingMirrorPrereqTitle" xml:space="preserve">
+    <value>Spiegelungs-Voraussetzungen werden geprüft</value>
+  </data>
+  <data name="BusyInstallingCompanionTitle" xml:space="preserve">
+    <value>DroidForge Companion wird installiert</value>
+  </data>
+  <data name="BusyInstallingCompanionDetailFormat" xml:space="preserve">
+    <value>'{0}' wird auf {1} installiert &amp; fixiert...</value>
+  </data>
+  <data name="BusyPinningCompanionTitle" xml:space="preserve">
+    <value>DroidForge Companion wird fixiert</value>
+  </data>
+  <data name="BusyPinningCompanionDetailFormat" xml:space="preserve">
+    <value>Signatur-Fingerprint auf {0} wird fixiert...</value>
+  </data>
+  <data name="BusyPinningCompanionGenericDetail" xml:space="preserve">
+    <value>Companion-APK oder verbundene Gerätesignatur wird geprüft...</value>
+  </data>
+  <data name="BusySwitchingAudioTitle" xml:space="preserve">
+    <value>Audioausgang wird umgeschaltet</value>
+  </data>
+  <data name="BusyAudioPcDetail" xml:space="preserve">
+    <value>Geräte-Audio wird auf PC-Lautsprecher geleitet...</value>
+  </data>
+  <data name="BusyAudioPhoneDetail" xml:space="preserve">
+    <value>Audio wird wieder über Telefon-Lautsprecher ausgegeben...</value>
+  </data>
+  <data name="BusyCollectingBugreportTitle" xml:space="preserve">
+    <value>ADB-Bugreport wird erstellt</value>
+  </data>
+  <data name="BusyCollectingBugreportDeviceDetailFormat" xml:space="preserve">
+    <value>Diagnosearchiv von {0} wird erfasst...</value>
+  </data>
+  <data name="BusyCollectingBugreportGenericDetail" xml:space="preserve">
+    <value>Geräte-Bugreport wird erfasst (kann einige Minuten dauern)...</value>
+  </data>
+  <data name="BusyDownloadingPlatformToolsTitle" xml:space="preserve">
+    <value>Android Platform-Tools werden heruntergeladen</value>
+  </data>
+  <data name="BusyDownloadingPlatformToolsDetailFormat" xml:space="preserve">
+    <value>Google SDK Platform-Tools r{0} werden heruntergeladen...</value>
+  </data>
+  <data name="BusyInspectingApkDetailFormat" xml:space="preserve">
+    <value>'{0}' wird geprüft...</value>
+  </data>
+  <data name="BusyInstallingCompanionOntoDeviceFormat" xml:space="preserve">
+    <value>'{0}' wird auf {1} installiert...</value>
+  </data>
+  <data name="BusyDownloadingFfmpegTitle" xml:space="preserve">
+    <value>LGPL-2.1 FFmpeg wird installiert</value>
+  </data>
+  <data name="BusyDownloadingFfmpegDetail" xml:space="preserve">
+    <value>Verifizierter LGPL-2.1 FFmpeg-Download wird gestartet...</value>
+  </data>
+  <data name="BusyInstallingAppTitle" xml:space="preserve">
+    <value>App wird installiert</value>
+  </data>
+  <data name="BusyRunningHealthTitle" xml:space="preserve">
+    <value>Geräte-Gesundheitstest läuft</value>
+  </data>
+  <data name="BusyRunningHealthDetail" xml:space="preserve">
+    <value>Akku-, Speicher-, Temperatur- und Systemdiagnose wird erfasst...</value>
+  </data>
+  <data name="BusyExportingDiagnosticsTitle" xml:space="preserve">
+    <value>Diagnosepaket wird exportiert</value>
+  </data>
+  <data name="BusyExportingDiagnosticsDetail" xml:space="preserve">
+    <value>Bereinigter Bericht, Logcat und DFCP-Companion-Protokolle...</value>
+  </data>
+  <data name="BusyFlashingFirmwareTitle" xml:space="preserve">
+    <value>Firmware-Paket wird geflasht</value>
+  </data>
+  <data name="BusyFlashingFirmwareDetailFormat" xml:space="preserve">
+    <value>Auditierter Fastboot-Flash für '{0}' läuft...</value>
+  </data>
+  <data name="BusySideloadingOtaTitle" xml:space="preserve">
+    <value>OTA-Paket wird per Sideload übertragen</value>
+  </data>
+  <data name="BusySideloadingOtaDetailFormat" xml:space="preserve">
+    <value>'{0}' wird über ADB Sideload übertragen...</value>
+  </data>
+  <data name="BusyUnlockingBootloaderTitle" xml:space="preserve">
+    <value>Bootloader wird entsperrt</value>
+  </data>
+  <data name="BusyUnlockingBootloaderDetail" xml:space="preserve">
+    <value>Auditierter Fastboot-Entsperrvorgang wird ausgeführt...</value>
+  </data>
+  <data name="BusyInstallingDroppedApkTitle" xml:space="preserve">
+    <value>Abgelegtes APK wird installiert</value>
+  </data>
+  <data name="BusyInstallingDroppedApkDetailFormat" xml:space="preserve">
+    <value>'{0}' wird auf {1} installiert...</value>
+  </data>
+  <data name="BusyUploadingMirrorDropTitle" xml:space="preserve">
+    <value>Dateien werden zum Gerät hochgeladen</value>
+  </data>
+  <data name="BusyUploadingMirrorDropDetailFormat" xml:space="preserve">
+    <value>{0} Datei(en) werden für /sdcard/Download auf {1} eingereiht...</value>
+  </data>
+  <data name="BusyUploadingSingleFileFormat" xml:space="preserve">
+    <value>Einreihen '{0}' ({1}/{2})...</value>
+  </data>
 </root>

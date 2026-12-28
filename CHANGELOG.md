@@ -2,6 +2,16 @@
 
 All notable changes to **DroidForge** are documented in this file.
 
+## [6.0.0] — 2026-12-28 (Dynamic Mirror Rotation, Smooth Scroll, Viewport Drag-and-Drop, Determinate Downloads & Full Busy Localization)
+
+- **Embedded Mirroring Polish (`MirrorServerMain`, `DeviceManagerViewModel`, `MirrorInputHelper`, `DeviceManagerView`, `MirrorPopoutWindow`)**:
+  - **Dynamic Orientation Reset**: `MirrorServerMain.streamEncodedVideo` now monitors live logical display geometry changes (`1080×2400` ↔ `2400×1080`) every 250 ms and automatically reconfigures `MediaCodec` + mirror display surface with fresh `MEDIA_FLAG_CONFIG` / keyframe packets, matched seamlessly by self-describing BMP decoding in `FfmpegPipeVideoDecoder` and dynamic bitmap/input-resolution updates on Desktop.
+  - **Interpolated Smooth Scroll Gestures**: `DeviceManagerViewModel.SendEmbeddedScrollGestureAsync` now interpolates 4 timed `MirrorTouchAction.Move` steps between `Down` and `Up` for realistic list/browser scroll momentum.
+  - **Mirror Viewport Drag-and-Drop**: Dragging host `.apk`/`.apks`/`.xapk`/`.apkm` packages or regular files onto `EmbeddedMirrorViewportFocusHost` or `PopoutMirrorFocusHost` now routes APKs to audited installation (`IAppManagerService`) and media/documents directly into `/sdcard/Download` via `ITransferQueueService`.
+- **Determinate Download Progress, 5-Culture Localization & `v6.0.0` Release**:
+  - Updated `PlatformToolsDownloader` and `FfmpegToolManager` to emit byte/percentage progress (`0–95%` download, `96%` checksum, `98%` extract) parsed via `WorkspaceContext.TryExtractProgressPercent` into `BusyOverlay`'s determinate `ProgressBar`.
+  - Localized all global busy/loading overlay titles and step messages in `Strings.cs` and across all 5 resource packs (`en`, `es`, `fr`, `de`, `ar`), and promoted Desktop, CLI, packaging metadata, docs, and `DroidForgeCompanion` (`versionCode = 60000`, `versionName = "6.0.0"`) to `6.0.0`.
+
 ## [5.4.0] — 2026-12-28 (Global Animated Loading Dialog & Windows WiX v5 Discovery)
 
 - **Global Animated Loading Dialog & Stacked Busy Scopes (`WorkspaceContext`, `MainWindow`, `DroidForgeStyles`)**:

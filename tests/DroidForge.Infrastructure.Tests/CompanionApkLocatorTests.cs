@@ -34,7 +34,7 @@ public sealed class CompanionApkLocatorTests : IDisposable
         var subDir = Path.Combine(repoRoot, "src", "DroidForge.Desktop");
 
         var overrideApk = Path.Combine(_root, "custom", "my-companion.apk");
-        var packagedReleaseApk = Path.Combine(baseDir, "companion", "DroidForgeCompanion-5.4.0-release.apk");
+        var packagedReleaseApk = Path.Combine(baseDir, "companion", "DroidForgeCompanion-6.0.0-release.apk");
         var gradleReleaseApk = Path.Combine(repoRoot, "android", "DroidForgeCompanion", "app", "build", "outputs", "apk", "release", "app-release.apk");
         var gradleDebugApk = Path.Combine(repoRoot, "android", "DroidForgeCompanion", "app", "build", "outputs", "apk", "debug", "app-debug.apk");
         var unrelatedApk = Path.Combine(baseDir, "other-app.apk");

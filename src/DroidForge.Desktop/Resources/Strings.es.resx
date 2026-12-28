@@ -2244,4 +2244,118 @@
   <data name="DevMgrAudioOutputTip" xml:space="preserve">
     <value>Elige si el audio se reproduce en el PC o directamente en el teléfono</value>
   </data>
+  <data name="BusyStartingMirrorTitle" xml:space="preserve">
+    <value>Iniciando duplicación integrada</value>
+  </data>
+  <data name="BusyCheckingCompanionDetailFormat" xml:space="preserve">
+    <value>Comprobando DroidForge Companion y FFmpeg en {0}...</value>
+  </data>
+  <data name="BusyUpdatingCompanionDetailFormat" xml:space="preserve">
+    <value>Instalando DroidForge Companion v{0} en {1}...</value>
+  </data>
+  <data name="BusyConnectingMirrorDetailFormat" xml:space="preserve">
+    <value>Conectando transmisión de espejo en {0}...</value>
+  </data>
+  <data name="BusyCheckingMirrorPrereqTitle" xml:space="preserve">
+    <value>Verificando requisitos del espejo</value>
+  </data>
+  <data name="BusyInstallingCompanionTitle" xml:space="preserve">
+    <value>Instalando DroidForge Companion</value>
+  </data>
+  <data name="BusyInstallingCompanionDetailFormat" xml:space="preserve">
+    <value>Instalando y fijando '{0}' en {1}...</value>
+  </data>
+  <data name="BusyPinningCompanionTitle" xml:space="preserve">
+    <value>Fijando DroidForge Companion</value>
+  </data>
+  <data name="BusyPinningCompanionDetailFormat" xml:space="preserve">
+    <value>Fijando huella del firmante en {0}...</value>
+  </data>
+  <data name="BusyPinningCompanionGenericDetail" xml:space="preserve">
+    <value>Inspeccionando APK Companion o firmante del dispositivo...</value>
+  </data>
+  <data name="BusySwitchingAudioTitle" xml:space="preserve">
+    <value>Cambiando salida de audio</value>
+  </data>
+  <data name="BusyAudioPcDetail" xml:space="preserve">
+    <value>Dirigiendo audio del dispositivo a altavoces del PC...</value>
+  </data>
+  <data name="BusyAudioPhoneDetail" xml:space="preserve">
+    <value>Restaurando audio al altavoz del teléfono...</value>
+  </data>
+  <data name="BusyCollectingBugreportTitle" xml:space="preserve">
+    <value>Recopilando Bugreport ADB</value>
+  </data>
+  <data name="BusyCollectingBugreportDeviceDetailFormat" xml:space="preserve">
+    <value>Capturando archivo de diagnóstico de {0}...</value>
+  </data>
+  <data name="BusyCollectingBugreportGenericDetail" xml:space="preserve">
+    <value>Capturando archivo de bugreport (puede tardar unos minutos)...</value>
+  </data>
+  <data name="BusyDownloadingPlatformToolsTitle" xml:space="preserve">
+    <value>Descargando Android Platform-Tools</value>
+  </data>
+  <data name="BusyDownloadingPlatformToolsDetailFormat" xml:space="preserve">
+    <value>Descargando Google SDK Platform-Tools r{0}...</value>
+  </data>
+  <data name="BusyInspectingApkDetailFormat" xml:space="preserve">
+    <value>Inspeccionando '{0}'...</value>
+  </data>
+  <data name="BusyInstallingCompanionOntoDeviceFormat" xml:space="preserve">
+    <value>Instalando '{0}' en {1}...</value>
+  </data>
+  <data name="BusyDownloadingFfmpegTitle" xml:space="preserve">
+    <value>Instalando LGPL-2.1 FFmpeg</value>
+  </data>
+  <data name="BusyDownloadingFfmpegDetail" xml:space="preserve">
+    <value>Iniciando descarga verificada de LGPL-2.1 FFmpeg...</value>
+  </data>
+  <data name="BusyInstallingAppTitle" xml:space="preserve">
+    <value>Instalando aplicación</value>
+  </data>
+  <data name="BusyRunningHealthTitle" xml:space="preserve">
+    <value>Ejecutando diagnóstico de salud</value>
+  </data>
+  <data name="BusyRunningHealthDetail" xml:space="preserve">
+    <value>Recopilando batería, almacenamiento, temperatura y sistema...</value>
+  </data>
+  <data name="BusyExportingDiagnosticsTitle" xml:space="preserve">
+    <value>Exportando paquete de diagnóstico</value>
+  </data>
+  <data name="BusyExportingDiagnosticsDetail" xml:space="preserve">
+    <value>Recopilando informe filtrado, logcat y registros DFCP...</value>
+  </data>
+  <data name="BusyFlashingFirmwareTitle" xml:space="preserve">
+    <value>Flasheando paquete de firmware</value>
+  </data>
+  <data name="BusyFlashingFirmwareDetailFormat" xml:space="preserve">
+    <value>Ejecutando flasheo Fastboot auditado para '{0}'...</value>
+  </data>
+  <data name="BusySideloadingOtaTitle" xml:space="preserve">
+    <value>Instalando paquete OTA (Sideload)</value>
+  </data>
+  <data name="BusySideloadingOtaDetailFormat" xml:space="preserve">
+    <value>Enviando '{0}' mediante ADB sideload...</value>
+  </data>
+  <data name="BusyUnlockingBootloaderTitle" xml:space="preserve">
+    <value>Desbloqueando Bootloader</value>
+  </data>
+  <data name="BusyUnlockingBootloaderDetail" xml:space="preserve">
+    <value>Ejecutando flujo auditado de desbloqueo Fastboot...</value>
+  </data>
+  <data name="BusyInstallingDroppedApkTitle" xml:space="preserve">
+    <value>Instalando APK soltado</value>
+  </data>
+  <data name="BusyInstallingDroppedApkDetailFormat" xml:space="preserve">
+    <value>Instalando '{0}' en {1}...</value>
+  </data>
+  <data name="BusyUploadingMirrorDropTitle" xml:space="preserve">
+    <value>Subiendo archivos al dispositivo</value>
+  </data>
+  <data name="BusyUploadingMirrorDropDetailFormat" xml:space="preserve">
+    <value>Encolando {0} archivo(s) a /sdcard/Download en {1}...</value>
+  </data>
+  <data name="BusyUploadingSingleFileFormat" xml:space="preserve">
+    <value>Encolando '{0}' ({1}/{2})...</value>
+  </data>
 </root>

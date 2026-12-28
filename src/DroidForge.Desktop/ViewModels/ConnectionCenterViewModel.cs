@@ -328,11 +328,13 @@ public sealed partial class ConnectionCenterViewModel : ViewModelBase, IDisposab
             }
 
             using var busy = _workspace.BeginBusyOperation(
-                "Downloading Android Platform-Tools",
-                $"Downloading Google SDK Platform-Tools r{manifest.Version}...");
+                Localization.Strings.BusyDownloadingPlatformToolsTitle,
+                string.Format(Localization.Strings.BusyDownloadingPlatformToolsDetailFormat, manifest.Version),
+                0);
             var progress = new Progress<string>(msg =>
             {
-                busy.ReportProgress(msg);
+                double? pct = WorkspaceContext.TryExtractProgressPercent(msg, out var parsed) ? parsed : null;
+                busy.ReportProgress(msg, pct);
                 _workspace.Notify(msg, NotificationTone.Info);
             });
             var res = await _platformToolsDownloader.DownloadAndInstallAsync(
@@ -723,8 +725,8 @@ public sealed partial class ConnectionCenterViewModel : ViewModelBase, IDisposab
         try
         {
             using var busy = _workspace.BeginBusyOperation(
-                "Installing DroidForge Companion",
-                $"Inspecting '{Path.GetFileName(apkPath)}'...");
+                Localization.Strings.BusyInstallingCompanionTitle,
+                string.Format(Localization.Strings.BusyInspectingApkDetailFormat, Path.GetFileName(apkPath)));
             LocalApkInspection? inspection = null;
             if (_localApkInspector is not null)
             {
@@ -738,7 +740,7 @@ public sealed partial class ConnectionCenterViewModel : ViewModelBase, IDisposab
                 inspection = inspectRes.Value;
             }
 
-            busy.ReportProgress($"Installing '{Path.GetFileName(apkPath)}' onto {target.DisplayName}...");
+            busy.ReportProgress(string.Format(Localization.Strings.BusyInstallingCompanionOntoDeviceFormat, Path.GetFileName(apkPath), target.DisplayName));
             var (_, outcome) = await _appManagerService.InstallApksAsync(target.Serial, [apkPath]).ConfigureAwait(true);
             if (!outcome.IsSuccess)
             {

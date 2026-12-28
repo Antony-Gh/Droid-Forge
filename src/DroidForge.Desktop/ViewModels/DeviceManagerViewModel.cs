@@ -15,6 +15,7 @@ using DroidForge.Core.Protocols;
 using DroidForge.Core.Results;
 using DroidForge.Core.ValueObjects;
 using DroidForge.Desktop.Converters;
+using DroidForge.Desktop.Localization;
 using DroidForge.Desktop.Navigation;
 using DroidForge.Desktop.Services;
 using DroidForge.Modules;
@@ -39,6 +40,9 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
     private readonly ISettingsService? _settingsService;
     private readonly IEmbeddedMirrorSetupService? _embeddedMirrorSetupService;
     private readonly IConfirmationService? _confirmationService;
+    private readonly IAppManagerService? _appManagerService;
+    private readonly ITransferQueueService? _transferQueueService;
+    private readonly ILocalApkInspector? _localApkInspector;
     private readonly ILogger<DeviceManagerViewModel> _logger;
 
     private IReadOnlyList<DeviceProperty> _allProperties = [];
@@ -281,7 +285,10 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         ISettingsService? settingsService = null,
         ICleanMirrorService? cleanMirrorService = null,
         IEmbeddedMirrorSetupService? embeddedMirrorSetupService = null,
-        IConfirmationService? confirmationService = null)
+        IConfirmationService? confirmationService = null,
+        IAppManagerService? appManagerService = null,
+        ITransferQueueService? transferQueueService = null,
+        ILocalApkInspector? localApkInspector = null)
     {
         _deviceRegistry = deviceRegistry ?? throw new ArgumentNullException(nameof(deviceRegistry));
         _maintenanceService = maintenanceService ?? throw new ArgumentNullException(nameof(maintenanceService));
@@ -297,6 +304,9 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         _settingsService = settingsService;
         _embeddedMirrorSetupService = embeddedMirrorSetupService;
         _confirmationService = confirmationService;
+        _appManagerService = appManagerService;
+        _transferQueueService = transferQueueService;
+        _localApkInspector = localApkInspector;
         _logger = logger ?? NullLogger<DeviceManagerViewModel>.Instance;
 
         _deviceRegistry.StateChanged += OnExternalChanged;
@@ -1197,8 +1207,8 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         try
         {
             using var busy = _workspace.BeginBusyOperation(
-                "Collecting ADB Bugreport",
-                $"Capturing diagnostic archive from {selected.DisplayName}...");
+                Strings.BusyCollectingBugreportTitle,
+                string.Format(Strings.BusyCollectingBugreportDeviceDetailFormat, selected.DisplayName));
             _workspace.Notify($"Collecting adb bugreport from {selected.DisplayName} (this may take a few minutes)...", NotificationTone.Info);
             var (_, outcome) = await _maintenanceService.CaptureBugreportAsync(selected.Serial, destPath).ConfigureAwait(true);
             if (outcome.IsSuccess)
@@ -1362,8 +1372,8 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         }
 
         using var busy = _workspace.BeginBusyOperation(
-            "Starting Embedded Mirroring",
-            $"Checking DroidForge Companion & FFmpeg on {selected.DisplayName}...");
+            Strings.BusyStartingMirrorTitle,
+            string.Format(Strings.BusyCheckingCompanionDetailFormat, selected.DisplayName));
 
         var bitrateMbps = Math.Clamp(EmbeddedMirrorBitrateMbps ?? 8m, 1m, 50m);
         var opts = new CleanMirrorStartOptions(
@@ -1396,7 +1406,7 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
                         ?? preflight.LocalApkDetails?.VersionCode?.ToString()
                         ?? "latest";
                     EmbeddedMirrorStatusText = $"Updating DroidForge Companion to v{targetVersion} on {selected.DisplayName}...";
-                    busy.ReportProgress($"Installing DroidForge Companion v{targetVersion} on {selected.DisplayName}...");
+                    busy.ReportProgress(string.Format(Strings.BusyUpdatingCompanionDetailFormat, targetVersion, selected.DisplayName));
                     var installRes = await _embeddedMirrorSetupService
                         .InstallAndPinCompanionAsync(selected.Serial, preflight.LocalApkCandidate.FilePath)
                         .ConfigureAwait(true);
@@ -1426,7 +1436,7 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
             }
         }
 
-        busy.ReportProgress($"Connecting clean-room mirror stream on {selected.DisplayName}...");
+        busy.ReportProgress(string.Format(Strings.BusyConnectingMirrorDetailFormat, selected.DisplayName));
         var res = await _cleanMirrorService.StartAsync(selected.Serial, opts).ConfigureAwait(true);
         if (!res.IsSuccess
             && _embeddedMirrorSetupService is not null
@@ -1439,7 +1449,7 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
                 return false;
             }
 
-            busy.ReportProgress($"Connecting clean-room mirror stream on {selected.DisplayName}...");
+            busy.ReportProgress(string.Format(Strings.BusyConnectingMirrorDetailFormat, selected.DisplayName));
             res = await _cleanMirrorService.StartAsync(selected.Serial, opts).ConfigureAwait(true);
         }
 
@@ -1490,8 +1500,8 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         try
         {
             using var busy = _workspace.BeginBusyOperation(
-                "Switching Audio Output",
-                routeToPc ? "Routing device audio to PC speakers..." : "Restoring audio to phone speaker...");
+                Strings.BusySwitchingAudioTitle,
+                routeToPc ? Strings.BusyAudioPcDetail : Strings.BusyAudioPhoneDetail);
             EmbeddedMirrorStatusText = routeToPc
                 ? "Switching audio output to PC speakers..."
                 : "Restoring audio output to phone speaker...";
@@ -1530,7 +1540,9 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         }
 
         Result<EmbeddedMirrorPreflightResult> preflightRes;
-        using (_workspace.BeginBusyOperation("Checking Mirror Prerequisites", $"Inspecting DroidForge Companion & FFmpeg on {displayName}..."))
+        using (_workspace.BeginBusyOperation(
+            Strings.BusyCheckingMirrorPrereqTitle,
+            string.Format(Strings.BusyCheckingCompanionDetailFormat, displayName)))
         {
             preflightRes = await _embeddedMirrorSetupService.InspectPrerequisitesAsync(serial).ConfigureAwait(true);
         }
@@ -1580,7 +1592,9 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
                 }
 
                 Result<CompanionVerificationResult> installRes;
-                using (_workspace.BeginBusyOperation("Installing DroidForge Companion", $"Installing & pinning '{Path.GetFileName(apk.FilePath)}' on {displayName}..."))
+                using (_workspace.BeginBusyOperation(
+                    Strings.BusyInstallingCompanionTitle,
+                    string.Format(Strings.BusyInstallingCompanionDetailFormat, Path.GetFileName(apk.FilePath), displayName)))
                 {
                     installRes = await _embeddedMirrorSetupService.InstallAndPinCompanionAsync(serial, apk.FilePath).ConfigureAwait(true);
                 }
@@ -1625,7 +1639,9 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
                 }
 
                 Result<CompanionVerificationResult> pinRes;
-                using (_workspace.BeginBusyOperation("Pinning DroidForge Companion", $"Pinning installed signer fingerprint on {displayName}..."))
+                using (_workspace.BeginBusyOperation(
+                    Strings.BusyPinningCompanionTitle,
+                    string.Format(Strings.BusyPinningCompanionDetailFormat, displayName)))
                 {
                     pinRes = await _embeddedMirrorSetupService.PinInstalledCompanionAsync(serial).ConfigureAwait(true);
                 }
@@ -1655,7 +1671,9 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
                 }
 
                 Result<CompanionVerificationResult> installRes;
-                using (_workspace.BeginBusyOperation("Installing DroidForge Companion", $"Installing & pinning '{Path.GetFileName(picked)}' on {displayName}..."))
+                using (_workspace.BeginBusyOperation(
+                    Strings.BusyInstallingCompanionTitle,
+                    string.Format(Strings.BusyInstallingCompanionDetailFormat, Path.GetFileName(picked), displayName)))
                 {
                     installRes = await _embeddedMirrorSetupService.InstallAndPinCompanionAsync(serial, picked).ConfigureAwait(true);
                 }
@@ -1837,13 +1855,164 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
 
         var (w, h) = ResolveMirrorTouchTargetResolution();
         var nx = (ushort)Math.Clamp(Math.Round(normalizedX * 65535.0), 0, 65535);
-        var startNy = (ushort)Math.Clamp(Math.Round(normalizedY * 65535.0), 0, 65535);
-        var deltaNorm = Math.Clamp(wheelDeltaY * 0.08, -0.25, 0.25);
-        var endNy = (ushort)Math.Clamp(Math.Round((normalizedY + deltaNorm) * 65535.0), 0, 65535);
+        var clampedStart = Math.Clamp(normalizedY, 0.0, 1.0);
+        var deltaNorm = Math.Clamp(wheelDeltaY * 0.10, -0.30, 0.30);
+        var clampedEnd = Math.Clamp(clampedStart + deltaNorm, 0.0, 1.0);
 
+        var startNy = (ushort)Math.Clamp(Math.Round(clampedStart * 65535.0), 0, 65535);
         await _cleanMirrorService.SendControlAsync(new MirrorTouchControlMessage(MirrorTouchAction.Down, 0L, nx, startNy, w, h, 65535, 1)).ConfigureAwait(false);
-        await _cleanMirrorService.SendControlAsync(new MirrorTouchControlMessage(MirrorTouchAction.Move, 0L, nx, endNy, w, h, 65535, 1)).ConfigureAwait(false);
-        await _cleanMirrorService.SendControlAsync(new MirrorTouchControlMessage(MirrorTouchAction.Up, 0L, nx, endNy, w, h, 0, 0)).ConfigureAwait(false);
+
+        const int steps = 4;
+        ushort lastNy = startNy;
+        for (var step = 1; step <= steps; step++)
+        {
+            await Task.Delay(12).ConfigureAwait(false);
+            if (_disposed || !IsEmbeddedMirrorActive)
+            {
+                return;
+            }
+
+            var t = (double)step / steps;
+            var interpolated = clampedStart + ((clampedEnd - clampedStart) * t);
+            lastNy = (ushort)Math.Clamp(Math.Round(interpolated * 65535.0), 0, 65535);
+            await _cleanMirrorService.SendControlAsync(new MirrorTouchControlMessage(MirrorTouchAction.Move, 0L, nx, lastNy, w, h, 65535, 1)).ConfigureAwait(false);
+        }
+
+        await Task.Delay(8).ConfigureAwait(false);
+        await _cleanMirrorService.SendControlAsync(new MirrorTouchControlMessage(MirrorTouchAction.Up, 0L, nx, lastNy, w, h, 0, 0)).ConfigureAwait(false);
+    }
+
+    public async Task HandleMirrorFileDropAsync(IReadOnlyList<string> localPaths)
+    {
+        var selected = _deviceRegistry.SelectedDevice;
+        if (selected is null
+            || selected.Engine != DeviceEngine.Adb
+            || selected.Status != DeviceStatus.Online
+            || selected.Mode != DeviceMode.System
+            || localPaths is null
+            || localPaths.Count == 0)
+        {
+            return;
+        }
+
+        var existingFiles = localPaths
+            .Where(p => !string.IsNullOrWhiteSpace(p) && File.Exists(p))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        if (existingFiles.Count == 0)
+        {
+            _workspace.Notify("Drop one or more valid host files or APKs onto the mirrored screen.", NotificationTone.Warning);
+            return;
+        }
+
+        var apkFiles = existingFiles.Where(LocalApkInspector.IsSupportedPackagePath).ToList();
+        var regularFiles = existingFiles.Where(p => !LocalApkInspector.IsSupportedPackagePath(p)).ToList();
+
+        if (apkFiles.Count > 0)
+        {
+            if (_appManagerService is null)
+            {
+                _workspace.Notify("Application installation service is unavailable.", NotificationTone.Error);
+            }
+            else
+            {
+                LocalApkInspection? inspection = null;
+                if (_localApkInspector is not null)
+                {
+                    var inspectRes = await _localApkInspector.InspectAsync(apkFiles, selected.Info?.CpuAbi).ConfigureAwait(true);
+                    if (inspectRes.IsSuccess)
+                    {
+                        inspection = inspectRes.Value;
+                    }
+                }
+
+                var primaryName = inspection?.DisplayTitle ?? Path.GetFileName(apkFiles[0]);
+                var confirmed = _confirmationService is null || await _confirmationService.ConfirmAsync(new ConfirmationRequest
+                {
+                    Title = apkFiles.Count == 1
+                        ? "Install Dropped APK onto Device?"
+                        : $"Install {apkFiles.Count} Dropped APKs?",
+                    Message = $"Install '{primaryName}' onto {selected.DisplayName}?",
+                    Risk = RiskLevel.Low,
+                    DataLossPossible = false,
+                    ConfirmButtonText = "Install APK",
+                    DeviceSerial = selected.Serial,
+                    DeviceName = selected.DisplayName,
+                    Details = inspection is null
+                        ? apkFiles.Select(Path.GetFileName).Cast<string>().ToArray()
+                        :
+                        [
+                            $"Package: {inspection.PackageName ?? Path.GetFileName(apkFiles[0])}",
+                            $"Version: {inspection.VersionName ?? "?"} (code {inspection.VersionCode?.ToString() ?? "?"})",
+                            $"Source: {Path.GetFileName(apkFiles[0])}",
+                        ],
+                }).ConfigureAwait(true);
+
+                if (confirmed)
+                {
+                    using var busy = _workspace.BeginBusyOperation(
+                        Strings.BusyInstallingDroppedApkTitle,
+                        string.Format(Strings.BusyInstallingDroppedApkDetailFormat, Path.GetFileName(apkFiles[0]), selected.DisplayName));
+                    var (_, outcome) = await _appManagerService.InstallApksAsync(selected.Serial, apkFiles).ConfigureAwait(true);
+                    _workspace.Notify(
+                        outcome.IsSuccess
+                            ? $"Installed '{Path.GetFileName(apkFiles[0])}' onto {selected.DisplayName}."
+                            : outcome.Error.Message,
+                        outcome.IsSuccess ? NotificationTone.Success : NotificationTone.Error);
+                }
+            }
+        }
+
+        if (regularFiles.Count > 0)
+        {
+            if (_transferQueueService is null)
+            {
+                _workspace.Notify("File transfer queue service is unavailable.", NotificationTone.Error);
+                return;
+            }
+
+            if (!RemotePath.TryCreate("/sdcard/Download", out var remoteDownloadDir))
+            {
+                return;
+            }
+
+            using var busy = _workspace.BeginBusyOperation(
+                Strings.BusyUploadingMirrorDropTitle,
+                string.Format(Strings.BusyUploadingMirrorDropDetailFormat, regularFiles.Count, selected.DisplayName),
+                0);
+
+            var queuedCount = 0;
+            for (var i = 0; i < regularFiles.Count; i++)
+            {
+                var file = regularFiles[i];
+                busy.ReportProgress(
+                    string.Format(Strings.BusyUploadingSingleFileFormat, Path.GetFileName(file), i + 1, regularFiles.Count),
+                    ((i + 1) * 100.0) / regularFiles.Count);
+
+                var enqueueRes = await _transferQueueService.EnqueueUploadAsync(
+                    selected.Serial,
+                    file,
+                    remoteDownloadDir.Value,
+                    conflictPolicy: TransferConflictPolicy.Rename).ConfigureAwait(true);
+                if (enqueueRes.IsSuccess)
+                {
+                    queuedCount++;
+                }
+            }
+
+            if (queuedCount > 0)
+            {
+                _transferQueueService.StartQueuedJobs();
+                _workspace.Notify(
+                    $"Queued {queuedCount} file(s) to upload to /sdcard/Download on {selected.DisplayName}.",
+                    NotificationTone.Success);
+            }
+            else
+            {
+                _workspace.Notify("Could not queue dropped file(s) for upload.", NotificationTone.Warning);
+            }
+        }
     }
 
     public async Task SendEmbeddedPointerAsync(MirrorTouchAction action, double normalizedX, double normalizedY, ushort buttons)

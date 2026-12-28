@@ -2244,4 +2244,118 @@
   <data name="DevMgrAudioOutputTip" xml:space="preserve">
     <value>اختر تشغيل صوت الجهاز عبر الحاسوب أو مباشرة من سماعة الهاتف</value>
   </data>
+  <data name="BusyStartingMirrorTitle" xml:space="preserve">
+    <value>بدء العرض المدمج للشاشة</value>
+  </data>
+  <data name="BusyCheckingCompanionDetailFormat" xml:space="preserve">
+    <value>جارٍ التحقق من تطبيق المرافق وFFmpeg على {0}...</value>
+  </data>
+  <data name="BusyUpdatingCompanionDetailFormat" xml:space="preserve">
+    <value>جارٍ تثبيت تطبيق المرافق الإصدار {0} على {1}...</value>
+  </data>
+  <data name="BusyConnectingMirrorDetailFormat" xml:space="preserve">
+    <value>جارٍ الاتصال ببث الشاشة الآمن على {0}...</value>
+  </data>
+  <data name="BusyCheckingMirrorPrereqTitle" xml:space="preserve">
+    <value>التحقق من متطلبات العرض</value>
+  </data>
+  <data name="BusyInstallingCompanionTitle" xml:space="preserve">
+    <value>تثبيت تطبيق المرافق DroidForge</value>
+  </data>
+  <data name="BusyInstallingCompanionDetailFormat" xml:space="preserve">
+    <value>جارٍ تثبيت وتوثيق '{0}' على {1}...</value>
+  </data>
+  <data name="BusyPinningCompanionTitle" xml:space="preserve">
+    <value>توثيق تطبيق المرافق</value>
+  </data>
+  <data name="BusyPinningCompanionDetailFormat" xml:space="preserve">
+    <value>جارٍ حفظ بصمة شهادة التوقيع على {0}...</value>
+  </data>
+  <data name="BusyPinningCompanionGenericDetail" xml:space="preserve">
+    <value>جارٍ فحص حزمة المرافق أو توقيع الجهاز المتصل...</value>
+  </data>
+  <data name="BusySwitchingAudioTitle" xml:space="preserve">
+    <value>تبديل مخرج الصوت</value>
+  </data>
+  <data name="BusyAudioPcDetail" xml:space="preserve">
+    <value>جارٍ توجيه صوت الهاتف إلى سماعات الحاسوب...</value>
+  </data>
+  <data name="BusyAudioPhoneDetail" xml:space="preserve">
+    <value>جارٍ إعادة الصوت إلى سماعة الهاتف...</value>
+  </data>
+  <data name="BusyCollectingBugreportTitle" xml:space="preserve">
+    <value>جمع تقرير الأخطاء (Bugreport)</value>
+  </data>
+  <data name="BusyCollectingBugreportDeviceDetailFormat" xml:space="preserve">
+    <value>جارٍ استخراج أرشيف التشخيص من {0}...</value>
+  </data>
+  <data name="BusyCollectingBugreportGenericDetail" xml:space="preserve">
+    <value>جارٍ جمع تقرير أخطاء الجهاز (قد يستغرق بضع دقائق)...</value>
+  </data>
+  <data name="BusyDownloadingPlatformToolsTitle" xml:space="preserve">
+    <value>تنزيل أدوات Android Platform-Tools</value>
+  </data>
+  <data name="BusyDownloadingPlatformToolsDetailFormat" xml:space="preserve">
+    <value>جارٍ تنزيل Google SDK Platform-Tools r{0}...</value>
+  </data>
+  <data name="BusyInspectingApkDetailFormat" xml:space="preserve">
+    <value>جارٍ فحص '{0}'...</value>
+  </data>
+  <data name="BusyInstallingCompanionOntoDeviceFormat" xml:space="preserve">
+    <value>جارٍ تثبيت '{0}' على {1}...</value>
+  </data>
+  <data name="BusyDownloadingFfmpegTitle" xml:space="preserve">
+    <value>تثبيت LGPL-2.1 FFmpeg</value>
+  </data>
+  <data name="BusyDownloadingFfmpegDetail" xml:space="preserve">
+    <value>بدء التنزيل الموثق لـ LGPL-2.1 FFmpeg...</value>
+  </data>
+  <data name="BusyInstallingAppTitle" xml:space="preserve">
+    <value>تثبيت التطبيق</value>
+  </data>
+  <data name="BusyRunningHealthTitle" xml:space="preserve">
+    <value>فحص صحة الجهاز</value>
+  </data>
+  <data name="BusyRunningHealthDetail" xml:space="preserve">
+    <value>جارٍ جمع بيانات البطارية والتخزين والحرارة والنظام...</value>
+  </data>
+  <data name="BusyExportingDiagnosticsTitle" xml:space="preserve">
+    <value>تصدير حزمة التشخيص</value>
+  </data>
+  <data name="BusyExportingDiagnosticsDetail" xml:space="preserve">
+    <value>جارٍ تجميع التقرير المنقح وسجلات Logcat وتطبيق المرافق...</value>
+  </data>
+  <data name="BusyFlashingFirmwareTitle" xml:space="preserve">
+    <value>تثبيت حزمة النظام (Firmware)</value>
+  </data>
+  <data name="BusyFlashingFirmwareDetailFormat" xml:space="preserve">
+    <value>جارٍ تنفيذ تفليش Fastboot المدقق لـ '{0}'...</value>
+  </data>
+  <data name="BusySideloadingOtaTitle" xml:space="preserve">
+    <value>تثبيت تحديث OTA عبر Sideload</value>
+  </data>
+  <data name="BusySideloadingOtaDetailFormat" xml:space="preserve">
+    <value>جارٍ إرسال '{0}' عبر ADB Sideload...</value>
+  </data>
+  <data name="BusyUnlockingBootloaderTitle" xml:space="preserve">
+    <value>فتح قفل Bootloader</value>
+  </data>
+  <data name="BusyUnlockingBootloaderDetail" xml:space="preserve">
+    <value>جارٍ تنفيذ إجراءات فتح قفل Bootloader المدققة...</value>
+  </data>
+  <data name="BusyInstallingDroppedApkTitle" xml:space="preserve">
+    <value>تثبيت حزمة APK المُسقطة</value>
+  </data>
+  <data name="BusyInstallingDroppedApkDetailFormat" xml:space="preserve">
+    <value>جارٍ تثبيت '{0}' على {1}...</value>
+  </data>
+  <data name="BusyUploadingMirrorDropTitle" xml:space="preserve">
+    <value>رفع الملفات إلى الهاتف</value>
+  </data>
+  <data name="BusyUploadingMirrorDropDetailFormat" xml:space="preserve">
+    <value>جارٍ جدولة رفع {0} ملف(ات) إلى /sdcard/Download على {1}...</value>
+  </data>
+  <data name="BusyUploadingSingleFileFormat" xml:space="preserve">
+    <value>جدولة '{0}' ({1}/{2})...</value>
+  </data>
 </root>

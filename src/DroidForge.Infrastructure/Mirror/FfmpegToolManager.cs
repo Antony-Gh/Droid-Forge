@@ -124,8 +124,11 @@ public sealed class FfmpegToolManager : IFfmpegToolManager, IDisposable
                 await using var fileStream = new FileStream(tempArchive, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, useAsync: true);
                 using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
 
+                var expectedBytes = resp.Content.Headers.ContentLength;
                 var buffer = new byte[65536];
                 long total = 0;
+                long lastReportedBytes = -1;
+                int lastReportedPercent = -1;
                 int read;
                 while ((read = await netStream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
                 {
@@ -137,8 +140,25 @@ public sealed class FfmpegToolManager : IFfmpegToolManager, IDisposable
 
                     sha.AppendData(buffer.AsSpan(0, read));
                     await fileStream.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+
+                    if (expectedBytes is > 0)
+                    {
+                        var pct = (int)Math.Clamp((total * 95L) / expectedBytes.Value, 0, 95);
+                        if (pct != lastReportedPercent && (pct >= lastReportedPercent + 2 || total == expectedBytes.Value))
+                        {
+                            lastReportedPercent = pct;
+                            progress?.Report(
+                                $"Downloading LGPL FFmpeg {release.Version}... {pct}% ({total / (1024.0 * 1024.0):F1} / {expectedBytes.Value / (1024.0 * 1024.0):F1} MB)");
+                        }
+                    }
+                    else if (total - lastReportedBytes >= 512 * 1024)
+                    {
+                        lastReportedBytes = total;
+                        progress?.Report($"Downloading LGPL FFmpeg {release.Version}... ({total / (1024.0 * 1024.0):F1} MB)");
+                    }
                 }
 
+                progress?.Report($"Verifying SHA-256 checksum... 96%");
                 var actualSha = Convert.ToHexString(sha.GetCurrentHash()).ToLowerInvariant();
                 if (!string.Equals(actualSha, expectedSha, StringComparison.OrdinalIgnoreCase))
                 {
@@ -148,7 +168,7 @@ public sealed class FfmpegToolManager : IFfmpegToolManager, IDisposable
                 }
             }
 
-            progress?.Report("Extracting verified FFmpeg archive safely...");
+            progress?.Report("Extracting verified FFmpeg archive safely... 98%");
             Directory.CreateDirectory(stagingDir);
             var canonicalStage = Path.GetFullPath(stagingDir) + Path.DirectorySeparatorChar;
             var exeName = _platformService.GetExecutableFileName("ffmpeg");

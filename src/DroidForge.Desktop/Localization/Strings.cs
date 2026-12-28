@@ -223,6 +223,82 @@ public static class Strings
 
     public static string ConfirmationRiskFormat => GetOrDefault(nameof(ConfirmationRiskFormat), "Risk: {0}");
 
+    public static string BusyStartingMirrorTitle => GetOrDefault(nameof(BusyStartingMirrorTitle), "Starting Embedded Mirroring");
+
+    public static string BusyCheckingCompanionDetailFormat => GetOrDefault(nameof(BusyCheckingCompanionDetailFormat), "Checking DroidForge Companion & FFmpeg on {0}...");
+
+    public static string BusyUpdatingCompanionDetailFormat => GetOrDefault(nameof(BusyUpdatingCompanionDetailFormat), "Installing DroidForge Companion v{0} on {1}...");
+
+    public static string BusyConnectingMirrorDetailFormat => GetOrDefault(nameof(BusyConnectingMirrorDetailFormat), "Connecting clean-room mirror stream on {0}...");
+
+    public static string BusyCheckingMirrorPrereqTitle => GetOrDefault(nameof(BusyCheckingMirrorPrereqTitle), "Checking Mirror Prerequisites");
+
+    public static string BusyInstallingCompanionTitle => GetOrDefault(nameof(BusyInstallingCompanionTitle), "Installing DroidForge Companion");
+
+    public static string BusyInstallingCompanionDetailFormat => GetOrDefault(nameof(BusyInstallingCompanionDetailFormat), "Installing & pinning '{0}' on {1}...");
+
+    public static string BusyPinningCompanionTitle => GetOrDefault(nameof(BusyPinningCompanionTitle), "Pinning DroidForge Companion");
+
+    public static string BusyPinningCompanionDetailFormat => GetOrDefault(nameof(BusyPinningCompanionDetailFormat), "Pinning installed signer fingerprint on {0}...");
+
+    public static string BusyPinningCompanionGenericDetail => GetOrDefault(nameof(BusyPinningCompanionGenericDetail), "Inspecting Companion APK or connected device signer...");
+
+    public static string BusySwitchingAudioTitle => GetOrDefault(nameof(BusySwitchingAudioTitle), "Switching Audio Output");
+
+    public static string BusyAudioPcDetail => GetOrDefault(nameof(BusyAudioPcDetail), "Routing device audio to PC speakers...");
+
+    public static string BusyAudioPhoneDetail => GetOrDefault(nameof(BusyAudioPhoneDetail), "Restoring audio to phone speaker...");
+
+    public static string BusyCollectingBugreportTitle => GetOrDefault(nameof(BusyCollectingBugreportTitle), "Collecting ADB Bugreport");
+
+    public static string BusyCollectingBugreportDeviceDetailFormat => GetOrDefault(nameof(BusyCollectingBugreportDeviceDetailFormat), "Capturing diagnostic archive from {0}...");
+
+    public static string BusyCollectingBugreportGenericDetail => GetOrDefault(nameof(BusyCollectingBugreportGenericDetail), "Capturing device bugreport archive (this may take a few minutes)...");
+
+    public static string BusyDownloadingPlatformToolsTitle => GetOrDefault(nameof(BusyDownloadingPlatformToolsTitle), "Downloading Android Platform-Tools");
+
+    public static string BusyDownloadingPlatformToolsDetailFormat => GetOrDefault(nameof(BusyDownloadingPlatformToolsDetailFormat), "Downloading Google SDK Platform-Tools r{0}...");
+
+    public static string BusyInspectingApkDetailFormat => GetOrDefault(nameof(BusyInspectingApkDetailFormat), "Inspecting '{0}'...");
+
+    public static string BusyInstallingCompanionOntoDeviceFormat => GetOrDefault(nameof(BusyInstallingCompanionOntoDeviceFormat), "Installing '{0}' onto {1}...");
+
+    public static string BusyDownloadingFfmpegTitle => GetOrDefault(nameof(BusyDownloadingFfmpegTitle), "Installing LGPL-2.1 FFmpeg");
+
+    public static string BusyDownloadingFfmpegDetail => GetOrDefault(nameof(BusyDownloadingFfmpegDetail), "Starting verified LGPL-2.1 FFmpeg download...");
+
+    public static string BusyInstallingAppTitle => GetOrDefault(nameof(BusyInstallingAppTitle), "Installing Application");
+
+    public static string BusyRunningHealthTitle => GetOrDefault(nameof(BusyRunningHealthTitle), "Running Device Health Check");
+
+    public static string BusyRunningHealthDetail => GetOrDefault(nameof(BusyRunningHealthDetail), "Gathering battery, storage, thermal, and system diagnostics...");
+
+    public static string BusyExportingDiagnosticsTitle => GetOrDefault(nameof(BusyExportingDiagnosticsTitle), "Exporting Diagnostics Bundle");
+
+    public static string BusyExportingDiagnosticsDetail => GetOrDefault(nameof(BusyExportingDiagnosticsDetail), "Collecting sanitized report, logcat, and DFCP Companion logs...");
+
+    public static string BusyFlashingFirmwareTitle => GetOrDefault(nameof(BusyFlashingFirmwareTitle), "Flashing Firmware Package");
+
+    public static string BusyFlashingFirmwareDetailFormat => GetOrDefault(nameof(BusyFlashingFirmwareDetailFormat), "Executing audited Fastboot flash for '{0}'...");
+
+    public static string BusySideloadingOtaTitle => GetOrDefault(nameof(BusySideloadingOtaTitle), "Sideloading OTA Package");
+
+    public static string BusySideloadingOtaDetailFormat => GetOrDefault(nameof(BusySideloadingOtaDetailFormat), "Streaming '{0}' over ADB sideload...");
+
+    public static string BusyUnlockingBootloaderTitle => GetOrDefault(nameof(BusyUnlockingBootloaderTitle), "Unlocking Bootloader");
+
+    public static string BusyUnlockingBootloaderDetail => GetOrDefault(nameof(BusyUnlockingBootloaderDetail), "Executing audited Fastboot bootloader unlock workflow...");
+
+    public static string BusyInstallingDroppedApkTitle => GetOrDefault(nameof(BusyInstallingDroppedApkTitle), "Installing Dropped APK");
+
+    public static string BusyInstallingDroppedApkDetailFormat => GetOrDefault(nameof(BusyInstallingDroppedApkDetailFormat), "Installing '{0}' onto {1}...");
+
+    public static string BusyUploadingMirrorDropTitle => GetOrDefault(nameof(BusyUploadingMirrorDropTitle), "Uploading Files to Device");
+
+    public static string BusyUploadingMirrorDropDetailFormat => GetOrDefault(nameof(BusyUploadingMirrorDropDetailFormat), "Queuing {0} file(s) to /sdcard/Download on {1}...");
+
+    public static string BusyUploadingSingleFileFormat => GetOrDefault(nameof(BusyUploadingSingleFileFormat), "Queuing '{0}' ({1}/{2})...");
+
     public static string GetModuleTitle(NavigationSectionId id, string fallback) =>
         GetOrDefault($"ModuleTitle{id}", fallback);
 

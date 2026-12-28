@@ -135,8 +135,12 @@ public sealed class PlatformToolsDownloader : IPlatformToolsDownloader, IDisposa
                 await using var netStream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
                 await using var fileStream = new FileStream(tempArchivePath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, useAsync: true);
 
+                var expectedBytes = response.Content.Headers.ContentLength
+                    ?? (manifest.ExpectedSizeBytes > 0 ? manifest.ExpectedSizeBytes : null);
                 var buffer = new byte[81920];
                 long totalRead = 0;
+                long lastReportedBytes = -1;
+                int lastReportedPercent = -1;
                 int read;
                 while ((read = await netStream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
                 {
@@ -149,6 +153,21 @@ public sealed class PlatformToolsDownloader : IPlatformToolsDownloader, IDisposa
                     }
 
                     await fileStream.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+                    if (expectedBytes is > 0)
+                    {
+                        var pct = (int)Math.Clamp((totalRead * 95L) / expectedBytes.Value, 0, 95);
+                        if (pct != lastReportedPercent && (pct >= lastReportedPercent + 2 || totalRead == expectedBytes.Value))
+                        {
+                            lastReportedPercent = pct;
+                            progress?.Report(
+                                $"Downloading Platform-Tools r{manifest.Version}... {pct}% ({totalRead / (1024.0 * 1024.0):F1} / {expectedBytes.Value / (1024.0 * 1024.0):F1} MB)");
+                        }
+                    }
+                    else if (totalRead - lastReportedBytes >= 512 * 1024)
+                    {
+                        lastReportedBytes = totalRead;
+                        progress?.Report($"Downloading Platform-Tools r{manifest.Version}... ({totalRead / (1024.0 * 1024.0):F1} MB)");
+                    }
                 }
 
                 await fileStream.FlushAsync(cancellationToken).ConfigureAwait(false);
@@ -162,7 +181,7 @@ public sealed class PlatformToolsDownloader : IPlatformToolsDownloader, IDisposa
                     $"Platform-Tools archive size mismatch: expected {manifest.ExpectedSizeBytes:N0} bytes, downloaded {actualSize:N0} bytes.");
             }
 
-            progress?.Report("Verifying cryptographic checksum before extracting...");
+            progress?.Report("Verifying cryptographic checksum before extracting... 96%");
             var actualSha256Hex = await ComputeHashHexAsync(tempArchivePath, HashAlgorithmName.SHA256, cancellationToken).ConfigureAwait(false);
 
             if (!string.IsNullOrWhiteSpace(explicitExpectedSha256Hex))
@@ -192,7 +211,7 @@ public sealed class PlatformToolsDownloader : IPlatformToolsDownloader, IDisposa
                 }
             }
 
-            progress?.Report("Extracting verified Platform-Tools safely...");
+            progress?.Report("Extracting verified Platform-Tools safely... 98%");
             Directory.CreateDirectory(stagingRoot);
             ExtractZipSafely(tempArchivePath, stagingRoot);
 
