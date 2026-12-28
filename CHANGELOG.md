@@ -8,8 +8,9 @@ All notable changes to **DroidForge** are documented in this file.
   - Identified and fixed root cause of video viewport stalling at early frames: removed `-fflags nobuffer` (which caused FFmpeg `Lavf62` pipe demuxer to drop raw Annex-B frames) in favor of `-flags low_delay -fpsprobesize 0 -probesize 2048 -analyzeduration 0 -flush_packets 1`, and added `KEY_REPEAT_PREVIOUS_FRAME_AFTER` (`100 ms`) in `MirrorServerMain` for immediate flush and live telemetry on static screens.
 - **PC Speakers vs. Phone Speaker Audio Routing (`SetMirrorAudioOutputCommand`)**:
   - Added segmented `Sound: PC Speakers | Phone Speaker` selector across both inline Device Manager mirror bar and `MirrorPopoutWindow` with live hot-switching mid-session so sound can stream to PC speakers or remain natively on the phone speaker without manual restarts.
-- **Borderless Full Screen Mirroring & Version Promotion**:
+- **Borderless Full Screen Mirroring, Touch Accuracy & UI Polish**:
   - Added **Full Screen** / **Exit Full Screen** controls (`F11` toggle, `Esc` exit) to inline Device Manager and `MirrorPopoutWindow`, full 5-culture `.resx` localization, regression tests (`FfmpegMirrorDecoderTests`, `Stage5EnhancementsTests`), and promoted Desktop, CLI, packaging metadata, docs, and `DroidForgeCompanion` (`versionCode = 50100`, `versionName = "5.1.0"`) to `5.1.0`.
+  - Fixed mirror mouse/touch click offset by normalizing pointer coordinates against the exact `Uniform`-fitted bitmap rectangle (`MirrorInputHelper.TryNormalizePointerPosition`) and mapping normalized coordinates to the phone's live logical display resolution inside `MirrorServerMain.DisplayController`, removed the tight viewport `MaxHeight` clamp causing bottom-border clipping, and widened `Max Size`, `Max FPS`, and `Mbps` `NumericUpDown` inputs so numeric values display cleanly.
 
 ## [5.0.0] — 2026-12-27 (Full Audit Hardening, Pop-Out Mirroring, Folder Batch Queue & Android Companion Enhancements)
 

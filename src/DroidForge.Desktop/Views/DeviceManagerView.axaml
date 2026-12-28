@@ -243,11 +243,11 @@
               <WrapPanel Orientation="Horizontal">
                 <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,14,4" VerticalAlignment="Center">
                   <TextBlock Classes="muted" FontSize="11.5" Text="{loc:Localize DevMgrOptMaxSize}" VerticalAlignment="Center" />
-                  <NumericUpDown Minimum="0" Maximum="4096" Increment="128" FormatString="0" Width="92" Value="{Binding ScrcpyMaxSize}" AutomationProperties.Name="{loc:Localize DevMgrOptMaxSize}" />
+                  <NumericUpDown Minimum="0" Maximum="4096" Increment="128" FormatString="0" Width="126" Value="{Binding ScrcpyMaxSize}" AutomationProperties.Name="{loc:Localize DevMgrOptMaxSize}" />
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,14,4" VerticalAlignment="Center">
                   <TextBlock Classes="muted" FontSize="11.5" Text="{loc:Localize DevMgrOptMaxFps}" VerticalAlignment="Center" />
-                  <NumericUpDown Minimum="0" Maximum="240" Increment="15" FormatString="0" Width="82" Value="{Binding ScrcpyMaxFps}" AutomationProperties.Name="{loc:Localize DevMgrOptMaxFps}" />
+                  <NumericUpDown Minimum="0" Maximum="240" Increment="15" FormatString="0" Width="116" Value="{Binding ScrcpyMaxFps}" AutomationProperties.Name="{loc:Localize DevMgrOptMaxFps}" />
                 </StackPanel>
                 <CheckBox IsChecked="{Binding ScrcpyStayAwake, Mode=TwoWay}" Content="{loc:Localize DevMgrOptStayAwake}" FontSize="11.5" Margin="0,0,12,4" AutomationProperties.Name="{loc:Localize DevMgrOptStayAwake}" />
                 <CheckBox IsChecked="{Binding ScrcpyTurnScreenOff, Mode=TwoWay}" Content="{loc:Localize DevMgrOptScreenOff}" FontSize="11.5" Margin="0,0,12,4" AutomationProperties.Name="{loc:Localize DevMgrOptScreenOff}" />
@@ -326,14 +326,14 @@
                   <WrapPanel Orientation="Horizontal">
                     <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,10,4" VerticalAlignment="Center" IsVisible="{Binding !IsEmbeddedMirrorActive}">
                       <TextBlock Classes="muted" FontSize="11.5" Text="{loc:Localize DevMgrEmbeddedCodec}" VerticalAlignment="Center" />
-                      <ComboBox Width="84"
+                      <ComboBox Width="92"
                                 ItemsSource="{Binding EmbeddedMirrorCodecs}"
                                 SelectedItem="{Binding EmbeddedMirrorCodec, Mode=TwoWay}"
                                 AutomationProperties.Name="{loc:Localize DevMgrEmbeddedCodec}" />
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,10,4" VerticalAlignment="Center" IsVisible="{Binding !IsEmbeddedMirrorActive}">
                       <TextBlock Classes="muted" FontSize="11.5" Text="{loc:Localize DevMgrEmbeddedMbps}" VerticalAlignment="Center" />
-                      <NumericUpDown Minimum="1" Maximum="50" Increment="2" FormatString="0" Width="76"
+                      <NumericUpDown Minimum="1" Maximum="50" Increment="2" FormatString="0" Width="116"
                                      Value="{Binding EmbeddedMirrorBitrateMbps}"
                                      AutomationProperties.Name="{loc:Localize DevMgrEmbeddedMbps}" />
                     </StackPanel>
@@ -402,8 +402,8 @@
                           Background="{DynamicResource MirrorViewportBgBrush}"
                           BorderBrush="{DynamicResource BorderSubtleBrush}"
                           BorderThickness="1"
-                          Padding="6"
-                          MaxHeight="540">
+                          Padding="8"
+                          ClipToBounds="True">
                     <StackPanel Spacing="8" IsVisible="{Binding !IsEmbeddedMirrorPoppedOut}">
                       <WrapPanel Orientation="Horizontal">
                         <Button Classes="secondary" Content="{loc:Localize DevMgrKeyBack}" Margin="0,0,6,4" Command="{Binding SendEmbeddedHardwareKeyCommand}" CommandParameter="4" />
@@ -452,6 +452,8 @@
                       <Border x:Name="EmbeddedMirrorViewportFocusHost"
                               Focusable="True"
                               FlowDirection="LeftToRight"
+                              HorizontalAlignment="Center"
+                              ClipToBounds="True"
                               Background="Transparent"
                               KeyDown="OnMirrorKeyDown"
                               KeyUp="OnMirrorKeyUp"
@@ -459,9 +461,11 @@
                               AutomationProperties.Name="{loc:Localize DevMgrEmbeddedTitle}">
                         <Image x:Name="EmbeddedMirrorImage"
                                FlowDirection="LeftToRight"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Center"
                                Source="{Binding EmbeddedMirrorBitmap}"
                                Stretch="Uniform"
-                               MaxHeight="460"
+                               MaxHeight="480"
                                PointerPressed="OnMirrorPointerPressed"
                                PointerMoved="OnMirrorPointerMoved"
                                PointerReleased="OnMirrorPointerReleased"

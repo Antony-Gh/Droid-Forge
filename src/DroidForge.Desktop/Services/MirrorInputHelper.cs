@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using DroidForge.Core.Protocols;
@@ -93,6 +94,54 @@ public static class MirrorInputHelper
         return true;
     }
 
+    public static bool TryNormalizePointerPosition(
+        Size controlBounds,
+        PixelSize? bitmapPixelSize,
+        Point position,
+        bool clampOutside,
+        out double normalizedX,
+        out double normalizedY)
+    {
+        normalizedX = 0.0;
+        normalizedY = 0.0;
+
+        if (controlBounds.Width <= 0 || controlBounds.Height <= 0)
+        {
+            return false;
+        }
+
+        double renderWidth = controlBounds.Width;
+        double renderHeight = controlBounds.Height;
+        double offsetX = 0.0;
+        double offsetY = 0.0;
+
+        if (bitmapPixelSize is { Width: > 0, Height: > 0 } bmp)
+        {
+            var scale = Math.Min(controlBounds.Width / bmp.Width, controlBounds.Height / bmp.Height);
+            renderWidth = bmp.Width * scale;
+            renderHeight = bmp.Height * scale;
+            offsetX = (controlBounds.Width - renderWidth) / 2.0;
+            offsetY = (controlBounds.Height - renderHeight) / 2.0;
+        }
+
+        if (renderWidth <= 0 || renderHeight <= 0)
+        {
+            return false;
+        }
+
+        var localX = (position.X - offsetX) / renderWidth;
+        var localY = (position.Y - offsetY) / renderHeight;
+
+        if (!clampOutside && (localX < 0.0 || localX > 1.0 || localY < 0.0 || localY > 1.0))
+        {
+            return false;
+        }
+
+        normalizedX = Math.Clamp(localX, 0.0, 1.0);
+        normalizedY = Math.Clamp(localY, 0.0, 1.0);
+        return true;
+    }
+
     public static void ForwardPointer(
         Image? mirrorImage,
         DeviceManagerViewModel? vm,
@@ -104,17 +153,20 @@ public static class MirrorInputHelper
             return;
         }
 
-        var bounds = mirrorImage.Bounds;
-        if (bounds.Width <= 0 || bounds.Height <= 0)
+        var pos = e.GetPosition(mirrorImage);
+        var clampOutside = action != MirrorTouchAction.Down;
+        if (!TryNormalizePointerPosition(
+                mirrorImage.Bounds.Size,
+                vm.EmbeddedMirrorBitmap?.PixelSize,
+                pos,
+                clampOutside,
+                out var nx,
+                out var ny))
         {
             return;
         }
 
-        var pos = e.GetPosition(mirrorImage);
-        var nx = Math.Clamp(pos.X / bounds.Width, 0.0, 1.0);
-        var ny = Math.Clamp(pos.Y / bounds.Height, 0.0, 1.0);
         var buttons = e.GetCurrentPoint(mirrorImage).Properties.IsLeftButtonPressed ? (ushort)1 : (ushort)0;
-
         _ = vm.SendEmbeddedPointerAsync(action, nx, ny, buttons);
     }
 
@@ -128,15 +180,18 @@ public static class MirrorInputHelper
             return;
         }
 
-        var bounds = mirrorImage.Bounds;
-        if (bounds.Width <= 0 || bounds.Height <= 0)
+        var pos = e.GetPosition(mirrorImage);
+        if (!TryNormalizePointerPosition(
+                mirrorImage.Bounds.Size,
+                vm.EmbeddedMirrorBitmap?.PixelSize,
+                pos,
+                clampOutside: false,
+                out var nx,
+                out var ny))
         {
             return;
         }
 
-        var pos = e.GetPosition(mirrorImage);
-        var nx = Math.Clamp(pos.X / bounds.Width, 0.0, 1.0);
-        var ny = Math.Clamp(pos.Y / bounds.Height, 0.0, 1.0);
         _ = vm.SendEmbeddedScrollGestureAsync(nx, ny, e.Delta.Y);
         e.Handled = true;
     }

@@ -699,6 +699,9 @@ class MirrorServerMain private constructor(
 
     private inner class DisplayController {
         private var downTimeMs: Long = 0L
+        @Volatile
+        private var cachedLogicalSize: Size? = null
+        private var lastLogicalQueryMs: Long = 0L
 
         inner class MirrorDisplayHandle(
             private val onRelease: () -> Unit,
@@ -720,12 +723,28 @@ class MirrorServerMain private constructor(
                     val w = displayInfo.javaClass.getField("logicalWidth").getInt(displayInfo)
                     val h = displayInfo.javaClass.getField("logicalHeight").getInt(displayInfo)
                     if (w > 0 && h > 0) {
-                        return Size(w, h)
+                        val size = Size(w, h)
+                        cachedLogicalSize = size
+                        lastLogicalQueryMs = SystemClock.uptimeMillis()
+                        return size
                     }
                 }
             } catch (_: Exception) {
             }
-            return Size(1080, 2400)
+            return cachedLogicalSize ?: Size(1080, 2400)
+        }
+
+        private fun resolveInputTargetSize(fallbackWidth: Int, fallbackHeight: Int): Size {
+            val now = SystemClock.uptimeMillis()
+            val cached = cachedLogicalSize
+            if (cached != null && now - lastLogicalQueryMs < 500L) {
+                return cached
+            }
+            val queried = queryDisplaySize()
+            if (queried.width > 0 && queried.height > 0) {
+                return queried
+            }
+            return Size(maxOf(1, fallbackWidth), maxOf(1, fallbackHeight))
         }
 
         fun createMirrorDisplay(name: String, source: Size, target: Size, surface: Surface): MirrorDisplayHandle {
@@ -849,8 +868,9 @@ class MirrorServerMain private constructor(
                 else -> MotionEvent.ACTION_MOVE
             }
 
-            val x = (msg.normalizedX / 65535.0f) * msg.screenWidth
-            val y = (msg.normalizedY / 65535.0f) * msg.screenHeight
+            val targetSize = resolveInputTargetSize(msg.screenWidth, msg.screenHeight)
+            val x = (msg.normalizedX / 65535.0f) * targetSize.width
+            val y = (msg.normalizedY / 65535.0f) * targetSize.height
             val props = arrayOf(
                 MotionEvent.PointerProperties().apply {
                     id = msg.pointerId.toInt()

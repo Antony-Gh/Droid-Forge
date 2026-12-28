@@ -207,6 +207,30 @@ public sealed class Stage5EnhancementsTests : IDisposable
         Assert.False(vm.HasEmbeddedMirrorTelemetry);
     }
 
+    [Fact]
+    public void MirrorInputHelper_NormalizesClicksUsingUniformFittedBitmapRectInsteadOfLetterboxBars()
+    {
+        // Control bounds 850x460 displaying a 576x1280 portrait phone stream -> fitted image is 207x460 at offsetX=321.5
+        var bounds = new Avalonia.Size(850, 460);
+        var bmp = new Avalonia.PixelSize(576, 1280);
+
+        // Center click maps to exact (0.5, 0.5)
+        Assert.True(MirrorInputHelper.TryNormalizePointerPosition(bounds, bmp, new Avalonia.Point(425, 230), clampOutside: false, out var cx, out var cy));
+        Assert.Equal(0.5, cx, 3);
+        Assert.Equal(0.5, cy, 3);
+
+        // Right edge of rendered phone image (offsetX + renderW = 321.5 + 207 = 528.5) maps to nx=1.0, not 0.62
+        Assert.True(MirrorInputHelper.TryNormalizePointerPosition(bounds, bmp, new Avalonia.Point(528.5, 460), clampOutside: false, out var rx, out var ry));
+        Assert.Equal(1.0, rx, 3);
+        Assert.Equal(1.0, ry, 3);
+
+        // Left letterbox bar is ignored on initial press (clampOutside=false), but clamped cleanly during drag/release
+        Assert.False(MirrorInputHelper.TryNormalizePointerPosition(bounds, bmp, new Avalonia.Point(100, 230), clampOutside: false, out _, out _));
+        Assert.True(MirrorInputHelper.TryNormalizePointerPosition(bounds, bmp, new Avalonia.Point(100, 230), clampOutside: true, out var dragX, out var dragY));
+        Assert.Equal(0.0, dragX, 3);
+        Assert.Equal(0.5, dragY, 3);
+    }
+
     [AvaloniaFact]
     public async Task TransferQueueViewModel_GroupsTransfersByDestinationFolder_AndTracksAggregateBatchProgress()
     {
