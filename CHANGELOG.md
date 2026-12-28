@@ -2,6 +2,15 @@
 
 All notable changes to **DroidForge** are documented in this file.
 
+## [5.1.0] — 2026-12-28 (Embedded Mirror Freeze Fix, PC/Phone Audio Output Selector & Full Screen Mode)
+
+- **Embedded Video Stream Freeze Fix (`FfmpegPipeVideoDecoder` & `MirrorServerMain`)**:
+  - Identified and fixed root cause of video viewport stalling at early frames: removed `-fflags nobuffer` (which caused FFmpeg `Lavf62` pipe demuxer to drop raw Annex-B frames) in favor of `-flags low_delay -fpsprobesize 0 -probesize 2048 -analyzeduration 0 -flush_packets 1`, and added `KEY_REPEAT_PREVIOUS_FRAME_AFTER` (`100 ms`) in `MirrorServerMain` for immediate flush and live telemetry on static screens.
+- **PC Speakers vs. Phone Speaker Audio Routing (`SetMirrorAudioOutputCommand`)**:
+  - Added segmented `Sound: PC Speakers | Phone Speaker` selector across both inline Device Manager mirror bar and `MirrorPopoutWindow` with live hot-switching mid-session so sound can stream to PC speakers or remain natively on the phone speaker without manual restarts.
+- **Borderless Full Screen Mirroring & Version Promotion**:
+  - Added **Full Screen** / **Exit Full Screen** controls (`F11` toggle, `Esc` exit) to inline Device Manager and `MirrorPopoutWindow`, full 5-culture `.resx` localization, regression tests (`FfmpegMirrorDecoderTests`, `Stage5EnhancementsTests`), and promoted Desktop, CLI, packaging metadata, docs, and `DroidForgeCompanion` (`versionCode = 50100`, `versionName = "5.1.0"`) to `5.1.0`.
+
 ## [5.0.0] — 2026-12-27 (Full Audit Hardening, Pop-Out Mirroring, Folder Batch Queue & Android Companion Enhancements)
 
 - **Version Promotion & Release Automation**:
