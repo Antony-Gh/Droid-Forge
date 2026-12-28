@@ -4,7 +4,7 @@
 
 - **Official Product Name**: `DroidForge`
 - **Tagline**: `Control. Diagnose. Engineer.`
-- **Version**: `5.3.0` (defined in `Directory.Build.props`; release tag-driven via `release.yml`)
+- **Version**: `5.4.0` (defined in `Directory.Build.props`; release tag-driven via `release.yml`)
 - **Provisional Application Identifier**: `io.droidforge.workstation.provisional`
   - *Note*: This identifier is explicitly marked **provisional** because no public reverse-domain name has been registered yet. Replace it with an officially owned reverse-domain identifier before notarizing macOS releases or publishing to OS app stores.
 
@@ -21,7 +21,7 @@ DroidForge's `DroidForge.Desktop` project is packaged across all three desktop o
 
 ---
 
-## Completed Roadmap Milestones (Phases 1–9, `v3.0.0`, `v4.0.0`, `v5.0.0`, `v5.1.0`, `v5.2.0` & `v5.3.0`)
+## Completed Roadmap Milestones (Phases 1–9, `v3.0.0`, `v4.0.0`, `v5.0.0`, `v5.1.0`, `v5.2.0`, `v5.3.0` & `v5.4.0`)
 
 - **Phase 1 — Foundation & Working MVP**: Layered .NET 10 solution, Avalonia dark workstation, central `OperationEngine`, SQLite + Dapper migrations, Serilog logging, and core ADB enumeration.
 - **Phase 1.5 — Connection Engine**: Fastboot enumeration & `getvar` inspection, native Windows/Linux/macOS (`MacOsIokitUsbMonitor`) USB hot-plug monitoring, unified ADB/Fastboot mode classification, and Android 11+ Wireless Debugging.
@@ -38,3 +38,4 @@ DroidForge's `DroidForge.Desktop` project is packaged across all three desktop o
 - **`v5.1.0` — Mirror Stream Freeze Fix, PC/Phone Audio Output Selector & Full Screen Mode**: `DroidForgeCompanion` (`versionCode = 50100`, `versionName = "5.1.0"`), removed `-fflags nobuffer` from `FfmpegPipeVideoDecoder` (`-flags low_delay -fpsprobesize 0 -probesize 2048 -flush_packets 1`) and added `KEY_REPEAT_PREVIOUS_FRAME_AFTER` (`100 ms`) in `MirrorServerMain` to eliminate frame-freeze stalls, added live PC Speakers vs. Phone Speaker audio routing hot-switch (`SetMirrorAudioOutputCommand`), and added borderless Full Screen mode (`F11` / `Esc`) across Device Manager and `MirrorPopoutWindow`.
 - **`v5.2.0` — Embedded Mirror Pointer Capture, Companion Auto-Upgrade & Touch Synchronization**: `DroidForgeCompanion` (`versionCode = 50200`, `versionName = "5.2.0"`), updated `EmbeddedMirrorSetupService` + `DeviceManagerViewModel` so stale verified Companions automatically trigger `UpgradeAndPinLocalApk` when a newer local Release APK exists, switched `MirrorTouchControlMessage` target sizing to the device's physical/override display resolution (oriented to portrait/landscape video streams), extracted shared `MirrorPointerSession` with pointer capture and capture-loss cleanup, and added `WindowManagerGlobal` fallback + touch clamping in `MirrorServerMain`.
 - **`v5.3.0` — Multi-Language / Arabic Keyboard Input, Shift+Enter Messaging & Taskbar-Preserving Fullscreen**: `DroidForgeCompanion` (`versionCode = 50300`, `versionName = "5.3.0"`), wired OS-layout `TextInput` forwarding with `MirrorServerMain.partitionTextForInjection` (`KeyCharacterMap` ASCII + synchronized `KEYCODE_PASTE` Arabic/Unicode segments), accurate `Enter` vs. `Shift + Enter` modifier simulation, authentic key down timestamps, and unowned `WindowState.Maximized` + `SystemDecorations.Full` Fullscreen mode keeping the Windows title bar and taskbar visible without minimize overlap.
+- **`v5.4.0` — Global Animated Loading Dialog & Windows WiX v5 Auto-Discovery**: `DroidForgeCompanion` (`versionCode = 50400`, `versionName = "5.4.0"`), added stacked `IWorkspaceContext.BeginBusyOperation(...)` scopes and animated orbital-spinner `BusyOverlay` across Companion installation, embedded mirroring startup, audio output switching, FFmpeg/Platform-Tools downloads, APK installation, backups/restores, diagnostics/bugreports, firmware flashing, sideloading, and bootloader unlock flows (yielding cleanly under `ModalConfirmationService` prompts), plus `.dotnet/tools` & registry PATH WiX v5 resolution in `build_and_publish.py`, `scripts/package-windows.ps1`, and `.github/workflows/release.yml`.

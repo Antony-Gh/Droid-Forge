@@ -2,6 +2,13 @@
 
 All notable changes to **DroidForge** are documented in this file.
 
+## [5.4.0] — 2026-12-28 (Global Animated Loading Dialog & Windows WiX v5 Discovery)
+
+- **Global Animated Loading Dialog & Stacked Busy Scopes (`WorkspaceContext`, `MainWindow`, `DroidForgeStyles`)**:
+  - Added `IWorkspaceContext.BeginBusyOperation(...)` nested busy-operation scopes and `MainWindow` animated orbital-spinner loading overlay (`BusyOverlay`, yielding cleanly during `ModalConfirmationService` prompts) across Companion installation, embedded mirroring startup, audio routing switches, FFmpeg/Platform-Tools downloads, APK installation, backups/restores, diagnostics/bugreports, firmware flashing, sideloading, and bootloader unlock flows.
+- **Windows WiX v5 Auto-Discovery & Version Promotion (`build_and_publish.py`, `package-windows.ps1`, `release.yml`)**:
+  - Updated `build_and_publish.py`, `scripts/package-windows.ps1`, and `.github/workflows/release.yml` to resolve WiX v5 (`wix.exe`) from `.dotnet/tools` and Windows PATH registry entries even when `.dotnet/tools` is missing from the current shell `PATH`, and promoted Desktop, CLI, packaging metadata, docs, and `DroidForgeCompanion` (`versionCode = 50400`, `versionName = "5.4.0"`) to `5.4.0`.
+
 ## [5.3.0] — 2026-12-28 (Multi-Language / Arabic Keyboard Input, Shift+Enter Messaging & Taskbar-Preserving Fullscreen)
 
 - **International / Arabic Keyboard Typing & Full PC Keyboard Simulation (`MirrorInputHelper`, `DeviceManagerViewModel`, `MirrorServerMain`)**:
@@ -11,9 +18,6 @@ All notable changes to **DroidForge** are documented in this file.
 - **Taskbar & Title-Bar Preserving Fullscreen Window & Clean Minimize (`MirrorPopoutWindow`, `DeviceManagerView`)**:
   - Updated `MirrorPopoutWindow.SetFullScreen` to use `WindowState.Maximized` with `SystemDecorations.Full` and `ExtendClientAreaToDecorationsHint = false`, keeping the Windows title bar and taskbar visible and synchronizing native Maximize/Restore transitions via `OnPropertyChanged`.
   - Switched `EnsurePopoutWindow()` from owned `win.Show(owner)` to independent top-level `win.Show()` (with `owner.Closed` cleanup) so minimizing goes cleanly to the Windows taskbar without leaving a floating owned-window bar overlapping the PC screen, and promoted Desktop, CLI, packaging metadata, docs, and `DroidForgeCompanion` (`versionCode = 50300`, `versionName = "5.3.0"`) to `5.3.0`.
-- **Global Animated Loading Dialog & Windows WiX v5 Discovery (`WorkspaceContext`, `MainWindow`, `build_and_publish.py`)**:
-  - Added `IWorkspaceContext.BeginBusyOperation(...)` nested busy-operation scopes and `MainWindow` animated orbital-spinner loading overlay (`BusyOverlay`, yielding cleanly during `ModalConfirmationService` prompts) across Companion installation, embedded mirroring startup, audio routing switches, FFmpeg/Platform-Tools downloads, APK installation, backups/restores, diagnostics/bugreports, firmware flashing, sideloading, and bootloader unlock flows.
-  - Updated `build_and_publish.py`, `scripts/package-windows.ps1`, and `.github/workflows/release.yml` to resolve WiX v5 (`wix.exe`) from `.dotnet/tools` and Windows PATH registry entries even when `.dotnet/tools` is missing from the current shell `PATH`.
 
 ## [5.2.0] — 2026-12-28 (Embedded Mirror Pointer Capture, Companion Auto-Upgrade & Touch Synchronization)
 

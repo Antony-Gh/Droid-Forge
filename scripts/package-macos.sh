@@ -2,7 +2,7 @@
 set -euo pipefail
 
 RUNTIME="${1:-osx-arm64}"
-VERSION="${2:-5.3.0}"
+VERSION="${2:-5.4.0}"
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT_ROOT="$REPO_ROOT/artifacts/release/$RUNTIME"
 PUBLISH_DIR="$OUT_ROOT/publish"
