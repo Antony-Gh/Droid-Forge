@@ -17,6 +17,7 @@ public enum FirmwareArchiveKind
     SamsungOdinTar,
     SamsungOdinTarMd5,
     SamsungPit,
+    OtaPayloadBin,
 }
 
 public sealed record FirmwarePackageRecord(
@@ -84,3 +85,52 @@ public sealed record FirmwareImportRequest(
     string? Region,
     string BuildNumber,
     string? ExpectedSha256 = null);
+
+public enum PayloadInstallOpType
+{
+    Replace = 0,
+    ReplaceBz = 1,
+    Move = 2,
+    Bsdiff = 3,
+    SourceCopy = 4,
+    SourceBsdiff = 5,
+    Zero = 6,
+    Discard = 7,
+    ReplaceXz = 8,
+    Puffdiff = 9,
+    BrotliBsdiff = 10,
+    Lz4DiffBsdiff = 11,
+    Lz4DiffPuffdiff = 12,
+    Zstd = 14,
+}
+
+public sealed record PayloadExtent(
+    ulong StartBlock,
+    ulong NumBlocks);
+
+public sealed record PayloadInstallOperation(
+    int RawType,
+    ulong DataOffset,
+    ulong DataLength,
+    IReadOnlyList<PayloadExtent> DstExtents,
+    byte[]? DataSha256Hash);
+
+public sealed record PayloadPartitionManifest(
+    string PartitionName,
+    ulong NewSizeBytes,
+    byte[]? NewSha256Hash,
+    IReadOnlyList<PayloadInstallOperation> Operations);
+
+public sealed record PayloadManifest(
+    ulong FormatVersion,
+    uint BlockSize,
+    uint MinorVersion,
+    long? MaxTimestamp,
+    bool? SnapshotEnabled,
+    long DataBlobStartOffset,
+    IReadOnlyList<PayloadPartitionManifest> Partitions);
+
+public sealed record PayloadExtractionResult(
+    string SourcePath,
+    IReadOnlyDictionary<string, string> ExtractedImagePaths,
+    IReadOnlyList<string> VerifiedPartitions);

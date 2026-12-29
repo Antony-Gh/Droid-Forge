@@ -34,6 +34,14 @@ public interface IFirmwareCenterService
         CancellationToken cancellationToken = default);
 
     Task<Result> DeletePackageAsync(string packageId, CancellationToken cancellationToken = default);
+
+    Task<Result<PayloadExtractionResult>> ExtractPayloadPartitionsAsync(
+        string packageId,
+        IReadOnlyCollection<string> partitionNames,
+        string outputDirectory,
+        IProgress<double>? progress = null,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result<PayloadExtractionResult>.Failure(ErrorCode.ValidationFailed, "payload.bin partition extraction is not implemented by this provider."));
 }
 
 public sealed class FirmwareCenterService(
@@ -206,10 +214,11 @@ public sealed class FirmwareCenterService(
         }
 
         // 3. Manifest, ZIP security & strict Partition Allowlist (fail-closed)
+        var isOtaPayload = inspection?.Kind is FirmwareArchiveKind.OtaPayloadZip or FirmwareArchiveKind.OtaPayloadBin;
         var validStructure = inspection is not null
                              && !inspection.HasUnsafeArchiveEntries
-                             && inspection.Kind is FirmwareArchiveKind.FastbootUpdateZip or FirmwareArchiveKind.SinglePartitionImage or FirmwareArchiveKind.OtaPayloadZip;
-        var disallowedPartitions = inspection?.Partitions.Where(p => !p.IsAllowlistedPartition).Select(p => p.PartitionName).ToList() ?? [];
+                             && inspection.Kind is FirmwareArchiveKind.FastbootUpdateZip or FirmwareArchiveKind.SinglePartitionImage or FirmwareArchiveKind.OtaPayloadZip or FirmwareArchiveKind.OtaPayloadBin;
+        var disallowedPartitions = (!isOtaPayload ? inspection?.Partitions.Where(p => !p.IsAllowlistedPartition).Select(p => p.PartitionName).ToList() : null) ?? [];
         checks.Add(new FirmwareCompatibilityCheck(3, "Archive Security & Partition Allowlist",
             !validStructure || disallowedPartitions.Count > 0 ? FirmwareCheckStatus.Block : FirmwareCheckStatus.Pass,
             inspection?.HasUnsafeArchiveEntries == true
@@ -349,7 +358,7 @@ public sealed class FirmwareCenterService(
         }
 
         // 11. Bootloader & transport state
-        if (inspection?.Kind == FirmwareArchiveKind.OtaPayloadZip)
+        if (inspection?.Kind is FirmwareArchiveKind.OtaPayloadZip or FirmwareArchiveKind.OtaPayloadBin)
         {
             checks.Add(new FirmwareCompatibilityCheck(11, "Bootloader & Transport State", FirmwareCheckStatus.Block,
                 "OTA payload.bin archives must be flashed via authorized ADB Sideload in Recovery Center, not Fastboot."));
@@ -645,6 +654,46 @@ public sealed class FirmwareCenterService(
         {
             return Result.Failure(ErrorCode.StorageError, $"Failed to remove firmware record: {ex.Message}");
         }
+    }
+
+    public async Task<Result<PayloadExtractionResult>> ExtractPayloadPartitionsAsync(
+        string packageId,
+        IReadOnlyCollection<string> partitionNames,
+        string outputDirectory,
+        IProgress<double>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        var pkg = await repository.GetPackageByIdAsync(packageId, cancellationToken).ConfigureAwait(false);
+        if (pkg is null)
+        {
+            return Result<PayloadExtractionResult>.Failure(ErrorCode.ValidationFailed, "Firmware package not found in library.");
+        }
+
+        if (!File.Exists(pkg.ArchivePath))
+        {
+            return Result<PayloadExtractionResult>.Failure(ErrorCode.ValidationFailed, $"Firmware archive missing from disk: {pkg.ArchivePath}");
+        }
+
+        var def = new OperationDefinition<PayloadExtractionResult>
+        {
+            Name = $"Extract payload.bin partitions ({Path.GetFileName(pkg.ArchivePath)})",
+            Category = OperationCategory.Firmware,
+            Risk = RiskLevel.None,
+            LockMode = DeviceLockMode.None,
+            ExecuteAsync = ctx => PayloadBinExtractor.ExtractPartitionsAsync(
+                pkg.ArchivePath,
+                partitionNames,
+                outputDirectory,
+                new Progress<double>(pct =>
+                {
+                    ctx.ReportProgress(pct, $"Extracting payload.bin ({pct * 100.0:0}%)...");
+                    progress?.Report(pct);
+                }),
+                ctx.CancellationToken),
+        };
+
+        var (_, outcome) = await operationEngine.RunAsync(def, cancellationToken).ConfigureAwait(false);
+        return outcome;
     }
 
     private static bool MatchesDeviceIdentity(string deviceProduct, string pkgModel, string? detectedBoard, string? deviceInfoModel)

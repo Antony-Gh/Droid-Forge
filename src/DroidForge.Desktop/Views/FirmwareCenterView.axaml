@@ -122,6 +122,9 @@
             <WrapPanel Orientation="Horizontal">
               <Button Classes="secondary" Margin="0,2,6,2" Padding="10,6" Command="{Binding InspectSelectedPackageCommand}" IsEnabled="{Binding CanInspectOrManage}"
                       Content="{loc:Localize FirmwareVerifyInspect}" AutomationProperties.Name="{loc:Localize FirmwareVerifyInspect}" />
+              <Button Classes="secondary" Margin="0,2,6,2" Padding="10,6" Command="{Binding ExtractPayloadBootPartitionsCommand}" IsEnabled="{Binding CanExtractPayloadPartitions}"
+                      Content="{loc:Localize FirmwareExtractPayloadBoot}" ToolTip.Tip="{loc:Localize FirmwareExtractPayloadBootTip}"
+                      AutomationProperties.Name="{loc:Localize FirmwareExtractPayloadBoot}" />
               <Button Classes="primary" Margin="0,2,6,2" Padding="11,6" Command="{Binding RunCompatibilityCheckCommand}" IsEnabled="{Binding CanValidate}"
                       AutomationProperties.Name="{loc:Localize FirmwareRun11PointCheck}">
                 <TextBlock Text="{loc:Localize FirmwareRun11PointCheck}" />

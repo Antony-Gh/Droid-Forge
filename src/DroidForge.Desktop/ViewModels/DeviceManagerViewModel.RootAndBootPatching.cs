@@ -389,11 +389,14 @@ public sealed partial class DeviceManagerViewModel
     {
         if (_bootPatchStagingService is null || _filePicker is null) return;
 
-        var sourceFile = await _filePicker.PickFileForUploadAsync("Select stock boot/init_boot .img or Samsung AP_*.tar.md5").ConfigureAwait(true);
+        var sourceFile = await _filePicker.PickFileForUploadAsync("Select stock .img, OTA .zip/payload.bin, or Samsung AP_*.tar.md5").ConfigureAwait(true);
         if (string.IsNullOrWhiteSpace(sourceFile)) return;
 
         var workDir = Path.GetDirectoryName(sourceFile);
-        if (sourceFile.EndsWith(".tar", StringComparison.OrdinalIgnoreCase) || sourceFile.EndsWith(".tar.md5", StringComparison.OrdinalIgnoreCase))
+        if (sourceFile.EndsWith(".tar", StringComparison.OrdinalIgnoreCase)
+            || sourceFile.EndsWith(".tar.md5", StringComparison.OrdinalIgnoreCase)
+            || sourceFile.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)
+            || sourceFile.EndsWith(".bin", StringComparison.OrdinalIgnoreCase))
         {
             var pickedDir = await _filePicker.PickDestinationFolderAsync("Select Staging Folder for Extracted Boot Image").ConfigureAwait(true);
             if (!string.IsNullOrWhiteSpace(pickedDir))

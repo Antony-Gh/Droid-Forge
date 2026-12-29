@@ -2,6 +2,13 @@
 
 All notable changes to **DroidForge** are documented in this file.
 
+## [7.7.0] — 2026-12-29 (Pure-.NET AOSP `payload.bin` `CrAU` OTA Manifest & Partition Extractor)
+
+- **Pure-.NET `CrAU` / `DeltaArchiveManifest` Parser & Partition Extractor (`PayloadBinExtractor`, `PureXzDecoder`, `PureBzip2Decoder`, `ProtobufWireReader`)**:
+  - Parses AOSP `payload.bin` (`CrAU` v1/v2) manifests directly from standalone `.bin` files or streaming `.zip` entries without external tools or extra NuGet dependencies, decoding `REPLACE`, `REPLACE_XZ` (pure-.NET XZ/LZMA2), `REPLACE_BZ` (pure-.NET BZip2), `ZERO`, and `DISCARD` operations with per-operation and full-partition SHA-256 verification and `LocalDestinationGuard` containment.
+- **Firmware Center & Guided Boot Patching Integration (`FirmwareArchiveInspector`, `BootPatchStagingService`, `FirmwareCenterService`, `FirmwareCenterViewModel`)**:
+  - Populates exact partition lists (`init_boot`, `boot`, `vendor_boot`, etc.) during OTA `.zip` and standalone `payload.bin` inspection, adds **Extract Boot/Recovery (.img)** to **Firmware Center** (`Strings.*.resx`), and allows **Guided Boot Patching** (`DeviceManagerViewModel`) to extract stock `init_boot`/`boot`/`vendor_boot` directly from OTA `.zip`, standalone `payload.bin`, or Fastboot `.zip` archives alongside version promotion (`versionCode = 70700`, `versionName = "7.7.0"`).
+
 ## [7.6.0] — 2026-12-29 (Transfer Queue Shutdown Race Fix, Per-Chunk Samsung Odin Progress & ViewModel Partials)
 
 - **Transfer Queue Shutdown Synchronization (`TransferQueueService`)**:

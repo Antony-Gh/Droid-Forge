@@ -221,6 +221,87 @@ public sealed class Stage7RootAndOdinTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task FirmwareCenterViewModel_InspectsOtaPayloadAndExtractsBootPartitionsAsync()
+    {
+        var otaPkg = new FirmwarePackageRecord(
+            Id: "ota-pkg-1",
+            Manufacturer: "Google",
+            Model: "husky",
+            HardwareVariant: null,
+            Region: "GLOBAL",
+            BuildNumber: "AP2A.241205.013",
+            ArchivePath: Path.Combine(_tempDir, "husky-ota.zip"),
+            SizeBytes: 123456,
+            Sha256: new string('a', 64),
+            ImportedAt: DateTimeOffset.UtcNow);
+        var fakeService = new PayloadStubFirmwareService(otaPkg);
+        var registry = new SingleDeviceRegistry(new AndroidDevice
+        {
+            Serial = "PIX8PRO",
+            Engine = DeviceEngine.Adb,
+            Status = DeviceStatus.Online,
+            Mode = DeviceMode.System,
+            ConnectionType = ConnectionType.Usb,
+            RawState = "device",
+        });
+        var picker = new FakePicker(_tempDir);
+        using var fwVm = new FirmwareCenterViewModel(
+            fakeService,
+            registry,
+            new WorkspaceContext(),
+            picker,
+            new ImmediateTestDispatcher());
+
+        fwVm.SelectedPackage = otaPkg;
+        Assert.False(fwVm.CanExtractPayloadPartitions);
+
+        await fwVm.InspectSelectedPackageCommand.ExecuteAsync(null);
+        Assert.True(fwVm.CanExtractPayloadPartitions);
+
+        await fwVm.ExtractPayloadBootPartitionsCommand.ExecuteAsync(null);
+        Assert.Equal(["init_boot", "boot", "vendor_boot"], fakeService.LastExtractedPartitions);
+        Assert.Contains("init_boot", fwVm.FeedbackMessage, StringComparison.Ordinal);
+    }
+
+    private sealed class PayloadStubFirmwareService(FirmwarePackageRecord pkg) : IFirmwareCenterService
+    {
+        public IReadOnlyList<string> LastExtractedPartitions { get; private set; } = [];
+        public Task<Result<IReadOnlyList<FirmwarePackageRecord>>> ListPackagesAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<IReadOnlyList<FirmwarePackageRecord>>.Success([pkg]));
+        public Task<Result<IReadOnlyList<FirmwareHistoryEntry>>> GetHistoryAsync(string? packageId = null, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<IReadOnlyList<FirmwareHistoryEntry>>.Success([]));
+        public Task<Result<(FirmwarePackageRecord Record, FirmwareArchiveInspection Inspection)>> ImportPackageAsync(FirmwareImportRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<FirmwareArchiveInspection>> InspectAndVerifyPackageAsync(string packageId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<FirmwareArchiveInspection>.Success(new FirmwareArchiveInspection(
+                pkg.ArchivePath,
+                FirmwareArchiveKind.OtaPayloadZip,
+                pkg.SizeBytes,
+                pkg.Sha256,
+                "husky",
+                pkg.BuildNumber,
+                "2026-12-05",
+                null,
+                false,
+                true,
+                [
+                    new FirmwarePartitionEntry("payload.bin/init_boot.img", "init_boot", 8 * 1024 * 1024, true),
+                    new FirmwarePartitionEntry("payload.bin/boot.img", "boot", 64 * 1024 * 1024, true),
+                    new FirmwarePartitionEntry("payload.bin/vendor_boot.img", "vendor_boot", 64 * 1024 * 1024, true),
+                ],
+                ["Parsed CrAU v2 manifest"])));
+        public Task<Result<PayloadExtractionResult>> ExtractPayloadPartitionsAsync(string packageId, IReadOnlyCollection<string> partitionNames, string outputDirectory, IProgress<double>? progress = null, CancellationToken cancellationToken = default)
+        {
+            LastExtractedPartitions = [.. partitionNames];
+            progress?.Report(1.0);
+            var outputs = partitionNames.ToDictionary(p => p, p => Path.Combine(outputDirectory, $"{p}.img"), StringComparer.OrdinalIgnoreCase);
+            return Task.FromResult(Result<PayloadExtractionResult>.Success(new PayloadExtractionResult(pkg.ArchivePath, outputs, [.. partitionNames])));
+        }
+        public Task<Result<FirmwareCompatibilityReport>> ValidateCompatibilityAsync(string serial, string packageId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<string>> FlashVerifiedPackageAsync(string serial, string packageId, bool isAdvancedMode, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result> DeletePackageAsync(string packageId, CancellationToken cancellationToken = default) => Task.FromResult(Result.Success());
+    }
+
+    [AvaloniaFact]
     public async Task AppManagerViewModel_VerifiesRootInspectsPrivatePrefsAndDbAndBackupsData()
     {
         var device = new AndroidDevice

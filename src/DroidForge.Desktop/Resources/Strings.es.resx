@@ -2577,4 +2577,16 @@
   <data name="OdinTransportLabel" xml:space="preserve">
     <value>Transporte de Protocolo USB</value>
   </data>
+  <data name="FirmwareExtractPayloadBoot" xml:space="preserve">
+    <value>Extraer Boot/Recovery (.img)</value>
+  </data>
+  <data name="FirmwareExtractPayloadBootTip" xml:space="preserve">
+    <value>Extraer imágenes boot/init_boot/vendor_boot/dtbo/vbmeta/recovery permitidas de payload.bin con verificación SHA-256</value>
+  </data>
+  <data name="BusyExtractingPayloadTitle" xml:space="preserve">
+    <value>Extrayendo Particiones payload.bin</value>
+  </data>
+  <data name="BusyExtractingPayloadDetailFormat" xml:space="preserve">
+    <value>Desempaquetando imágenes verificadas por SHA-256 de '{0}'...</value>
+  </data>
 </root>

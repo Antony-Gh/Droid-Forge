@@ -373,6 +373,14 @@ public static class Strings
 
     public static string OdinTransportLabel => GetOrDefault(nameof(OdinTransportLabel), "USB Protocol Transport");
 
+    public static string FirmwareExtractPayloadBoot => GetOrDefault(nameof(FirmwareExtractPayloadBoot), "Extract Boot/Recovery (.img)");
+
+    public static string FirmwareExtractPayloadBootTip => GetOrDefault(nameof(FirmwareExtractPayloadBootTip), "Extract allowlisted boot/init_boot/vendor_boot/dtbo/vbmeta/recovery images from payload.bin with SHA-256 verification");
+
+    public static string BusyExtractingPayloadTitle => GetOrDefault(nameof(BusyExtractingPayloadTitle), "Extracting payload.bin Partitions");
+
+    public static string BusyExtractingPayloadDetailFormat => GetOrDefault(nameof(BusyExtractingPayloadDetailFormat), "Unpacking SHA-256 verified images from '{0}'...");
+
     public static string GetModuleTitle(NavigationSectionId id, string fallback) =>
         GetOrDefault($"ModuleTitle{id}", fallback);
 

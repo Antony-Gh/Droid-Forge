@@ -148,6 +148,27 @@ public static class FirmwareArchiveInspector
                     else if (name.Equals("payload.bin", StringComparison.OrdinalIgnoreCase))
                     {
                         hasPayloadBin = true;
+                        try
+                        {
+                            await using var payloadStream = entry.Open();
+                            var manifest = await PayloadBinExtractor.ParseManifestAsync(payloadStream, cancellationToken).ConfigureAwait(false);
+                            foreach (var p in manifest.Partitions)
+                            {
+                                var len = p.NewSizeBytes <= long.MaxValue ? (long)p.NewSizeBytes : long.MaxValue;
+                                partitions.Add(new FirmwarePartitionEntry(
+                                    $"payload.bin/{p.PartitionName}.img",
+                                    p.PartitionName,
+                                    len,
+                                    AllowlistedPartitions.Contains(p.PartitionName)));
+                            }
+
+                            var kindLabel = manifest.MinorVersion == 0 ? "Full OTA" : $"Incremental Delta (v{manifest.MinorVersion})";
+                            notes.Add($"Parsed CrAU v{manifest.FormatVersion} manifest ({kindLabel}, block {manifest.BlockSize} B, {manifest.Partitions.Count} partition(s)).");
+                        }
+                        catch (Exception ex) when (ex is InvalidDataException or NotSupportedException or EndOfStreamException)
+                        {
+                            notes.Add($"payload.bin CrAU manifest not parsed: {ex.Message}");
+                        }
                     }
                     else if (name.EndsWith(".img", StringComparison.OrdinalIgnoreCase))
                     {
@@ -224,7 +245,48 @@ public static class FirmwareArchiveInspector
                 HasUnsafeArchiveEntries: odinPkg.HasUnsafeEntries || odinPkg.Md5Verified == false);
         }
 
-        notes.Add("Unsupported archive extension. Expected .zip, .img, .tar, .tar.md5, or .pit.");
+        if (archivePath.EndsWith(".bin", StringComparison.OrdinalIgnoreCase))
+        {
+            try
+            {
+                var manifest = await PayloadBinExtractor.InspectManifestAsync(archivePath, cancellationToken).ConfigureAwait(false);
+                foreach (var p in manifest.Partitions)
+                {
+                    var len = p.NewSizeBytes <= long.MaxValue ? (long)p.NewSizeBytes : long.MaxValue;
+                    partitions.Add(new FirmwarePartitionEntry(
+                        $"payload.bin/{p.PartitionName}.img",
+                        p.PartitionName,
+                        len,
+                        AllowlistedPartitions.Contains(p.PartitionName)));
+                }
+
+                var kindLabel = manifest.MinorVersion == 0 ? "Full OTA" : $"Incremental Delta (v{manifest.MinorVersion})";
+                notes.Add($"Parsed standalone CrAU v{manifest.FormatVersion} payload.bin ({kindLabel}, block {manifest.BlockSize} B, {manifest.Partitions.Count} partition(s)).");
+                return new FirmwareArchiveInspection(
+                    ArchivePath: archivePath,
+                    Kind: FirmwareArchiveKind.OtaPayloadBin,
+                    SizeBytes: fi.Length,
+                    ComputedSha256: sha256,
+                    DetectedBoard: null,
+                    DetectedBuild: null,
+                    DetectedSecurityPatch: null,
+                    RequiredBootloaderVersion: null,
+                    HasAndroidInfo: false,
+                    HasPayloadBin: true,
+                    Partitions: partitions,
+                    Notes: notes,
+                    HasUnsafeArchiveEntries: false);
+            }
+            catch (Exception ex) when (ex is InvalidDataException or NotSupportedException or EndOfStreamException)
+            {
+                notes.Add($"Invalid AOSP payload.bin: {ex.Message}");
+                return new FirmwareArchiveInspection(
+                    archivePath, FirmwareArchiveKind.Unknown, fi.Length, sha256,
+                    null, null, null, null, false, false, [], notes, HasUnsafeArchiveEntries: true);
+            }
+        }
+
+        notes.Add("Unsupported archive extension. Expected .zip, .img, .bin (payload.bin), .tar, .tar.md5, or .pit.");
         return new FirmwareArchiveInspection(
             archivePath, FirmwareArchiveKind.Unknown, fi.Length, sha256,
             null, null, null, null, false, false, [], notes, HasUnsafeArchiveEntries: true);

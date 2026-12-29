@@ -2577,4 +2577,16 @@
   <data name="OdinTransportLabel" xml:space="preserve">
     <value>ناقل بروتوكول USB</value>
   </data>
+  <data name="FirmwareExtractPayloadBoot" xml:space="preserve">
+    <value>استخراج Boot/Recovery (.img)</value>
+  </data>
+  <data name="FirmwareExtractPayloadBootTip" xml:space="preserve">
+    <value>استخراج صور boot/init_boot/vendor_boot/dtbo/vbmeta/recovery المصرح بها من payload.bin مع التحقق من SHA-256</value>
+  </data>
+  <data name="BusyExtractingPayloadTitle" xml:space="preserve">
+    <value>استخراج أقسام payload.bin</value>
+  </data>
+  <data name="BusyExtractingPayloadDetailFormat" xml:space="preserve">
+    <value>جارٍ استخراج الصور الموثقة بـ SHA-256 من '{0}'...</value>
+  </data>
 </root>

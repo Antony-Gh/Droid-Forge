@@ -227,7 +227,7 @@ class MainActivity : AppCompatActivity() {
     private fun populateStaticMetadata() {
         val versionLabel = try {
             val info = packageManager.getPackageInfo(packageName, 0)
-            "v${info.versionName ?: "7.6.0"} (${PackageInfoCompat.getLongVersionCode(info)}) • ${CompanionProtocol.PROTOCOL_VERSION}"
+            "v${info.versionName ?: "7.7.0"} (${PackageInfoCompat.getLongVersionCode(info)}) • ${CompanionProtocol.PROTOCOL_VERSION}"
         } catch (_: Exception) {
             CompanionProtocol.PROTOCOL_VERSION
         }

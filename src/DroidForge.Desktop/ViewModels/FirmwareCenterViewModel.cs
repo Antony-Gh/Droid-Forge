@@ -532,6 +532,7 @@ public sealed partial class FirmwareCenterViewModel : FeedbackViewModelBase, IDi
     public bool HasSelectedPackage => SelectedPackage is not null;
     public bool HasPackages => Packages.Count > 0;
     public bool CanInspectOrManage => HasSelectedPackage && !IsBusy;
+    public bool CanExtractPayloadPartitions => !IsBusy && HasSelectedPackage && (SelectedInspection?.HasPayloadBin == true);
     public bool CanImport => !IsBusy && !string.IsNullOrWhiteSpace(ImportArchivePath) && !string.IsNullOrWhiteSpace(ImportManufacturer) && !string.IsNullOrWhiteSpace(ImportModel);
     public bool CanValidate => !IsBusy && HasSelectedPackage && HasTargetDevice;
     public bool CanFlash => !IsBusy && HasSelectedPackage && HasTargetDevice && IsAdvancedMode && CompatibilityReport?.CanFlash == true;
@@ -539,6 +540,7 @@ public sealed partial class FirmwareCenterViewModel : FeedbackViewModelBase, IDi
     partial void OnImportArchivePathChanged(string value) => NotifyCommands();
     partial void OnImportManufacturerChanged(string value) => NotifyCommands();
     partial void OnImportModelChanged(string value) => NotifyCommands();
+    partial void OnSelectedInspectionChanged(FirmwareArchiveInspection? value) => NotifyCommands();
     partial void OnIsBusyChanged(bool value) => NotifyCommands();
     partial void OnHasTargetDeviceChanged(bool value) => NotifyCommands();
     partial void OnIsAdvancedModeChanged(bool value) => NotifyCommands();
@@ -639,6 +641,68 @@ public sealed partial class FirmwareCenterViewModel : FeedbackViewModelBase, IDi
                     InspectedPartitions.Clear();
                     foreach (var p in res.Value.Partitions) InspectedPartitions.Add(p);
                     SetFeedback($"Archive SHA-256 verified ({res.Value.Kind}, {res.Value.Partitions.Count} partition(s)).", NotificationTone.Success);
+                }
+                else
+                {
+                    SetFeedback(res.Error.Message, NotificationTone.Error);
+                    _workspace.Notify(res.Error.Message, NotificationTone.Error);
+                }
+            }).ConfigureAwait(false);
+        }
+        finally
+        {
+            _dispatcher.Post(() => IsBusy = false);
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanExtractPayloadPartitions))]
+    public async Task ExtractPayloadBootPartitionsAsync()
+    {
+        if (SelectedPackage is null || SelectedInspection is null || !SelectedInspection.HasPayloadBin || IsBusy)
+        {
+            return;
+        }
+
+        string[] priorityOrder = ["init_boot", "boot", "vendor_boot", "dtbo", "vbmeta", "recovery"];
+        var available = SelectedInspection.Partitions.Select(p => p.PartitionName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var targets = priorityOrder.Where(available.Contains).ToList();
+        if (targets.Count == 0)
+        {
+            targets = SelectedInspection.Partitions
+                .Where(p => p.IsAllowlistedPartition)
+                .Select(p => p.PartitionName)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+
+        if (targets.Count == 0)
+        {
+            SetFeedback("No extractable allowlisted partitions were listed in the payload.bin manifest.", NotificationTone.Warning);
+            return;
+        }
+
+        var folder = await _filePicker.PickDestinationFolderAsync($"Select destination folder for payload.bin images ({string.Join(", ", targets)})").ConfigureAwait(true);
+        if (string.IsNullOrWhiteSpace(folder))
+        {
+            return;
+        }
+
+        IsBusy = true;
+        try
+        {
+            using var busy = _workspace.BeginBusyOperation(
+                Localization.Strings.BusyExtractingPayloadTitle,
+                string.Format(Localization.Strings.BusyExtractingPayloadDetailFormat, Path.GetFileName(SelectedPackage.ArchivePath)));
+            var progress = new Progress<double>(pct =>
+                _dispatcher.Post(() => busy.ReportProgress($"Extracting {string.Join(", ", targets)} ({pct * 100.0:0}%)...", pct * 100.0)));
+            var res = await _firmwareService.ExtractPayloadPartitionsAsync(SelectedPackage.Id, targets, folder, progress).ConfigureAwait(false);
+            await DispatchAsync(() =>
+            {
+                if (res.IsSuccess)
+                {
+                    var msg = $"Extracted {res.Value.ExtractedImagePaths.Count} partition(s) ({string.Join(", ", res.Value.ExtractedImagePaths.Keys)}) to {folder} ({res.Value.VerifiedPartitions.Count} SHA-256 verified).";
+                    SetFeedback(msg, NotificationTone.Success);
+                    _workspace.Notify(msg, NotificationTone.Success);
                 }
                 else
                 {
@@ -814,6 +878,7 @@ public sealed partial class FirmwareCenterViewModel : FeedbackViewModelBase, IDi
     {
         OnPropertyChanged(nameof(HasSelectedPackage));
         OnPropertyChanged(nameof(CanInspectOrManage));
+        OnPropertyChanged(nameof(CanExtractPayloadPartitions));
         OnPropertyChanged(nameof(CanImport));
         OnPropertyChanged(nameof(CanValidate));
         OnPropertyChanged(nameof(CanFlash));
@@ -822,6 +887,7 @@ public sealed partial class FirmwareCenterViewModel : FeedbackViewModelBase, IDi
         OnPropertyChanged(nameof(CanValidateOdin));
         OnPropertyChanged(nameof(CanFlashOdin));
         ImportPackageCommand.NotifyCanExecuteChanged();
+        ExtractPayloadBootPartitionsCommand.NotifyCanExecuteChanged();
         RunCompatibilityCheckCommand.NotifyCanExecuteChanged();
         FlashSelectedPackageCommand.NotifyCanExecuteChanged();
         ReadSamsungInfoCommand.NotifyCanExecuteChanged();

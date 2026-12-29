@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using DroidForge.Application.UseCases;
 using DroidForge.Core.Enums;
 using DroidForge.Core.Interfaces;
@@ -9,7 +10,8 @@ namespace DroidForge.Application.Services;
 
 /// <summary>
 /// Orchestrates the guided stock <c>boot.img</c> / <c>init_boot.img</c> patching lifecycle:
-/// stock image extraction (from live root or Samsung <c>AP_*.tar.md5</c>), push to <c>/sdcard/Download</c>,
+/// stock image extraction (from live root, AOSP <c>payload.bin</c> / OTA <c>.zip</c>, Fastboot <c>.zip</c>,
+/// or Samsung <c>AP_*.tar.md5</c>), push to <c>/sdcard/Download</c>,
 /// pulling Magisk/KernelSU-patched outputs, Odin <c>.tar.md5</c> wrapping, and Firmware Center staging.
 /// </summary>
 public interface IBootPatchStagingService
@@ -130,6 +132,88 @@ public sealed class BootPatchStagingService(
             return Result<BootImageInspection>.Success(imgInfo);
         }
 
+        if (lower.EndsWith(".zip", StringComparison.Ordinal) || lower.EndsWith(".bin", StringComparison.Ordinal))
+        {
+            var inspection = await FirmwareArchiveInspector.InspectAsync(sourceFilePath, cancellationToken).ConfigureAwait(false);
+            if (inspection.HasUnsafeArchiveEntries)
+            {
+                return Result<BootImageInspection>.Failure(
+                    ErrorCode.ValidationFailed,
+                    $"Archive failed security/format inspection: {string.Join(" ", inspection.Notes)}");
+            }
+
+            var extractDir = Path.Combine(safeWorkDir, $"boot_extract_{DateTimeOffset.UtcNow:yyyyMMdd_HHmmss}");
+            Directory.CreateDirectory(extractDir);
+
+            if (inspection.HasPayloadBin)
+            {
+                var available = inspection.Partitions.Select(p => p.PartitionName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var preferred = new[] { "init_boot", "boot", "vendor_boot" }
+                    .FirstOrDefault(p => available.Contains(p));
+                if (string.IsNullOrWhiteSpace(preferred))
+                {
+                    return Result<BootImageInspection>.Failure(
+                        ErrorCode.ValidationFailed,
+                        "No init_boot, boot, or vendor_boot partition was found in payload.bin.");
+                }
+
+                var extRes = await PayloadBinExtractor.ExtractPartitionsAsync(
+                    sourceFilePath,
+                    [preferred],
+                    extractDir,
+                    progress: null,
+                    cancellationToken).ConfigureAwait(false);
+                if (!extRes.IsSuccess)
+                {
+                    return Result<BootImageInspection>.Failure(extRes.Error);
+                }
+
+                if (!extRes.Value.ExtractedImagePaths.TryGetValue(preferred, out var extractedImg))
+                {
+                    return Result<BootImageInspection>.Failure(ErrorCode.ValidationFailed, $"Partition '{preferred}' did not produce an output image.");
+                }
+
+                var imgInfo = await BootImageInspector.InspectBootImageAsync(extractedImg, cancellationToken).ConfigureAwait(false);
+                return Result<BootImageInspection>.Success(imgInfo);
+            }
+
+            if (lower.EndsWith(".zip", StringComparison.Ordinal))
+            {
+                using var zip = ZipFile.OpenRead(sourceFilePath);
+                string[] preferredEntries = ["init_boot.img", "boot.img", "vendor_boot.img"];
+                ZipArchiveEntry? chosenEntry = null;
+                foreach (var targetImg in preferredEntries)
+                {
+                    chosenEntry = zip.Entries.FirstOrDefault(e =>
+                        !FirmwareArchiveInspector.IsUnsafeZipEntryName(e.FullName) &&
+                        Path.GetFileName(e.FullName).Equals(targetImg, StringComparison.OrdinalIgnoreCase));
+                    if (chosenEntry is not null) break;
+                }
+
+                if (chosenEntry is null)
+                {
+                    return Result<BootImageInspection>.Failure(
+                        ErrorCode.ValidationFailed,
+                        "Selected .zip does not contain payload.bin or init_boot.img / boot.img.");
+                }
+
+                var outFileName = Path.GetFileName(chosenEntry.FullName);
+                if (!LocalDestinationGuard.TryResolveContainedPath(extractDir, [outFileName], out var outImgPath, out var pathErr))
+                {
+                    return Result<BootImageInspection>.Failure(ErrorCode.ValidationFailed, pathErr ?? "Unsafe ZIP entry name.");
+                }
+
+                await using (var entryStream = chosenEntry.Open())
+                await using (var outStream = new FileStream(outImgPath, FileMode.Create, FileAccess.Write, FileShare.None, 256 * 1024, useAsync: true))
+                {
+                    await entryStream.CopyToAsync(outStream, cancellationToken).ConfigureAwait(false);
+                }
+
+                var imgInfo = await BootImageInspector.InspectBootImageAsync(outImgPath, cancellationToken).ConfigureAwait(false);
+                return Result<BootImageInspection>.Success(imgInfo);
+            }
+        }
+
         if (lower.EndsWith(".img", StringComparison.Ordinal))
         {
             var imgInfo = await BootImageInspector.InspectBootImageAsync(sourceFilePath, cancellationToken).ConfigureAwait(false);
@@ -138,7 +222,7 @@ public sealed class BootPatchStagingService(
 
         return Result<BootImageInspection>.Failure(
             ErrorCode.ValidationFailed,
-            "Unsupported file type. Select a stock .img or Samsung AP_*.tar / .tar.md5 package.");
+            "Unsupported file type. Select a stock .img, OTA .zip, payload.bin, or Samsung AP_*.tar / .tar.md5 package.");
     }
 
     public async Task<Result<string>> PushImageToDeviceDownloadAsync(
