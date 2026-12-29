@@ -2,6 +2,13 @@
 
 All notable changes to **DroidForge** are documented in this file.
 
+## [7.5.0] — 2026-12-29 (Headless CLI `droidforge-cli` Root & Samsung Odin Automation Parity)
+
+- **Headless CLI Root Automation (`droidforge-cli root ...`)**:
+  - Added subcommands `probe`, `verify`, `modules`, `module-enable`, `module-disable`, `dump-boot`, `backup-app`, `app-inspect`, and `dmesg` (`CliCommandDispatcher.Root.cs`), with non-intrusive `probe`, `--yes` privilege authorization gating on `verify`/mutations, deterministic exit codes (`0`/`2`/`3`/`4`), `LocalDestinationGuard` path containment, privacy redaction by default on `dmesg`, and full `--json` parity.
+- **Headless CLI Samsung Odin & Boot Patch Packaging (`droidforge-cli odin ...`)**:
+  - Added subcommands `info` (CSC/Knox/SW REV readout), `detect`, `pit`, `inspect`, `validate`, `flash`, and `wrap-boot` (`CliCommandDispatcher.Odin.cs`) with selectable `--transport auto|heimdall|loke`, offline/online 7-point pre-flash validation, `--yes` flash authorization gate, and pure-.NET `.tar.md5` boot wrapping alongside version promotion (`versionCode = 70500`, `versionName = "7.5.0"`).
+
 ## [7.4.0] — 2026-12-29 (Pure-C# Native Samsung Loke/Odin USB Protocol Codec, Binary PIT `0x12349876` Parser & Transport Mode)
 
 - **Pure-C# Samsung Binary PIT (`0x12349876`) Parser (`SamsungBinaryPitParser`, `SamsungTarMd5Inspector`, `SamsungOdinService`)**:

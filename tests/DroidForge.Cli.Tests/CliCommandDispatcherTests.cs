@@ -370,6 +370,121 @@ public sealed class CliCommandDispatcherTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task ExecuteAsync_RootCommandsSupportProbeYesGatingModulesDumpBackupInspectAndDmesg()
+    {
+        var (dProbe, outProbe, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(0, await dProbe.ExecuteAsync(["root", "probe", "--serial", "PIX9CLI", "--json"]));
+        using (var doc = JsonDocument.Parse(outProbe.ToString()))
+        {
+            Assert.True(doc.RootElement.GetProperty("isSuBinaryPresent").GetBoolean());
+            Assert.False(doc.RootElement.GetProperty("isRootGranted").GetBoolean());
+        }
+
+        // Verify / modules / dmesg require --yes
+        var (dGate, outGate, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(2, await dGate.ExecuteAsync(["root", "verify", "--serial", "PIX9CLI", "--json"]));
+        using (var doc = JsonDocument.Parse(outGate.ToString()))
+        {
+            Assert.Equal("ConfirmationRequired", doc.RootElement.GetProperty("error").GetProperty("code").GetString());
+        }
+
+        var (dVerify, outVerify, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(0, await dVerify.ExecuteAsync(["root", "verify", "--serial", "PIX9CLI", "--yes", "--json"]));
+        using (var doc = JsonDocument.Parse(outVerify.ToString()))
+        {
+            Assert.True(doc.RootElement.GetProperty("isRootGranted").GetBoolean());
+        }
+
+        var (dMods, outMods, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(0, await dMods.ExecuteAsync(["root", "modules", "--serial", "PIX9CLI", "--yes", "--json"]));
+        using (var doc = JsonDocument.Parse(outMods.ToString()))
+        {
+            Assert.Equal(1, doc.RootElement.GetProperty("count").GetInt32());
+        }
+
+        var (dToggle, outToggle, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(0, await dToggle.ExecuteAsync(["root", "module-disable", "--serial", "PIX9CLI", "--id", "zygisk_lsposed", "--yes", "--json"]));
+        Assert.Contains("OK", outToggle.ToString());
+
+        var (dDump, outDump, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(0, await dDump.ExecuteAsync(["root", "dump-boot", "--serial", "PIX9CLI", "--partition", "init_boot", "--out", _tempDir, "--yes", "--json"]));
+        Assert.Contains("init_boot_a", outDump.ToString());
+
+        var (dBak, outBak, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(0, await dBak.ExecuteAsync(["root", "backup-app", "--serial", "PIX9CLI", "--package", "com.example.app", "--out", _tempDir, "--yes", "--json"]));
+        Assert.Contains("com.example.app", outBak.ToString());
+
+        var (dInsp, outInsp, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(0, await dInsp.ExecuteAsync(["root", "app-inspect", "--serial", "PIX9CLI", "--package", "com.example.app", "--yes", "--json"]));
+        using (var doc = JsonDocument.Parse(outInsp.ToString()))
+        {
+            Assert.Equal("/data/user/0/com.example.app", doc.RootElement.GetProperty("rootPath").GetString());
+        }
+
+        var (dDmesg, outDmesg, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(0, await dDmesg.ExecuteAsync(["root", "dmesg", "--serial", "PIX9CLI", "--yes", "--json"]));
+        Assert.Contains("dmesg cli line", outDmesg.ToString());
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_OdinCommandsSupportInfoDetectPitInspectValidateFlashAndWrapBoot()
+    {
+        var tarPath = Path.Combine(_tempDir, "AP_S928BXXU3AXE1_TEST.tar");
+        await File.WriteAllBytesAsync(tarPath, [0, 0]);
+        var bootImg = Path.Combine(_tempDir, "init_boot.img");
+        await File.WriteAllBytesAsync(bootImg, "ANDROID!"u8.ToArray());
+
+        var (dInfo, outInfo, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(0, await dInfo.ExecuteAsync(["odin", "info", "--serial", "SAM928", "--json"]));
+        using (var doc = JsonDocument.Parse(outInfo.ToString()))
+        {
+            Assert.Equal("SM-S928B", doc.RootElement.GetProperty("model").GetString());
+            Assert.Equal(3, doc.RootElement.GetProperty("swRevBinary").GetInt32());
+        }
+
+        var (dDetect, outDetect, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(0, await dDetect.ExecuteAsync(["odin", "detect", "--transport", "loke", "--json"]));
+        Assert.Contains("NativeLokeUsb", outDetect.ToString());
+
+        var (dPit, outPit, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(0, await dPit.ExecuteAsync(["odin", "pit", "--transport", "loke", "--json"]));
+        using (var doc = JsonDocument.Parse(outPit.ToString()))
+        {
+            Assert.Equal(1, doc.RootElement.GetProperty("entryCount").GetInt32());
+        }
+
+        var (dInsp, outInsp, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(0, await dInsp.ExecuteAsync(["odin", "inspect", "--file", tarPath, "--slot", "ap", "--json"]));
+        using (var doc = JsonDocument.Parse(outInsp.ToString()))
+        {
+            Assert.Equal(3, doc.RootElement.GetProperty("swRevBinary").GetInt32());
+        }
+
+        var (dVal, outVal, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(0, await dVal.ExecuteAsync(["odin", "validate", "--ap", tarPath, "--serial", "SAM928", "--transport", "loke", "--json"]));
+        using (var doc = JsonDocument.Parse(outVal.ToString()))
+        {
+            Assert.True(doc.RootElement.GetProperty("canFlash").GetBoolean());
+        }
+
+        // flash requires --yes
+        var (dFlashNoYes, outFlashNoYes, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(2, await dFlashNoYes.ExecuteAsync(["odin", "flash", "--ap", tarPath, "--json"]));
+        using (var doc = JsonDocument.Parse(outFlashNoYes.ToString()))
+        {
+            Assert.Equal("ConfirmationRequired", doc.RootElement.GetProperty("error").GetProperty("code").GetString());
+        }
+
+        var (dFlash, outFlash, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(0, await dFlash.ExecuteAsync(["odin", "flash", "--ap", tarPath, "--serial", "SAM928", "--transport", "loke", "--no-reboot", "--yes", "--json"]));
+        Assert.Contains("NativeLokeUsb", outFlash.ToString());
+
+        var (dWrap, outWrap, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(0, await dWrap.ExecuteAsync(["odin", "wrap-boot", "--img", bootImg, "--out", _tempDir, "--json"]));
+        Assert.Contains("AP_PATCHED_init_boot.tar.md5", outWrap.ToString());
+    }
+
     private static (CliCommandDispatcher Dispatcher, StringWriter Stdout, StringWriter Stderr) CreateDispatcher(
         bool adbAvailable,
         IReadOnlyList<AndroidDevice> devices,
@@ -393,7 +508,10 @@ public sealed class CliCommandDispatcherTests : IDisposable
             confirmation,
             stdout,
             stderr,
-            includeRepairCenter ? new StubRepairCenter(failDeviceLookup) : null);
+            includeRepairCenter ? new StubRepairCenter(failDeviceLookup) : null,
+            new StubRootAccessService(),
+            new StubSamsungOdinService(),
+            new StubBootPatchStagingService());
         return (dispatcher, stdout, stderr);
     }
 
@@ -553,4 +671,96 @@ public sealed class CliCommandDispatcherTests : IDisposable
         State = OperationState.Completed,
         CreatedAt = DateTimeOffset.UtcNow,
     };
+
+    private sealed class StubRootAccessService : IRootAccessService
+    {
+        private RootCapabilities _caps = new("PIX9CLI", true, false, RootProvider.Magisk, "/debug_ramdisk/su", null, "Enforcing", null, DateTimeOffset.UtcNow);
+        public event EventHandler<RootCapabilities>? CapabilitiesChanged { add { } remove { } }
+        public RootCapabilities? GetCachedCapabilities(string serial) => string.Equals(serial, "PIX9CLI", StringComparison.Ordinal) && _caps.IsRootGranted ? _caps : null;
+        public Task<Result<RootCapabilities>> ProbeCapabilitiesAsync(string serial, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<RootCapabilities>.Success(_caps));
+        public Task<Result<RootCapabilities>> VerifyRootAccessAsync(string serial, CancellationToken cancellationToken = default)
+        {
+            _caps = _caps with { IsRootGranted = true, ManagerVersion = "28.1", UidSummary = "uid=0(root)" };
+            return Task.FromResult(Result<RootCapabilities>.Success(_caps));
+        }
+        public Task<Result<IReadOnlyList<RootModuleInfo>>> ListModulesAsync(string serial, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<IReadOnlyList<RootModuleInfo>>.Success([new RootModuleInfo("zygisk_lsposed", "LSPosed", "v1.9.2", "LSPosed", "Framework", true, false, false, "/data/adb/modules/zygisk_lsposed")]));
+        public Task<Result> SetModuleEnabledAsync(string serial, string moduleId, bool enabled, bool isAdvancedMode, CancellationToken cancellationToken = default) => Task.FromResult(Result.Success());
+        public Task<Result> SetModulePendingRemoveAsync(string serial, string moduleId, bool pendingRemove, bool isAdvancedMode, CancellationToken cancellationToken = default) => Task.FromResult(Result.Success());
+        public Task<Result<string>> InstallModuleZipAsync(string serial, string localZipPath, bool isAdvancedMode, CancellationToken cancellationToken = default) => Task.FromResult(Result<string>.Success("OK"));
+        public Task<Result<RootPartitionDumpResult>> ExtractPartitionImageAsync(string serial, RootPartitionTarget target, string localDestinationDirectory, bool isAdvancedMode, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<RootPartitionDumpResult>.Success(new RootPartitionDumpResult(serial, target, "init_boot_a", "/dev/block/by-name/init_boot_a", Path.Combine(localDestinationDirectory, "init_boot_a.img"), 1024, new string('a', 64), DateTimeOffset.UtcNow)));
+        public Task<Result<RootAppBackupResult>> BackupAppAndPrivateDataAsync(string serial, string packageName, string localDestinationRootDirectory, bool isAdvancedMode, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<RootAppBackupResult>.Success(new RootAppBackupResult(serial, packageName, localDestinationRootDirectory, null, "data.tar", "root-app-manifest.json", 4096, new string('b', 64), 10123, DateTimeOffset.UtcNow)));
+        public Task<Result<RootAppRestoreResult>> RestoreAppAndPrivateDataAsync(string serial, string backupDirectory, bool restoreApk, bool isAdvancedMode, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<RootAppRestoreResult>.Success(new RootAppRestoreResult(serial, "com.example.app", backupDirectory, restoreApk, true, "chown -R", "restorecon", DateTimeOffset.UtcNow)));
+        public Task<Result<IReadOnlyList<AdbSyncEntry>>> ListRootDirectoryAsync(string serial, RemotePath path, bool isAdvancedMode, CancellationToken cancellationToken = default) => Task.FromResult(Result<IReadOnlyList<AdbSyncEntry>>.Success([]));
+        public Task<Result<byte[]>> ReadRootFileBytesAsync(string serial, RemotePath path, int maxBytes, bool isAdvancedMode, CancellationToken cancellationToken = default) => Task.FromResult(Result<byte[]>.Success([]));
+        public Task<Result> RootCreateDirectoryAsync(string serial, RemotePath path, bool isAdvancedMode, CancellationToken cancellationToken = default) => Task.FromResult(Result.Success());
+        public Task<Result> RootRenameAsync(string serial, RemotePath sourcePath, RemotePath destinationPath, bool isAdvancedMode, CancellationToken cancellationToken = default) => Task.FromResult(Result.Success());
+        public Task<Result> RootDeleteAsync(string serial, RemotePath path, bool recursive, bool isAdvancedMode, CancellationToken cancellationToken = default) => Task.FromResult(Result.Success());
+        public Task<Result<KernelDmesgCaptureResult>> CaptureKernelDmesgAsync(string serial, bool applyPrivacyRedaction = true, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<KernelDmesgCaptureResult>.Success(new KernelDmesgCaptureResult(serial, 1, applyPrivacyRedaction, 0, DateTimeOffset.UtcNow, "dmesg cli line")));
+        public Task<Result<RootAppPrivateFilesListing>> InspectAppPrivateFilesAsync(string serial, string packageName, bool isAdvancedMode, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<RootAppPrivateFilesListing>.Success(new RootAppPrivateFilesListing(
+                packageName,
+                $"/data/user/0/{packageName}",
+                [new AdbSyncEntry { Name = "prefs.xml", FullPath = $"/data/user/0/{packageName}/shared_prefs/prefs.xml", Mode = 0x81A4, Size = 128 }],
+                [new AdbSyncEntry { Name = "app.db", FullPath = $"/data/user/0/{packageName}/databases/app.db", Mode = 0x81A4, Size = 4096 }])));
+    }
+
+    private sealed class StubSamsungOdinService : ISamsungOdinService
+    {
+        public Task<Result<SamsungOdinSlotPackage>> InspectSlotPackageAsync(SamsungOdinSlot slot, string archivePath, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<SamsungOdinSlotPackage>.Success(new SamsungOdinSlotPackage(
+                slot == SamsungOdinSlot.Unknown ? SamsungOdinSlot.AP : slot,
+                archivePath,
+                1024,
+                true,
+                true,
+                "abc",
+                "abc",
+                false,
+                [new SamsungOdinPartitionEntry("boot.img", "BOOT", 512, false, true)],
+                ["OK"],
+                SwRevBinary: SamsungFirmwareSafetyParser.TryParseSwRevBinaryBit(Path.GetFileName(archivePath), out var sw) ? sw : null)));
+        public Task<Result<SamsungDeviceDiagnostics>> ReadSamsungDiagnosticsAsync(string serial, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<SamsungDeviceDiagnostics>.Success(new SamsungDeviceDiagnostics(serial, "SM-S928B", "e3q", "EUX", "S928BXXU3AXE1", "S928BXXU3MOD", "S928BXXU3AXE1", 0, "EUX", true, DateTimeOffset.UtcNow)));
+        public Task<Result> RebootToDownloadModeAsync(string serial, CancellationToken cancellationToken = default) => Task.FromResult(Result.Success());
+        public Task<Result<SamsungDownloadDeviceInfo>> DetectDownloadModeDeviceAsync(CancellationToken cancellationToken = default) =>
+            DetectDownloadModeDeviceAsync(SamsungOdinTransportMode.Auto, cancellationToken);
+        public Task<Result<SamsungDownloadDeviceInfo>> DetectDownloadModeDeviceAsync(SamsungOdinTransportMode transportMode, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<SamsungDownloadDeviceInfo>.Success(new SamsungDownloadDeviceInfo(true, transportMode.ToString(), "VID_04E8", "Download Mode ready", false, null, null, DateTimeOffset.UtcNow)));
+        public Task<Result<string>> ReadPitAsync(string? outputPitPath = null, CancellationToken cancellationToken = default) =>
+            ReadPitAsync(outputPitPath, SamsungOdinTransportMode.Auto, cancellationToken);
+        public Task<Result<string>> ReadPitAsync(string? outputPitPath, SamsungOdinTransportMode transportMode, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<string>.Success("--- Entry #0 ---\nIdentifier: 12\nPartition Name: BOOT\nFlash Filename: boot.img"));
+        public Task<Result<SamsungOdinValidationReport>> ValidateOdinPlanAsync(IReadOnlyList<SamsungOdinSlotPackage> loadedSlots, SamsungDeviceDiagnostics? samsungDiagnostics, SamsungDownloadDeviceInfo? downloadInfo, CancellationToken cancellationToken = default) =>
+            ValidateOdinPlanAsync(loadedSlots, samsungDiagnostics, downloadInfo, null, SamsungOdinTransportMode.Auto, cancellationToken);
+        public Task<Result<SamsungOdinValidationReport>> ValidateOdinPlanAsync(IReadOnlyList<SamsungOdinSlotPackage> loadedSlots, SamsungDeviceDiagnostics? samsungDiagnostics, SamsungDownloadDeviceInfo? downloadInfo, string? capturedPitOutput, CancellationToken cancellationToken = default) =>
+            ValidateOdinPlanAsync(loadedSlots, samsungDiagnostics, downloadInfo, capturedPitOutput, SamsungOdinTransportMode.Auto, cancellationToken);
+        public Task<Result<SamsungOdinValidationReport>> ValidateOdinPlanAsync(IReadOnlyList<SamsungOdinSlotPackage> loadedSlots, SamsungDeviceDiagnostics? samsungDiagnostics, SamsungDownloadDeviceInfo? downloadInfo, string? capturedPitOutput, SamsungOdinTransportMode transportMode, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<SamsungOdinValidationReport>.Success(new SamsungOdinValidationReport(true, false, loadedSlots.Count, 7, 0, 0, [], DateTimeOffset.UtcNow, TransportMode: transportMode)));
+        public Task<Result<string>> FlashOdinPackagesAsync(IReadOnlyList<SamsungOdinSlotPackage> loadedSlots, SamsungDeviceDiagnostics? samsungDiagnostics, bool noReboot, bool isAdvancedMode, CancellationToken cancellationToken = default) =>
+            FlashOdinPackagesAsync(loadedSlots, samsungDiagnostics, noReboot, isAdvancedMode, SamsungOdinTransportMode.Auto, cancellationToken);
+        public Task<Result<string>> FlashOdinPackagesAsync(IReadOnlyList<SamsungOdinSlotPackage> loadedSlots, SamsungDeviceDiagnostics? samsungDiagnostics, bool noReboot, bool isAdvancedMode, SamsungOdinTransportMode transportMode, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<string>.Success($"Flashed via {transportMode}"));
+    }
+
+    private sealed class StubBootPatchStagingService : IBootPatchStagingService
+    {
+        public BootPatchGuidance GetGuidanceForSelectedDevice() =>
+            BootImageInspector.RecommendPartitionTarget(35, "Google", true, "_a", true);
+        public Task<Result<BootImageInspection>> PrepareStockBootImageAsync(string sourceFilePath, string workingDirectory, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+        public Task<Result<string>> PushImageToDeviceDownloadAsync(string serial, string localImagePath, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+        public Task<Result<BootImageInspection>> PullLatestPatchedImageAsync(string serial, string localDestinationDirectory, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+        public Task<Result<OdinTarPackagedImage>> PackageForSamsungOdinTarAsync(string patchedImagePath, string outputDirectory, bool appendMd5Footer = true, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<OdinTarPackagedImage>.Success(new OdinTarPackagedImage(patchedImagePath, Path.Combine(outputDirectory, "AP_PATCHED_init_boot.tar.md5"), "init_boot.img", 8192, new string('e', 32), appendMd5Footer)));
+        public Task<Result<FirmwarePackageRecord>> StageImageInFirmwareLibraryAsync(string imagePath, string? manufacturer, string? model, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+    }
 }

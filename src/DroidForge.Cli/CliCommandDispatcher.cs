@@ -14,7 +14,7 @@ namespace DroidForge.Cli;
 /// Deterministic command dispatcher for <c>droidforge-cli</c>.
 /// Exit codes: 0 = success, 2 = invalid usage/arguments, 3 = missing tool or target device, 4 = operation failure.
 /// </summary>
-public sealed class CliCommandDispatcher(
+public sealed partial class CliCommandDispatcher(
     IToolRegistry toolRegistry,
     IDeviceRegistry deviceRegistry,
     IDiagnosticsService diagnosticsService,
@@ -24,7 +24,10 @@ public sealed class CliCommandDispatcher(
     CliConfirmationService confirmationService,
     TextWriter stdout,
     TextWriter stderr,
-    IRepairCenterService? repairCenterService = null)
+    IRepairCenterService? repairCenterService = null,
+    IRootAccessService? rootAccessService = null,
+    ISamsungOdinService? samsungOdinService = null,
+    IBootPatchStagingService? bootPatchStagingService = null)
 {
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -60,6 +63,8 @@ public sealed class CliCommandDispatcher(
             "bugreport" => await RunBugreportAsync(rest, cancellationToken).ConfigureAwait(false),
             "install" => await RunInstallAsync(rest, cancellationToken).ConfigureAwait(false),
             "fleet-run" => await RunFleetAsync(rest, yes, cancellationToken).ConfigureAwait(false),
+            "root" => await RunRootAsync(rest, yes, cancellationToken).ConfigureAwait(false),
+            "odin" => await RunOdinAsync(rest, yes, cancellationToken).ConfigureAwait(false),
             _ => await UnknownVerbAsync(verb, HasFlag(rest, "--json")).ConfigureAwait(false),
         };
     }
@@ -861,7 +866,17 @@ public sealed class CliCommandDispatcher(
         stdout.WriteLine("  bugreport --serial <SERIAL> --out <PATH.zip> [--json]      Capture full ADB diagnostic bugreport");
         stdout.WriteLine("  install --serial <SERIAL> --apk <PATH> [--replace] [--grant] [--yes] [--json]  Install APK or split APKs");
         stdout.WriteLine("  fleet-run --profile <JSON> [--out <JSON>] [--json] --yes   Apply validated DeviceProfile across connected fleet");
+        stdout.WriteLine("  root <probe|verify|modules|module-enable|module-disable|dump-boot|backup-app|app-inspect|dmesg> [options]");
+        stdout.WriteLine("  odin <info|detect|pit|inspect|validate|flash|wrap-boot> [options]");
     }
+
+    private static int MapResultExitCode(ErrorCode code) => code switch
+    {
+        ErrorCode.DeviceNotFound or ErrorCode.DeviceOffline or ErrorCode.DeviceUnauthorized
+            or ErrorCode.ToolNotFound or ErrorCode.ToolInvalid or ErrorCode.ToolStartFailed => 3,
+        ErrorCode.InvalidArgument => 2,
+        _ => 4,
+    };
 
     private static bool IsHelpFlag(string arg) =>
         arg.Equals("--help", StringComparison.OrdinalIgnoreCase)

@@ -25,7 +25,10 @@ services.AddSingleton<CliCommandDispatcher>(sp => new CliCommandDispatcher(
     sp.GetRequiredService<CliConfirmationService>(),
     Console.Out,
     Console.Error,
-    sp.GetRequiredService<IRepairCenterService>()));
+    sp.GetRequiredService<IRepairCenterService>(),
+    sp.GetRequiredService<IRootAccessService>(),
+    sp.GetRequiredService<ISamsungOdinService>(),
+    sp.GetRequiredService<IBootPatchStagingService>()));
 
 await using var provider = services.BuildServiceProvider();
 await provider.GetRequiredService<DatabaseMigrator>().MigrateAsync().ConfigureAwait(false);
