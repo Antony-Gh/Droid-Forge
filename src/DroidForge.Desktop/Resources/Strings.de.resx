@@ -2514,4 +2514,7 @@
   <data name="OdinFlashFirmware" xml:space="preserve">
     <value>Odin-Firmware flashen</value>
   </data>
+  <data name="OdinReadinessTitle" xml:space="preserve">
+    <value>Heimdall- &amp; Download-Modus USB-Ratgeber</value>
+  </data>
 </root>

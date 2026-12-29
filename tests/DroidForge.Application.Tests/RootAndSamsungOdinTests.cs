@@ -221,6 +221,123 @@ public sealed class RootAndSamsungOdinTests : IDisposable
         Assert.Single(fwRepo.History);
     }
 
+    [Fact]
+    public void SamsungFirmwareSafetyParser_ExtractsSwRevBinaryBitsAndParsesPitEntries()
+    {
+        Assert.True(SamsungFirmwareSafetyParser.TryParseSwRevBinaryBit("S928BXXU3AXE1", out var bit3));
+        Assert.Equal(3, bit3);
+
+        Assert.True(SamsungFirmwareSafetyParser.TryParseSwRevBinaryBit("BL_S928BXXS4BX12_CL12345_REV00_user_low_ship.tar.md5", out var bit4));
+        Assert.Equal(4, bit4);
+
+        Assert.True(SamsungFirmwareSafetyParser.TryParseSwRevBinaryBit("G998BXXSAHVK1", out var bitA));
+        Assert.Equal(10, bitA);
+        Assert.Equal("A", SamsungFirmwareSafetyParser.FormatSwRevChar(bitA));
+
+        Assert.True(SamsungFirmwareSafetyParser.TryParseSwRevBinaryBit("S928BXXU1", out var bit1));
+        Assert.Equal(1, bit1);
+
+        Assert.False(SamsungFirmwareSafetyParser.TryParseSwRevBinaryBit("AP_SM-S928B_TEST.tar", out _));
+
+        const string samplePit = """
+            --- Entry #0 ---
+            Binary Type: 0 (AP)
+            Identifier: 12
+            Partition Block Count: 262144
+            Partition Name: BOOT
+            Flash Filename: boot.img
+
+            --- Entry #1 ---
+            Binary Type: 0 (AP)
+            Identifier: 13
+            Partition Block Count: 131072
+            Partition Name: RECOVERY
+            Flash Filename: recovery.img
+            """;
+
+        var parsed = SamsungFirmwareSafetyParser.ParsePitEntries(samplePit);
+        Assert.Equal(2, parsed.Count);
+        Assert.Equal("BOOT", parsed[0].PartitionName);
+        Assert.Equal(12, parsed[0].Identifier);
+        Assert.Equal("boot.img", parsed[0].FlashFileName);
+        Assert.Equal(262144L, parsed[0].BlockSizeOrCount);
+        Assert.Equal("RECOVERY", parsed[1].PartitionName);
+
+        var winHint = SamsungFirmwareSafetyParser.BuildReadinessGuidance(isWindows: true, isMacOs: false, isLinux: false, heimdallAvailable: false, downloadDeviceDetected: false);
+        Assert.Contains("Zadig", winHint, StringComparison.OrdinalIgnoreCase);
+
+        var readyHint = SamsungFirmwareSafetyParser.BuildReadinessGuidance(isWindows: true, isMacOs: false, isLinux: false, heimdallAvailable: true, downloadDeviceDetected: true);
+        Assert.Contains("Print PIT", readyHint, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task SamsungOdinService_BlocksSwRevAntiRollbackDowngrade_AndEvaluatesPitPartitionDiff()
+    {
+        var oldBlPath = Path.Combine(_tempDir, "BL_S928BXXS2AXE1_TEST.tar");
+        await File.WriteAllBytesAsync(oldBlPath, BuildUstarTar(("boot.img", Encoding.ASCII.GetBytes("BOOT-OLD"))));
+
+        var newBlPath = Path.Combine(_tempDir, "BL_S928BXXU4BXK2_TEST.tar");
+        await File.WriteAllBytesAsync(newBlPath, BuildUstarTar(("boot.img", Encoding.ASCII.GetBytes("BOOT-NEW")), ("recovery.img", Encoding.ASCII.GetBytes("REC-NEW"))));
+
+        var dlClient = new FakeSamsungDownloadClient { OverrideBootloaderVersion = "S928BXXU3AXE1" };
+        var fwRepo = new InMemoryFirmwareRepository();
+        var confirm = new RecordingConfirmationService(approve: true);
+        var engine = new OperationEngine(new NoOpOperationRepository(), confirm, new DeviceLockManager(), NullLogger<OperationEngine>.Instance);
+        var registry = new StubDeviceRegistry(MakeOnlineAdbDevice("SAM928REV"));
+        var odinService = new SamsungOdinService(dlClient, fwRepo, registry, engine, TimeProvider.System);
+
+        var diag = (await odinService.ReadSamsungDiagnosticsAsync("SAM928REV")).Value;
+        var dlInfo = (await odinService.DetectDownloadModeDeviceAsync()).Value;
+        var oldPkg = (await odinService.InspectSlotPackageAsync(SamsungOdinSlot.BL, oldBlPath)).Value;
+        Assert.Equal(2, oldPkg.SwRevBinary);
+
+        const string matchingPit = """
+            --- Entry #0 ---
+            Identifier: 10
+            Partition Name: BOOT
+            Flash Filename: boot.img
+            --- Entry #1 ---
+            Identifier: 11
+            Partition Name: RECOVERY
+            Flash Filename: recovery.img
+            """;
+
+        // Downgrade U2 < U3 MUST hard-block even when PIT matches
+        var blockedReport = await odinService.ValidateOdinPlanAsync([oldPkg], diag, dlInfo, matchingPit);
+        Assert.True(blockedReport.IsSuccess);
+        Assert.False(blockedReport.Value.CanFlash);
+        Assert.Equal(3, blockedReport.Value.DeviceSwRevBinary);
+        Assert.Equal(2, blockedReport.Value.PackageMinSwRevBinary);
+        Assert.Contains(blockedReport.Value.Checks, c => c.Index == 5 && c.Status == FirmwareCheckStatus.Block && c.Detail.Contains("anti-rollback", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(blockedReport.Value.Checks, c => c.Index == 7 && c.Status == FirmwareCheckStatus.Pass);
+
+        var blockedFlash = await odinService.FlashOdinPackagesAsync([oldPkg], diag, noReboot: false, isAdvancedMode: true);
+        Assert.False(blockedFlash.IsSuccess);
+        Assert.Equal(ErrorCode.ValidationFailed, blockedFlash.Error.Code);
+
+        // Upgrade U4 >= U3 passes SW REV check; mismatched PIT hard-blocks Check #7
+        var newPkg = (await odinService.InspectSlotPackageAsync(SamsungOdinSlot.BL, newBlPath)).Value;
+        Assert.Equal(4, newPkg.SwRevBinary);
+
+        const string wrongDevicePit = """
+            --- Entry #0 ---
+            Identifier: 99
+            Partition Name: VENDOR_UNKNOWN
+            Flash Filename: vendor_unknown.img
+            """;
+        var pitMismatch = await odinService.ValidateOdinPlanAsync([newPkg], diag, dlInfo, wrongDevicePit);
+        Assert.True(pitMismatch.IsSuccess);
+        Assert.False(pitMismatch.Value.CanFlash);
+        Assert.Contains(pitMismatch.Value.Checks, c => c.Index == 5 && c.Status == FirmwareCheckStatus.Pass);
+        Assert.Contains(pitMismatch.Value.Checks, c => c.Index == 7 && c.Status == FirmwareCheckStatus.Block);
+
+        // Upgrade + matching PIT -> Ready!
+        var okReport = await odinService.ValidateOdinPlanAsync([newPkg], diag, dlInfo, matchingPit);
+        Assert.True(okReport.IsSuccess);
+        Assert.True(okReport.Value.CanFlash);
+        Assert.Equal(2, okReport.Value.PitEntryCount);
+    }
+
     private static AndroidDevice MakeOnlineAdbDevice(string serial) => new()
     {
         Serial = serial,
@@ -387,11 +504,12 @@ public sealed class RootAndSamsungOdinTests : IDisposable
 
     private sealed class FakeSamsungDownloadClient : ISamsungDownloadFlashClient
     {
+        public string OverrideBootloaderVersion { get; set; } = "S928BXXU1";
         public Dictionary<string, string> LastFlashedPartitions { get; private set; } = [];
         public bool LastNoReboot { get; private set; }
 
         public Task<Result<SamsungDeviceDiagnostics>> ReadSamsungAdbDiagnosticsAsync(DeviceSerial serial, CancellationToken cancellationToken = default) =>
-            Task.FromResult(Result<SamsungDeviceDiagnostics>.Success(new SamsungDeviceDiagnostics(serial.Value, "SM-S928B", "e3qxxx", "EUX", "S928BXXU1", "S928BXXU1MOD", "S928BXXU1", 0, "EUX", true, DateTimeOffset.UtcNow)));
+            Task.FromResult(Result<SamsungDeviceDiagnostics>.Success(new SamsungDeviceDiagnostics(serial.Value, "SM-S928B", "e3qxxx", "EUX", OverrideBootloaderVersion, "S928BXXU1MOD", OverrideBootloaderVersion, 0, "EUX", true, DateTimeOffset.UtcNow)));
 
         public Task<Result> RebootToDownloadModeAsync(DeviceSerial serial, CancellationToken cancellationToken = default) =>
             Task.FromResult(Result.Success());

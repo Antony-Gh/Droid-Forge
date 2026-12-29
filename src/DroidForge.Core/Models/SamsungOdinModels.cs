@@ -33,7 +33,15 @@ public sealed record SamsungOdinSlotPackage(
     bool WipesUserDataByDefault,
     IReadOnlyList<SamsungOdinPartitionEntry> Entries,
     IReadOnlyList<string> Notes,
-    bool HasUnsafeEntries = false);
+    bool HasUnsafeEntries = false,
+    int? SwRevBinary = null);
+
+/// <summary>A single partition definition parsed from <c>heimdall print-pit</c>.</summary>
+public sealed record SamsungPitPartitionEntry(
+    string PartitionName,
+    int? Identifier,
+    string? FlashFileName,
+    long? BlockSizeOrCount);
 
 /// <summary>Read-only Samsung device diagnostics queried over ADB system properties (`CSC`, `Knox`, `BL`, `CP`, `PDA`).</summary>
 public sealed record SamsungDeviceDiagnostics(
@@ -78,4 +86,7 @@ public sealed record SamsungOdinValidationReport(
     int WarningCount,
     int BlockCount,
     IReadOnlyList<FirmwareCompatibilityCheck> Checks,
-    DateTimeOffset EvaluatedAt);
+    DateTimeOffset EvaluatedAt,
+    int? DeviceSwRevBinary = null,
+    int? PackageMinSwRevBinary = null,
+    int? PitEntryCount = null);

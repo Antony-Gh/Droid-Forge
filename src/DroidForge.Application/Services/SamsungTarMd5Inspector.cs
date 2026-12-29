@@ -109,6 +109,13 @@ public static partial class SamsungTarMd5Inspector
 
         fs.Seek(0, SeekOrigin.Begin);
         var (entries, hasUnsafe) = WalkTarHeaders(fs, tarEndOffset, notes, cancellationToken);
+        int? swRevBinary = SamsungFirmwareSafetyParser.TryParseSwRevBinaryBit(Path.GetFileName(archivePath), out var parsedSwRev)
+            ? parsedSwRev
+            : null;
+        if (swRevBinary is not null)
+        {
+            notes.Add($"Detected SW REV binary U{SamsungFirmwareSafetyParser.FormatSwRevChar(swRevBinary.Value)}.");
+        }
 
         return new SamsungOdinSlotPackage(
             detectedSlot,
@@ -121,7 +128,8 @@ public static partial class SamsungTarMd5Inspector
             wipesData,
             entries,
             notes,
-            HasUnsafeEntries: hasUnsafe);
+            HasUnsafeEntries: hasUnsafe,
+            SwRevBinary: swRevBinary);
     }
 
     /// <summary>

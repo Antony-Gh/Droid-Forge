@@ -35,6 +35,14 @@ public interface ISamsungOdinService
         SamsungDownloadDeviceInfo? downloadInfo,
         CancellationToken cancellationToken = default);
 
+    Task<Result<SamsungOdinValidationReport>> ValidateOdinPlanAsync(
+        IReadOnlyList<SamsungOdinSlotPackage> loadedSlots,
+        SamsungDeviceDiagnostics? samsungDiagnostics,
+        SamsungDownloadDeviceInfo? downloadInfo,
+        string? capturedPitOutput,
+        CancellationToken cancellationToken = default) =>
+        ValidateOdinPlanAsync(loadedSlots, samsungDiagnostics, downloadInfo, cancellationToken);
+
     Task<Result<string>> FlashOdinPackagesAsync(
         IReadOnlyList<SamsungOdinSlotPackage> loadedSlots,
         SamsungDeviceDiagnostics? samsungDiagnostics,
@@ -173,10 +181,18 @@ public sealed class SamsungOdinService(
         return outcome;
     }
 
+    public Task<Result<SamsungOdinValidationReport>> ValidateOdinPlanAsync(
+        IReadOnlyList<SamsungOdinSlotPackage> loadedSlots,
+        SamsungDeviceDiagnostics? samsungDiagnostics,
+        SamsungDownloadDeviceInfo? downloadInfo,
+        CancellationToken cancellationToken = default) =>
+        ValidateOdinPlanAsync(loadedSlots, samsungDiagnostics, downloadInfo, capturedPitOutput: null, cancellationToken);
+
     public async Task<Result<SamsungOdinValidationReport>> ValidateOdinPlanAsync(
         IReadOnlyList<SamsungOdinSlotPackage> loadedSlots,
         SamsungDeviceDiagnostics? samsungDiagnostics,
         SamsungDownloadDeviceInfo? downloadInfo,
+        string? capturedPitOutput,
         CancellationToken cancellationToken = default)
     {
         var slots = loadedSlots?.Where(s => s is not null).ToList() ?? [];
@@ -227,7 +243,21 @@ public sealed class SamsungOdinService(
                     ? "HOME_CSC slot loaded: user /data partition preserved."
                     : "No factory-wipe CSC slot queued."));
 
-        // Optional SW REV / model cross-check against captured ADB Samsung diagnostics
+        // SW REV anti-rollback & model cross-check against captured ADB Samsung diagnostics and loaded filenames
+        int? deviceSwRev = SamsungFirmwareSafetyParser.TryParseSwRevBinaryBit(samsungDiagnostics?.BootloaderVersion, out var blBit)
+            ? blBit
+            : SamsungFirmwareSafetyParser.TryParseSwRevBinaryBit(samsungDiagnostics?.PdaBuildVersion, out var pdaBit)
+                ? pdaBit
+                : null;
+
+        var pkgSwRevs = slots
+            .Select(s => s.SwRevBinary
+                ?? (SamsungFirmwareSafetyParser.TryParseSwRevBinaryBit(Path.GetFileName(s.FilePath), out var parsed) ? parsed : (int?)null))
+            .Where(v => v.HasValue)
+            .Select(v => v!.Value)
+            .ToList();
+        int? pkgMinSwRev = pkgSwRevs.Count > 0 ? pkgSwRevs.Min() : null;
+
         var modelDetail = "ADB Samsung model not captured (device already in Download Mode or offline). Verify SM-* model and SW REV binary bit before flashing.";
         var modelStatus = FirmwareCheckStatus.Warning;
         if (!string.IsNullOrWhiteSpace(samsungDiagnostics?.Model))
@@ -245,13 +275,33 @@ public sealed class SamsungOdinService(
                 modelStatus = FirmwareCheckStatus.Block;
                 modelDetail = $"Cross-device mismatch: captured ADB model is '{cleanModel}', which does not match loaded SM-* archive filenames!";
             }
+            else if (deviceSwRev.HasValue && pkgMinSwRev.HasValue && pkgMinSwRev.Value < deviceSwRev.Value)
+            {
+                modelStatus = FirmwareCheckStatus.Block;
+                modelDetail = $"SW REV anti-rollback BLOCK: package binary U{SamsungFirmwareSafetyParser.FormatSwRevChar(pkgMinSwRev.Value)} is lower than device bootloader binary U{SamsungFirmwareSafetyParser.FormatSwRevChar(deviceSwRev.Value)}. Samsung bootloaders reject binary downgrades.";
+            }
+            else if (deviceSwRev.HasValue && pkgMinSwRev.HasValue)
+            {
+                modelStatus = FirmwareCheckStatus.Pass;
+                var swNote = pkgMinSwRev.Value == deviceSwRev.Value
+                    ? $"SW REV binary U{SamsungFirmwareSafetyParser.FormatSwRevChar(deviceSwRev.Value)} matched"
+                    : $"SW REV upgrade U{SamsungFirmwareSafetyParser.FormatSwRevChar(deviceSwRev.Value)} -> U{SamsungFirmwareSafetyParser.FormatSwRevChar(pkgMinSwRev.Value)}";
+                modelDetail = $"Model OK ({cleanModel}, CSC: {samsungDiagnostics.SalesCodeCsc ?? "Unknown"}) • {swNote}.";
+            }
             else
             {
                 modelStatus = FirmwareCheckStatus.Pass;
-                modelDetail = $"Model check OK ({cleanModel}, CSC: {samsungDiagnostics.SalesCodeCsc ?? "Unknown"}, BL: {samsungDiagnostics.BootloaderVersion ?? "Unknown"}). Confirm SW REV binary bit >= current.";
+                var revInfo = deviceSwRev.HasValue
+                    ? $" • Device SW REV U{SamsungFirmwareSafetyParser.FormatSwRevChar(deviceSwRev.Value)}"
+                    : string.Empty;
+                modelDetail = $"Model OK ({cleanModel}, CSC: {samsungDiagnostics.SalesCodeCsc ?? "Unknown"}, BL: {samsungDiagnostics.BootloaderVersion ?? "Unknown"}){revInfo}.";
             }
         }
-        checks.Add(new FirmwareCompatibilityCheck(5, "Samsung Model & SW REV Advisory", modelStatus, modelDetail));
+        else if (pkgMinSwRev.HasValue)
+        {
+            modelDetail = $"Loaded package binary SW REV U{SamsungFirmwareSafetyParser.FormatSwRevChar(pkgMinSwRev.Value)} detected. Connect in ADB before flashing if you want automatic anti-rollback comparison.";
+        }
+        checks.Add(new FirmwareCompatibilityCheck(5, "Samsung Model & SW REV Anti-Rollback", modelStatus, modelDetail));
 
         var liveInfo = downloadInfo ?? await downloadClient.DetectDownloadModeDeviceAsync(cancellationToken).ConfigureAwait(false) switch
         {
@@ -271,6 +321,59 @@ public sealed class SamsungOdinService(
                         ? $"Heimdall {liveInfo.HeimdallVersion} ready, but no Samsung device detected in Download Mode."
                         : $"Heimdall {liveInfo.HeimdallVersion} ready; Download Mode target detected ({liveInfo.DetectionMethod})."));
 
+        var pitEntries = SamsungFirmwareSafetyParser.ParsePitEntries(capturedPitOutput);
+        var tarPartitions = slots
+            .Where(s => s.Slot != SamsungOdinSlot.Pit)
+            .SelectMany(s => s.Entries)
+            .Where(e => e.IsAllowlistedForHeimdall)
+            .Select(e => e.PartitionName)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var pitStatus = FirmwareCheckStatus.Warning;
+        string pitDetail;
+        if (pitEntries.Count == 0)
+        {
+            pitDetail = "Live PIT not captured yet. Click 'Print PIT' in Download Mode to diff tar partition targets against the device PIT table.";
+        }
+        else if (tarPartitions.Count == 0)
+        {
+            pitStatus = FirmwareCheckStatus.Pass;
+            pitDetail = $"Captured live PIT with {pitEntries.Count} partition definitions (no flashable tar partitions loaded to diff).";
+        }
+        else
+        {
+            var pitNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var p in pitEntries)
+            {
+                pitNames.Add(p.PartitionName);
+                if (!string.IsNullOrWhiteSpace(p.FlashFileName))
+                {
+                    var stem = p.FlashFileName.Split('.')[0];
+                    if (!string.IsNullOrWhiteSpace(stem)) pitNames.Add(stem);
+                }
+            }
+
+            var unmatched = tarPartitions.Where(t => !pitNames.Contains(t)).ToList();
+            var matchedCount = tarPartitions.Count - unmatched.Count;
+            if (matchedCount == 0)
+            {
+                pitStatus = FirmwareCheckStatus.Block;
+                pitDetail = $"PIT mismatch: none of {tarPartitions.Count} loaded partition(s) ({string.Join(", ", tarPartitions.Take(5))}) matched the {pitEntries.Count} captured PIT entries!";
+            }
+            else if (unmatched.Count > 0)
+            {
+                pitStatus = FirmwareCheckStatus.Warning;
+                pitDetail = $"Matched {matchedCount}/{tarPartitions.Count} tar partition(s) against {pitEntries.Count} PIT entries (unlisted aliases: {string.Join(", ", unmatched.Take(5))}).";
+            }
+            else
+            {
+                pitStatus = FirmwareCheckStatus.Pass;
+                pitDetail = $"All {matchedCount} tar partition(s) verified against {pitEntries.Count} captured PIT entries.";
+            }
+        }
+        checks.Add(new FirmwareCompatibilityCheck(7, "PIT Partition Table Diff", pitStatus, pitDetail));
+
         var pass = checks.Count(c => c.Status == FirmwareCheckStatus.Pass);
         var warn = checks.Count(c => c.Status == FirmwareCheckStatus.Warning);
         var block = checks.Count(c => c.Status == FirmwareCheckStatus.Block);
@@ -283,7 +386,10 @@ public sealed class SamsungOdinService(
             WarningCount: warn,
             BlockCount: block,
             Checks: checks,
-            EvaluatedAt: timeProvider.GetUtcNow()));
+            EvaluatedAt: timeProvider.GetUtcNow(),
+            DeviceSwRevBinary: deviceSwRev,
+            PackageMinSwRevBinary: pkgMinSwRev,
+            PitEntryCount: pitEntries.Count));
     }
 
     public async Task<Result<string>> FlashOdinPackagesAsync(

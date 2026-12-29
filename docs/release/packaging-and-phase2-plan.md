@@ -4,7 +4,7 @@
 
 - **Official Product Name**: `DroidForge`
 - **Tagline**: `Control. Diagnose. Engineer.`
-- **Version**: `7.0.0` (defined in `Directory.Build.props`; release tag-driven via `release.yml`)
+- **Version**: `7.1.0` (defined in `Directory.Build.props`; release tag-driven via `release.yml`)
 - **Provisional Application Identifier**: `io.droidforge.workstation.provisional`
   - *Note*: This identifier is explicitly marked **provisional** because no public reverse-domain name has been registered yet. Replace it with an officially owned reverse-domain identifier before notarizing macOS releases or publishing to OS app stores.
 
@@ -21,7 +21,7 @@ DroidForge's `DroidForge.Desktop` project is packaged across all three desktop o
 
 ---
 
-## Completed Roadmap Milestones (Phases 1–9, `v3.0.0`, `v4.0.0`, `v5.0.0`, `v5.1.0`, `v5.2.0`, `v5.3.0`, `v5.4.0`, `v6.0.0` & `v7.0.0`)
+## Completed Roadmap Milestones (Phases 1–9, `v3.0.0`–`v7.1.0`)
 
 - **Phase 1 — Foundation & Working MVP**: Layered .NET 10 solution, Avalonia dark workstation, central `OperationEngine`, SQLite + Dapper migrations, Serilog logging, and core ADB enumeration.
 - **Phase 1.5 — Connection Engine**: Fastboot enumeration & `getvar` inspection, native Windows/Linux/macOS (`MacOsIokitUsbMonitor`) USB hot-plug monitoring, unified ADB/Fastboot mode classification, and Android 11+ Wireless Debugging.
@@ -41,3 +41,4 @@ DroidForge's `DroidForge.Desktop` project is packaged across all three desktop o
 - **`v5.4.0` — Global Animated Loading Dialog & Windows WiX v5 Auto-Discovery**: `DroidForgeCompanion` (`versionCode = 50400`, `versionName = "5.4.0"`), added stacked `IWorkspaceContext.BeginBusyOperation(...)` scopes and animated orbital-spinner `BusyOverlay` across Companion installation, embedded mirroring startup, audio output switching, FFmpeg/Platform-Tools downloads, APK installation, backups/restores, diagnostics/bugreports, firmware flashing, sideloading, and bootloader unlock flows (yielding cleanly under `ModalConfirmationService` prompts), plus `.dotnet/tools` & registry PATH WiX v5 resolution in `build_and_publish.py`, `scripts/package-windows.ps1`, and `.github/workflows/release.yml`.
 - **`v6.0.0` — Dynamic Mirror Rotation Reset, Smooth Scroll, Viewport Drag-Drop, Determinate Downloads & Full Busy Localization**: `DroidForgeCompanion` (`versionCode = 60000`, `versionName = "6.0.0"`), added mid-stream display orientation detection and `MediaCodec` reconfiguration in `MirrorServerMain.streamEncodedVideo`, 4-step interpolated scroll gestures and APK/file viewport drag-and-drop handling (`HandleMirrorFileDropAsync`) across `DeviceManagerView` and `MirrorPopoutWindow`, byte/percentage download reporting in `PlatformToolsDownloader` + `FfmpegToolManager`, and 5-culture `.resx` localization for all busy-overlay strings.
 - **`v7.0.0` — Opt-In Root Toolkit, Samsung Odin / Download-Mode Flasher & WiX v5 Setup Wizard**: `DroidForgeCompanion` (`versionCode = 70000`, `versionName = "7.0.0"`), added allowlisted `IRootAccessService`/`IRootMaintenanceClient` (non-intrusive probe, explicit `su -c id`, Magisk/KernelSU module control, `boot`/`init_boot` partition extraction, `/data/user/0` backup & `chown`/`restorecon` restore, Root Browser mode, kernel `dmesg`), pure-.NET Samsung `.tar`/`.tar.md5`/`Lz4FrameDecoder` + Heimdall `ISamsungOdinService` Download-Mode flasher & non-bypass CSC/Knox diagnostics, and interactive `WixUI_InstallDir` x64 `.msi` wizard with `DesktopShortcut` and Launch Finish option.
+- **`v7.1.0` — Samsung `SW REV` Anti-Rollback Protection, Live PIT Partition Diff & Heimdall Readiness Advisor**: `DroidForgeCompanion` (`versionCode = 70100`, `versionName = "7.1.0"`), added `SamsungFirmwareSafetyParser` `SW REV` bootloader binary comparison & downgrade blocking, `heimdall print-pit` entry parsing & Check `#7` partition diff against `.tar`/`.tar.md5` payloads, and OS-aware Heimdall/WinUSB readiness guidance in Firmware Center.

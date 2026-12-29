@@ -285,6 +285,12 @@
             <TextBlock Classes="h2" Text="{loc:Localize OdinDeviceControlTitle}" TextWrapping="Wrap" />
             <TextBlock Classes="mono secondary" FontSize="11.5" Text="{Binding SamsungDiagnosticsBanner}" TextWrapping="Wrap" />
             <TextBlock Classes="muted" FontSize="11.5" Text="{Binding SamsungDownloadBanner}" TextWrapping="Wrap" />
+            <Border Classes="banner-info" Padding="9,7">
+              <StackPanel Spacing="2">
+                <TextBlock FontSize="11" FontWeight="SemiBold" Text="{loc:Localize OdinReadinessTitle}" />
+                <TextBlock FontSize="11" Text="{Binding HeimdallReadinessBanner}" TextWrapping="Wrap" />
+              </StackPanel>
+            </Border>
             <WrapPanel Orientation="Horizontal">
               <Button Classes="secondary" Margin="0,2,6,2" Padding="9,5" Command="{Binding ReadSamsungInfoCommand}" IsEnabled="{Binding CanReadSamsungAdb}"
                       Content="{loc:Localize OdinReadSamsungInfo}" AutomationProperties.Name="{loc:Localize OdinReadSamsungInfo}" />

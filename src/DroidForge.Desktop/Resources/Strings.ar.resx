@@ -2514,4 +2514,7 @@
   <data name="OdinFlashFirmware" xml:space="preserve">
     <value>تفليش النظام عبر Odin</value>
   </data>
+  <data name="OdinReadinessTitle" xml:space="preserve">
+    <value>مرشد تجهيز Heimdall ووضع التنزيل عبر USB</value>
+  </data>
 </root>

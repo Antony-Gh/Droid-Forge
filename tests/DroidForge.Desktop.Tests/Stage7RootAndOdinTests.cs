@@ -175,6 +175,51 @@ public sealed class Stage7RootAndOdinTests : IDisposable
         Assert.True(odinService.Flashed);
     }
 
+    [AvaloniaFact]
+    public async Task FirmwareCenterViewModel_UpdatesPitDiffAndHeimdallReadinessBanner()
+    {
+        var tarPath = Path.Combine(_tempDir, "BL_S928BXXU4BXK2_TEST.tar");
+        await File.WriteAllBytesAsync(tarPath, [0, 0]);
+
+        var device = new AndroidDevice
+        {
+            Serial = "SAM928PIT",
+            Engine = DeviceEngine.Adb,
+            Status = DeviceStatus.Online,
+            Mode = DeviceMode.System,
+            ConnectionType = ConnectionType.Usb,
+            RawState = "device",
+        };
+        var registry = new SingleDeviceRegistry(device);
+        var workspace = new WorkspaceContext { IsAdvancedMode = true };
+        var dispatcher = new ImmediateTestDispatcher();
+        var picker = new FakePicker(_tempDir) { NextFile = tarPath };
+        var odinService = new FakeSamsungOdinService();
+
+        using var fwVm = new FirmwareCenterViewModel(
+            new DummyFirmwareService(),
+            registry,
+            workspace,
+            picker,
+            dispatcher,
+            odinService);
+
+        Assert.False(string.IsNullOrWhiteSpace(fwVm.HeimdallReadinessBanner));
+
+        await fwVm.DetectDownloadModeAsync();
+        Assert.Contains("Print PIT", fwVm.HeimdallReadinessBanner, StringComparison.OrdinalIgnoreCase);
+
+        await fwVm.BrowseOdinSlotAsync("BL");
+        Assert.Contains("SW REV U4", fwVm.OdinBlDisplay, StringComparison.Ordinal);
+
+        await fwVm.PrintPitAsync();
+        Assert.Contains("Parsed 1 PIT entries: BOOT", fwVm.SamsungPitOutputText, StringComparison.Ordinal);
+
+        await fwVm.ValidateOdinPlanAsync();
+        Assert.True(fwVm.CanFlashOdin);
+        Assert.Contains("Partition Name: BOOT", odinService.LastCapturedPitOutput, StringComparison.Ordinal);
+    }
+
     private sealed class ImmediateTestDispatcher : IUiDispatcher
     {
         public bool CheckAccess() => true;
@@ -263,17 +308,34 @@ public sealed class Stage7RootAndOdinTests : IDisposable
     private sealed class FakeSamsungOdinService : ISamsungOdinService
     {
         public bool Flashed { get; private set; }
+        public string? LastCapturedPitOutput { get; private set; }
         public Task<Result<SamsungOdinSlotPackage>> InspectSlotPackageAsync(SamsungOdinSlot slot, string archivePath, CancellationToken cancellationToken = default) =>
-            Task.FromResult(Result<SamsungOdinSlotPackage>.Success(new SamsungOdinSlotPackage(SamsungOdinSlot.AP, archivePath, 1024, true, true, "abc", "abc", false, [new SamsungOdinPartitionEntry("boot.img", "BOOT", 512, false, true)], ["OK"])));
+            Task.FromResult(Result<SamsungOdinSlotPackage>.Success(new SamsungOdinSlotPackage(
+                slot == SamsungOdinSlot.Unknown ? SamsungOdinSlot.AP : slot,
+                archivePath,
+                1024,
+                true,
+                true,
+                "abc",
+                "abc",
+                false,
+                [new SamsungOdinPartitionEntry("boot.img", "BOOT", 512, false, true)],
+                ["OK"],
+                SwRevBinary: SamsungFirmwareSafetyParser.TryParseSwRevBinaryBit(Path.GetFileName(archivePath), out var sw) ? sw : null)));
         public Task<Result<SamsungDeviceDiagnostics>> ReadSamsungDiagnosticsAsync(string serial, CancellationToken cancellationToken = default) =>
             Task.FromResult(Result<SamsungDeviceDiagnostics>.Success(new SamsungDeviceDiagnostics(serial, "SM-S928B", "e3q", "EUX", "S928BXXU1", "S928BXXU1", "S928BXXU1", 0, "EUX", true, DateTimeOffset.UtcNow)));
         public Task<Result> RebootToDownloadModeAsync(string serial, CancellationToken cancellationToken = default) => Task.FromResult(Result.Success());
         public Task<Result<SamsungDownloadDeviceInfo>> DetectDownloadModeDeviceAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult(Result<SamsungDownloadDeviceInfo>.Success(new SamsungDownloadDeviceInfo(true, "Heimdall", "VID_04E8", "Samsung Download Mode Ready", true, "2.1.0", "heimdall", DateTimeOffset.UtcNow)));
         public Task<Result<string>> ReadPitAsync(string? outputPitPath = null, CancellationToken cancellationToken = default) =>
-            Task.FromResult(Result<string>.Success("PIT Table"));
+            Task.FromResult(Result<string>.Success("--- Entry #0 ---\nIdentifier: 1\nPartition Name: BOOT\nFlash Filename: boot.img"));
         public Task<Result<SamsungOdinValidationReport>> ValidateOdinPlanAsync(IReadOnlyList<SamsungOdinSlotPackage> loadedSlots, SamsungDeviceDiagnostics? samsungDiagnostics, SamsungDownloadDeviceInfo? downloadInfo, CancellationToken cancellationToken = default) =>
-            Task.FromResult(Result<SamsungOdinValidationReport>.Success(new SamsungOdinValidationReport(true, false, loadedSlots.Count, 6, 0, 0, [], DateTimeOffset.UtcNow)));
+            ValidateOdinPlanAsync(loadedSlots, samsungDiagnostics, downloadInfo, capturedPitOutput: null, cancellationToken);
+        public Task<Result<SamsungOdinValidationReport>> ValidateOdinPlanAsync(IReadOnlyList<SamsungOdinSlotPackage> loadedSlots, SamsungDeviceDiagnostics? samsungDiagnostics, SamsungDownloadDeviceInfo? downloadInfo, string? capturedPitOutput, CancellationToken cancellationToken = default)
+        {
+            LastCapturedPitOutput = capturedPitOutput;
+            return Task.FromResult(Result<SamsungOdinValidationReport>.Success(new SamsungOdinValidationReport(true, false, loadedSlots.Count, 7, 0, 0, [], DateTimeOffset.UtcNow)));
+        }
         public Task<Result<string>> FlashOdinPackagesAsync(IReadOnlyList<SamsungOdinSlotPackage> loadedSlots, SamsungDeviceDiagnostics? samsungDiagnostics, bool noReboot, bool isAdvancedMode, CancellationToken cancellationToken = default)
         {
             Flashed = true;

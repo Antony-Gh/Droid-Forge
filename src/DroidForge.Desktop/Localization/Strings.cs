@@ -331,6 +331,8 @@ public static class Strings
 
     public static string BusyFlashingOdinDetailFormat => GetOrDefault(nameof(BusyFlashingOdinDetailFormat), "Extracting and flashing {0} Odin slot(s) via Heimdall...");
 
+    public static string OdinReadinessTitle => GetOrDefault(nameof(OdinReadinessTitle), "Heimdall & Download Mode USB Advisor");
+
     public static string GetModuleTitle(NavigationSectionId id, string fallback) =>
         GetOrDefault($"ModuleTitle{id}", fallback);
 

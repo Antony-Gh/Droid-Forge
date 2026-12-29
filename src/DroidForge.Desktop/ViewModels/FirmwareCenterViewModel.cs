@@ -95,6 +95,17 @@ public sealed partial class FirmwareCenterViewModel : FeedbackViewModelBase, IDi
     private string _samsungPitOutputText = "Click 'Detect Download Mode' or 'Print PIT' once the Samsung device is in Download Mode.";
 
     [ObservableProperty]
+    private string? _capturedPitRawOutput;
+
+    [ObservableProperty]
+    private string _heimdallReadinessBanner = SamsungFirmwareSafetyParser.BuildReadinessGuidance(
+        OperatingSystem.IsWindows(),
+        OperatingSystem.IsMacOS(),
+        OperatingSystem.IsLinux(),
+        heimdallAvailable: false,
+        downloadDeviceDetected: false);
+
+    [ObservableProperty]
     private bool _odinNoReboot;
 
     [ObservableProperty]
@@ -171,7 +182,8 @@ public sealed partial class FirmwareCenterViewModel : FeedbackViewModelBase, IDi
             ? (pkg.Md5Verified == true ? "MD5 OK" : "MD5 MISMATCH")
             : "Plain TAR";
         var wipeTag = pkg.WipesUserDataByDefault ? " • WIPES DATA" : pkg.Slot == SamsungOdinSlot.HomeCsc ? " • Preserves Data" : string.Empty;
-        return $"{Path.GetFileName(pkg.FilePath)} ({Converters.DisplayFormatters.FormatBytes(pkg.FileSizeBytes)}, {pkg.Entries.Count} entries, {md5Tag}{wipeTag})";
+        var swRevTag = pkg.SwRevBinary is not null ? $" • SW REV U{SamsungFirmwareSafetyParser.FormatSwRevChar(pkg.SwRevBinary.Value)}" : string.Empty;
+        return $"{Path.GetFileName(pkg.FilePath)} ({Converters.DisplayFormatters.FormatBytes(pkg.FileSizeBytes)}, {pkg.Entries.Count} entries, {md5Tag}{swRevTag}{wipeTag})";
     }
 
     [RelayCommand]
@@ -323,6 +335,13 @@ public sealed partial class FirmwareCenterViewModel : FeedbackViewModelBase, IDi
                 if (res.IsSuccess)
                 {
                     SamsungDownloadInfo = res.Value;
+                    HeimdallReadinessBanner = SamsungFirmwareSafetyParser.BuildReadinessGuidance(
+                        OperatingSystem.IsWindows(),
+                        OperatingSystem.IsMacOS(),
+                        OperatingSystem.IsLinux(),
+                        res.Value.HeimdallAvailable,
+                        res.Value.IsDownloadDeviceDetected,
+                        res.Value.UsbVidPid);
                     OnPropertyChanged(nameof(SamsungDownloadBanner));
                     SetFeedback(SamsungDownloadBanner, res.Value.IsDownloadDeviceDetected ? NotificationTone.Success : NotificationTone.Info);
                 }
@@ -350,11 +369,22 @@ public sealed partial class FirmwareCenterViewModel : FeedbackViewModelBase, IDi
             {
                 if (res.IsSuccess)
                 {
-                    SamsungPitOutputText = res.Value;
-                    SetFeedback("Read Samsung PIT partition table successfully.", NotificationTone.Success);
+                    CapturedPitRawOutput = res.Value;
+                    var parsedEntries = SamsungFirmwareSafetyParser.ParsePitEntries(res.Value);
+                    SamsungPitOutputText = parsedEntries.Count > 0
+                        ? $"Parsed {parsedEntries.Count} PIT entries: {string.Join(", ", parsedEntries.Take(12).Select(p => p.PartitionName))}{(parsedEntries.Count > 12 ? " ..." : string.Empty)}\n{res.Value}"
+                        : res.Value;
+                    OdinValidationReport = null;
+                    NotifyCommands();
+                    SetFeedback(
+                        parsedEntries.Count > 0
+                            ? $"Read Samsung PIT partition table ({parsedEntries.Count} partitions parsed). Re-run Validate Odin Package to diff slots."
+                            : "Read Samsung PIT partition table successfully.",
+                        NotificationTone.Success);
                 }
                 else
                 {
+                    CapturedPitRawOutput = null;
                     SamsungPitOutputText = res.Error.Message;
                     SetFeedback(res.Error.Message, NotificationTone.Warning);
                 }
@@ -376,7 +406,8 @@ public sealed partial class FirmwareCenterViewModel : FeedbackViewModelBase, IDi
             var res = await _samsungOdinService.ValidateOdinPlanAsync(
                 GetLoadedOdinSlots(),
                 SamsungDiagnostics,
-                SamsungDownloadInfo).ConfigureAwait(false);
+                SamsungDownloadInfo,
+                CapturedPitRawOutput).ConfigureAwait(false);
             await DispatchAsync(() =>
             {
                 if (res.IsSuccess)

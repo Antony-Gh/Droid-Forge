@@ -2560,4 +2560,7 @@
   <data name="OdinFlashFirmware" xml:space="preserve">
     <value>Flash Odin Firmware</value>
   </data>
+  <data name="OdinReadinessTitle" xml:space="preserve">
+    <value>Heimdall &amp; Download Mode USB Advisor</value>
+  </data>
 </root>

@@ -2514,4 +2514,7 @@
   <data name="OdinFlashFirmware" xml:space="preserve">
     <value>Flashear Firmware Odin</value>
   </data>
+  <data name="OdinReadinessTitle" xml:space="preserve">
+    <value>Asistente USB Heimdall y Modo Descarga</value>
+  </data>
 </root>

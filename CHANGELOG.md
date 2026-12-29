@@ -2,6 +2,16 @@
 
 All notable changes to **DroidForge** are documented in this file.
 
+## [7.1.0] — 2026-12-28 (Samsung Bootloader `SW REV` Anti-Rollback Protection, Live PIT Partition Diff & Heimdall Readiness Advisor)
+
+- **Samsung `SW REV` Anti-Rollback Protection (`SamsungFirmwareSafetyParser`, `SamsungTarMd5Inspector`, `SamsungOdinService`)**:
+  - Parses Samsung bootloader/package `SW REV` binary revision bits (`0..9` / `A..Z`, e.g., `S928BXXU3AXE1` -> `U3`, `BL_S928BXXS4BX12...` -> `S4`, `G998BXXSAHVK1` -> `UA`) across loaded `BL`/`AP`/`CP` slots and live ADB `ro.boot.bootloader` / `ro.build.PDA` diagnostics.
+  - Displays detected `SW REV U<n>` badges directly on loaded Odin slot summaries and **hard-blocks** (`FirmwareCheckStatus.Block`) pre-flash validation & flashing whenever a loaded package revision binary is strictly lower than the active bootloader binary.
+- **Live `heimdall print-pit` Parser & Partition Table Cross-Check (`SamsungPitPartitionEntry`)**:
+  - Parses structured `heimdall print-pit` output blocks (`Identifier`, `Partition Name`, `Flash Filename`, `Partition Block Count`) and cross-checks allowlisted `.tar`/`.tar.md5` partition payloads against captured PIT entries in Check `#7` (`PIT Partition Table Diff`), blocking completely mismatched device PITs and warning on unlisted aliases.
+- **Cross-Platform Heimdall & Download Mode USB Readiness Advisor (`FirmwareCenterViewModel`, `FirmwareCenterView`)**:
+  - Adds a localized `OdinReadinessTitle` advisor panel surfacing live OS-specific driver/install setup guidance (Windows Zadig WinUSB replacement for `VID_04E8`, macOS Homebrew, Linux `udev` rules) updated dynamically during `Detect Download Mode` and `Print PIT` checks, alongside version promotion across Desktop, CLI, packaging metadata, docs, and `DroidForgeCompanion` (`versionCode = 70100`, `versionName = "7.1.0"`).
+
 ## [7.0.0] — 2026-12-28 (Opt-In Root Toolkit, Samsung Odin / Download-Mode Flasher & Interactive WiX v5 Setup Wizard)
 
 - **Opt-In Root Toolkit (`IRootAccessService`, `IRootMaintenanceClient`, `RootAccessService`, `RootMaintenanceClient`)**:
