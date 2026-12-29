@@ -86,9 +86,9 @@ public sealed class ReleaseReadinessTests
         Assert.Contains("Version: __VERSION__", control, StringComparison.Ordinal);
         Assert.Contains("Architecture: __DEB_ARCH__", control, StringComparison.Ordinal);
         var substitutedControl = control
-            .Replace("__VERSION__", "7.5.0", StringComparison.Ordinal)
+            .Replace("__VERSION__", "7.6.0", StringComparison.Ordinal)
             .Replace("__DEB_ARCH__", "amd64", StringComparison.Ordinal);
-        Assert.Contains("Version: 7.5.0", substitutedControl, StringComparison.Ordinal);
+        Assert.Contains("Version: 7.6.0", substitutedControl, StringComparison.Ordinal);
         Assert.Contains("Architecture: amd64", substitutedControl, StringComparison.Ordinal);
         var dependsLine = control
             .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
@@ -101,7 +101,7 @@ public sealed class ReleaseReadinessTests
         Assert.False(File.ReadAllBytes(controlPath).Contains((byte)'\r'), "control.template must use LF line endings.");
 
         var script = File.ReadAllText(scriptPath);
-        Assert.Contains("VERSION=\"${2:-7.5.0}\"", script, StringComparison.Ordinal);
+        Assert.Contains("VERSION=\"${2:-7.6.0}\"", script, StringComparison.Ordinal);
         Assert.Contains("resolve_deb_version()", script, StringComparison.Ordinal);
         Assert.Contains("printf '%s~%s\\n' \"${BASH_REMATCH[1]}\" \"${BASH_REMATCH[2]}\"", script, StringComparison.Ordinal);
         Assert.Contains("DEB_VERSION=\"$(resolve_deb_version \"$VERSION\")\"", script, StringComparison.Ordinal);
@@ -125,14 +125,14 @@ public sealed class ReleaseReadinessTests
         Assert.NotNull(repoRoot);
 
         var winScript = File.ReadAllText(Path.Combine(repoRoot!, "scripts", "package-windows.ps1"));
-        Assert.Contains("[string]$Version = \"7.5.0\"", winScript, StringComparison.Ordinal);
+        Assert.Contains("[string]$Version = \"7.6.0\"", winScript, StringComparison.Ordinal);
         Assert.Contains("DroidForge.Cli.csproj", winScript, StringComparison.Ordinal);
         Assert.Contains("droidforge-cli.exe", winScript, StringComparison.Ordinal);
         Assert.Contains("-(alpha|beta|rc)", winScript, StringComparison.Ordinal);
 
         var macScriptPath = Path.Combine(repoRoot!, "scripts", "package-macos.sh");
         var macScript = File.ReadAllText(macScriptPath);
-        Assert.Contains("VERSION=\"${2:-7.5.0}\"", macScript, StringComparison.Ordinal);
+        Assert.Contains("VERSION=\"${2:-7.6.0}\"", macScript, StringComparison.Ordinal);
         Assert.Contains("DroidForge.Cli.csproj", macScript, StringComparison.Ordinal);
         Assert.Contains("droidforge-cli", macScript, StringComparison.Ordinal);
         Assert.False(File.ReadAllBytes(macScriptPath).Contains((byte)'\r'), "package-macos.sh must use LF line endings.");
@@ -145,12 +145,13 @@ public sealed class ReleaseReadinessTests
         Assert.NotNull(repoRoot);
 
         var props = File.ReadAllText(Path.Combine(repoRoot!, "Directory.Build.props"));
-        Assert.Contains("<Version>7.5.0</Version>", props, StringComparison.Ordinal);
-        Assert.Contains("<AssemblyVersion>7.5.0.0</AssemblyVersion>", props, StringComparison.Ordinal);
-        Assert.Contains("<FileVersion>7.5.0.0</FileVersion>", props, StringComparison.Ordinal);
-        Assert.Contains("<InformationalVersion>7.5.0</InformationalVersion>", props, StringComparison.Ordinal);
+        Assert.Contains("<Version>7.6.0</Version>", props, StringComparison.Ordinal);
+        Assert.Contains("<AssemblyVersion>7.6.0.0</AssemblyVersion>", props, StringComparison.Ordinal);
+        Assert.Contains("<FileVersion>7.6.0.0</FileVersion>", props, StringComparison.Ordinal);
+        Assert.Contains("<InformationalVersion>7.6.0</InformationalVersion>", props, StringComparison.Ordinal);
 
         var changelog = File.ReadAllText(Path.Combine(repoRoot!, "CHANGELOG.md"));
+        Assert.Contains("## [7.6.0]", changelog, StringComparison.Ordinal);
         Assert.Contains("## [7.5.0]", changelog, StringComparison.Ordinal);
         Assert.Contains("## [7.4.0]", changelog, StringComparison.Ordinal);
         Assert.Contains("## [7.3.0]", changelog, StringComparison.Ordinal);
@@ -167,22 +168,22 @@ public sealed class ReleaseReadinessTests
         Assert.Contains("## [3.0.0]", changelog, StringComparison.Ordinal);
 
         var gradle = File.ReadAllText(Path.Combine(repoRoot!, "android", "DroidForgeCompanion", "app", "build.gradle.kts"));
-        Assert.Contains("versionCode = 70500", gradle, StringComparison.Ordinal);
-        Assert.Contains("versionName = \"7.5.0\"", gradle, StringComparison.Ordinal);
+        Assert.Contains("versionCode = 70600", gradle, StringComparison.Ordinal);
+        Assert.Contains("versionName = \"7.6.0\"", gradle, StringComparison.Ordinal);
 
         var exporter = File.ReadAllText(Path.Combine(repoRoot!, "android", "DroidForgeCompanion", "app", "src", "main", "kotlin", "com", "droidforge", "companion", "data", "CompanionDataExporter.kt"));
-        Assert.Contains("var versionName = \"7.5.0\"", exporter, StringComparison.Ordinal);
-        Assert.Contains("var versionCode = 70500L", exporter, StringComparison.Ordinal);
+        Assert.Contains("var versionName = \"7.6.0\"", exporter, StringComparison.Ordinal);
+        Assert.Contains("var versionCode = 70600L", exporter, StringComparison.Ordinal);
 
         var releaseWorkflow = File.ReadAllText(Path.Combine(repoRoot!, ".github", "workflows", "release.yml"));
-        Assert.Contains("default: '7.5.0'", releaseWorkflow, StringComparison.Ordinal);
+        Assert.Contains("default: '7.6.0'", releaseWorkflow, StringComparison.Ordinal);
         Assert.Contains("package-android-companion:", releaseWorkflow, StringComparison.Ordinal);
         Assert.Contains("publish-github-release:", releaseWorkflow, StringComparison.Ordinal);
         Assert.Contains("testReleaseUnitTest assembleRelease", releaseWorkflow, StringComparison.Ordinal);
         Assert.Contains("DROIDFORGE_ANDROID_KEYSTORE_BASE64", releaseWorkflow, StringComparison.Ordinal);
 
         var overviewDoc = File.ReadAllText(Path.Combine(repoRoot!, "docs", "architecture", "overview.md"));
-        Assert.Contains("v7.5.0", overviewDoc, StringComparison.Ordinal);
+        Assert.Contains("v7.6.0", overviewDoc, StringComparison.Ordinal);
         Assert.Contains("IMirrorAudioDecoder", overviewDoc, StringComparison.Ordinal);
         Assert.Contains("IMirrorAudioSink", overviewDoc, StringComparison.Ordinal);
         Assert.Contains("LocalizationService", overviewDoc, StringComparison.Ordinal);
@@ -191,13 +192,14 @@ public sealed class ReleaseReadinessTests
     [Fact]
     public void AppVersionResolver_ResolvesCurrentVersionStripsMetadataAndAvoidsStaleFallback()
     {
-        Assert.Equal("7.5.0", AppVersionResolver.Resolve(typeof(App).Assembly));
-        Assert.Equal("7.5.0", MainWindowViewModel.ResolveAppVersion());
-        Assert.Equal("7.5.0", AppVersionResolver.ResolveFromMetadata("7.5.0+abc123", new Version(1, 0, 0, 0)));
-        Assert.Equal("7.5.0.0", AppVersionResolver.ResolveFromMetadata("  ", new Version(7, 5, 0, 0)));
+        Assert.Equal("7.6.0", AppVersionResolver.Resolve(typeof(App).Assembly));
+        Assert.Equal("7.6.0", MainWindowViewModel.ResolveAppVersion());
+        Assert.Equal("7.6.0", AppVersionResolver.ResolveFromMetadata("7.6.0+abc123", new Version(1, 0, 0, 0)));
+        Assert.Equal("7.6.0.0", AppVersionResolver.ResolveFromMetadata("  ", new Version(7, 6, 0, 0)));
 
         var fallback = AppVersionResolver.ResolveFromMetadata(null, null);
-        Assert.Equal("7.5.0", fallback);
+        Assert.Equal("7.6.0", fallback);
+        Assert.NotEqual("7.5.0", fallback);
         Assert.NotEqual("7.4.0", fallback);
         Assert.NotEqual("7.3.0", fallback);
         Assert.NotEqual("7.2.0", fallback);
@@ -226,7 +228,7 @@ public sealed class ReleaseReadinessTests
         var manifestVersion = manifestDoc.Root?
             .Element(asmNamespace + "assemblyIdentity")?
             .Attribute("version")?.Value;
-        Assert.Equal("7.5.0.0", manifestVersion);
+        Assert.Equal("7.6.0.0", manifestVersion);
         Assert.NotEqual("0.1.0.0", manifestVersion);
 
         var plistPath = Path.Combine(repoRoot!, "tools", "packaging", "macos", "Info.plist.template");
@@ -244,19 +246,19 @@ public sealed class ReleaseReadinessTests
             Assert.Equal("__VERSION__", GetPlistStringValue(templateDict!, "CFBundleShortVersionString"));
         }
 
-        var substitutedPlist = plistRaw.Replace("__VERSION__", "7.5.0", StringComparison.Ordinal);
+        var substitutedPlist = plistRaw.Replace("__VERSION__", "7.6.0", StringComparison.Ordinal);
         using (var substitutedReader = XmlReader.Create(new StringReader(substitutedPlist), readerSettings))
         {
             var substitutedDoc = XDocument.Load(substitutedReader);
             var substitutedDict = substitutedDoc.Root?.Element("dict");
             Assert.NotNull(substitutedDict);
-            Assert.Equal("7.5.0", GetPlistStringValue(substitutedDict!, "CFBundleVersion"));
-            Assert.Equal("7.5.0", GetPlistStringValue(substitutedDict!, "CFBundleShortVersionString"));
+            Assert.Equal("7.6.0", GetPlistStringValue(substitutedDict!, "CFBundleVersion"));
+            Assert.Equal("7.6.0", GetPlistStringValue(substitutedDict!, "CFBundleShortVersionString"));
         }
 
         var packagingReadmePath = Path.Combine(repoRoot!, "tools", "packaging", "README.md");
         var packagingReadme = File.ReadAllText(packagingReadmePath);
-        Assert.Contains("7.5.0", packagingReadme, StringComparison.Ordinal);
+        Assert.Contains("7.6.0", packagingReadme, StringComparison.Ordinal);
         Assert.DoesNotContain("1.0.0", packagingReadme, StringComparison.Ordinal);
     }
 
@@ -290,12 +292,12 @@ public sealed class ReleaseReadinessTests
         Assert.Equal("__VERSION__.0", identityElement!.Attribute("Version")?.Value);
 
         var substitutedAppx = appxRaw
-            .Replace("__VERSION__", "7.5.0", StringComparison.Ordinal)
+            .Replace("__VERSION__", "7.6.0", StringComparison.Ordinal)
             .Replace("__ARCH__", "x64", StringComparison.Ordinal);
         var substitutedAppxDoc = XDocument.Parse(substitutedAppx);
         var substitutedIdentity = substitutedAppxDoc.Root?.Element(appxNamespace + "Identity");
         Assert.NotNull(substitutedIdentity);
-        Assert.Equal("7.5.0.0", substitutedIdentity!.Attribute("Version")?.Value);
+        Assert.Equal("7.6.0.0", substitutedIdentity!.Attribute("Version")?.Value);
         Assert.Equal("x64", substitutedIdentity.Attribute("ProcessorArchitecture")?.Value);
     }
 

@@ -213,12 +213,27 @@ public sealed class RootAndSamsungOdinTests : IDisposable
         Assert.Equal(ErrorCode.PermissionDenied, noAdv.Error.Code);
 
         // Approved flash executes Heimdall and records firmware history + DataLossPossible warning for CSC
-        var flashRes = await odinService.FlashOdinPackagesAsync([apPkg, cscPkg], diag, noReboot: true, isAdvancedMode: true);
+        var flashProgress = new List<SamsungFlashProgress>();
+        var flashRes = await odinService.FlashOdinPackagesAsync(
+            [apPkg, cscPkg],
+            diag,
+            noReboot: true,
+            isAdvancedMode: true,
+            SamsungOdinTransportMode.Auto,
+            new SynchronousProgress<SamsungFlashProgress>(p => flashProgress.Add(p)));
         Assert.True(flashRes.IsSuccess);
         Assert.True(confirm.Requests.Last().DataLossPossible);
         Assert.True(dlClient.LastFlashedPartitions.ContainsKey("BOOT"));
         Assert.True(dlClient.LastNoReboot);
         Assert.Single(fwRepo.History);
+        Assert.NotEmpty(flashProgress);
+        Assert.True(flashProgress[^1].Percent >= flashProgress[0].Percent);
+        Assert.Equal(100.0, flashProgress[^1].Percent, 1);
+    }
+
+    private sealed class SynchronousProgress<T>(Action<T> onReport) : IProgress<T>
+    {
+        public void Report(T value) => onReport(value);
     }
 
     [Fact]
@@ -696,10 +711,21 @@ public sealed class RootAndSamsungOdinTests : IDisposable
         public Task<Result<string>> ReadPitAsync(string? outputPitPath = null, CancellationToken cancellationToken = default) =>
             Task.FromResult(Result<string>.Success("PIT Entries: BOOT, RECOVERY, SUPER"));
 
-        public Task<Result<string>> FlashOdinPartitionsAsync(IReadOnlyDictionary<string, string> partitionImagePaths, string? pitPath = null, bool noReboot = false, CancellationToken cancellationToken = default)
+        public Task<Result<string>> FlashOdinPartitionsAsync(IReadOnlyDictionary<string, string> partitionImagePaths, string? pitPath = null, bool noReboot = false, CancellationToken cancellationToken = default) =>
+            FlashOdinPartitionsAsync(partitionImagePaths, pitPath, noReboot, SamsungOdinTransportMode.Auto, progress: null, cancellationToken);
+
+        public Task<Result<string>> FlashOdinPartitionsAsync(
+            IReadOnlyDictionary<string, string> partitionImagePaths,
+            string? pitPath,
+            bool noReboot,
+            SamsungOdinTransportMode transportMode,
+            IProgress<SamsungFlashProgress>? progress,
+            CancellationToken cancellationToken = default)
         {
             LastFlashedPartitions = new Dictionary<string, string>(partitionImagePaths, StringComparer.OrdinalIgnoreCase);
             LastNoReboot = noReboot;
+            progress?.Report(new SamsungFlashProgress(50, 100, "BOOT", 50.0, "Flashing BOOT (50%)"));
+            progress?.Report(new SamsungFlashProgress(100, 100, "BOOT", 100.0, "Flashing BOOT (100%)"));
             return Task.FromResult(Result<string>.Success("Heimdall flash succeeded"));
         }
     }

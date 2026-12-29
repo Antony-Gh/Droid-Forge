@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release semantic version (e.g. 7.5.0)'
+        description: 'Release semantic version (e.g. 7.6.0)'
         required: true
-        default: '7.5.0'
+        default: '7.6.0'
 
 permissions:
   contents: write

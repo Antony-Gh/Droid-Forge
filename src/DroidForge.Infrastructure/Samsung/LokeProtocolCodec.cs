@@ -268,11 +268,20 @@ public static class LokeNativeSessionRunner
         }
     }
 
+    public static Task<Result<string>> FlashPartitionsAsync(
+        ILokeUsbChannel channel,
+        IReadOnlyDictionary<string, string> partitionImagePaths,
+        string? pitPath,
+        bool noReboot,
+        CancellationToken cancellationToken) =>
+        FlashPartitionsAsync(channel, partitionImagePaths, pitPath, noReboot, progress: null, cancellationToken);
+
     public static async Task<Result<string>> FlashPartitionsAsync(
         ILokeUsbChannel channel,
         IReadOnlyDictionary<string, string> partitionImagePaths,
         string? pitPath,
         bool noReboot,
+        IProgress<SamsungFlashProgress>? progress,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(partitionImagePaths);
@@ -341,6 +350,7 @@ public static class LokeNativeSessionRunner
         }
 
         var sendBuffer = new byte[partBytes];
+        long totalSent = 0;
         foreach (var item in plan)
         {
             var fileStart = await SendControlAndReadResponseAsync(
@@ -385,6 +395,14 @@ public static class LokeNativeSessionRunner
                 }
 
                 remaining -= read;
+                totalSent += read;
+                var pct = totalPayloadBytes > 0 ? Math.Clamp((double)totalSent / totalPayloadBytes * 100.0, 0.0, 100.0) : 100.0;
+                progress?.Report(new SamsungFlashProgress(
+                    totalSent,
+                    totalPayloadBytes,
+                    item.PartName,
+                    pct,
+                    $"Flashing {item.PartName} via Native Loke ({pct:0.0}% • {totalSent:N0} / {totalPayloadBytes:N0} B)..."));
             }
 
             var endAck = await SendControlAndReadResponseAsync(

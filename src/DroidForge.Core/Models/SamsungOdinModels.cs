@@ -100,3 +100,11 @@ public sealed record SamsungOdinValidationReport(
     int? PackageMinSwRevBinary = null,
     int? PitEntryCount = null,
     SamsungOdinTransportMode TransportMode = SamsungOdinTransportMode.Auto);
+
+/// <summary>Granular byte/chunk progress reported during Samsung Download Mode flashing.</summary>
+public sealed record SamsungFlashProgress(
+    long BytesSent,
+    long TotalBytes,
+    string PartitionName,
+    double Percent,
+    string Detail);

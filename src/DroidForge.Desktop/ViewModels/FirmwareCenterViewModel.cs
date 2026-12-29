@@ -458,12 +458,14 @@ public sealed partial class FirmwareCenterViewModel : FeedbackViewModelBase, IDi
             using var busy = _workspace.BeginBusyOperation(
                 Localization.Strings.BusyFlashingOdinTitle,
                 string.Format(Localization.Strings.BusyFlashingOdinDetailFormat, GetLoadedOdinSlots().Count));
+            var progress = new Progress<SamsungFlashProgress>(p => _dispatcher.Post(() => busy.ReportProgress(p.Detail, p.Percent)));
             var res = await _samsungOdinService.FlashOdinPackagesAsync(
                 GetLoadedOdinSlots(),
                 SamsungDiagnostics,
                 OdinNoReboot,
                 IsAdvancedMode,
-                SelectedOdinTransport).ConfigureAwait(false);
+                SelectedOdinTransport,
+                progress).ConfigureAwait(false);
             await DispatchAsync(async () =>
             {
                 if (res.IsSuccess)

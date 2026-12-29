@@ -49,4 +49,13 @@ public interface ISamsungDownloadFlashClient
         SamsungOdinTransportMode transportMode,
         CancellationToken cancellationToken = default) =>
         FlashOdinPartitionsAsync(partitionImagePaths, pitPath, noReboot, cancellationToken);
+
+    Task<Result<string>> FlashOdinPartitionsAsync(
+        IReadOnlyDictionary<string, string> partitionImagePaths,
+        string? pitPath,
+        bool noReboot,
+        SamsungOdinTransportMode transportMode,
+        IProgress<SamsungFlashProgress>? progress,
+        CancellationToken cancellationToken = default) =>
+        FlashOdinPartitionsAsync(partitionImagePaths, pitPath, noReboot, transportMode, cancellationToken);
 }

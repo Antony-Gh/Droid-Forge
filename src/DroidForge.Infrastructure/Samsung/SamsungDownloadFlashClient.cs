@@ -262,11 +262,20 @@ public sealed partial class SamsungDownloadFlashClient(
         CancellationToken cancellationToken = default) =>
         FlashOdinPartitionsAsync(partitionImagePaths, pitPath, noReboot, SamsungOdinTransportMode.Auto, cancellationToken);
 
+    public Task<Result<string>> FlashOdinPartitionsAsync(
+        IReadOnlyDictionary<string, string> partitionImagePaths,
+        string? pitPath,
+        bool noReboot,
+        SamsungOdinTransportMode transportMode,
+        CancellationToken cancellationToken = default) =>
+        FlashOdinPartitionsAsync(partitionImagePaths, pitPath, noReboot, transportMode, progress: null, cancellationToken);
+
     public async Task<Result<string>> FlashOdinPartitionsAsync(
         IReadOnlyDictionary<string, string> partitionImagePaths,
         string? pitPath,
         bool noReboot,
         SamsungOdinTransportMode transportMode,
+        IProgress<SamsungFlashProgress>? progress,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(partitionImagePaths);
@@ -291,7 +300,7 @@ public sealed partial class SamsungDownloadFlashClient(
             }
 
             await using var channel = openRes.Value;
-            return await LokeNativeSessionRunner.FlashPartitionsAsync(channel, partitionImagePaths, pitPath, noReboot, cancellationToken)
+            return await LokeNativeSessionRunner.FlashPartitionsAsync(channel, partitionImagePaths, pitPath, noReboot, progress, cancellationToken)
                 .ConfigureAwait(false);
         }
 
@@ -307,7 +316,9 @@ public sealed partial class SamsungDownloadFlashClient(
             args.Add(pitPath);
         }
 
-        foreach (var (part, file) in partitionImagePaths.OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase))
+        long totalBytes = 0;
+        var ordered = partitionImagePaths.OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase).ToList();
+        foreach (var (part, file) in ordered)
         {
             var cleanPart = part.Trim().ToUpperInvariant();
             if (!ValidPartitionFlag().IsMatch(cleanPart))
@@ -320,6 +331,7 @@ public sealed partial class SamsungDownloadFlashClient(
                 return Result<string>.Failure(ErrorCode.ValidationFailed, $"Partition image missing on disk for '{cleanPart}': '{file}'.");
             }
 
+            totalBytes += new FileInfo(file).Length;
             args.Add($"--{cleanPart}");
             args.Add(file);
         }
@@ -329,8 +341,25 @@ public sealed partial class SamsungDownloadFlashClient(
             args.Add("--no-reboot");
         }
 
-        return await RunHeimdallAsync(args, $"heimdall flash ({partitionImagePaths.Count} partition(s))", TimeSpan.FromMinutes(20), cancellationToken)
+        progress?.Report(new SamsungFlashProgress(
+            0,
+            totalBytes,
+            ordered[0].Key.ToUpperInvariant(),
+            15.0,
+            $"Uploading {ordered.Count} partition(s) ({totalBytes:N0} B) via Heimdall..."));
+        var res = await RunHeimdallAsync(args, $"heimdall flash ({partitionImagePaths.Count} partition(s))", TimeSpan.FromMinutes(20), cancellationToken)
             .ConfigureAwait(false);
+        if (res.IsSuccess)
+        {
+            progress?.Report(new SamsungFlashProgress(
+                totalBytes,
+                totalBytes,
+                ordered[^1].Key.ToUpperInvariant(),
+                100.0,
+                $"Completed {ordered.Count} partition(s) ({totalBytes:N0} B) via Heimdall."));
+        }
+
+        return res;
     }
 
     private async Task<Result<string>> RunHeimdallAsync(

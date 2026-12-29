@@ -189,15 +189,51 @@ public sealed class RootAndSamsungClientTests : IDisposable
         Assert.Contains("Partition Name: BOOT", pitOut.Value, StringComparison.Ordinal);
         Assert.Equal(pitBytes, await File.ReadAllBytesAsync(savedPitPath));
 
+        var progressReports = new List<SamsungFlashProgress>();
+        var syncProgress = new SynchronousProgress<SamsungFlashProgress>(p => progressReports.Add(p));
         var flash = await client.FlashOdinPartitionsAsync(
             new Dictionary<string, string> { ["BOOT"] = bootPath },
             pitPath: null,
             noReboot: true,
-            SamsungOdinTransportMode.NativeLokeUsb);
+            SamsungOdinTransportMode.NativeLokeUsb,
+            syncProgress);
         Assert.True(flash.IsSuccess);
         Assert.Contains("Native Loke USB protocol", flash.Value, StringComparison.Ordinal);
         Assert.Equal(bootPayload, channelFactory.LastFlashedPayload);
         Assert.False(channelFactory.RebootRequested);
+        Assert.NotEmpty(progressReports);
+        Assert.Equal("BOOT", progressReports[^1].PartitionName);
+        Assert.Equal(bootPayload.Length, progressReports[^1].TotalBytes);
+        Assert.Equal(bootPayload.Length, progressReports[^1].BytesSent);
+        Assert.Equal(100.0, progressReports[^1].Percent, 1);
+
+        // Multi-chunk transfer emits strictly monotonic per-chunk progress updates
+        var largeBootPath = Path.Combine(_tempDir, "large_boot.img");
+        var largePayload = new byte[450_000];
+        Random.Shared.NextBytes(largePayload);
+        await File.WriteAllBytesAsync(largeBootPath, largePayload);
+
+        var multiReports = new List<SamsungFlashProgress>();
+        var multiFlash = await client.FlashOdinPartitionsAsync(
+            new Dictionary<string, string> { ["BOOT"] = largeBootPath },
+            pitPath: null,
+            noReboot: true,
+            SamsungOdinTransportMode.NativeLokeUsb,
+            new SynchronousProgress<SamsungFlashProgress>(p => multiReports.Add(p)));
+        Assert.True(multiFlash.IsSuccess);
+        Assert.True(multiReports.Count >= 3, $"Expected >=3 chunk updates, got {multiReports.Count}");
+        for (var i = 1; i < multiReports.Count; i++)
+        {
+            Assert.True(multiReports[i].BytesSent > multiReports[i - 1].BytesSent);
+            Assert.True(multiReports[i].Percent >= multiReports[i - 1].Percent);
+        }
+        Assert.Equal(largePayload.Length, multiReports[^1].BytesSent);
+        Assert.Equal(100.0, multiReports[^1].Percent, 1);
+    }
+
+    private sealed class SynchronousProgress<T>(Action<T> onReport) : IProgress<T>
+    {
+        public void Report(T value) => onReport(value);
     }
 
     private sealed class FakeLokeUsbChannelFactory(byte[] pitBytes) : ILokeUsbChannelFactory

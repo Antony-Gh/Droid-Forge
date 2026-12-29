@@ -2,6 +2,15 @@
 
 All notable changes to **DroidForge** are documented in this file.
 
+## [7.6.0] — 2026-12-29 (Transfer Queue Shutdown Race Fix, Per-Chunk Samsung Odin Progress & ViewModel Partials)
+
+- **Transfer Queue Shutdown Synchronization (`TransferQueueService`)**:
+  - Serialized `DisposeAsync` SQLite `MarkRunningAsInterruptedAsync` calls inside `_persistGate` unconditionally and added `_shutdownInterruptedSealed` / `_disposed` re-checks inside `_stateLock` and `_persistGate` before saving `Running` state transitions, eliminating the CI shutdown race with concurrent enqueues.
+- **Per-Chunk Samsung Odin Flash Progress (`SamsungFlashProgress`, `LokeProtocolCodec`, `SamsungDownloadFlashClient`, `SamsungOdinService`, `FirmwareCenterViewModel`)**:
+  - Added streaming byte/percentage `SamsungFlashProgress` notifications across Native Loke USB chunks and Heimdall transfers, surfaced live inside Firmware Center's busy overlay.
+- **Desktop ViewModel Maintainability Splits (`DeviceManagerViewModel.RootAndBootPatching.cs`, `AppManagerViewModel.RootPrivateData.cs`)**:
+  - Split Root Toolkit & guided boot-patching state/commands out of `DeviceManagerViewModel.cs` and `/data/user/0` SharedPreferences/SQLite inspection & backup commands out of `AppManagerViewModel.cs` into cohesive partial files alongside version promotion (`versionCode = 70600`, `versionName = "7.6.0"`).
+
 ## [7.5.0] — 2026-12-29 (Headless CLI `droidforge-cli` Root & Samsung Odin Automation Parity)
 
 - **Headless CLI Root Automation (`droidforge-cli root ...`)**:

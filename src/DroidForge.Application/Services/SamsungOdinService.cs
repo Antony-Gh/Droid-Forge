@@ -78,6 +78,16 @@ public interface ISamsungOdinService
         SamsungOdinTransportMode transportMode,
         CancellationToken cancellationToken = default) =>
         FlashOdinPackagesAsync(loadedSlots, samsungDiagnostics, noReboot, isAdvancedMode, cancellationToken);
+
+    Task<Result<string>> FlashOdinPackagesAsync(
+        IReadOnlyList<SamsungOdinSlotPackage> loadedSlots,
+        SamsungDeviceDiagnostics? samsungDiagnostics,
+        bool noReboot,
+        bool isAdvancedMode,
+        SamsungOdinTransportMode transportMode,
+        IProgress<SamsungFlashProgress>? progress,
+        CancellationToken cancellationToken = default) =>
+        FlashOdinPackagesAsync(loadedSlots, samsungDiagnostics, noReboot, isAdvancedMode, transportMode, cancellationToken);
 }
 
 public sealed class SamsungOdinService(
@@ -458,12 +468,22 @@ public sealed class SamsungOdinService(
         CancellationToken cancellationToken = default) =>
         FlashOdinPackagesAsync(loadedSlots, samsungDiagnostics, noReboot, isAdvancedMode, SamsungOdinTransportMode.Auto, cancellationToken);
 
+    public Task<Result<string>> FlashOdinPackagesAsync(
+        IReadOnlyList<SamsungOdinSlotPackage> loadedSlots,
+        SamsungDeviceDiagnostics? samsungDiagnostics,
+        bool noReboot,
+        bool isAdvancedMode,
+        SamsungOdinTransportMode transportMode,
+        CancellationToken cancellationToken = default) =>
+        FlashOdinPackagesAsync(loadedSlots, samsungDiagnostics, noReboot, isAdvancedMode, transportMode, progress: null, cancellationToken);
+
     public async Task<Result<string>> FlashOdinPackagesAsync(
         IReadOnlyList<SamsungOdinSlotPackage> loadedSlots,
         SamsungDeviceDiagnostics? samsungDiagnostics,
         bool noReboot,
         bool isAdvancedMode,
         SamsungOdinTransportMode transportMode,
+        IProgress<SamsungFlashProgress>? progress,
         CancellationToken cancellationToken = default)
     {
         if (!isAdvancedMode)
@@ -526,6 +546,7 @@ public sealed class SamsungOdinService(
                 try
                 {
                     ctx.ReportProgress(0.2, "Re-verifying MD5 & extracting .img/.lz4 partitions into staging...");
+                    progress?.Report(new SamsungFlashProgress(0, 0, "STAGING", 10.0, "Re-verifying MD5 & extracting .img/.lz4 partitions into staging..."));
                     var extracted = await SamsungTarMd5Inspector.ExtractPartitionsForFlashingAsync(
                         loadedSlots,
                         stagingDir,
@@ -536,13 +557,31 @@ public sealed class SamsungOdinService(
                         return Result<string>.Failure(ErrorCode.ValidationFailed, "No flashable allowlisted partition images were extracted from loaded slots.");
                     }
 
-                    ctx.ReportProgress(0.55, $"Flashing {extracted.Count} partition(s) via {transportMode}...");
+                    ctx.ReportProgress(0.35, $"Flashing {extracted.Count} partition(s) via {transportMode}...");
+                    long totalBytes = 0;
+                    var flashProgress = new ScaledOdinProgress(p =>
+                    {
+                        if (p.TotalBytes > 0)
+                        {
+                            totalBytes = p.TotalBytes;
+                        }
+
+                        var scaled = 20.0 + (p.Percent * 0.78);
+                        ctx.ReportProgress(scaled / 100.0, p.Detail);
+                        progress?.Report(p with { Percent = scaled });
+                    });
                     var flashRes = await downloadClient.FlashOdinPartitionsAsync(
                         extracted,
                         pitPath,
                         noReboot,
                         transportMode,
+                        flashProgress,
                         ctx.CancellationToken).ConfigureAwait(false);
+                    if (flashRes.IsSuccess)
+                    {
+                        ctx.ReportProgress(1.0, flashRes.Value);
+                        progress?.Report(new SamsungFlashProgress(totalBytes, totalBytes, "COMPLETE", 100.0, flashRes.Value));
+                    }
 
                     var now = timeProvider.GetUtcNow();
                     await firmwareRepository.RecordHistoryAsync(
@@ -576,5 +615,10 @@ public sealed class SamsungOdinService(
 
         var (_, outcome) = await operationEngine.RunAsync(def, cancellationToken).ConfigureAwait(false);
         return outcome;
+    }
+
+    private sealed class ScaledOdinProgress(Action<SamsungFlashProgress> onReport) : IProgress<SamsungFlashProgress>
+    {
+        public void Report(SamsungFlashProgress value) => onReport(value);
     }
 }

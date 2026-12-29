@@ -642,27 +642,27 @@ public sealed class TransferQueueService(
         _finalizationGate.EnterWriteLock();
         try
         {
-            _shutdownInterruptedSealed = true;
             lock (_stateLock)
+        {
+            _shutdownInterruptedSealed = true;
+            foreach (var id in _jobOrder)
             {
-                foreach (var id in _jobOrder)
+                var current = _jobs[id];
+                if (current.State == TransferJobState.Running)
                 {
-                    var current = _jobs[id];
-                    if (current.State == TransferJobState.Running)
+                    var interrupted = current with
                     {
-                        var interrupted = current with
-                        {
-                            State = TransferJobState.Interrupted,
-                            ErrorMessage = "Transfer interrupted during application shutdown.",
-                            PartialFileState = "Shutdown sealed active transfer as Interrupted; late finalization blocked.",
-                            UpdatedAt = interruptTime,
-                            CompletedAt = interruptTime,
-                        };
-                        _jobs[id] = interrupted;
-                        sealedInterrupted.Add(interrupted);
-                    }
+                        State = TransferJobState.Interrupted,
+                        ErrorMessage = "Transfer interrupted during application shutdown.",
+                        PartialFileState = "Shutdown sealed active transfer as Interrupted; late finalization blocked.",
+                        UpdatedAt = interruptTime,
+                        CompletedAt = interruptTime,
+                    };
+                    _jobs[id] = interrupted;
+                    sealedInterrupted.Add(interrupted);
                 }
             }
+        }
         }
         finally
         {
@@ -674,17 +674,22 @@ public sealed class TransferQueueService(
             SignalWaiter(interrupted);
         }
 
-        if (sealedInterrupted.Count > 0)
+        try
         {
+            await _persistGate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
             try
             {
                 await repository.MarkRunningAsInterruptedAsync(interruptTime, CancellationToken.None)
                     .ConfigureAwait(false);
             }
-            catch (Exception ex)
+            finally
             {
-                logger.LogWarning(ex, "Failed to persist Interrupted state for active transfers during shutdown.");
+                _persistGate.Release();
             }
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to persist Interrupted state for active transfers during shutdown.");
         }
 
         foreach (var cts in _jobCancellations.Values)
@@ -788,6 +793,12 @@ public sealed class TransferQueueService(
         lock (_stateLock)
         {
             if (!_jobs.TryGetValue(jobId, out var job) || job.State != TransferJobState.Queued)
+            {
+                CleanupJobCts(jobId);
+                return;
+            }
+
+            if (_shutdownInterruptedSealed || Volatile.Read(ref _disposed) != 0)
             {
                 CleanupJobCts(jobId);
                 return;
@@ -1715,6 +1726,11 @@ public sealed class TransferQueueService(
     {
         lock (_stateLock)
         {
+            if ((_shutdownInterruptedSealed || Volatile.Read(ref _disposed) != 0) && job.State == TransferJobState.Running)
+            {
+                return;
+            }
+
             if (_jobs.TryGetValue(job.Id, out var existing) && existing.IsTerminal && !ReferenceEquals(existing, job))
             {
                 // Never allow a late worker write to overwrite an already-terminal job;
@@ -1736,6 +1752,19 @@ public sealed class TransferQueueService(
             await _persistGate.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
+                lock (_stateLock)
+                {
+                    if ((_shutdownInterruptedSealed || Volatile.Read(ref _disposed) != 0) && job.State == TransferJobState.Running)
+                    {
+                        return;
+                    }
+
+                    if (_jobs.TryGetValue(job.Id, out var latest) && latest.IsTerminal && !ReferenceEquals(latest, job))
+                    {
+                        return;
+                    }
+                }
+
                 saved = await repository.SaveAsync(job, cancellationToken).ConfigureAwait(false);
             }
             finally
