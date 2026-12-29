@@ -104,6 +104,27 @@ public interface IRootAccessService
         string serial,
         bool applyPrivacyRedaction = true,
         CancellationToken cancellationToken = default);
+
+    Task<Result<RootAppPrivateFilesListing>> InspectAppPrivateFilesAsync(
+        string serial,
+        string packageName,
+        bool isAdvancedMode,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result<RootAppPrivateFilesListing>.Failure(ErrorCode.CommandFailed, "Private app inspection is not implemented on this root provider."));
+
+    Task<Result<RootSharedPrefFilePreview>> ReadAppSharedPrefsFileAsync(
+        string serial,
+        RemotePath filePath,
+        bool isAdvancedMode,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result<RootSharedPrefFilePreview>.Failure(ErrorCode.CommandFailed, "SharedPreferences preview is not implemented on this root provider."));
+
+    Task<Result<RootSqliteDbPreview>> ReadAppSqlitePreviewAsync(
+        string serial,
+        RemotePath filePath,
+        bool isAdvancedMode,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result<RootSqliteDbPreview>.Failure(ErrorCode.CommandFailed, "SQLite schema preview is not implemented on this root provider."));
 }
 
 public sealed class RootAccessService(
@@ -696,6 +717,125 @@ public sealed class RootAccessService(
         var (_, outcome) = await operationEngine.RunAsync(def, cancellationToken).ConfigureAwait(false);
         return outcome;
     }
+
+    public async Task<Result<RootAppPrivateFilesListing>> InspectAppPrivateFilesAsync(
+        string serial,
+        string packageName,
+        bool isAdvancedMode,
+        CancellationToken cancellationToken = default)
+    {
+        if (!AndroidPackageName.TryCreate(packageName, out var parsedPkg, out var pkgErr) || parsedPkg is not { } validPkg)
+        {
+            return Result<RootAppPrivateFilesListing>.Failure(ErrorCode.ValidationFailed, pkgErr ?? "Invalid Android package name.");
+        }
+
+        var gate = RequireVerifiedRoot(serial, requireAdvancedMode: true, isAdvancedMode, out var validatedSerial, out _, out var caps);
+        if (!gate.IsSuccess)
+        {
+            return Result<RootAppPrivateFilesListing>.Failure(gate.Error);
+        }
+
+        var rootDir = $"/data/user/0/{validPkg.Value}";
+        var prefsPath = RemotePath.Create($"{rootDir}/shared_prefs");
+        var dbPath = RemotePath.Create($"{rootDir}/databases");
+
+        var prefsTask = rootClient.ListRootDirectoryAsync(validatedSerial, prefsPath, caps!.SuBinaryPath, cancellationToken);
+        var dbTask = rootClient.ListRootDirectoryAsync(validatedSerial, dbPath, caps.SuBinaryPath, cancellationToken);
+        await Task.WhenAll(prefsTask, dbTask).ConfigureAwait(false);
+
+        var prefsRes = prefsTask.Result;
+        var dbRes = dbTask.Result;
+
+        if (!prefsRes.IsSuccess && !dbRes.IsSuccess &&
+            IsPermissionOrTransportFailure(prefsRes.Error) &&
+            IsPermissionOrTransportFailure(dbRes.Error))
+        {
+            return Result<RootAppPrivateFilesListing>.Failure(prefsRes.Error);
+        }
+
+        var prefs = (prefsRes.IsSuccess ? prefsRes.Value : [])
+            .Where(e => !e.IsDirectory && e.Name is not "." and not ".." && e.Name.EndsWith(".xml", StringComparison.OrdinalIgnoreCase))
+            .OrderBy(e => e.Name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var dbs = (dbRes.IsSuccess ? dbRes.Value : [])
+            .Where(e => !e.IsDirectory && e.Name is not "." and not ".." &&
+                        !e.Name.EndsWith("-wal", StringComparison.OrdinalIgnoreCase) &&
+                        !e.Name.EndsWith("-shm", StringComparison.OrdinalIgnoreCase) &&
+                        !e.Name.EndsWith("-journal", StringComparison.OrdinalIgnoreCase))
+            .OrderBy(e => e.Name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        return Result<RootAppPrivateFilesListing>.Success(new RootAppPrivateFilesListing(
+            validPkg.Value,
+            rootDir,
+            prefs,
+            dbs));
+    }
+
+    public async Task<Result<RootSharedPrefFilePreview>> ReadAppSharedPrefsFileAsync(
+        string serial,
+        RemotePath filePath,
+        bool isAdvancedMode,
+        CancellationToken cancellationToken = default)
+    {
+        if (!IsAllowedAppPrivateDataFile(filePath))
+        {
+            return Result<RootSharedPrefFilePreview>.Failure(ErrorCode.ValidationFailed, "Only files inside /data/user/0/ or /data/data/ may be inspected here.");
+        }
+
+        var gate = RequireVerifiedRoot(serial, requireAdvancedMode: true, isAdvancedMode, out var validatedSerial, out _, out var caps);
+        if (!gate.IsSuccess)
+        {
+            return Result<RootSharedPrefFilePreview>.Failure(gate.Error);
+        }
+
+        var bytesRes = await rootClient.ReadRootFileBytesAsync(validatedSerial, filePath, 256 * 1024, caps!.SuBinaryPath, cancellationToken)
+            .ConfigureAwait(false);
+        if (!bytesRes.IsSuccess)
+        {
+            return Result<RootSharedPrefFilePreview>.Failure(bytesRes.Error);
+        }
+
+        return Result<RootSharedPrefFilePreview>.Success(RootAppPrivateDataParser.ParseSharedPrefsXml(filePath.Value, bytesRes.Value));
+    }
+
+    public async Task<Result<RootSqliteDbPreview>> ReadAppSqlitePreviewAsync(
+        string serial,
+        RemotePath filePath,
+        bool isAdvancedMode,
+        CancellationToken cancellationToken = default)
+    {
+        if (!IsAllowedAppPrivateDataFile(filePath))
+        {
+            return Result<RootSqliteDbPreview>.Failure(ErrorCode.ValidationFailed, "Only files inside /data/user/0/ or /data/data/ may be inspected here.");
+        }
+
+        var gate = RequireVerifiedRoot(serial, requireAdvancedMode: true, isAdvancedMode, out var validatedSerial, out _, out var caps);
+        if (!gate.IsSuccess)
+        {
+            return Result<RootSqliteDbPreview>.Failure(gate.Error);
+        }
+
+        var bytesRes = await rootClient.ReadRootFileBytesAsync(validatedSerial, filePath, 512 * 1024, caps!.SuBinaryPath, cancellationToken)
+            .ConfigureAwait(false);
+        if (!bytesRes.IsSuccess)
+        {
+            return Result<RootSqliteDbPreview>.Failure(bytesRes.Error);
+        }
+
+        return Result<RootSqliteDbPreview>.Success(RootAppPrivateDataParser.InspectSqliteHeaderAndSchema(filePath.Value, bytesRes.Value));
+    }
+
+    private static bool IsAllowedAppPrivateDataFile(RemotePath path) =>
+        !path.Value.Contains("/../", StringComparison.Ordinal) &&
+        (path.Value.StartsWith("/data/user/0/", StringComparison.Ordinal) ||
+         path.Value.StartsWith("/data/data/", StringComparison.Ordinal));
+
+    private static bool IsPermissionOrTransportFailure(ErrorInfo err) =>
+        err.Code is ErrorCode.PermissionDenied or ErrorCode.DeviceOffline or ErrorCode.CommandFailed
+        && !(err.Message.Contains("No such file", StringComparison.OrdinalIgnoreCase)
+             || (err.TechnicalDetails?.Contains("No such file", StringComparison.OrdinalIgnoreCase) ?? false));
 
     private Result ValidateOnlineSystemDevice(
         string serial,

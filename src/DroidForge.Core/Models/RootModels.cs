@@ -128,3 +128,43 @@ public sealed record RootDirectoryListing(
     RemotePath DirectoryPath,
     IReadOnlyList<AdbSyncEntry> Entries,
     bool IsReadOnlyByDefault = true);
+
+/// <summary>Parsed entry inside an Android <c>shared_prefs/*.xml</c> file.</summary>
+public sealed record RootSharedPrefEntry(
+    string Type,
+    string Key,
+    string Value);
+
+/// <summary>Read-only preview of an inspected Android <c>shared_prefs</c> XML file.</summary>
+public sealed record RootSharedPrefFilePreview(
+    string RemotePath,
+    string FileName,
+    int EntryCount,
+    IReadOnlyList<RootSharedPrefEntry> Entries,
+    string? Note = null);
+
+/// <summary>Schema row parsed from a SQLite <c>sqlite_schema</c> B-tree page.</summary>
+public sealed record RootSqliteTableInfo(
+    string ObjectType,
+    string Name,
+    string TableName,
+    string? CreateSql);
+
+/// <summary>Read-only header and schema preview of a private app SQLite 3 database.</summary>
+public sealed record RootSqliteDbPreview(
+    string RemotePath,
+    string FileName,
+    long InspectedBytes,
+    int PageSize,
+    string Encoding,
+    bool IsWalMode,
+    int UserVersion,
+    IReadOnlyList<RootSqliteTableInfo> SchemaObjects,
+    string? Note = null);
+
+/// <summary>Enumerated <c>shared_prefs</c> and <c>databases</c> files under <c>/data/user/0/&lt;pkg&gt;</c>.</summary>
+public sealed record RootAppPrivateFilesListing(
+    string PackageName,
+    string RootPath,
+    IReadOnlyList<AdbSyncEntry> SharedPrefFiles,
+    IReadOnlyList<AdbSyncEntry> DatabaseFiles);

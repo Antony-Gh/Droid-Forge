@@ -220,6 +220,55 @@ public sealed class Stage7RootAndOdinTests : IDisposable
         Assert.Contains("Partition Name: BOOT", odinService.LastCapturedPitOutput, StringComparison.Ordinal);
     }
 
+    [AvaloniaFact]
+    public async Task AppManagerViewModel_VerifiesRootInspectsPrivatePrefsAndDbAndBackupsData()
+    {
+        var device = new AndroidDevice
+        {
+            Serial = "PIX9APPPRIV",
+            Engine = DeviceEngine.Adb,
+            Status = DeviceStatus.Online,
+            Mode = DeviceMode.System,
+            ConnectionType = ConnectionType.Usb,
+            RawState = "device",
+        };
+        var registry = new SingleDeviceRegistry(device);
+        var workspace = new WorkspaceContext { IsAdvancedMode = true };
+        var dispatcher = new ImmediateTestDispatcher();
+        var picker = new FakePicker(_tempDir);
+        var rootService = new FakeRootAccessService("PIX9APPPRIV");
+
+        using var vm = new AppManagerViewModel(
+            new DummyAppManagerService(),
+            registry,
+            workspace,
+            picker,
+            dispatcher,
+            rootAccessService: rootService);
+
+        await vm.RefreshPackagesAsync();
+        var pkg = Assert.Single(vm.VisiblePackages);
+        vm.SelectedPackage = pkg;
+
+        Assert.True(vm.ShowRootAppInspectorCard);
+        Assert.True(vm.CanVerifyRootForAppManager);
+        await vm.VerifyRootForAppManagerAsync();
+        Assert.True(vm.IsRootVerified);
+        Assert.True(vm.CanUseRootPrivateAppActions);
+
+        await vm.LoadSelectedAppPrivateFilesAsync();
+        Assert.Single(vm.RootSharedPrefFiles);
+        Assert.Single(vm.RootDatabaseFiles);
+        Assert.Contains(vm.RootSharedPrefEntries, e => e.Key == "theme" && e.Value == "dark");
+        Assert.Contains(vm.RootSqliteSchemaObjects, t => t.Name == "sessions");
+
+        await vm.BackupSelectedAppWithRootDataAsync();
+        Assert.Contains("Backed up com.example.demo", vm.RootPrivateStatusBanner, StringComparison.Ordinal);
+
+        await vm.RestoreAppWithRootDataAsync();
+        Assert.Contains("restorecon ok", vm.RootPrivateStatusBanner, StringComparison.Ordinal);
+    }
+
     private sealed class ImmediateTestDispatcher : IUiDispatcher
     {
         public bool CheckAccess() => true;
@@ -303,6 +352,31 @@ public sealed class Stage7RootAndOdinTests : IDisposable
         public Task<Result> RootDeleteAsync(string s, RemotePath path, bool recursive, bool isAdvancedMode, CancellationToken cancellationToken = default) => Task.FromResult(Result.Success());
         public Task<Result<KernelDmesgCaptureResult>> CaptureKernelDmesgAsync(string s, bool applyPrivacyRedaction = true, CancellationToken cancellationToken = default) =>
             Task.FromResult(Result<KernelDmesgCaptureResult>.Success(new KernelDmesgCaptureResult(s, 1, applyPrivacyRedaction, 0, DateTimeOffset.UtcNow, "dmesg test line")));
+
+        public Task<Result<RootAppPrivateFilesListing>> InspectAppPrivateFilesAsync(string s, string packageName, bool isAdvancedMode, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<RootAppPrivateFilesListing>.Success(new RootAppPrivateFilesListing(
+                packageName,
+                $"/data/user/0/{packageName}",
+                [new AdbSyncEntry { Name = "prefs.xml", FullPath = $"/data/user/0/{packageName}/shared_prefs/prefs.xml", Mode = 0x81A4, Size = 256 }],
+                [new AdbSyncEntry { Name = "main.db", FullPath = $"/data/user/0/{packageName}/databases/main.db", Mode = 0x81A4, Size = 4096 }])));
+
+        public Task<Result<RootSharedPrefFilePreview>> ReadAppSharedPrefsFileAsync(string s, RemotePath filePath, bool isAdvancedMode, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<RootSharedPrefFilePreview>.Success(new RootSharedPrefFilePreview(
+                filePath.Value,
+                Path.GetFileName(filePath.Value),
+                1,
+                [new RootSharedPrefEntry("string", "theme", "dark")])));
+
+        public Task<Result<RootSqliteDbPreview>> ReadAppSqlitePreviewAsync(string s, RemotePath filePath, bool isAdvancedMode, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<RootSqliteDbPreview>.Success(new RootSqliteDbPreview(
+                filePath.Value,
+                Path.GetFileName(filePath.Value),
+                4096,
+                4096,
+                "UTF-8",
+                true,
+                3,
+                [new RootSqliteTableInfo("table", "sessions", "sessions", "CREATE TABLE sessions (id INTEGER PRIMARY KEY)")])));
     }
 
     private sealed class FakeSamsungOdinService : ISamsungOdinService
@@ -422,5 +496,31 @@ public sealed class Stage7RootAndOdinTests : IDisposable
         public Task<Result<FirmwareCompatibilityReport>> ValidateCompatibilityAsync(string serial, string packageId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<Result<string>> FlashVerifiedPackageAsync(string serial, string packageId, bool isAdvancedMode, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<Result> DeletePackageAsync(string packageId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    }
+
+    private sealed class DummyAppManagerService : IAppManagerService
+    {
+        private static readonly AndroidPackageSummary DemoPkg = new()
+        {
+            PackageName = AndroidPackageName.Create("com.example.demo"),
+            IsSystemApp = false,
+            IsDisabled = false,
+            InstallerPackage = "com.android.vending",
+        };
+        private static OperationRecord OkOp(string name) => new() { Id = Guid.NewGuid(), Name = name, Category = OperationCategory.Applications, Risk = RiskLevel.Low, State = OperationState.Completed, CreatedAt = DateTimeOffset.UtcNow };
+        public Task<Result<IReadOnlyList<AndroidPackageSummary>>> ListPackagesAsync(string serial, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<IReadOnlyList<AndroidPackageSummary>>.Success([DemoPkg]));
+        public Task<Result<AndroidPackageDetails>> GetPackageDetailsAsync(string serial, AndroidPackageName packageName, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<AndroidPackageDetails>.Success(new AndroidPackageDetails { PackageName = packageName, VersionName = "1.0.0", VersionCode = 1 }));
+        public Task<(OperationRecord Record, Result<string> Outcome)> InstallApksAsync(string serial, IReadOnlyList<string> localApkPaths, ApkInstallOptions? options = null, CancellationToken cancellationToken = default) =>
+            Task.FromResult((OkOp("Install"), Result<string>.Success("OK")));
+        public Task<(OperationRecord Record, Result Outcome)> UninstallPackageAsync(string serial, AndroidPackageSummary package, bool keepData = false, bool allowSystemUserUninstall = false, CancellationToken cancellationToken = default) =>
+            Task.FromResult((OkOp("Uninstall"), Result.Success()));
+        public Task<(OperationRecord Record, Result Outcome)> SetPackageEnabledAsync(string serial, AndroidPackageSummary package, bool enabled, bool allowSystemModification = false, CancellationToken cancellationToken = default) =>
+            Task.FromResult((OkOp("Toggle"), Result.Success()));
+        public Task<(OperationRecord Record, Result Outcome)> ForceStopPackageAsync(string serial, AndroidPackageName packageName, CancellationToken cancellationToken = default) =>
+            Task.FromResult((OkOp("ForceStop"), Result.Success()));
+        public Task<(OperationRecord Record, Result<string> Outcome)> ExportApkAsync(string serial, AndroidPackageSummary package, string hostDestinationDirectory, CancellationToken cancellationToken = default) =>
+            Task.FromResult((OkOp("Export"), Result<string>.Success(hostDestinationDirectory)));
     }
 }

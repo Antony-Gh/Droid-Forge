@@ -2517,4 +2517,25 @@
   <data name="OdinReadinessTitle" xml:space="preserve">
     <value>Asistente USB Heimdall y Modo Descarga</value>
   </data>
+  <data name="AppMgrRootSectionTitle" xml:space="preserve">
+    <value>Datos Privados Root (/data/user/0) — Inspector Solo Lectura y Copia</value>
+  </data>
+  <data name="AppMgrRootVerifyBtn" xml:space="preserve">
+    <value>Verificar Root</value>
+  </data>
+  <data name="AppMgrRootListFiles" xml:space="preserve">
+    <value>Inspeccionar /data/user/0</value>
+  </data>
+  <data name="AppMgrRootBackupAppData" xml:space="preserve">
+    <value>Respaldar APK + /data</value>
+  </data>
+  <data name="AppMgrRootRestoreAppData" xml:space="preserve">
+    <value>Restaurar Copia /data</value>
+  </data>
+  <data name="AppMgrRootSharedPrefsLabel" xml:space="preserve">
+    <value>SharedPreferences (.xml)</value>
+  </data>
+  <data name="AppMgrRootDatabasesLabel" xml:space="preserve">
+    <value>Bases de Datos (Esquema SQLite)</value>
+  </data>
 </root>

@@ -2517,4 +2517,25 @@
   <data name="OdinReadinessTitle" xml:space="preserve">
     <value>Heimdall- &amp; Download-Modus USB-Ratgeber</value>
   </data>
+  <data name="AppMgrRootSectionTitle" xml:space="preserve">
+    <value>Private Root-Daten (/data/user/0) — Nur-Lese-Inspektor &amp; Sicherung</value>
+  </data>
+  <data name="AppMgrRootVerifyBtn" xml:space="preserve">
+    <value>Root prüfen</value>
+  </data>
+  <data name="AppMgrRootListFiles" xml:space="preserve">
+    <value>/data/user/0 prüfen</value>
+  </data>
+  <data name="AppMgrRootBackupAppData" xml:space="preserve">
+    <value>APK + /data sichern</value>
+  </data>
+  <data name="AppMgrRootRestoreAppData" xml:space="preserve">
+    <value>/data-Sicherung wiederherstellen</value>
+  </data>
+  <data name="AppMgrRootSharedPrefsLabel" xml:space="preserve">
+    <value>SharedPreferences (.xml)</value>
+  </data>
+  <data name="AppMgrRootDatabasesLabel" xml:space="preserve">
+    <value>Datenbanken (SQLite-Schema)</value>
+  </data>
 </root>

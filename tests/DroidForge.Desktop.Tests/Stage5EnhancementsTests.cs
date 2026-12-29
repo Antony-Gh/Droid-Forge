@@ -298,7 +298,7 @@ public sealed class Stage5EnhancementsTests : IDisposable
     public async Task StartEmbeddedMirror_AutoInstallsLatestCompanionApkBeforeStartingMirroring_WhenSameSignerOlderVersionIsInstalled()
     {
         var mirror = new FakeCleanMirrorService();
-        var setup = new FakeUpgradeMirrorSetupService(@"C:\tools\DroidForgeCompanion-7.1.0-release.apk");
+        var setup = new FakeUpgradeMirrorSetupService(@"C:\tools\DroidForgeCompanion-7.2.0-release.apk");
         var onlineDevice = new AndroidDevice
         {
             Serial = "PIX9UPG01",
@@ -326,7 +326,7 @@ public sealed class Stage5EnhancementsTests : IDisposable
         await vm.StartEmbeddedMirrorCommand.ExecuteAsync(null);
         Dispatcher.UIThread.RunJobs();
 
-        Assert.Equal(@"C:\tools\DroidForgeCompanion-7.1.0-release.apk", Assert.Single(setup.InstalledPaths));
+        Assert.Equal(@"C:\tools\DroidForgeCompanion-7.2.0-release.apk", Assert.Single(setup.InstalledPaths));
         Assert.True(vm.IsEmbeddedMirrorActive);
     }
 
@@ -655,8 +655,8 @@ public sealed class Stage5EnhancementsTests : IDisposable
                 Kind = LocalApkPackageKind.SingleApk,
                 DisplayTitle = "DroidForge Companion",
                 PackageName = CompanionProtocolConstants.DefaultCompanionPackageId,
-                VersionCode = 70100,
-                VersionName = "7.1.0",
+                VersionCode = 70200,
+                VersionName = "7.2.0",
                 Signing = new LocalApkSigningSummary("APK Sig v2", "CN=DroidForge", "CN=DroidForge", Sha, null, null),
             };
 
@@ -679,8 +679,8 @@ public sealed class Stage5EnhancementsTests : IDisposable
                 CompanionVerificationSource.DumpsysSignatures,
                 "Updated",
                 [],
-                InstalledVersionCode: 70100,
-                InstalledVersionName: "7.1.0",
+                InstalledVersionCode: 70200,
+                InstalledVersionName: "7.2.0",
                 ObservedSignerSha256: Sha)));
         }
 

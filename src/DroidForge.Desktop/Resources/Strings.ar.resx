@@ -2517,4 +2517,25 @@
   <data name="OdinReadinessTitle" xml:space="preserve">
     <value>مرشد تجهيز Heimdall ووضع التنزيل عبر USB</value>
   </data>
+  <data name="AppMgrRootSectionTitle" xml:space="preserve">
+    <value>بيانات الجذر الخاصة (/data/user/0) — عارض للقراءة فقط ونسخ احتياطي</value>
+  </data>
+  <data name="AppMgrRootVerifyBtn" xml:space="preserve">
+    <value>التحقق من الجذر</value>
+  </data>
+  <data name="AppMgrRootListFiles" xml:space="preserve">
+    <value>فحص /data/user/0</value>
+  </data>
+  <data name="AppMgrRootBackupAppData" xml:space="preserve">
+    <value>نسخ APK + /data</value>
+  </data>
+  <data name="AppMgrRootRestoreAppData" xml:space="preserve">
+    <value>استعادة نسخة /data</value>
+  </data>
+  <data name="AppMgrRootSharedPrefsLabel" xml:space="preserve">
+    <value>تفضيلات SharedPreferences (.xml)</value>
+  </data>
+  <data name="AppMgrRootDatabasesLabel" xml:space="preserve">
+    <value>قواعد البيانات (مخطط SQLite)</value>
+  </data>
 </root>

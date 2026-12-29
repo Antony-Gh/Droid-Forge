@@ -2,6 +2,14 @@
 
 All notable changes to **DroidForge** are documented in this file.
 
+## [7.2.0] — 2026-12-29 (App Manager Root Private Data Integration & Read-Only Prefs/SQLite Schema Inspector)
+
+- **App Manager ↔ Root Private Data (`/data/user/0`) Integration (`RootAccessService`, `AppManagerViewModel`, `AppManagerView`)**:
+  - Connects `IRootAccessService` directly into **Application Manager** with inline `Verify Root`, `Backup APK + /data`, `Restore /data Backup`, and `Inspect /data/user/0` workflows synchronized with global root session state (`CapabilitiesChanged`).
+- **Pure-.NET Read-Only SharedPreferences & SQLite Schema Inspector (`RootAppPrivateDataParser`)**:
+  - Safely enumerates `/data/user/0/<pkg>/shared_prefs/*.xml` and `/data/user/0/<pkg>/databases/*` (filtering out `-wal`/`-shm`/`-journal` sidecars) behind strict Advanced Mode + verified-root + `/data/user/0/` path scoping.
+  - Adds XXE-safe `ParseSharedPrefsXml` (`<map>` entry type/key/value table with binary AXML guard) and pure-.NET in-memory SQLite 3 header & `sqlite_schema` B-tree parser (`InspectSqliteHeaderAndSchema`, supporting page sizes, UTF-8/UTF-16 encodings, WAL mode, `user_version`, and `CREATE TABLE`/`INDEX` schema objects) alongside full 5-culture localization (`Strings.*.resx`) and version promotion (`versionCode = 70200`, `versionName = "7.2.0"`).
+
 ## [7.1.0] — 2026-12-28 (Samsung Bootloader `SW REV` Anti-Rollback Protection, Live PIT Partition Diff & Heimdall Readiness Advisor)
 
 - **Samsung `SW REV` Anti-Rollback Protection (`SamsungFirmwareSafetyParser`, `SamsungTarMd5Inspector`, `SamsungOdinService`)**:

@@ -657,6 +657,110 @@
                   </ItemsControl>
                 </StackPanel>
               </Border>
+
+              <!-- Root Private Data (/data/user/0) Backup & Read-Only Inspector -->
+              <Border Classes="elevated-card" Padding="10,8" IsVisible="{Binding ShowRootAppInspectorCard}">
+                <StackPanel Spacing="7">
+                  <TextBlock Classes="muted" FontSize="10" FontWeight="SemiBold" Text="{loc:Localize AppMgrRootSectionTitle}" />
+                  <TextBlock Classes="muted" FontSize="11" Text="{Binding RootPrivateStatusBanner}" TextWrapping="Wrap" />
+
+                  <WrapPanel Orientation="Horizontal">
+                    <Button Classes="secondary"
+                            Padding="9,4"
+                            Margin="0,0,6,5"
+                            Command="{Binding VerifyRootForAppManagerCommand}"
+                            IsEnabled="{Binding CanVerifyRootForAppManager}"
+                            IsVisible="{Binding !IsRootVerified}"
+                            AutomationProperties.Name="{loc:Localize AppMgrRootVerifyBtn}">
+                      <TextBlock FontSize="11.5" Text="{loc:Localize AppMgrRootVerifyBtn}" />
+                    </Button>
+                    <Button Classes="secondary"
+                            Padding="9,4"
+                            Margin="0,0,6,5"
+                            Command="{Binding LoadSelectedAppPrivateFilesCommand}"
+                            IsEnabled="{Binding CanUseRootPrivateAppActions}"
+                            AutomationProperties.Name="{loc:Localize AppMgrRootListFiles}">
+                      <TextBlock FontSize="11.5" Text="{loc:Localize AppMgrRootListFiles}" />
+                    </Button>
+                    <Button Classes="secondary"
+                            Padding="9,4"
+                            Margin="0,0,6,5"
+                            Command="{Binding BackupSelectedAppWithRootDataCommand}"
+                            IsEnabled="{Binding CanUseRootPrivateAppActions}"
+                            AutomationProperties.Name="{loc:Localize AppMgrRootBackupAppData}">
+                      <TextBlock FontSize="11.5" Text="{loc:Localize AppMgrRootBackupAppData}" />
+                    </Button>
+                    <Button Classes="secondary"
+                            Padding="9,4"
+                            Margin="0,0,0,5"
+                            Command="{Binding RestoreAppWithRootDataCommand}"
+                            IsEnabled="{Binding CanRestoreRootPrivateBackup}"
+                            AutomationProperties.Name="{loc:Localize AppMgrRootRestoreAppData}">
+                      <TextBlock FontSize="11.5" Text="{loc:Localize AppMgrRootRestoreAppData}" />
+                    </Button>
+                  </WrapPanel>
+
+                  <!-- SharedPreferences (.xml) Preview -->
+                  <StackPanel Spacing="4" IsVisible="{Binding HasRootSharedPrefFiles}">
+                    <TextBlock Classes="muted" FontSize="10" Text="{loc:Localize AppMgrRootSharedPrefsLabel}" />
+                    <ComboBox ItemsSource="{Binding RootSharedPrefFiles}"
+                              SelectedItem="{Binding SelectedRootSharedPrefFile, Mode=TwoWay}"
+                              HorizontalAlignment="Stretch"
+                              FontSize="11">
+                      <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="models:AdbSyncEntry">
+                          <TextBlock Classes="mono" FontSize="11" Text="{Binding Name}" />
+                        </DataTemplate>
+                      </ComboBox.ItemTemplate>
+                    </ComboBox>
+                    <TextBlock Classes="muted" FontSize="10.5" Text="{Binding RootSharedPrefNote}" IsVisible="{Binding RootSharedPrefNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" TextWrapping="Wrap" />
+                    <ItemsControl ItemsSource="{Binding RootSharedPrefEntries}" IsVisible="{Binding HasRootSharedPrefEntries}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="models:RootSharedPrefEntry">
+                          <Grid ColumnDefinitions="Auto,*,1.3*" ColumnSpacing="6" Margin="0,0,0,3">
+                            <Border Grid.Column="0" Classes="badge" Padding="5,1" VerticalAlignment="Center">
+                              <TextBlock FontSize="9" Classes="mono" Text="{Binding Type}" />
+                            </Border>
+                            <TextBlock Grid.Column="1" Classes="mono secondary" FontSize="10.5" Text="{Binding Key}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Key}" />
+                            <TextBlock Grid.Column="2" Classes="mono" FontSize="10.5" Text="{Binding Value}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Value}" />
+                          </Grid>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </StackPanel>
+
+                  <!-- SQLite Database Header & Schema Preview -->
+                  <StackPanel Spacing="4" IsVisible="{Binding HasRootDatabaseFiles}">
+                    <TextBlock Classes="muted" FontSize="10" Text="{loc:Localize AppMgrRootDatabasesLabel}" />
+                    <ComboBox ItemsSource="{Binding RootDatabaseFiles}"
+                              SelectedItem="{Binding SelectedRootDatabaseFile, Mode=TwoWay}"
+                              HorizontalAlignment="Stretch"
+                              FontSize="11">
+                      <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="models:AdbSyncEntry">
+                          <TextBlock Classes="mono" FontSize="11" Text="{Binding Name}" />
+                        </DataTemplate>
+                      </ComboBox.ItemTemplate>
+                    </ComboBox>
+                    <TextBlock Classes="mono muted" FontSize="10.5" Text="{Binding RootSqliteSummary}" TextWrapping="Wrap" />
+                    <ItemsControl ItemsSource="{Binding RootSqliteSchemaObjects}" IsVisible="{Binding HasRootSqliteSchemaObjects}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="models:RootSqliteTableInfo">
+                          <StackPanel Spacing="1" Margin="0,0,0,4">
+                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
+                              <Border Grid.Column="0" Classes="badge" Padding="5,1" VerticalAlignment="Center">
+                                <TextBlock FontSize="9" Classes="mono" Text="{Binding ObjectType}" />
+                              </Border>
+                              <TextBlock Grid.Column="1" Classes="mono" FontSize="10.5" FontWeight="SemiBold" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                            </Grid>
+                            <TextBlock Classes="mono muted" FontSize="9.5" Text="{Binding CreateSql}" TextWrapping="Wrap" IsVisible="{Binding CreateSql, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                          </StackPanel>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </StackPanel>
+                </StackPanel>
+              </Border>
             </StackPanel>
           </Panel>
         </ScrollViewer>

@@ -222,6 +222,62 @@ public sealed class RootAndSamsungOdinTests : IDisposable
     }
 
     [Fact]
+    public async Task RootAccessService_InspectsAppPrivateFilesReadsPrefsAndEnforcesPathScope()
+    {
+        var xmlBytes = Encoding.UTF8.GetBytes("""
+            <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+            <map>
+                <string name="account_tier">pro</string>
+                <int name="launch_count" value="7" />
+                <boolean name="dark_mode" value="true" />
+                <set name="tags"><string>alpha</string><string>beta</string></set>
+            </map>
+            """);
+
+        var xmlPreview = RootAppPrivateDataParser.ParseSharedPrefsXml("/data/user/0/com.example.app/shared_prefs/app_prefs.xml", xmlBytes);
+        Assert.Equal(4, xmlPreview.EntryCount);
+        Assert.Contains(xmlPreview.Entries, e => e.Key == "account_tier" && e.Value == "pro");
+        Assert.Contains(xmlPreview.Entries, e => e.Type == "boolean" && e.Key == "dark_mode" && e.Value == "true");
+        Assert.Contains(xmlPreview.Entries, e => e.Type == "set" && e.Value.Contains("alpha", StringComparison.Ordinal));
+
+        // Binary AXML and DTD/XXE payloads are safely declined without throwing
+        var binPreview = RootAppPrivateDataParser.ParseSharedPrefsXml("/data/user/0/com.example.app/shared_prefs/bin.xml", [0x03, 0x00, 0x08, 0x00, 0x01, 0x02]);
+        Assert.Contains("Binary XML", binPreview.Note, StringComparison.OrdinalIgnoreCase);
+
+        var dtdBytes = Encoding.UTF8.GetBytes("<!DOCTYPE map [<!ENTITY x SYSTEM 'file:///etc/passwd'>]><map/>");
+        var dtdPreview = RootAppPrivateDataParser.ParseSharedPrefsXml("/data/user/0/com.example.app/shared_prefs/dtd.xml", dtdBytes);
+        Assert.Empty(dtdPreview.Entries);
+        Assert.Contains("Unable to parse XML", dtdPreview.Note, StringComparison.OrdinalIgnoreCase);
+
+        // Wire through RootAccessService
+        var client = new FakeRootMaintenanceClient { SharedPrefBytes = xmlBytes };
+        var registry = new StubDeviceRegistry(MakeOnlineAdbDevice("PIX9PRIV"));
+        var confirm = new RecordingConfirmationService(approve: true);
+        var engine = new OperationEngine(new NoOpOperationRepository(), confirm, new DeviceLockManager(), NullLogger<OperationEngine>.Instance);
+        var service = new RootAccessService(client, registry, engine, TimeProvider.System);
+
+        await service.VerifyRootAccessAsync("PIX9PRIV");
+        var listing = await service.InspectAppPrivateFilesAsync("PIX9PRIV", "com.example.app", isAdvancedMode: true);
+        Assert.True(listing.IsSuccess);
+        Assert.Single(listing.Value.SharedPrefFiles);
+        Assert.Single(listing.Value.DatabaseFiles);
+        Assert.DoesNotContain(listing.Value.DatabaseFiles, d => d.Name.EndsWith("-wal", StringComparison.OrdinalIgnoreCase));
+
+        var prefs = await service.ReadAppSharedPrefsFileAsync("PIX9PRIV", RemotePath.Create("/data/user/0/com.example.app/shared_prefs/app_prefs.xml"), isAdvancedMode: true);
+        Assert.True(prefs.IsSuccess);
+        Assert.Equal(4, prefs.Value.EntryCount);
+
+        // Paths outside /data/user/0 or /data/data are strictly blocked
+        var outside = await service.ReadAppSharedPrefsFileAsync("PIX9PRIV", RemotePath.Create("/data/system/users/0.xml"), isAdvancedMode: true);
+        Assert.False(outside.IsSuccess);
+        Assert.Equal(ErrorCode.ValidationFailed, outside.Error.Code);
+
+        var invalidPkg = await service.InspectAppPrivateFilesAsync("PIX9PRIV", "../evil", isAdvancedMode: true);
+        Assert.False(invalidPkg.IsSuccess);
+        Assert.Equal(ErrorCode.ValidationFailed, invalidPkg.Error.Code);
+    }
+
+    [Fact]
     public void SamsungFirmwareSafetyParser_ExtractsSwRevBinaryBitsAndParsesPitEntries()
     {
         Assert.True(SamsungFirmwareSafetyParser.TryParseSwRevBinaryBit("S928BXXU3AXE1", out var bit3));
@@ -456,6 +512,7 @@ public sealed class RootAndSamsungOdinTests : IDisposable
 
     private sealed class FakeRootMaintenanceClient : IRootMaintenanceClient
     {
+        public byte[] SharedPrefBytes { get; set; } = [];
         public Task<Result<RootCapabilities>> ProbeNonIntrusiveAsync(DeviceSerial serial, CancellationToken cancellationToken = default) =>
             Task.FromResult(Result<RootCapabilities>.Success(new RootCapabilities(serial.Value, true, false, RootProvider.Magisk, "/debug_ramdisk/su", null, "Enforcing", null, DateTimeOffset.UtcNow)));
 
@@ -483,11 +540,28 @@ public sealed class RootAndSamsungOdinTests : IDisposable
         public Task<Result<RootAppRestoreResult>> RestoreAppAndPrivateDataAsync(DeviceSerial serial, string backupDirectory, bool restoreApk, string? suBinaryPath = null, CancellationToken cancellationToken = default) =>
             Task.FromResult(Result<RootAppRestoreResult>.Success(new RootAppRestoreResult(serial.Value, "com.example.app", backupDirectory, restoreApk, true, "chown -R 10234:10234", "restorecon -R completed", DateTimeOffset.UtcNow)));
 
-        public Task<Result<IReadOnlyList<AdbSyncEntry>>> ListRootDirectoryAsync(DeviceSerial serial, RemotePath path, string? suBinaryPath = null, CancellationToken cancellationToken = default) =>
-            Task.FromResult(Result<IReadOnlyList<AdbSyncEntry>>.Success([]));
+        public Task<Result<IReadOnlyList<AdbSyncEntry>>> ListRootDirectoryAsync(DeviceSerial serial, RemotePath path, string? suBinaryPath = null, CancellationToken cancellationToken = default)
+        {
+            if (path.Value.EndsWith("/shared_prefs", StringComparison.Ordinal))
+            {
+                return Task.FromResult(Result<IReadOnlyList<AdbSyncEntry>>.Success([
+                    new AdbSyncEntry { Name = "app_prefs.xml", FullPath = path.Value + "/app_prefs.xml", Mode = 0x81A4, Size = SharedPrefBytes.Length },
+                ]));
+            }
+
+            if (path.Value.EndsWith("/databases", StringComparison.Ordinal))
+            {
+                return Task.FromResult(Result<IReadOnlyList<AdbSyncEntry>>.Success([
+                    new AdbSyncEntry { Name = "cache.db", FullPath = path.Value + "/cache.db", Mode = 0x81A4, Size = 4096 },
+                    new AdbSyncEntry { Name = "cache.db-wal", FullPath = path.Value + "/cache.db-wal", Mode = 0x81A4, Size = 1024 },
+                ]));
+            }
+
+            return Task.FromResult(Result<IReadOnlyList<AdbSyncEntry>>.Success([]));
+        }
 
         public Task<Result<byte[]>> ReadRootFileBytesAsync(DeviceSerial serial, RemotePath path, int maxBytes, string? suBinaryPath = null, CancellationToken cancellationToken = default) =>
-            Task.FromResult(Result<byte[]>.Success([]));
+            Task.FromResult(Result<byte[]>.Success(SharedPrefBytes));
 
         public Task<Result> RootCreateDirectoryAsync(DeviceSerial serial, RemotePath path, string? suBinaryPath = null, CancellationToken cancellationToken = default) =>
             Task.FromResult(Result.Success());

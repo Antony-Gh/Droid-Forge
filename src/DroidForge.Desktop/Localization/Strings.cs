@@ -333,6 +333,20 @@ public static class Strings
 
     public static string OdinReadinessTitle => GetOrDefault(nameof(OdinReadinessTitle), "Heimdall & Download Mode USB Advisor");
 
+    public static string AppMgrRootSectionTitle => GetOrDefault(nameof(AppMgrRootSectionTitle), "Root Private Data (/data/user/0) — Read-Only Inspector & Backup");
+
+    public static string AppMgrRootVerifyBtn => GetOrDefault(nameof(AppMgrRootVerifyBtn), "Verify Root");
+
+    public static string AppMgrRootListFiles => GetOrDefault(nameof(AppMgrRootListFiles), "Inspect /data/user/0");
+
+    public static string AppMgrRootBackupAppData => GetOrDefault(nameof(AppMgrRootBackupAppData), "Backup APK + /data");
+
+    public static string AppMgrRootRestoreAppData => GetOrDefault(nameof(AppMgrRootRestoreAppData), "Restore /data Backup");
+
+    public static string AppMgrRootSharedPrefsLabel => GetOrDefault(nameof(AppMgrRootSharedPrefsLabel), "SharedPreferences (.xml)");
+
+    public static string AppMgrRootDatabasesLabel => GetOrDefault(nameof(AppMgrRootDatabasesLabel), "Databases (SQLite Schema)");
+
     public static string GetModuleTitle(NavigationSectionId id, string fallback) =>
         GetOrDefault($"ModuleTitle{id}", fallback);
 

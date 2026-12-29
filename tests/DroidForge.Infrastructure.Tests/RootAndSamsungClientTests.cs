@@ -6,6 +6,7 @@ using DroidForge.Core.Results;
 using DroidForge.Core.ValueObjects;
 using DroidForge.Infrastructure.Adb;
 using DroidForge.Infrastructure.Samsung;
+using Microsoft.Data.Sqlite;
 using Xunit;
 
 namespace DroidForge.Infrastructure.Tests;
@@ -110,6 +111,44 @@ public sealed class RootAndSamsungClientTests : IDisposable
         Assert.True(okFlash.IsSuccess);
         Assert.Contains("--BOOT", runner.LastArgs);
         Assert.Contains("--no-reboot", runner.LastArgs);
+    }
+
+    [Fact]
+    public async Task RootAppPrivateDataParser_ReadsRealSqlite3EngineHeaderWalAndSchemaTables()
+    {
+        var dbPath = Path.Combine(_tempDir, "app_state.db");
+        await using (var conn = new SqliteConnection($"Data Source={dbPath};Pooling=False"))
+        {
+            await conn.OpenAsync();
+            await using var cmd = conn.CreateCommand();
+            cmd.CommandText = """
+                PRAGMA journal_mode = WAL;
+                PRAGMA user_version = 42;
+                CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, updated_at INTEGER);
+                CREATE INDEX idx_notes_title ON notes(title);
+                """;
+            await cmd.ExecuteNonQueryAsync();
+        }
+
+        // Checkpoint WAL to rollback so standalone db header + page 1 contains full schema, while preserving user_version
+        await using (var conn = new SqliteConnection($"Data Source={dbPath};Pooling=False"))
+        {
+            await conn.OpenAsync();
+            await using var cmd = conn.CreateCommand();
+            cmd.CommandText = "PRAGMA wal_checkpoint(TRUNCATE);";
+            await cmd.ExecuteNonQueryAsync();
+        }
+
+        var dbBytes = await File.ReadAllBytesAsync(dbPath);
+        var preview = RootAppPrivateDataParser.InspectSqliteHeaderAndSchema("/data/user/0/com.example.app/databases/app_state.db", dbBytes);
+
+        Assert.Equal("app_state.db", preview.FileName);
+        Assert.True(preview.PageSize >= 512);
+        Assert.Equal("UTF-8", preview.Encoding);
+        Assert.True(preview.IsWalMode);
+        Assert.Equal(42, preview.UserVersion);
+        Assert.Contains(preview.SchemaObjects, o => o.ObjectType == "table" && o.Name == "notes" && (o.CreateSql?.Contains("title TEXT", StringComparison.Ordinal) ?? false));
+        Assert.Contains(preview.SchemaObjects, o => o.ObjectType == "index" && o.Name == "idx_notes_title");
     }
 
     private sealed class CapturingProcessRunner : IProcessRunner
