@@ -21,13 +21,32 @@ public interface ISamsungDownloadFlashClient
     Task<Result<SamsungDownloadDeviceInfo>> DetectDownloadModeDeviceAsync(
         CancellationToken cancellationToken = default);
 
+    Task<Result<SamsungDownloadDeviceInfo>> DetectDownloadModeDeviceAsync(
+        SamsungOdinTransportMode transportMode,
+        CancellationToken cancellationToken = default) =>
+        DetectDownloadModeDeviceAsync(cancellationToken);
+
     Task<Result<string>> ReadPitAsync(
         string? outputPitPath = null,
         CancellationToken cancellationToken = default);
+
+    Task<Result<string>> ReadPitAsync(
+        string? outputPitPath,
+        SamsungOdinTransportMode transportMode,
+        CancellationToken cancellationToken = default) =>
+        ReadPitAsync(outputPitPath, cancellationToken);
 
     Task<Result<string>> FlashOdinPartitionsAsync(
         IReadOnlyDictionary<string, string> partitionImagePaths,
         string? pitPath = null,
         bool noReboot = false,
         CancellationToken cancellationToken = default);
+
+    Task<Result<string>> FlashOdinPartitionsAsync(
+        IReadOnlyDictionary<string, string> partitionImagePaths,
+        string? pitPath,
+        bool noReboot,
+        SamsungOdinTransportMode transportMode,
+        CancellationToken cancellationToken = default) =>
+        FlashOdinPartitionsAsync(partitionImagePaths, pitPath, noReboot, cancellationToken);
 }

@@ -371,6 +371,8 @@ public static class Strings
 
     public static string DevMgrBootStageFirmwareBtn => GetOrDefault(nameof(DevMgrBootStageFirmwareBtn), "Stage in Firmware Center");
 
+    public static string OdinTransportLabel => GetOrDefault(nameof(OdinTransportLabel), "USB Protocol Transport");
+
     public static string GetModuleTitle(NavigationSectionId id, string fallback) =>
         GetOrDefault($"ModuleTitle{id}", fallback);
 

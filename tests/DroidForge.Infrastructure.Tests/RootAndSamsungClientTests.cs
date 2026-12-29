@@ -1,3 +1,5 @@
+using System.Buffers.Binary;
+using System.Text;
 using DroidForge.Application.Services;
 using DroidForge.Core.Enums;
 using DroidForge.Core.Interfaces;
@@ -149,6 +151,156 @@ public sealed class RootAndSamsungClientTests : IDisposable
         Assert.Equal(42, preview.UserVersion);
         Assert.Contains(preview.SchemaObjects, o => o.ObjectType == "table" && o.Name == "notes" && (o.CreateSql?.Contains("title TEXT", StringComparison.Ordinal) ?? false));
         Assert.Contains(preview.SchemaObjects, o => o.ObjectType == "index" && o.Name == "idx_notes_title");
+    }
+
+    [Fact]
+    public async Task LokeProtocolCodec_AndSamsungDownloadFlashClient_PerformNativeHandshakePitDumpAndPartitionFlash()
+    {
+        var pitBytes = new byte[28 + 132];
+        BinaryPrimitives.WriteUInt32LittleEndian(pitBytes.AsSpan(0, 4), SamsungBinaryPitParser.PitMagic);
+        BinaryPrimitives.WriteInt32LittleEndian(pitBytes.AsSpan(4, 4), 1);
+        var entry = pitBytes.AsSpan(28, 132);
+        BinaryPrimitives.WriteInt32LittleEndian(entry.Slice(8, 4), 12);
+        BinaryPrimitives.WriteUInt32LittleEndian(entry.Slice(24, 4), 65536u);
+        Encoding.ASCII.GetBytes("BOOT").CopyTo(entry.Slice(36, 32));
+        Encoding.ASCII.GetBytes("boot.img").CopyTo(entry.Slice(68, 32));
+
+        var bootPayload = Encoding.ASCII.GetBytes("ANDROID!NATIVE-LOKE-BOOT-TEST-PAYLOAD");
+        var bootPath = Path.Combine(_tempDir, "boot.img");
+        await File.WriteAllBytesAsync(bootPath, bootPayload);
+
+        var channelFactory = new FakeLokeUsbChannelFactory(pitBytes);
+        var client = new SamsungDownloadFlashClient(
+            new FakeSamsungAdbClient(),
+            new ReadyHeimdallRegistry(),
+            new CapturingProcessRunner(),
+            new StubSettingsService(),
+            TimeProvider.System,
+            channelFactory);
+
+        var detect = await client.DetectDownloadModeDeviceAsync(SamsungOdinTransportMode.NativeLokeUsb);
+        Assert.True(detect.IsSuccess);
+        Assert.True(detect.Value.IsDownloadDeviceDetected);
+        Assert.Contains("Native Loke USB", detect.Value.DetectionMethod, StringComparison.Ordinal);
+
+        var savedPitPath = Path.Combine(_tempDir, "dumped.pit");
+        var pitOut = await client.ReadPitAsync(savedPitPath, SamsungOdinTransportMode.NativeLokeUsb);
+        Assert.True(pitOut.IsSuccess);
+        Assert.Contains("Partition Name: BOOT", pitOut.Value, StringComparison.Ordinal);
+        Assert.Equal(pitBytes, await File.ReadAllBytesAsync(savedPitPath));
+
+        var flash = await client.FlashOdinPartitionsAsync(
+            new Dictionary<string, string> { ["BOOT"] = bootPath },
+            pitPath: null,
+            noReboot: true,
+            SamsungOdinTransportMode.NativeLokeUsb);
+        Assert.True(flash.IsSuccess);
+        Assert.Contains("Native Loke USB protocol", flash.Value, StringComparison.Ordinal);
+        Assert.Equal(bootPayload, channelFactory.LastFlashedPayload);
+        Assert.False(channelFactory.RebootRequested);
+    }
+
+    private sealed class FakeLokeUsbChannelFactory(byte[] pitBytes) : ILokeUsbChannelFactory
+    {
+        public byte[] LastFlashedPayload { get; private set; } = [];
+        public bool RebootRequested { get; private set; }
+
+        public string? ProbeDownloadDeviceId() => "USB\\VID_04E8&PID_685D";
+
+        public Task<Result<ILokeUsbChannel>> TryOpenChannelAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<ILokeUsbChannel>.Success(new ScriptedLokeChannel(
+                pitBytes,
+                payload => LastFlashedPayload = payload,
+                reboot => RebootRequested = reboot)));
+
+        private sealed class ScriptedLokeChannel(
+            byte[] pitBytes,
+            Action<byte[]> onPayload,
+            Action<bool> onEndSession) : ILokeUsbChannel
+        {
+            private readonly Queue<byte[]> _responses = new();
+            private readonly MemoryStream _receivedFile = new();
+            private int _expectedDataChunkBytes;
+
+            public string DevicePath => "USB\\VID_04E8&PID_685D";
+
+            public Task WriteAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken = default)
+            {
+                var span = data.Span;
+                if (_expectedDataChunkBytes > 0)
+                {
+                    _receivedFile.Write(span);
+                    _expectedDataChunkBytes = 0;
+                    _responses.Enqueue(MakeResponse(LokeProtocolCodec.CommandFileTransfer, 0));
+                    return Task.CompletedTask;
+                }
+
+                if (span.Length == 4 && span.SequenceEqual(LokeProtocolCodec.HandshakeRequest))
+                {
+                    _responses.Enqueue("LOKE"u8.ToArray());
+                    return Task.CompletedTask;
+                }
+
+                var cmd = BinaryPrimitives.ReadInt32LittleEndian(span[..4]);
+                var req = BinaryPrimitives.ReadInt32LittleEndian(span.Slice(4, 4));
+                switch (cmd)
+                {
+                    case LokeProtocolCodec.CommandSession:
+                        _responses.Enqueue(MakeResponse(cmd, req == LokeProtocolCodec.SessionBegin ? 0x00030000 : 0));
+                        break;
+                    case LokeProtocolCodec.CommandPitTransfer:
+                        if (req == LokeProtocolCodec.PitDump) _responses.Enqueue(MakeResponse(cmd, pitBytes.Length));
+                        else if (req == LokeProtocolCodec.PitPart)
+                        {
+                            var idx = BinaryPrimitives.ReadInt32LittleEndian(span.Slice(8, 4));
+                            var offset = idx * LokeProtocolCodec.PitTransferChunkBytes;
+                            var len = Math.Max(0, Math.Min(LokeProtocolCodec.PitTransferChunkBytes, pitBytes.Length - offset));
+                            _responses.Enqueue(pitBytes.AsSpan(offset, len).ToArray());
+                        }
+                        else _responses.Enqueue(MakeResponse(cmd, 0));
+                        break;
+                    case LokeProtocolCodec.CommandFileTransfer:
+                        if (req == LokeProtocolCodec.FilePart)
+                        {
+                            _expectedDataChunkBytes = BinaryPrimitives.ReadInt32LittleEndian(span.Slice(8, 4));
+                        }
+                        else if (req == LokeProtocolCodec.FileEnd)
+                        {
+                            onPayload(_receivedFile.ToArray());
+                        }
+                        _responses.Enqueue(MakeResponse(cmd, 0));
+                        break;
+                    case LokeProtocolCodec.CommandEndSession:
+                        onEndSession(req == LokeProtocolCodec.EndSessionReboot);
+                        _responses.Enqueue(MakeResponse(cmd, 0));
+                        break;
+                }
+
+                return Task.CompletedTask;
+            }
+
+            public Task<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+            {
+                var next = _responses.Dequeue();
+                var n = Math.Min(buffer.Length, next.Length);
+                next.AsSpan(0, n).CopyTo(buffer.Span);
+                return Task.FromResult(n);
+            }
+
+            public ValueTask DisposeAsync()
+            {
+                _receivedFile.Dispose();
+                return ValueTask.CompletedTask;
+            }
+
+            private static byte[] MakeResponse(int cmd, int arg)
+            {
+                var buf = new byte[LokeProtocolCodec.ResponsePacketSize];
+                BinaryPrimitives.WriteInt32LittleEndian(buf.AsSpan(0, 4), cmd);
+                BinaryPrimitives.WriteInt32LittleEndian(buf.AsSpan(4, 4), arg);
+                return buf;
+            }
+        }
     }
 
     private sealed class CapturingProcessRunner : IProcessRunner

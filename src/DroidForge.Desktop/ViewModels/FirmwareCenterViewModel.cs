@@ -109,6 +109,20 @@ public sealed partial class FirmwareCenterViewModel : FeedbackViewModelBase, IDi
     private bool _odinNoReboot;
 
     [ObservableProperty]
+    private SamsungOdinTransportMode _selectedOdinTransport = SamsungOdinTransportMode.Auto;
+
+    public IReadOnlyList<SamsungOdinTransportMode> OdinTransportModes { get; } = Enum.GetValues<SamsungOdinTransportMode>();
+
+    partial void OnSelectedOdinTransportChanged(SamsungOdinTransportMode value)
+    {
+        OdinValidationReport = null;
+        OdinChecks.Clear();
+        SamsungDownloadInfo = null;
+        OnPropertyChanged(nameof(SamsungDownloadBanner));
+        NotifyCommands();
+    }
+
+    [ObservableProperty]
     private string _odinValidationSummary = "Load BL, AP, CP, CSC/HOME_CSC (.tar / .tar.md5) slots and run pre-flash validation.";
 
     public bool IsStandardFirmwareMode => !IsSamsungOdinMode;
@@ -329,7 +343,7 @@ public sealed partial class FirmwareCenterViewModel : FeedbackViewModelBase, IDi
         IsBusy = true;
         try
         {
-            var res = await _samsungOdinService.DetectDownloadModeDeviceAsync().ConfigureAwait(false);
+            var res = await _samsungOdinService.DetectDownloadModeDeviceAsync(SelectedOdinTransport).ConfigureAwait(false);
             await DispatchAsync(() =>
             {
                 if (res.IsSuccess)
@@ -364,7 +378,7 @@ public sealed partial class FirmwareCenterViewModel : FeedbackViewModelBase, IDi
         IsBusy = true;
         try
         {
-            var res = await _samsungOdinService.ReadPitAsync().ConfigureAwait(false);
+            var res = await _samsungOdinService.ReadPitAsync(outputPitPath: null, SelectedOdinTransport).ConfigureAwait(false);
             await DispatchAsync(() =>
             {
                 if (res.IsSuccess)
@@ -407,7 +421,8 @@ public sealed partial class FirmwareCenterViewModel : FeedbackViewModelBase, IDi
                 GetLoadedOdinSlots(),
                 SamsungDiagnostics,
                 SamsungDownloadInfo,
-                CapturedPitRawOutput).ConfigureAwait(false);
+                CapturedPitRawOutput,
+                SelectedOdinTransport).ConfigureAwait(false);
             await DispatchAsync(() =>
             {
                 if (res.IsSuccess)
@@ -447,12 +462,13 @@ public sealed partial class FirmwareCenterViewModel : FeedbackViewModelBase, IDi
                 GetLoadedOdinSlots(),
                 SamsungDiagnostics,
                 OdinNoReboot,
-                IsAdvancedMode).ConfigureAwait(false);
+                IsAdvancedMode,
+                SelectedOdinTransport).ConfigureAwait(false);
             await DispatchAsync(async () =>
             {
                 if (res.IsSuccess)
                 {
-                    SetFeedback("Samsung Odin firmware flash completed via Heimdall.", NotificationTone.Success);
+                    SetFeedback($"Samsung Odin firmware flash completed via {SelectedOdinTransport}.", NotificationTone.Success);
                     _workspace.Notify("Samsung firmware flash completed.", NotificationTone.Success);
                     await LoadHistoryAsync($"odin:{SamsungDiagnostics?.Model ?? "samsung"}").ConfigureAwait(true);
                 }

@@ -60,12 +60,34 @@ public static partial class SamsungTarMd5Inspector
         if (archivePath.EndsWith(".pit", StringComparison.OrdinalIgnoreCase))
         {
             string pitMd5;
+            IReadOnlyList<SamsungPitPartitionEntry>? parsedPit = null;
             await using (var pfs = new FileStream(archivePath, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024, useAsync: true))
             {
                 pitMd5 = Convert.ToHexStringLower(await MD5.HashDataAsync(pfs, cancellationToken).ConfigureAwait(false));
             }
 
-            notes.Add("Samsung PIT partition layout descriptor detected.");
+            if (fi.Length <= 2 * 1024 * 1024)
+            {
+                var pitBytes = await File.ReadAllBytesAsync(archivePath, cancellationToken).ConfigureAwait(false);
+                if (SamsungBinaryPitParser.HasValidMagic(pitBytes))
+                {
+                    try
+                    {
+                        parsedPit = SamsungBinaryPitParser.Parse(pitBytes);
+                        notes.Add($"Binary PIT 0x12349876 verified ({parsedPit.Count} partition entries).");
+                    }
+                    catch (InvalidDataException ex)
+                    {
+                        notes.Add($"PIT binary structure warning: {ex.Message}");
+                    }
+                }
+            }
+
+            if (parsedPit is null)
+            {
+                notes.Add("Samsung PIT partition layout descriptor detected.");
+            }
+
             return new SamsungOdinSlotPackage(
                 SamsungOdinSlot.Pit,
                 archivePath,
@@ -76,7 +98,8 @@ public static partial class SamsungTarMd5Inspector
                 ComputedMd5: pitMd5,
                 WipesUserDataByDefault: false,
                 Entries: [new SamsungOdinPartitionEntry(fi.Name, "PIT", fi.Length, IsLz4Compressed: false, IsAllowlistedForHeimdall: true)],
-                Notes: notes);
+                Notes: notes,
+                PitEntries: parsedPit);
         }
 
         await using var fs = new FileStream(archivePath, FileMode.Open, FileAccess.Read, FileShare.Read, 128 * 1024, useAsync: true);

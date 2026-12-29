@@ -2574,4 +2574,7 @@
   <data name="DevMgrBootStageFirmwareBtn" xml:space="preserve">
     <value>Im Firmware-Center bereitstellen</value>
   </data>
+  <data name="OdinTransportLabel" xml:space="preserve">
+    <value>USB-Protokolltransport</value>
+  </data>
 </root>

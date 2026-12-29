@@ -326,6 +326,60 @@ public sealed class RootAndSamsungOdinTests : IDisposable
     }
 
     [Fact]
+    public async Task SamsungBinaryPitParser_Parses0x12349876AndSupportsOfflinePitDiffAndNativeLokeValidation()
+    {
+        var pitBytes = new byte[28 + (2 * 132)];
+        BinaryPrimitives.WriteUInt32LittleEndian(pitBytes.AsSpan(0, 4), SamsungBinaryPitParser.PitMagic);
+        BinaryPrimitives.WriteInt32LittleEndian(pitBytes.AsSpan(4, 4), 2);
+        WritePitEntry(pitBytes.AsSpan(28, 132), identifier: 12, blockCount: 262144, name: "BOOT", flashFile: "boot.img");
+        WritePitEntry(pitBytes.AsSpan(28 + 132, 132), identifier: 13, blockCount: 131072, name: "RECOVERY", flashFile: "recovery.img");
+
+        Assert.True(SamsungBinaryPitParser.HasValidMagic(pitBytes));
+        var entries = SamsungBinaryPitParser.Parse(pitBytes);
+        Assert.Equal(2, entries.Count);
+        Assert.Equal("BOOT", entries[0].PartitionName);
+        Assert.Equal(12, entries[0].Identifier);
+
+        var formatted = SamsungBinaryPitParser.FormatAsText(entries);
+        Assert.Contains("Partition Name: RECOVERY", formatted, StringComparison.Ordinal);
+
+        var pitPath = Path.Combine(_tempDir, "galaxy_e3q.pit");
+        await File.WriteAllBytesAsync(pitPath, pitBytes);
+        var apPath = Path.Combine(_tempDir, "AP_S928BXXU4BXK2_TEST.tar");
+        await File.WriteAllBytesAsync(apPath, BuildUstarTar(("boot.img", Encoding.ASCII.GetBytes("BOOT")), ("recovery.img", Encoding.ASCII.GetBytes("REC"))));
+
+        var dlClient = new FakeSamsungDownloadClient();
+        var fwRepo = new InMemoryFirmwareRepository();
+        var confirm = new RecordingConfirmationService(approve: true);
+        var engine = new OperationEngine(new NoOpOperationRepository(), confirm, new DeviceLockManager(), NullLogger<OperationEngine>.Instance);
+        var registry = new StubDeviceRegistry(MakeOnlineAdbDevice("SAMLOKE01"));
+        var odinService = new SamsungOdinService(dlClient, fwRepo, registry, engine, TimeProvider.System);
+
+        var pitPkg = (await odinService.InspectSlotPackageAsync(SamsungOdinSlot.Pit, pitPath)).Value;
+        Assert.NotNull(pitPkg.PitEntries);
+        Assert.Equal(2, pitPkg.PitEntries!.Count);
+        var apPkg = (await odinService.InspectSlotPackageAsync(SamsungOdinSlot.AP, apPath)).Value;
+
+        // Offline local .pit file populates Check #7 even with capturedPitOutput: null, and NativeLokeUsb accepts Loke device without Heimdall CLI
+        var lokeInfo = new SamsungDownloadDeviceInfo(true, "Native Loke USB (WinUSB ODIN/LOKE)", "VID_04E8", "Loke ready", false, null, null, DateTimeOffset.UtcNow);
+        var report = await odinService.ValidateOdinPlanAsync([apPkg, pitPkg], samsungDiagnostics: null, lokeInfo, capturedPitOutput: null, SamsungOdinTransportMode.NativeLokeUsb);
+        Assert.True(report.IsSuccess);
+        Assert.True(report.Value.CanFlash);
+        Assert.Equal(SamsungOdinTransportMode.NativeLokeUsb, report.Value.TransportMode);
+        Assert.Equal(2, report.Value.PitEntryCount);
+        Assert.Contains(report.Value.Checks, c => c.Index == 6 && c.Status == FirmwareCheckStatus.Pass);
+        Assert.Contains(report.Value.Checks, c => c.Index == 7 && c.Status == FirmwareCheckStatus.Pass);
+
+        static void WritePitEntry(Span<byte> slot, int identifier, uint blockCount, string name, string flashFile)
+        {
+            BinaryPrimitives.WriteInt32LittleEndian(slot.Slice(8, 4), identifier);
+            BinaryPrimitives.WriteUInt32LittleEndian(slot.Slice(24, 4), blockCount);
+            Encoding.ASCII.GetBytes(name).CopyTo(slot.Slice(36, 32));
+            Encoding.ASCII.GetBytes(flashFile).CopyTo(slot.Slice(68, 32));
+        }
+    }
+
+    [Fact]
     public void SamsungFirmwareSafetyParser_ExtractsSwRevBinaryBitsAndParsesPitEntries()
     {
         Assert.True(SamsungFirmwareSafetyParser.TryParseSwRevBinaryBit("S928BXXU3AXE1", out var bit3));

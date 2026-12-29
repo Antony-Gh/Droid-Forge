@@ -2,6 +2,13 @@
 
 All notable changes to **DroidForge** are documented in this file.
 
+## [7.4.0] — 2026-12-29 (Pure-C# Native Samsung Loke/Odin USB Protocol Codec, Binary PIT `0x12349876` Parser & Transport Mode)
+
+- **Pure-C# Samsung Binary PIT (`0x12349876`) Parser (`SamsungBinaryPitParser`, `SamsungTarMd5Inspector`, `SamsungOdinService`)**:
+  - Parses 28-byte binary PIT headers and 132-byte partition entries directly from local `.pit` slots or Download Mode PIT dumps (`Identifier`, `PartitionName`, `FlashFileName`, `BlockSizeOrCount`) with zero external tool dependency, enabling offline Check `#7` PIT Partition Diff against loaded `.pit` files.
+- **Native Loke/Odin USB Codec & Windows WinUSB Channel (`LokeProtocolCodec`, `LokeNativeSessionRunner`, `PlatformLokeUsbChannelFactory`)**:
+  - Implements 1024-byte Samsung Download Mode Loke framing (`ODIN` -> `LOKE` handshake, Session Begin `0x64`, File Part Size, TotalBytes, PIT Transfer `0x65`, File Transfer `0x66`, End Session `0x67`), Windows SetupAPI + `winusb.dll` Bulk IN/OUT endpoint transport (`VID_04E8`), and `SamsungOdinTransportMode` (`Auto` / `HeimdallCli` / `NativeLokeUsb`) selectable directly inside **Firmware Center** (`Strings.*.resx` + version promotion `versionCode = 70400`, `versionName = "7.4.0"`).
+
 ## [7.3.0] — 2026-12-29 (Guided `init_boot` / `boot.img` Magisk & KernelSU Patching Helper + Odin/Fastboot Staging)
 
 - **Pure-.NET Boot Image Inspector & Samsung AP Partition Extraction (`BootImageInspector`, `SamsungTarMd5Inspector`)**:

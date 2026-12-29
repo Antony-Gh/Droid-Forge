@@ -323,6 +323,46 @@ public sealed class Stage7RootAndOdinTests : IDisposable
         Assert.True(staging.StagedInLibrary);
     }
 
+    [AvaloniaFact]
+    public async Task FirmwareCenterViewModel_SelectsNativeLokeTransportAndPropagatesToValidationAndFlash()
+    {
+        var tarPath = Path.Combine(_tempDir, "AP_SM-S928B_LOKE.tar");
+        await File.WriteAllBytesAsync(tarPath, [0, 0]);
+
+        var registry = new SingleDeviceRegistry(new AndroidDevice
+        {
+            Serial = "SAMLOKEUI",
+            Engine = DeviceEngine.Adb,
+            Status = DeviceStatus.Online,
+            Mode = DeviceMode.System,
+            ConnectionType = ConnectionType.Usb,
+            RawState = "device",
+        });
+        var workspace = new WorkspaceContext { IsAdvancedMode = true };
+        var odinService = new FakeSamsungOdinService();
+        using var fwVm = new FirmwareCenterViewModel(
+            new DummyFirmwareService(),
+            registry,
+            workspace,
+            new FakePicker(_tempDir) { NextFile = tarPath },
+            new ImmediateTestDispatcher(),
+            odinService);
+
+        fwVm.SetFirmwareMode("odin");
+        fwVm.SelectedOdinTransport = SamsungOdinTransportMode.NativeLokeUsb;
+        await fwVm.DetectDownloadModeAsync();
+        Assert.Equal(SamsungOdinTransportMode.NativeLokeUsb, odinService.LastTransportMode);
+
+        await fwVm.BrowseOdinSlotAsync("AP");
+        await fwVm.ValidateOdinPlanAsync();
+        Assert.True(fwVm.CanFlashOdin);
+        Assert.Equal(SamsungOdinTransportMode.NativeLokeUsb, odinService.LastTransportMode);
+
+        await fwVm.FlashOdinFirmwareAsync();
+        Assert.True(odinService.Flashed);
+        Assert.Equal(SamsungOdinTransportMode.NativeLokeUsb, odinService.LastTransportMode);
+    }
+
     private sealed class FakeBootPatchStagingService(string stockPath, string patchedPath) : IBootPatchStagingService
     {
         public bool Pushed { get; private set; }
@@ -471,6 +511,7 @@ public sealed class Stage7RootAndOdinTests : IDisposable
     {
         public bool Flashed { get; private set; }
         public string? LastCapturedPitOutput { get; private set; }
+        public SamsungOdinTransportMode LastTransportMode { get; private set; } = SamsungOdinTransportMode.Auto;
         public Task<Result<SamsungOdinSlotPackage>> InspectSlotPackageAsync(SamsungOdinSlot slot, string archivePath, CancellationToken cancellationToken = default) =>
             Task.FromResult(Result<SamsungOdinSlotPackage>.Success(new SamsungOdinSlotPackage(
                 slot == SamsungOdinSlot.Unknown ? SamsungOdinSlot.AP : slot,
@@ -488,18 +529,34 @@ public sealed class Stage7RootAndOdinTests : IDisposable
             Task.FromResult(Result<SamsungDeviceDiagnostics>.Success(new SamsungDeviceDiagnostics(serial, "SM-S928B", "e3q", "EUX", "S928BXXU1", "S928BXXU1", "S928BXXU1", 0, "EUX", true, DateTimeOffset.UtcNow)));
         public Task<Result> RebootToDownloadModeAsync(string serial, CancellationToken cancellationToken = default) => Task.FromResult(Result.Success());
         public Task<Result<SamsungDownloadDeviceInfo>> DetectDownloadModeDeviceAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult(Result<SamsungDownloadDeviceInfo>.Success(new SamsungDownloadDeviceInfo(true, "Heimdall", "VID_04E8", "Samsung Download Mode Ready", true, "2.1.0", "heimdall", DateTimeOffset.UtcNow)));
+            DetectDownloadModeDeviceAsync(SamsungOdinTransportMode.Auto, cancellationToken);
+        public Task<Result<SamsungDownloadDeviceInfo>> DetectDownloadModeDeviceAsync(SamsungOdinTransportMode transportMode, CancellationToken cancellationToken = default)
+        {
+            LastTransportMode = transportMode;
+            return Task.FromResult(Result<SamsungDownloadDeviceInfo>.Success(new SamsungDownloadDeviceInfo(true, transportMode.ToString(), "VID_04E8", "Samsung Download Mode Ready", true, "2.1.0", "heimdall", DateTimeOffset.UtcNow)));
+        }
         public Task<Result<string>> ReadPitAsync(string? outputPitPath = null, CancellationToken cancellationToken = default) =>
-            Task.FromResult(Result<string>.Success("--- Entry #0 ---\nIdentifier: 1\nPartition Name: BOOT\nFlash Filename: boot.img"));
+            ReadPitAsync(outputPitPath, SamsungOdinTransportMode.Auto, cancellationToken);
+        public Task<Result<string>> ReadPitAsync(string? outputPitPath, SamsungOdinTransportMode transportMode, CancellationToken cancellationToken = default)
+        {
+            LastTransportMode = transportMode;
+            return Task.FromResult(Result<string>.Success("--- Entry #0 ---\nIdentifier: 1\nPartition Name: BOOT\nFlash Filename: boot.img"));
+        }
         public Task<Result<SamsungOdinValidationReport>> ValidateOdinPlanAsync(IReadOnlyList<SamsungOdinSlotPackage> loadedSlots, SamsungDeviceDiagnostics? samsungDiagnostics, SamsungDownloadDeviceInfo? downloadInfo, CancellationToken cancellationToken = default) =>
-            ValidateOdinPlanAsync(loadedSlots, samsungDiagnostics, downloadInfo, capturedPitOutput: null, cancellationToken);
-        public Task<Result<SamsungOdinValidationReport>> ValidateOdinPlanAsync(IReadOnlyList<SamsungOdinSlotPackage> loadedSlots, SamsungDeviceDiagnostics? samsungDiagnostics, SamsungDownloadDeviceInfo? downloadInfo, string? capturedPitOutput, CancellationToken cancellationToken = default)
+            ValidateOdinPlanAsync(loadedSlots, samsungDiagnostics, downloadInfo, capturedPitOutput: null, SamsungOdinTransportMode.Auto, cancellationToken);
+        public Task<Result<SamsungOdinValidationReport>> ValidateOdinPlanAsync(IReadOnlyList<SamsungOdinSlotPackage> loadedSlots, SamsungDeviceDiagnostics? samsungDiagnostics, SamsungDownloadDeviceInfo? downloadInfo, string? capturedPitOutput, CancellationToken cancellationToken = default) =>
+            ValidateOdinPlanAsync(loadedSlots, samsungDiagnostics, downloadInfo, capturedPitOutput, SamsungOdinTransportMode.Auto, cancellationToken);
+        public Task<Result<SamsungOdinValidationReport>> ValidateOdinPlanAsync(IReadOnlyList<SamsungOdinSlotPackage> loadedSlots, SamsungDeviceDiagnostics? samsungDiagnostics, SamsungDownloadDeviceInfo? downloadInfo, string? capturedPitOutput, SamsungOdinTransportMode transportMode, CancellationToken cancellationToken = default)
         {
             LastCapturedPitOutput = capturedPitOutput;
-            return Task.FromResult(Result<SamsungOdinValidationReport>.Success(new SamsungOdinValidationReport(true, false, loadedSlots.Count, 7, 0, 0, [], DateTimeOffset.UtcNow)));
+            LastTransportMode = transportMode;
+            return Task.FromResult(Result<SamsungOdinValidationReport>.Success(new SamsungOdinValidationReport(true, false, loadedSlots.Count, 7, 0, 0, [], DateTimeOffset.UtcNow, TransportMode: transportMode)));
         }
-        public Task<Result<string>> FlashOdinPackagesAsync(IReadOnlyList<SamsungOdinSlotPackage> loadedSlots, SamsungDeviceDiagnostics? samsungDiagnostics, bool noReboot, bool isAdvancedMode, CancellationToken cancellationToken = default)
+        public Task<Result<string>> FlashOdinPackagesAsync(IReadOnlyList<SamsungOdinSlotPackage> loadedSlots, SamsungDeviceDiagnostics? samsungDiagnostics, bool noReboot, bool isAdvancedMode, CancellationToken cancellationToken = default) =>
+            FlashOdinPackagesAsync(loadedSlots, samsungDiagnostics, noReboot, isAdvancedMode, SamsungOdinTransportMode.Auto, cancellationToken);
+        public Task<Result<string>> FlashOdinPackagesAsync(IReadOnlyList<SamsungOdinSlotPackage> loadedSlots, SamsungDeviceDiagnostics? samsungDiagnostics, bool noReboot, bool isAdvancedMode, SamsungOdinTransportMode transportMode, CancellationToken cancellationToken = default)
         {
+            LastTransportMode = transportMode;
             Flashed = true;
             return Task.FromResult(Result<string>.Success("OK"));
         }

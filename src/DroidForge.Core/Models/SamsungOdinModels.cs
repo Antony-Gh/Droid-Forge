@@ -1,5 +1,13 @@
 namespace DroidForge.Core.Models;
 
+/// <summary>Transport backend used for Samsung Download Mode communication.</summary>
+public enum SamsungOdinTransportMode
+{
+    Auto = 0,
+    HeimdallCli,
+    NativeLokeUsb,
+}
+
 /// <summary>Standard Samsung Odin firmware tarball slots.</summary>
 public enum SamsungOdinSlot
 {
@@ -34,7 +42,8 @@ public sealed record SamsungOdinSlotPackage(
     IReadOnlyList<SamsungOdinPartitionEntry> Entries,
     IReadOnlyList<string> Notes,
     bool HasUnsafeEntries = false,
-    int? SwRevBinary = null);
+    int? SwRevBinary = null,
+    IReadOnlyList<SamsungPitPartitionEntry>? PitEntries = null);
 
 /// <summary>A single partition definition parsed from <c>heimdall print-pit</c>.</summary>
 public sealed record SamsungPitPartitionEntry(
@@ -89,4 +98,5 @@ public sealed record SamsungOdinValidationReport(
     DateTimeOffset EvaluatedAt,
     int? DeviceSwRevBinary = null,
     int? PackageMinSwRevBinary = null,
-    int? PitEntryCount = null);
+    int? PitEntryCount = null,
+    SamsungOdinTransportMode TransportMode = SamsungOdinTransportMode.Auto);

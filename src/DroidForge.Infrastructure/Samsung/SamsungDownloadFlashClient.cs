@@ -20,7 +20,8 @@ public sealed partial class SamsungDownloadFlashClient(
     IToolRegistry toolRegistry,
     IProcessRunner processRunner,
     ISettingsService settingsService,
-    TimeProvider timeProvider) : ISamsungDownloadFlashClient
+    TimeProvider timeProvider,
+    ILokeUsbChannelFactory? lokeChannelFactory = null) : ISamsungDownloadFlashClient
 {
     public async Task<Result<SamsungDeviceDiagnostics>> ReadSamsungAdbDiagnosticsAsync(
         DeviceSerial serial,
@@ -116,11 +117,17 @@ public sealed partial class SamsungDownloadFlashClient(
         return Result.Success();
     }
 
+    public Task<Result<SamsungDownloadDeviceInfo>> DetectDownloadModeDeviceAsync(
+        CancellationToken cancellationToken = default) =>
+        DetectDownloadModeDeviceAsync(SamsungOdinTransportMode.Auto, cancellationToken);
+
     public async Task<Result<SamsungDownloadDeviceInfo>> DetectDownloadModeDeviceAsync(
+        SamsungOdinTransportMode transportMode,
         CancellationToken cancellationToken = default)
     {
         var heimdall = toolRegistry.Get(ToolKind.Heimdall);
-        if (heimdall.IsAvailable && !string.IsNullOrWhiteSpace(heimdall.Path))
+        if (transportMode != SamsungOdinTransportMode.NativeLokeUsb &&
+            heimdall.IsAvailable && !string.IsNullOrWhiteSpace(heimdall.Path))
         {
             var detectRes = await processRunner.RunAsync(
                 new ProcessRequest
@@ -148,6 +155,29 @@ public sealed partial class SamsungDownloadFlashClient(
             }
         }
 
+        if (transportMode != SamsungOdinTransportMode.HeimdallCli && lokeChannelFactory is not null)
+        {
+            var openRes = await lokeChannelFactory.TryOpenChannelAsync(cancellationToken).ConfigureAwait(false);
+            if (openRes.IsSuccess)
+            {
+                await using var channel = openRes.Value;
+                var sessionRes = await LokeNativeSessionRunner.PerformHandshakeAndBeginSessionAsync(channel, cancellationToken)
+                    .ConfigureAwait(false);
+                if (sessionRes.IsSuccess)
+                {
+                    return Result<SamsungDownloadDeviceInfo>.Success(new SamsungDownloadDeviceInfo(
+                        IsDownloadDeviceDetected: true,
+                        DetectionMethod: "Native Loke USB (WinUSB ODIN/LOKE)",
+                        UsbVidPid: "VID_04E8",
+                        Description: "Samsung Download Mode handshake ('ODIN' -> 'LOKE') succeeded over Native WinUSB channel.",
+                        HeimdallAvailable: heimdall.IsAvailable,
+                        HeimdallVersion: heimdall.Version,
+                        HeimdallPath: heimdall.Path,
+                        CheckedAt: timeProvider.GetUtcNow()));
+                }
+            }
+        }
+
         if (OperatingSystem.IsWindows())
         {
             var usbMatch = ProbeWindowsSamsungDownloadUsbRegistry();
@@ -167,21 +197,54 @@ public sealed partial class SamsungDownloadFlashClient(
 
         return Result<SamsungDownloadDeviceInfo>.Success(new SamsungDownloadDeviceInfo(
             IsDownloadDeviceDetected: false,
-            DetectionMethod: heimdall.IsAvailable ? "Heimdall Detect" : "Passive USB Probe",
+            DetectionMethod: transportMode == SamsungOdinTransportMode.NativeLokeUsb
+                ? "Native Loke WinUSB Probe"
+                : heimdall.IsAvailable ? "Heimdall Detect" : "Passive USB Probe",
             UsbVidPid: null,
-            Description: heimdall.IsAvailable
-                ? "No Samsung Download Mode device detected. Boot the device into Download Mode and verify USB/Zadig WinUSB driver."
-                : "Heimdall executable not found. Install Heimdall or configure its path in Settings to detect/flash Samsung Download Mode devices.",
+            Description: transportMode == SamsungOdinTransportMode.NativeLokeUsb
+                ? "No WinUSB-bound Samsung Download Mode interface detected. Bind WinUSB via Zadig or switch transport to Auto/Heimdall."
+                : heimdall.IsAvailable
+                    ? "No Samsung Download Mode device detected. Boot the device into Download Mode and verify USB/Zadig WinUSB driver."
+                    : "Heimdall executable not found and no Native Loke WinUSB target detected. Install Heimdall or use Native Loke USB mode with Zadig WinUSB.",
             HeimdallAvailable: heimdall.IsAvailable,
             HeimdallVersion: heimdall.Version,
             HeimdallPath: heimdall.Path,
             CheckedAt: timeProvider.GetUtcNow()));
     }
 
-    public async Task<Result<string>> ReadPitAsync(
+    public Task<Result<string>> ReadPitAsync(
         string? outputPitPath = null,
+        CancellationToken cancellationToken = default) =>
+        ReadPitAsync(outputPitPath, SamsungOdinTransportMode.Auto, cancellationToken);
+
+    public async Task<Result<string>> ReadPitAsync(
+        string? outputPitPath,
+        SamsungOdinTransportMode transportMode,
         CancellationToken cancellationToken = default)
     {
+        var heimdall = toolRegistry.Get(ToolKind.Heimdall);
+        if (transportMode == SamsungOdinTransportMode.NativeLokeUsb ||
+            (transportMode == SamsungOdinTransportMode.Auto && !heimdall.IsAvailable && lokeChannelFactory is not null))
+        {
+            if (lokeChannelFactory is null)
+            {
+                return Result<string>.Failure(ErrorCode.ToolNotFound, "Native Loke USB transport factory is not configured.");
+            }
+
+            var openRes = await lokeChannelFactory.TryOpenChannelAsync(cancellationToken).ConfigureAwait(false);
+            if (!openRes.IsSuccess)
+            {
+                return Result<string>.Failure(openRes.Error);
+            }
+
+            await using var channel = openRes.Value;
+            var pitRes = await LokeNativeSessionRunner.ReadAndParsePitAsync(channel, outputPitPath, cancellationToken)
+                .ConfigureAwait(false);
+            return pitRes.IsSuccess
+                ? Result<string>.Success(SamsungBinaryPitParser.FormatAsText(pitRes.Value))
+                : Result<string>.Failure(pitRes.Error);
+        }
+
         var args = new List<string> { "print-pit", "--no-reboot" };
         if (!string.IsNullOrWhiteSpace(outputPitPath))
         {
@@ -192,16 +255,44 @@ public sealed partial class SamsungDownloadFlashClient(
         return await RunHeimdallAsync(args, "heimdall print-pit", TimeSpan.FromSeconds(30), cancellationToken).ConfigureAwait(false);
     }
 
-    public async Task<Result<string>> FlashOdinPartitionsAsync(
+    public Task<Result<string>> FlashOdinPartitionsAsync(
         IReadOnlyDictionary<string, string> partitionImagePaths,
         string? pitPath = null,
         bool noReboot = false,
+        CancellationToken cancellationToken = default) =>
+        FlashOdinPartitionsAsync(partitionImagePaths, pitPath, noReboot, SamsungOdinTransportMode.Auto, cancellationToken);
+
+    public async Task<Result<string>> FlashOdinPartitionsAsync(
+        IReadOnlyDictionary<string, string> partitionImagePaths,
+        string? pitPath,
+        bool noReboot,
+        SamsungOdinTransportMode transportMode,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(partitionImagePaths);
         if (partitionImagePaths.Count == 0)
         {
             return Result<string>.Failure(ErrorCode.ValidationFailed, "No partition images provided for Samsung Download Mode flash.");
+        }
+
+        var heimdall = toolRegistry.Get(ToolKind.Heimdall);
+        if (transportMode == SamsungOdinTransportMode.NativeLokeUsb ||
+            (transportMode == SamsungOdinTransportMode.Auto && !heimdall.IsAvailable && lokeChannelFactory is not null))
+        {
+            if (lokeChannelFactory is null)
+            {
+                return Result<string>.Failure(ErrorCode.ToolNotFound, "Native Loke USB transport factory is not configured.");
+            }
+
+            var openRes = await lokeChannelFactory.TryOpenChannelAsync(cancellationToken).ConfigureAwait(false);
+            if (!openRes.IsSuccess)
+            {
+                return Result<string>.Failure(openRes.Error);
+            }
+
+            await using var channel = openRes.Value;
+            return await LokeNativeSessionRunner.FlashPartitionsAsync(channel, partitionImagePaths, pitPath, noReboot, cancellationToken)
+                .ConfigureAwait(false);
         }
 
         var args = new List<string> { "flash" };

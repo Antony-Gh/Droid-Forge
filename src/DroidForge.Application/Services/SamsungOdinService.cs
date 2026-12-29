@@ -25,9 +25,20 @@ public interface ISamsungOdinService
     Task<Result<SamsungDownloadDeviceInfo>> DetectDownloadModeDeviceAsync(
         CancellationToken cancellationToken = default);
 
+    Task<Result<SamsungDownloadDeviceInfo>> DetectDownloadModeDeviceAsync(
+        SamsungOdinTransportMode transportMode,
+        CancellationToken cancellationToken = default) =>
+        DetectDownloadModeDeviceAsync(cancellationToken);
+
     Task<Result<string>> ReadPitAsync(
         string? outputPitPath = null,
         CancellationToken cancellationToken = default);
+
+    Task<Result<string>> ReadPitAsync(
+        string? outputPitPath,
+        SamsungOdinTransportMode transportMode,
+        CancellationToken cancellationToken = default) =>
+        ReadPitAsync(outputPitPath, cancellationToken);
 
     Task<Result<SamsungOdinValidationReport>> ValidateOdinPlanAsync(
         IReadOnlyList<SamsungOdinSlotPackage> loadedSlots,
@@ -43,12 +54,30 @@ public interface ISamsungOdinService
         CancellationToken cancellationToken = default) =>
         ValidateOdinPlanAsync(loadedSlots, samsungDiagnostics, downloadInfo, cancellationToken);
 
+    Task<Result<SamsungOdinValidationReport>> ValidateOdinPlanAsync(
+        IReadOnlyList<SamsungOdinSlotPackage> loadedSlots,
+        SamsungDeviceDiagnostics? samsungDiagnostics,
+        SamsungDownloadDeviceInfo? downloadInfo,
+        string? capturedPitOutput,
+        SamsungOdinTransportMode transportMode,
+        CancellationToken cancellationToken = default) =>
+        ValidateOdinPlanAsync(loadedSlots, samsungDiagnostics, downloadInfo, capturedPitOutput, cancellationToken);
+
     Task<Result<string>> FlashOdinPackagesAsync(
         IReadOnlyList<SamsungOdinSlotPackage> loadedSlots,
         SamsungDeviceDiagnostics? samsungDiagnostics,
         bool noReboot,
         bool isAdvancedMode,
         CancellationToken cancellationToken = default);
+
+    Task<Result<string>> FlashOdinPackagesAsync(
+        IReadOnlyList<SamsungOdinSlotPackage> loadedSlots,
+        SamsungDeviceDiagnostics? samsungDiagnostics,
+        bool noReboot,
+        bool isAdvancedMode,
+        SamsungOdinTransportMode transportMode,
+        CancellationToken cancellationToken = default) =>
+        FlashOdinPackagesAsync(loadedSlots, samsungDiagnostics, noReboot, isAdvancedMode, cancellationToken);
 }
 
 public sealed class SamsungOdinService(
@@ -164,17 +193,28 @@ public sealed class SamsungOdinService(
     }
 
     public Task<Result<SamsungDownloadDeviceInfo>> DetectDownloadModeDeviceAsync(CancellationToken cancellationToken = default) =>
-        downloadClient.DetectDownloadModeDeviceAsync(cancellationToken);
+        DetectDownloadModeDeviceAsync(SamsungOdinTransportMode.Auto, cancellationToken);
 
-    public async Task<Result<string>> ReadPitAsync(string? outputPitPath = null, CancellationToken cancellationToken = default)
+    public Task<Result<SamsungDownloadDeviceInfo>> DetectDownloadModeDeviceAsync(
+        SamsungOdinTransportMode transportMode,
+        CancellationToken cancellationToken = default) =>
+        downloadClient.DetectDownloadModeDeviceAsync(transportMode, cancellationToken);
+
+    public Task<Result<string>> ReadPitAsync(string? outputPitPath = null, CancellationToken cancellationToken = default) =>
+        ReadPitAsync(outputPitPath, SamsungOdinTransportMode.Auto, cancellationToken);
+
+    public async Task<Result<string>> ReadPitAsync(
+        string? outputPitPath,
+        SamsungOdinTransportMode transportMode,
+        CancellationToken cancellationToken = default)
     {
         var def = new OperationDefinition<string>
         {
-            Name = "Read Samsung Download Mode PIT partition table",
+            Name = $"Read Samsung Download Mode PIT partition table ({transportMode})",
             Category = OperationCategory.Firmware,
             Risk = RiskLevel.None,
             LockMode = DeviceLockMode.None,
-            ExecuteAsync = ctx => downloadClient.ReadPitAsync(outputPitPath, ctx.CancellationToken),
+            ExecuteAsync = ctx => downloadClient.ReadPitAsync(outputPitPath, transportMode, ctx.CancellationToken),
         };
 
         var (_, outcome) = await operationEngine.RunAsync(def, cancellationToken).ConfigureAwait(false);
@@ -186,13 +226,22 @@ public sealed class SamsungOdinService(
         SamsungDeviceDiagnostics? samsungDiagnostics,
         SamsungDownloadDeviceInfo? downloadInfo,
         CancellationToken cancellationToken = default) =>
-        ValidateOdinPlanAsync(loadedSlots, samsungDiagnostics, downloadInfo, capturedPitOutput: null, cancellationToken);
+        ValidateOdinPlanAsync(loadedSlots, samsungDiagnostics, downloadInfo, capturedPitOutput: null, SamsungOdinTransportMode.Auto, cancellationToken);
+
+    public Task<Result<SamsungOdinValidationReport>> ValidateOdinPlanAsync(
+        IReadOnlyList<SamsungOdinSlotPackage> loadedSlots,
+        SamsungDeviceDiagnostics? samsungDiagnostics,
+        SamsungDownloadDeviceInfo? downloadInfo,
+        string? capturedPitOutput,
+        CancellationToken cancellationToken = default) =>
+        ValidateOdinPlanAsync(loadedSlots, samsungDiagnostics, downloadInfo, capturedPitOutput, SamsungOdinTransportMode.Auto, cancellationToken);
 
     public async Task<Result<SamsungOdinValidationReport>> ValidateOdinPlanAsync(
         IReadOnlyList<SamsungOdinSlotPackage> loadedSlots,
         SamsungDeviceDiagnostics? samsungDiagnostics,
         SamsungDownloadDeviceInfo? downloadInfo,
         string? capturedPitOutput,
+        SamsungOdinTransportMode transportMode,
         CancellationToken cancellationToken = default)
     {
         var slots = loadedSlots?.Where(s => s is not null).ToList() ?? [];
@@ -303,25 +352,33 @@ public sealed class SamsungOdinService(
         }
         checks.Add(new FirmwareCompatibilityCheck(5, "Samsung Model & SW REV Anti-Rollback", modelStatus, modelDetail));
 
-        var liveInfo = downloadInfo ?? await downloadClient.DetectDownloadModeDeviceAsync(cancellationToken).ConfigureAwait(false) switch
+        var liveInfo = downloadInfo ?? await downloadClient.DetectDownloadModeDeviceAsync(transportMode, cancellationToken).ConfigureAwait(false) switch
         {
             { IsSuccess: true, Value: var v } => v,
             _ => null,
         };
-        var flashReady = liveInfo is { HeimdallAvailable: true, IsDownloadDeviceDetected: true };
+        var lokeReady = transportMode == SamsungOdinTransportMode.NativeLokeUsb && liveInfo?.IsDownloadDeviceDetected == true;
+        var flashReady = lokeReady || (liveInfo is { HeimdallAvailable: true, IsDownloadDeviceDetected: true })
+            || (transportMode == SamsungOdinTransportMode.Auto && liveInfo?.IsDownloadDeviceDetected == true && liveInfo.DetectionMethod.Contains("Loke", StringComparison.OrdinalIgnoreCase));
         checks.Add(new FirmwareCompatibilityCheck(
             6,
-            "Download Mode USB & Heimdall Tool",
+            "Download Mode USB & Transport",
             flashReady ? FirmwareCheckStatus.Pass : FirmwareCheckStatus.Block,
             liveInfo is null
-                ? "Unable to probe Heimdall / Download Mode USB state."
-                : !liveInfo.HeimdallAvailable
-                    ? "Heimdall executable not available. Install Heimdall or configure its path in Settings."
-                    : !liveInfo.IsDownloadDeviceDetected
-                        ? $"Heimdall {liveInfo.HeimdallVersion} ready, but no Samsung device detected in Download Mode."
-                        : $"Heimdall {liveInfo.HeimdallVersion} ready; Download Mode target detected ({liveInfo.DetectionMethod})."));
+                ? "Unable to probe Download Mode USB / transport state."
+                : transportMode == SamsungOdinTransportMode.NativeLokeUsb && !liveInfo.IsDownloadDeviceDetected
+                    ? "Native Loke WinUSB target not detected in Download Mode (ensure WinUSB driver is bound to VID_04E8)."
+                    : !flashReady && !liveInfo.HeimdallAvailable && transportMode != SamsungOdinTransportMode.NativeLokeUsb
+                        ? "Heimdall executable not available and Native Loke WinUSB channel is not connected."
+                        : !liveInfo.IsDownloadDeviceDetected
+                            ? $"Transport ready ({liveInfo.HeimdallVersion ?? "Loke"}), but no Samsung device detected in Download Mode."
+                            : $"Download Mode target ready via {liveInfo.DetectionMethod}{(liveInfo.HeimdallAvailable ? $" (Heimdall {liveInfo.HeimdallVersion})" : string.Empty)}."));
 
         var pitEntries = SamsungFirmwareSafetyParser.ParsePitEntries(capturedPitOutput);
+        if (pitEntries.Count == 0)
+        {
+            pitEntries = slots.FirstOrDefault(s => s.Slot == SamsungOdinSlot.Pit)?.PitEntries ?? [];
+        }
         var tarPartitions = slots
             .Where(s => s.Slot != SamsungOdinSlot.Pit)
             .SelectMany(s => s.Entries)
@@ -389,14 +446,24 @@ public sealed class SamsungOdinService(
             EvaluatedAt: timeProvider.GetUtcNow(),
             DeviceSwRevBinary: deviceSwRev,
             PackageMinSwRevBinary: pkgMinSwRev,
-            PitEntryCount: pitEntries.Count));
+            PitEntryCount: pitEntries.Count,
+            TransportMode: transportMode));
     }
+
+    public Task<Result<string>> FlashOdinPackagesAsync(
+        IReadOnlyList<SamsungOdinSlotPackage> loadedSlots,
+        SamsungDeviceDiagnostics? samsungDiagnostics,
+        bool noReboot,
+        bool isAdvancedMode,
+        CancellationToken cancellationToken = default) =>
+        FlashOdinPackagesAsync(loadedSlots, samsungDiagnostics, noReboot, isAdvancedMode, SamsungOdinTransportMode.Auto, cancellationToken);
 
     public async Task<Result<string>> FlashOdinPackagesAsync(
         IReadOnlyList<SamsungOdinSlotPackage> loadedSlots,
         SamsungDeviceDiagnostics? samsungDiagnostics,
         bool noReboot,
         bool isAdvancedMode,
+        SamsungOdinTransportMode transportMode,
         CancellationToken cancellationToken = default)
     {
         if (!isAdvancedMode)
@@ -404,11 +471,13 @@ public sealed class SamsungOdinService(
             return Result<string>.Failure(ErrorCode.PermissionDenied, "Samsung Download Mode flashing requires Advanced Mode.");
         }
 
-        var downloadInfoRes = await downloadClient.DetectDownloadModeDeviceAsync(cancellationToken).ConfigureAwait(false);
+        var downloadInfoRes = await downloadClient.DetectDownloadModeDeviceAsync(transportMode, cancellationToken).ConfigureAwait(false);
         var validationRes = await ValidateOdinPlanAsync(
             loadedSlots,
             samsungDiagnostics,
             downloadInfoRes.IsSuccess ? downloadInfoRes.Value : null,
+            capturedPitOutput: null,
+            transportMode,
             cancellationToken).ConfigureAwait(false);
 
         if (!validationRes.IsSuccess)
@@ -467,11 +536,12 @@ public sealed class SamsungOdinService(
                         return Result<string>.Failure(ErrorCode.ValidationFailed, "No flashable allowlisted partition images were extracted from loaded slots.");
                     }
 
-                    ctx.ReportProgress(0.55, $"Flashing {extracted.Count} partition(s) via Heimdall...");
+                    ctx.ReportProgress(0.55, $"Flashing {extracted.Count} partition(s) via {transportMode}...");
                     var flashRes = await downloadClient.FlashOdinPartitionsAsync(
                         extracted,
                         pitPath,
                         noReboot,
+                        transportMode,
                         ctx.CancellationToken).ConfigureAwait(false);
 
                     var now = timeProvider.GetUtcNow();

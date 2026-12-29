@@ -2574,4 +2574,7 @@
   <data name="DevMgrBootStageFirmwareBtn" xml:space="preserve">
     <value>تجهيز في مركز البرامج الثابتة</value>
   </data>
+  <data name="OdinTransportLabel" xml:space="preserve">
+    <value>ناقل بروتوكول USB</value>
+  </data>
 </root>

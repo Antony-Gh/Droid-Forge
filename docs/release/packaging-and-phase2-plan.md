@@ -4,7 +4,7 @@
 
 - **Official Product Name**: `DroidForge`
 - **Tagline**: `Control. Diagnose. Engineer.`
-- **Version**: `7.3.0` (defined in `Directory.Build.props`; release tag-driven via `release.yml`)
+- **Version**: `7.4.0` (defined in `Directory.Build.props`; release tag-driven via `release.yml`)
 - **Provisional Application Identifier**: `io.droidforge.workstation.provisional`
   - *Note*: This identifier is explicitly marked **provisional** because no public reverse-domain name has been registered yet. Replace it with an officially owned reverse-domain identifier before notarizing macOS releases or publishing to OS app stores.
 
@@ -21,7 +21,7 @@ DroidForge's `DroidForge.Desktop` project is packaged across all three desktop o
 
 ---
 
-## Completed Roadmap Milestones (Phases 1–9, `v3.0.0`–`v7.3.0`)
+## Completed Roadmap Milestones (Phases 1–9, `v3.0.0`–`v7.4.0`)
 
 - **Phase 1 — Foundation & Working MVP**: Layered .NET 10 solution, Avalonia dark workstation, central `OperationEngine`, SQLite + Dapper migrations, Serilog logging, and core ADB enumeration.
 - **Phase 1.5 — Connection Engine**: Fastboot enumeration & `getvar` inspection, native Windows/Linux/macOS (`MacOsIokitUsbMonitor`) USB hot-plug monitoring, unified ADB/Fastboot mode classification, and Android 11+ Wireless Debugging.
@@ -44,3 +44,4 @@ DroidForge's `DroidForge.Desktop` project is packaged across all three desktop o
 - **`v7.1.0` — Samsung `SW REV` Anti-Rollback Protection, Live PIT Partition Diff & Heimdall Readiness Advisor**: `DroidForgeCompanion` (`versionCode = 70100`, `versionName = "7.1.0"`), added `SamsungFirmwareSafetyParser` `SW REV` bootloader binary comparison & downgrade blocking, `heimdall print-pit` entry parsing & Check `#7` partition diff against `.tar`/`.tar.md5` payloads, and OS-aware Heimdall/WinUSB readiness guidance in Firmware Center.
 - **`v7.2.0` — App Manager Root Private Data (`/data/user/0`) Integration & Read-Only Inspector**: `DroidForgeCompanion` (`versionCode = 70200`, `versionName = "7.2.0"`), wired `IRootAccessService` into `AppManagerViewModel` for inline `/data/user/0` backup/restore, and added pure-.NET `RootAppPrivateDataParser` read-only `shared_prefs/*.xml` and SQLite 3 header/`sqlite_schema` inspection.
 - **`v7.3.0` — Guided `init_boot` / `boot.img` Magisk & KernelSU Patching Helper & Staging**: `DroidForgeCompanion` (`versionCode = 70300`, `versionName = "7.3.0"`), added `BootImageInspector` (`ANDROID!` / `VNDRBOOT` magic + patch markers + partition guidance), `SamsungTarMd5Inspector.ExtractSpecificPartitionsAsync` & `CreateSingleImageOdinTarAsync`, and end-to-end `IBootPatchStagingService` workflow in Device Manager (`Stage -> Push -> Pull -> Odin .tar.md5 / Firmware Center`).
+- **`v7.4.0` — Pure-C# Native Samsung Loke/Odin USB Protocol Codec & Binary PIT `0x12349876` Parser**: `DroidForgeCompanion` (`versionCode = 70400`, `versionName = "7.4.0"`), added `SamsungBinaryPitParser` (`0x12349876` PIT decoding & offline Check `#7` diff), `LokeProtocolCodec` + `LokeNativeSessionRunner` + `PlatformLokeUsbChannelFactory` (`ODIN`/`LOKE` handshake, `0x64`–`0x67` control/data packets, Windows SetupAPI + `winusb.dll`), and selectable `Auto` / `HeimdallCli` / `NativeLokeUsb` transport in Firmware Center.

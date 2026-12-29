@@ -58,6 +58,7 @@ public static class DependencyInjection
         services.AddSingleton<IFastbootFlashClient, FastbootFlashClient>();
         services.AddSingleton<IFastbootUnlockClient, FastbootUnlockClient>();
         services.AddSingleton<IRootMaintenanceClient, RootMaintenanceClient>();
+        services.AddSingleton<ILokeUsbChannelFactory, PlatformLokeUsbChannelFactory>();
         services.AddSingleton<ISamsungDownloadFlashClient, SamsungDownloadFlashClient>();
         services.AddSingleton<IUsbMonitor>(sp => UsbMonitorFactory.CreateForCurrentPlatform(sp.GetRequiredService<ILoggerFactory>()));
 

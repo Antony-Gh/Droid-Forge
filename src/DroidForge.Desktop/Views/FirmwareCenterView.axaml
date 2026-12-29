@@ -269,6 +269,15 @@
               </Grid>
             </StackPanel>
 
+            <StackPanel Spacing="3">
+              <TextBlock Classes="h3" Text="{loc:Localize OdinTransportLabel}" FontSize="12" />
+              <ComboBox ItemsSource="{Binding OdinTransportModes}"
+                        SelectedItem="{Binding SelectedOdinTransport, Mode=TwoWay}"
+                        HorizontalAlignment="Stretch"
+                        FontSize="12"
+                        AutomationProperties.Name="{loc:Localize OdinTransportLabel}" />
+            </StackPanel>
+
             <CheckBox IsChecked="{Binding OdinNoReboot, Mode=TwoWay}" Content="{loc:Localize OdinNoRebootCheck}" FontSize="12" />
 
             <Border Classes="banner-info" Padding="9,7">

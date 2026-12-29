@@ -2620,4 +2620,7 @@
   <data name="DevMgrBootStageFirmwareBtn" xml:space="preserve">
     <value>Stage in Firmware Center</value>
   </data>
+  <data name="OdinTransportLabel" xml:space="preserve">
+    <value>USB Protocol Transport</value>
+  </data>
 </root>
