@@ -580,6 +580,30 @@
               <TextBlock Classes="mono secondary" FontSize="11" Text="{Binding LastRootDumpSummary}" TextWrapping="Wrap"
                          IsVisible="{Binding LastRootDumpSummary, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
 
+              <!-- Guided Boot / init_boot Patching Helper (Magisk / KernelSU) -->
+              <Border Classes="elevated-card" Padding="10,9" IsVisible="{Binding HasBootPatchStaging}">
+                <StackPanel Spacing="7">
+                  <TextBlock FontSize="12" FontWeight="SemiBold" Text="{loc:Localize DevMgrBootPatchTitle}" />
+                  <TextBlock Classes="muted" FontSize="11" Text="{Binding BootPatchGuidanceSummary}" TextWrapping="Wrap" />
+                  <TextBlock Classes="mono secondary" FontSize="10.5" Text="{Binding StagedStockBootDisplay}" TextWrapping="Wrap" />
+                  <TextBlock Classes="mono secondary" FontSize="10.5" Text="{Binding PulledPatchedBootDisplay}" TextWrapping="Wrap" />
+                  <TextBlock Classes="muted" FontSize="11" Text="{Binding BootPatchStepSummary}" TextWrapping="Wrap"
+                             IsVisible="{Binding BootPatchStepSummary, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                  <WrapPanel Orientation="Horizontal">
+                    <Button Classes="secondary" Content="{loc:Localize DevMgrBootStageStockBtn}" Command="{Binding PrepareStockBootForPatchingCommand}"
+                            IsEnabled="{Binding CanPrepareStockBoot}" Margin="0,0,6,5" AutomationProperties.Name="{loc:Localize DevMgrBootStageStockBtn}" />
+                    <Button Classes="secondary" Content="{loc:Localize DevMgrBootPushPhoneBtn}" Command="{Binding PushStockBootToPhoneCommand}"
+                            IsEnabled="{Binding CanPushStockBoot}" Margin="0,0,6,5" AutomationProperties.Name="{loc:Localize DevMgrBootPushPhoneBtn}" />
+                    <Button Classes="secondary" Content="{loc:Localize DevMgrBootPullPatchedBtn}" Command="{Binding PullPatchedBootFromPhoneCommand}"
+                            IsEnabled="{Binding CanPullPatchedBoot}" Margin="0,0,6,5" AutomationProperties.Name="{loc:Localize DevMgrBootPullPatchedBtn}" />
+                    <Button Classes="secondary" Content="{loc:Localize DevMgrBootWrapOdinBtn}" Command="{Binding PackagePatchedBootForOdinCommand}"
+                            IsEnabled="{Binding CanPackagePatchedForOdin}" Margin="0,0,6,5" AutomationProperties.Name="{loc:Localize DevMgrBootWrapOdinBtn}" />
+                    <Button Classes="primary" Content="{loc:Localize DevMgrBootStageFirmwareBtn}" Command="{Binding StagePatchedBootInFirmwareCenterCommand}"
+                            IsEnabled="{Binding CanStagePatchedInFirmware}" Margin="0,0,0,5" AutomationProperties.Name="{loc:Localize DevMgrBootStageFirmwareBtn}" />
+                  </WrapPanel>
+                </StackPanel>
+              </Border>
+
               <!-- Magisk / KernelSU Modules List -->
               <Border Classes="elevated-card" MaxHeight="190" IsVisible="{Binding HasRootModules}">
                 <ScrollViewer>

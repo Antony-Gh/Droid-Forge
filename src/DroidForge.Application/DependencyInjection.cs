@@ -38,6 +38,7 @@ public static class DependencyInjection
         services.AddSingleton<IRepairCenterService, RepairCenterService>();
         services.AddSingleton<IFirmwareCenterService, FirmwareCenterService>();
         services.AddSingleton<IRootAccessService, RootAccessService>();
+        services.AddSingleton<IBootPatchStagingService, BootPatchStagingService>();
         services.AddSingleton<ISamsungOdinService, SamsungOdinService>();
         services.AddSingleton<IRecoveryCenterService, RecoveryCenterService>();
         services.AddSingleton<IUnlockCenterService, UnlockCenterService>();

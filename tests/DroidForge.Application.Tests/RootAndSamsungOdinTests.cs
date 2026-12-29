@@ -278,6 +278,54 @@ public sealed class RootAndSamsungOdinTests : IDisposable
     }
 
     [Fact]
+    public async Task BootImageInspector_AndSamsungTarRoundTrip_ValidatesMagicExtractsInitBootAndCreatesOdinTarMd5()
+    {
+        var stockImgBytes = new byte[4096];
+        Encoding.ASCII.GetBytes("ANDROID!").CopyTo(stockImgBytes, 0);
+        BinaryPrimitives.WriteUInt32LittleEndian(stockImgBytes.AsSpan(40, 4), 4u); // boot header v4
+        Encoding.ASCII.GetBytes("MAGISK").CopyTo(stockImgBytes, 512);
+
+        var stockPath = Path.Combine(_tempDir, "magisk_patched-28100_abc.img");
+        await File.WriteAllBytesAsync(stockPath, stockImgBytes);
+
+        var imgInspection = await BootImageInspector.InspectBootImageAsync(stockPath);
+        Assert.Equal("Android Boot/InitBoot (ANDROID! v4)", imgInspection.FormatKind);
+        Assert.Equal(4u, imgInspection.HeaderVersion);
+        Assert.True(imgInspection.LooksPatchedByRootManager);
+
+        var apTarPath = Path.Combine(_tempDir, "AP_S928BXXU4BXK2_TEST.tar.md5");
+        var apTarBytes = BuildUstarTar(("init_boot.img", stockImgBytes), ("system.img", Encoding.ASCII.GetBytes("SYS")));
+        var apMd5 = Convert.ToHexStringLower(MD5.HashData(apTarBytes));
+        await File.WriteAllBytesAsync(apTarPath, [.. apTarBytes, .. Encoding.ASCII.GetBytes($"{apMd5}  {Path.GetFileName(apTarPath)}\n")]);
+
+        var apPkg = await SamsungTarMd5Inspector.InspectAsync(SamsungOdinSlot.AP, apTarPath);
+        var extractedDir = Path.Combine(_tempDir, "extracted_boot");
+        var extracted = await SamsungTarMd5Inspector.ExtractSpecificPartitionsAsync(apPkg, extractedDir, new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "INIT_BOOT" });
+        Assert.Single(extracted);
+        Assert.True(extracted.ContainsKey("INIT_BOOT"));
+        Assert.Equal(stockImgBytes, await File.ReadAllBytesAsync(extracted["INIT_BOOT"]));
+
+        var odinTarOut = Path.Combine(_tempDir, "AP_PATCHED_init_boot.tar.md5");
+        var wrapped = await SamsungTarMd5Inspector.CreateSingleImageOdinTarAsync(stockPath, "init_boot.img", odinTarOut, appendMd5Footer: true);
+        Assert.Equal("init_boot.img", wrapped.PartitionEntryName);
+        Assert.True(wrapped.IncludesMd5Footer);
+
+        var verifiedWrapped = await SamsungTarMd5Inspector.InspectAsync(SamsungOdinSlot.AP, odinTarOut);
+        Assert.True(verifiedWrapped.HasEmbeddedMd5);
+        Assert.True(verifiedWrapped.Md5Verified);
+        Assert.Single(verifiedWrapped.Entries);
+        Assert.Equal("INIT_BOOT", verifiedWrapped.Entries[0].PartitionName);
+
+        var pixelGuidance = BootImageInspector.RecommendPartitionTarget(sdkInt: 35, manufacturer: "Google", supportsAbSlots: true, activeSlotSuffix: "_b", isDynamicPartitions: true);
+        Assert.Equal("init_boot", pixelGuidance.RecommendedPartition);
+        Assert.Contains("init_boot_b", pixelGuidance.FlashGuidanceSummary, StringComparison.Ordinal);
+
+        var samsungGuidance = BootImageInspector.RecommendPartitionTarget(sdkInt: 34, manufacturer: "samsung", supportsAbSlots: false, activeSlotSuffix: null, isDynamicPartitions: true);
+        Assert.True(samsungGuidance.IsSamsungDevice);
+        Assert.Contains("Samsung Odin", samsungGuidance.FlashGuidanceSummary, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void SamsungFirmwareSafetyParser_ExtractsSwRevBinaryBitsAndParsesPitEntries()
     {
         Assert.True(SamsungFirmwareSafetyParser.TryParseSwRevBinaryBit("S928BXXU3AXE1", out var bit3));

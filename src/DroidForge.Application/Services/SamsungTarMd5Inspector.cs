@@ -143,10 +143,36 @@ public static partial class SamsungTarMd5Inspector
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(packages);
+        return await ExtractPartitionsCoreAsync(packages, stagingDirectory, targetPartitionFilter: null, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Extracts only specific partition entries (e.g., <c>INIT_BOOT</c>, <c>BOOT</c>) from a single inspected
+    /// Samsung <c>AP_*</c> <c>.tar</c> / <c>.tar.md5</c> package for stock boot-image patching.
+    /// </summary>
+    public static async Task<IReadOnlyDictionary<string, string>> ExtractSpecificPartitionsAsync(
+        SamsungOdinSlotPackage package,
+        string stagingDirectory,
+        IReadOnlySet<string> targetPartitions,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(package);
+        ArgumentNullException.ThrowIfNull(targetPartitions);
+        return await ExtractPartitionsCoreAsync([package], stagingDirectory, targetPartitions, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private static async Task<IReadOnlyDictionary<string, string>> ExtractPartitionsCoreAsync(
+        IReadOnlyList<SamsungOdinSlotPackage> packages,
+        string stagingDirectory,
+        IReadOnlySet<string>? targetPartitionFilter,
+        CancellationToken cancellationToken)
+    {
         Directory.CreateDirectory(stagingDirectory);
 
         var extractedMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var allowedPartitions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seenPartitions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var pkg in packages)
         {
@@ -188,6 +214,11 @@ public static partial class SamsungTarMd5Inspector
                     continue;
                 }
 
+                if (targetPartitionFilter is not null && !targetPartitionFilter.Contains(partName))
+                {
+                    continue;
+                }
+
                 if (rawEntry.Size < 0 || rawEntry.Size > MaxExtractSingleEntryBytes)
                 {
                     throw new InvalidDataException($"Tar entry '{fileName}' exceeds maximum allowed size.");
@@ -209,7 +240,7 @@ public static partial class SamsungTarMd5Inspector
                     await boundedTarSlice.CopyToAsync(outFile, cancellationToken).ConfigureAwait(false);
                 }
 
-                if (allowedPartitions.Add(partName))
+                if (seenPartitions.Add(partName))
                 {
                     extractedMap[partName] = outPath;
                 }
@@ -217,6 +248,100 @@ public static partial class SamsungTarMd5Inspector
         }
 
         return extractedMap;
+    }
+
+    /// <summary>
+    /// Wraps a single verified image (e.g. <c>boot.img</c> or <c>init_boot.img</c>) into a Samsung Odin
+    /// <c>ustar</c> container with optional trailing <c>.tar.md5</c> verification line.
+    /// </summary>
+    public static async Task<OdinTarPackagedImage> CreateSingleImageOdinTarAsync(
+        string sourceImgPath,
+        string targetImageFileName,
+        string outputTarPath,
+        bool appendMd5Footer = true,
+        CancellationToken cancellationToken = default)
+    {
+        var fi = new FileInfo(sourceImgPath);
+        if (!fi.Exists)
+        {
+            throw new FileNotFoundException("Source image file not found on disk.", sourceImgPath);
+        }
+
+        var cleanEntryName = Path.GetFileName(targetImageFileName.Trim());
+        if (string.IsNullOrWhiteSpace(cleanEntryName) ||
+            cleanEntryName.Length > 99 ||
+            cleanEntryName.Any(c => !(char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-')))
+        {
+            throw new ArgumentException($"Invalid Odin tar entry filename '{targetImageFileName}'.", nameof(targetImageFileName));
+        }
+
+        var outDir = Path.GetDirectoryName(outputTarPath);
+        if (!string.IsNullOrWhiteSpace(outDir))
+        {
+            Directory.CreateDirectory(outDir);
+        }
+
+        var header = new byte[512];
+        Encoding.ASCII.GetBytes(cleanEntryName).CopyTo(header, 0);
+        Encoding.ASCII.GetBytes("0000644\0").CopyTo(header, 100);
+        Encoding.ASCII.GetBytes("0000000\0").CopyTo(header, 108);
+        Encoding.ASCII.GetBytes("0000000\0").CopyTo(header, 116);
+        Encoding.ASCII.GetBytes(Convert.ToString(fi.Length, 8).PadLeft(11, '0') + "\0").CopyTo(header, 124);
+        Encoding.ASCII.GetBytes(Convert.ToString(DateTimeOffset.UtcNow.ToUnixTimeSeconds(), 8).PadLeft(11, '0') + "\0").CopyTo(header, 136);
+        for (var i = 148; i < 156; i++) header[i] = (byte)' ';
+        header[156] = (byte)'0';
+        Encoding.ASCII.GetBytes("ustar\0").CopyTo(header, 257);
+        Encoding.ASCII.GetBytes("00").CopyTo(header, 263);
+
+        var checksum = 0;
+        for (var i = 0; i < 512; i++) checksum += header[i];
+        Encoding.ASCII.GetBytes(Convert.ToString(checksum, 8).PadLeft(6, '0') + "\0 ").CopyTo(header, 148);
+
+        string md5Hex;
+        await using (var outStream = new FileStream(outputTarPath, FileMode.Create, FileAccess.ReadWrite, FileShare.None, 256 * 1024, useAsync: true))
+        {
+            using var md5 = MD5.Create();
+            await outStream.WriteAsync(header, cancellationToken).ConfigureAwait(false);
+            md5.TransformBlock(header, 0, header.Length, null, 0);
+
+            await using (var inStream = new FileStream(sourceImgPath, FileMode.Open, FileAccess.Read, FileShare.Read, 256 * 1024, useAsync: true))
+            {
+                var buffer = new byte[256 * 1024];
+                int read;
+                while ((read = await inStream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
+                {
+                    await outStream.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+                    md5.TransformBlock(buffer, 0, read, null, 0);
+                }
+            }
+
+            var pad = (int)((512 - (fi.Length % 512)) % 512);
+            if (pad > 0)
+            {
+                var padBlock = new byte[pad];
+                await outStream.WriteAsync(padBlock, cancellationToken).ConfigureAwait(false);
+                md5.TransformBlock(padBlock, 0, padBlock.Length, null, 0);
+            }
+
+            var eofBlocks = new byte[1024];
+            await outStream.WriteAsync(eofBlocks, cancellationToken).ConfigureAwait(false);
+            md5.TransformFinalBlock(eofBlocks, 0, eofBlocks.Length);
+            md5Hex = Convert.ToHexStringLower(md5.Hash!);
+
+            if (appendMd5Footer)
+            {
+                var footerLine = Encoding.ASCII.GetBytes($"{md5Hex}  {Path.GetFileName(outputTarPath)}\n");
+                await outStream.WriteAsync(footerLine, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        return new OdinTarPackagedImage(
+            SourceImagePath: sourceImgPath,
+            OutputTarPath: outputTarPath,
+            PartitionEntryName: cleanEntryName,
+            TarSizeBytes: new FileInfo(outputTarPath).Length,
+            Md5Hex: md5Hex,
+            IncludesMd5Footer: appendMd5Footer);
     }
 
     public static (string PartitionName, bool IsLz4Compressed) ClassifyPartitionFromEntryName(string fileName)

@@ -2538,4 +2538,40 @@
   <data name="AppMgrRootDatabasesLabel" xml:space="preserve">
     <value>Bases de Données (Schéma SQLite)</value>
   </data>
+  <data name="BusyStagingBootTitle" xml:space="preserve">
+    <value>Préparation de l'Image Boot d'Origine</value>
+  </data>
+  <data name="BusyStagingBootDetailFormat" xml:space="preserve">
+    <value>Inspection et vérification de '{0}'...</value>
+  </data>
+  <data name="BusyPushingBootTitle" xml:space="preserve">
+    <value>Envoi de l'Image Boot d'Origine</value>
+  </data>
+  <data name="BusyPushingBootDetailFormat" xml:space="preserve">
+    <value>Téléversement de '{0}' vers /sdcard/Download...</value>
+  </data>
+  <data name="BusyPullingPatchedBootTitle" xml:space="preserve">
+    <value>Récupération de l'Image Boot Patchée</value>
+  </data>
+  <data name="BusyPullingPatchedBootDetailFormat" xml:space="preserve">
+    <value>Recherche de *patched*.img dans /sdcard/Download sur {0}...</value>
+  </data>
+  <data name="DevMgrBootPatchTitle" xml:space="preserve">
+    <value>Assistant de Patch init_boot / boot.img (Magisk / KernelSU)</value>
+  </data>
+  <data name="DevMgrBootStageStockBtn" xml:space="preserve">
+    <value>Préparer .img / AP .tar.md5</value>
+  </data>
+  <data name="DevMgrBootPushPhoneBtn" xml:space="preserve">
+    <value>Envoyer vers /sdcard/Download</value>
+  </data>
+  <data name="DevMgrBootPullPatchedBtn" xml:space="preserve">
+    <value>Récupérer Dernier .img Patché</value>
+  </data>
+  <data name="DevMgrBootWrapOdinBtn" xml:space="preserve">
+    <value>Empaqueter en Odin .tar.md5</value>
+  </data>
+  <data name="DevMgrBootStageFirmwareBtn" xml:space="preserve">
+    <value>Préparer dans Centre Firmware</value>
+  </data>
 </root>

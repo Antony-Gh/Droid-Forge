@@ -44,6 +44,7 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
     private readonly ITransferQueueService? _transferQueueService;
     private readonly ILocalApkInspector? _localApkInspector;
     private readonly IRootAccessService? _rootAccessService;
+    private readonly IBootPatchStagingService? _bootPatchStagingService;
     private readonly ILogger<DeviceManagerViewModel> _logger;
 
     private IReadOnlyList<DeviceProperty> _allProperties = [];
@@ -299,6 +300,21 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
     [ObservableProperty]
     private string _lastRootDumpSummary = string.Empty;
 
+    [ObservableProperty]
+    private string _bootPatchGuidanceSummary = "Stage a stock boot/init_boot .img (or Samsung AP_*.tar.md5), push to /sdcard/Download, patch in Magisk/KernelSU, then pull & stage.";
+
+    [ObservableProperty]
+    private BootImageInspection? _stagedStockBootImage;
+
+    [ObservableProperty]
+    private BootImageInspection? _pulledPatchedBootImage;
+
+    [ObservableProperty]
+    private OdinTarPackagedImage? _packagedPatchedOdinTar;
+
+    [ObservableProperty]
+    private string _bootPatchStepSummary = string.Empty;
+
     public ObservableCollection<RootModuleInfo> RootModules { get; } = [];
 
     public IReadOnlyList<RootPartitionTarget> RootPartitionTargets { get; } = Enum.GetValues<RootPartitionTarget>();
@@ -315,8 +331,30 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
 
     public bool CanExtractRootPartition => CanRunAdbDeviceActions && _rootAccessService is not null && IsRootVerified && IsAdvancedMode && !IsBusyRootAction;
 
+    public bool HasBootPatchStaging => _bootPatchStagingService is not null && CanRunAdbDeviceActions;
+
+    public bool CanPrepareStockBoot => HasBootPatchStaging && _filePicker is not null && !IsBusyRootAction;
+
+    public bool CanPushStockBoot => HasBootPatchStaging && !IsBusyRootAction && StagedStockBootImage is not null;
+
+    public bool CanPullPatchedBoot => HasBootPatchStaging && _filePicker is not null && !IsBusyRootAction;
+
+    public bool CanPackagePatchedForOdin => HasBootPatchStaging && !IsBusyRootAction && PulledPatchedBootImage is not null;
+
+    public bool CanStagePatchedInFirmware => HasBootPatchStaging && !IsBusyRootAction && PulledPatchedBootImage is not null;
+
+    public string StagedStockBootDisplay => StagedStockBootImage is null
+        ? "No stock boot/init_boot image staged yet."
+        : $"{StagedStockBootImage.FileName} • {StagedStockBootImage.FormatKind} • SHA-256: {StagedStockBootImage.Sha256[..16]}...";
+
+    public string PulledPatchedBootDisplay => PulledPatchedBootImage is null
+        ? "No patched image pulled yet."
+        : $"{PulledPatchedBootImage.FileName} • {PulledPatchedBootImage.FormatKind}{(PulledPatchedBootImage.LooksPatchedByRootManager ? $" • Marker: {PulledPatchedBootImage.PatchMarker}" : string.Empty)} • SHA-256: {PulledPatchedBootImage.Sha256[..16]}...";
+
     partial void OnIsBusyRootActionChanged(bool value) => NotifyRootCommandsChanged();
     partial void OnIsRootVerifiedChanged(bool value) => NotifyRootCommandsChanged();
+    partial void OnStagedStockBootImageChanged(BootImageInspection? value) => NotifyRootCommandsChanged();
+    partial void OnPulledPatchedBootImageChanged(BootImageInspection? value) => NotifyRootCommandsChanged();
 
     public DeviceManagerViewModel(
         IDeviceRegistry deviceRegistry,
@@ -337,7 +375,8 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         IAppManagerService? appManagerService = null,
         ITransferQueueService? transferQueueService = null,
         ILocalApkInspector? localApkInspector = null,
-        IRootAccessService? rootAccessService = null)
+        IRootAccessService? rootAccessService = null,
+        IBootPatchStagingService? bootPatchStagingService = null)
     {
         _deviceRegistry = deviceRegistry ?? throw new ArgumentNullException(nameof(deviceRegistry));
         _maintenanceService = maintenanceService ?? throw new ArgumentNullException(nameof(maintenanceService));
@@ -357,6 +396,7 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         _transferQueueService = transferQueueService;
         _localApkInspector = localApkInspector;
         _rootAccessService = rootAccessService;
+        _bootPatchStagingService = bootPatchStagingService;
         _logger = logger ?? NullLogger<DeviceManagerViewModel>.Instance;
 
         _deviceRegistry.StateChanged += OnExternalChanged;
@@ -2800,11 +2840,24 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(CanRefreshRootModules));
         OnPropertyChanged(nameof(CanManageRootModules));
         OnPropertyChanged(nameof(CanExtractRootPartition));
+        OnPropertyChanged(nameof(HasBootPatchStaging));
+        OnPropertyChanged(nameof(CanPrepareStockBoot));
+        OnPropertyChanged(nameof(CanPushStockBoot));
+        OnPropertyChanged(nameof(CanPullPatchedBoot));
+        OnPropertyChanged(nameof(CanPackagePatchedForOdin));
+        OnPropertyChanged(nameof(CanStagePatchedInFirmware));
+        OnPropertyChanged(nameof(StagedStockBootDisplay));
+        OnPropertyChanged(nameof(PulledPatchedBootDisplay));
         ProbeRootCommand.NotifyCanExecuteChanged();
         VerifyRootAccessCommand.NotifyCanExecuteChanged();
         RefreshRootModulesCommand.NotifyCanExecuteChanged();
         InstallRootModuleZipCommand.NotifyCanExecuteChanged();
         ExtractRootPartitionCommand.NotifyCanExecuteChanged();
+        PrepareStockBootForPatchingCommand.NotifyCanExecuteChanged();
+        PushStockBootToPhoneCommand.NotifyCanExecuteChanged();
+        PullPatchedBootFromPhoneCommand.NotifyCanExecuteChanged();
+        PackagePatchedBootForOdinCommand.NotifyCanExecuteChanged();
+        StagePatchedBootInFirmwareCenterCommand.NotifyCanExecuteChanged();
     }
 
     private void OnRootCapabilitiesChanged(object? sender, RootCapabilities caps)
@@ -2826,6 +2879,8 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
             RootStatusSummary = "Click 'Probe Root' (non-intrusive) or 'Verify Root Access' (su -c id).";
             RootModules.Clear();
             OnPropertyChanged(nameof(HasRootModules));
+            RefreshBootPatchGuidance();
+            NotifyRootCommandsChanged();
             return;
         }
 
@@ -2834,7 +2889,18 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         RootProviderBadge = caps.ProviderBadge;
         RootSelinuxBadge = caps.SelinuxMode ?? "Unknown";
         RootStatusSummary = caps.StatusSummary;
+        RefreshBootPatchGuidance();
         NotifyRootCommandsChanged();
+    }
+
+    private void RefreshBootPatchGuidance()
+    {
+        if (_bootPatchStagingService is null)
+        {
+            return;
+        }
+
+        BootPatchGuidanceSummary = _bootPatchStagingService.GetGuidanceForSelectedDevice().FlashGuidanceSummary;
     }
 
     [RelayCommand(CanExecute = nameof(CanProbeRoot))]
@@ -3036,9 +3102,181 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
             {
                 var dump = res.Value;
                 LastRootDumpSummary = $"{dump.PartitionName} ({DisplayFormatters.FormatBytes(dump.SizeBytes)}) -> {dump.LocalOutputPath} • SHA-256: {dump.Sha256[..16]}...";
+                if (File.Exists(dump.LocalOutputPath))
+                {
+                    StagedStockBootImage = await BootImageInspector.InspectBootImageAsync(dump.LocalOutputPath).ConfigureAwait(true);
+                }
                 _workspace.Notify($"Extracted {dump.PartitionName} image (SHA-256 verified on host).", NotificationTone.Success);
             }
             else if (res.Error.Code != ErrorCode.ConfirmationDeclined)
+            {
+                _workspace.Notify(res.Error.Message, NotificationTone.Error);
+            }
+        }
+        finally
+        {
+            IsBusyRootAction = false;
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanPrepareStockBoot))]
+    public async Task PrepareStockBootForPatchingAsync()
+    {
+        if (_bootPatchStagingService is null || _filePicker is null) return;
+
+        var sourceFile = await _filePicker.PickFileForUploadAsync("Select stock boot/init_boot .img or Samsung AP_*.tar.md5").ConfigureAwait(true);
+        if (string.IsNullOrWhiteSpace(sourceFile)) return;
+
+        var workDir = Path.GetDirectoryName(sourceFile);
+        if (sourceFile.EndsWith(".tar", StringComparison.OrdinalIgnoreCase) || sourceFile.EndsWith(".tar.md5", StringComparison.OrdinalIgnoreCase))
+        {
+            var pickedDir = await _filePicker.PickDestinationFolderAsync("Select Staging Folder for Extracted Boot Image").ConfigureAwait(true);
+            if (!string.IsNullOrWhiteSpace(pickedDir))
+            {
+                workDir = pickedDir;
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(workDir)) return;
+
+        IsBusyRootAction = true;
+        using var busy = _workspace.BeginBusyOperation(
+            Strings.BusyStagingBootTitle,
+            string.Format(Strings.BusyStagingBootDetailFormat, Path.GetFileName(sourceFile)));
+        try
+        {
+            var res = await _bootPatchStagingService.PrepareStockBootImageAsync(sourceFile, workDir).ConfigureAwait(true);
+            if (res.IsSuccess)
+            {
+                StagedStockBootImage = res.Value;
+                RefreshBootPatchGuidance();
+                BootPatchStepSummary = $"Step 1 OK: Staged '{res.Value.FileName}' ({res.Value.TargetPartitionName}). Push to phone /sdcard/Download next.";
+                _workspace.Notify(BootPatchStepSummary, NotificationTone.Success);
+            }
+            else
+            {
+                BootPatchStepSummary = res.Error.Message;
+                _workspace.Notify(res.Error.Message, NotificationTone.Error);
+            }
+        }
+        finally
+        {
+            IsBusyRootAction = false;
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanPushStockBoot))]
+    public async Task PushStockBootToPhoneAsync()
+    {
+        var selected = _deviceRegistry.SelectedDevice;
+        if (_bootPatchStagingService is null || selected is null || StagedStockBootImage is null) return;
+
+        IsBusyRootAction = true;
+        using var busy = _workspace.BeginBusyOperation(
+            Strings.BusyPushingBootTitle,
+            string.Format(Strings.BusyPushingBootDetailFormat, StagedStockBootImage.FileName));
+        try
+        {
+            var res = await _bootPatchStagingService.PushImageToDeviceDownloadAsync(selected.Serial, StagedStockBootImage.FilePath).ConfigureAwait(true);
+            if (res.IsSuccess)
+            {
+                BootPatchStepSummary = $"Step 2 OK: Pushed to {res.Value}. Open Magisk/KernelSU on phone -> Install -> Select and Patch a File -> pick '{StagedStockBootImage.FileName}'.";
+                _workspace.Notify("Stock boot image pushed to /sdcard/Download.", NotificationTone.Success);
+            }
+            else
+            {
+                BootPatchStepSummary = res.Error.Message;
+                _workspace.Notify(res.Error.Message, NotificationTone.Error);
+            }
+        }
+        finally
+        {
+            IsBusyRootAction = false;
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanPullPatchedBoot))]
+    public async Task PullPatchedBootFromPhoneAsync()
+    {
+        var selected = _deviceRegistry.SelectedDevice;
+        if (_bootPatchStagingService is null || _filePicker is null || selected is null) return;
+
+        var destFolder = await _filePicker.PickDestinationFolderAsync("Select Folder to Save Patched Boot Image").ConfigureAwait(true);
+        if (string.IsNullOrWhiteSpace(destFolder)) return;
+
+        IsBusyRootAction = true;
+        using var busy = _workspace.BeginBusyOperation(
+            Strings.BusyPullingPatchedBootTitle,
+            string.Format(Strings.BusyPullingPatchedBootDetailFormat, selected.DisplayName));
+        try
+        {
+            var res = await _bootPatchStagingService.PullLatestPatchedImageAsync(selected.Serial, destFolder).ConfigureAwait(true);
+            if (res.IsSuccess)
+            {
+                PulledPatchedBootImage = res.Value;
+                BootPatchStepSummary = $"Step 3 OK: Pulled '{res.Value.FileName}' ({res.Value.FormatKind}, SHA-256 {res.Value.Sha256[..12]}...). Wrap as Odin .tar.md5 or stage in Firmware Center.";
+                _workspace.Notify($"Pulled & verified {res.Value.FileName}.", NotificationTone.Success);
+            }
+            else
+            {
+                BootPatchStepSummary = res.Error.Message;
+                _workspace.Notify(res.Error.Message, NotificationTone.Warning);
+            }
+        }
+        finally
+        {
+            IsBusyRootAction = false;
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanPackagePatchedForOdin))]
+    public async Task PackagePatchedBootForOdinAsync()
+    {
+        if (_bootPatchStagingService is null || PulledPatchedBootImage is null) return;
+
+        var outDir = Path.GetDirectoryName(PulledPatchedBootImage.FilePath);
+        if (string.IsNullOrWhiteSpace(outDir)) return;
+
+        IsBusyRootAction = true;
+        try
+        {
+            var res = await _bootPatchStagingService.PackageForSamsungOdinTarAsync(PulledPatchedBootImage.FilePath, outDir).ConfigureAwait(true);
+            if (res.IsSuccess)
+            {
+                PackagedPatchedOdinTar = res.Value;
+                BootPatchStepSummary = $"Odin Package Ready: {Path.GetFileName(res.Value.OutputTarPath)} ({DisplayFormatters.FormatBytes(res.Value.TarSizeBytes)}, MD5 {res.Value.Md5Hex[..12]}...). Load in Firmware Center -> Samsung Odin AP slot.";
+                _workspace.Notify("Created AP_PATCHED .tar.md5 for Odin/Heimdall.", NotificationTone.Success);
+            }
+            else
+            {
+                _workspace.Notify(res.Error.Message, NotificationTone.Error);
+            }
+        }
+        finally
+        {
+            IsBusyRootAction = false;
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanStagePatchedInFirmware))]
+    public async Task StagePatchedBootInFirmwareCenterAsync()
+    {
+        var selected = _deviceRegistry.SelectedDevice;
+        if (_bootPatchStagingService is null || PulledPatchedBootImage is null) return;
+
+        IsBusyRootAction = true;
+        try
+        {
+            var res = await _bootPatchStagingService.StageImageInFirmwareLibraryAsync(
+                PulledPatchedBootImage.FilePath,
+                selected?.Info?.Manufacturer,
+                selected?.Info?.Model ?? selected?.ListingModel).ConfigureAwait(true);
+            if (res.IsSuccess)
+            {
+                BootPatchStepSummary = $"Staged '{res.Value.Model}' ({Path.GetFileName(res.Value.ArchivePath)}) in Firmware Center library. Run 11-point validation before flashing.";
+                _workspace.Notify("Patched image imported into Firmware Center library.", NotificationTone.Success);
+            }
+            else
             {
                 _workspace.Notify(res.Error.Message, NotificationTone.Error);
             }

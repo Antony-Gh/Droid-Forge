@@ -168,3 +168,35 @@ public sealed record RootAppPrivateFilesListing(
     string RootPath,
     IReadOnlyList<AdbSyncEntry> SharedPrefFiles,
     IReadOnlyList<AdbSyncEntry> DatabaseFiles);
+
+/// <summary>Inspection result for a local <c>boot.img</c>, <c>init_boot.img</c>, or <c>vendor_boot.img</c>.</summary>
+public sealed record BootImageInspection(
+    string FilePath,
+    string FileName,
+    long SizeBytes,
+    string Sha256,
+    string FormatKind,
+    uint HeaderVersion,
+    bool LooksPatchedByRootManager,
+    string? PatchMarker,
+    string TargetPartitionName,
+    IReadOnlyList<string> Notes);
+
+/// <summary>Device-tailored recommendation for choosing between <c>boot</c> vs <c>init_boot</c> and Fastboot vs Odin staging.</summary>
+public sealed record BootPatchGuidance(
+    string RecommendedPartition,
+    bool SupportsAbSlots,
+    string? ActiveSlotSuffix,
+    bool IsDynamicPartitions,
+    bool IsSamsungDevice,
+    int? ApiLevel,
+    string FlashGuidanceSummary);
+
+/// <summary>Result of wrapping a patched boot/init_boot <c>.img</c> into an Odin-compatible <c>.tar</c> / <c>.tar.md5</c> package.</summary>
+public sealed record OdinTarPackagedImage(
+    string SourceImagePath,
+    string OutputTarPath,
+    string PartitionEntryName,
+    long TarSizeBytes,
+    string Md5Hex,
+    bool IncludesMd5Footer);

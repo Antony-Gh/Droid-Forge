@@ -2538,4 +2538,40 @@
   <data name="AppMgrRootDatabasesLabel" xml:space="preserve">
     <value>Datenbanken (SQLite-Schema)</value>
   </data>
+  <data name="BusyStagingBootTitle" xml:space="preserve">
+    <value>Original-Boot-Image wird vorbereitet</value>
+  </data>
+  <data name="BusyStagingBootDetailFormat" xml:space="preserve">
+    <value>Prüfe und verifiziere '{0}'...</value>
+  </data>
+  <data name="BusyPushingBootTitle" xml:space="preserve">
+    <value>Original-Boot-Image wird gesendet</value>
+  </data>
+  <data name="BusyPushingBootDetailFormat" xml:space="preserve">
+    <value>Lade '{0}' nach /sdcard/Download hoch...</value>
+  </data>
+  <data name="BusyPullingPatchedBootTitle" xml:space="preserve">
+    <value>Gepatchtes Boot-Image wird geladen</value>
+  </data>
+  <data name="BusyPullingPatchedBootDetailFormat" xml:space="preserve">
+    <value>Suche *patched*.img in /sdcard/Download auf {0}...</value>
+  </data>
+  <data name="DevMgrBootPatchTitle" xml:space="preserve">
+    <value>Geführter init_boot / boot.img Patch-Helfer (Magisk / KernelSU)</value>
+  </data>
+  <data name="DevMgrBootStageStockBtn" xml:space="preserve">
+    <value>Stock .img / AP .tar.md5 laden</value>
+  </data>
+  <data name="DevMgrBootPushPhoneBtn" xml:space="preserve">
+    <value>Nach /sdcard/Download senden</value>
+  </data>
+  <data name="DevMgrBootPullPatchedBtn" xml:space="preserve">
+    <value>Neuestes gepatchtes .img holen</value>
+  </data>
+  <data name="DevMgrBootWrapOdinBtn" xml:space="preserve">
+    <value>Als Odin .tar.md5 verpacken</value>
+  </data>
+  <data name="DevMgrBootStageFirmwareBtn" xml:space="preserve">
+    <value>Im Firmware-Center bereitstellen</value>
+  </data>
 </root>

@@ -2538,4 +2538,40 @@
   <data name="AppMgrRootDatabasesLabel" xml:space="preserve">
     <value>قواعد البيانات (مخطط SQLite)</value>
   </data>
+  <data name="BusyStagingBootTitle" xml:space="preserve">
+    <value>تجهيز صورة الإقلاع الأصلية</value>
+  </data>
+  <data name="BusyStagingBootDetailFormat" xml:space="preserve">
+    <value>جارٍ فحص والتحقق من '{0}'...</value>
+  </data>
+  <data name="BusyPushingBootTitle" xml:space="preserve">
+    <value>إرسال صورة الإقلاع للهاتف</value>
+  </data>
+  <data name="BusyPushingBootDetailFormat" xml:space="preserve">
+    <value>جارٍ رفع '{0}' إلى /sdcard/Download...</value>
+  </data>
+  <data name="BusyPullingPatchedBootTitle" xml:space="preserve">
+    <value>سحب صورة الإقلاع المعدلة</value>
+  </data>
+  <data name="BusyPullingPatchedBootDetailFormat" xml:space="preserve">
+    <value>البحث في /sdcard/Download على {0} عن *patched*.img...</value>
+  </data>
+  <data name="DevMgrBootPatchTitle" xml:space="preserve">
+    <value>مساعد ترقيع init_boot / boot.img (Magisk / KernelSU)</value>
+  </data>
+  <data name="DevMgrBootStageStockBtn" xml:space="preserve">
+    <value>تجهيز .img / AP .tar.md5</value>
+  </data>
+  <data name="DevMgrBootPushPhoneBtn" xml:space="preserve">
+    <value>إرسال إلى /sdcard/Download</value>
+  </data>
+  <data name="DevMgrBootPullPatchedBtn" xml:space="preserve">
+    <value>سحب أحدث .img مرقّعة</value>
+  </data>
+  <data name="DevMgrBootWrapOdinBtn" xml:space="preserve">
+    <value>تغليف كحزمة Odin .tar.md5</value>
+  </data>
+  <data name="DevMgrBootStageFirmwareBtn" xml:space="preserve">
+    <value>تجهيز في مركز البرامج الثابتة</value>
+  </data>
 </root>

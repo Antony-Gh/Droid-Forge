@@ -347,6 +347,30 @@ public static class Strings
 
     public static string AppMgrRootDatabasesLabel => GetOrDefault(nameof(AppMgrRootDatabasesLabel), "Databases (SQLite Schema)");
 
+    public static string BusyStagingBootTitle => GetOrDefault(nameof(BusyStagingBootTitle), "Staging Stock Boot Image");
+
+    public static string BusyStagingBootDetailFormat => GetOrDefault(nameof(BusyStagingBootDetailFormat), "Inspecting and verifying '{0}'...");
+
+    public static string BusyPushingBootTitle => GetOrDefault(nameof(BusyPushingBootTitle), "Pushing Stock Boot Image");
+
+    public static string BusyPushingBootDetailFormat => GetOrDefault(nameof(BusyPushingBootDetailFormat), "Uploading '{0}' to /sdcard/Download...");
+
+    public static string BusyPullingPatchedBootTitle => GetOrDefault(nameof(BusyPullingPatchedBootTitle), "Pulling Patched Boot Image");
+
+    public static string BusyPullingPatchedBootDetailFormat => GetOrDefault(nameof(BusyPullingPatchedBootDetailFormat), "Searching /sdcard/Download on {0} for *patched*.img...");
+
+    public static string DevMgrBootPatchTitle => GetOrDefault(nameof(DevMgrBootPatchTitle), "Guided init_boot / boot.img Patching Helper (Magisk / KernelSU)");
+
+    public static string DevMgrBootStageStockBtn => GetOrDefault(nameof(DevMgrBootStageStockBtn), "Stage Stock .img / AP .tar.md5");
+
+    public static string DevMgrBootPushPhoneBtn => GetOrDefault(nameof(DevMgrBootPushPhoneBtn), "Push to /sdcard/Download");
+
+    public static string DevMgrBootPullPatchedBtn => GetOrDefault(nameof(DevMgrBootPullPatchedBtn), "Pull Latest Patched .img");
+
+    public static string DevMgrBootWrapOdinBtn => GetOrDefault(nameof(DevMgrBootWrapOdinBtn), "Wrap as Odin .tar.md5");
+
+    public static string DevMgrBootStageFirmwareBtn => GetOrDefault(nameof(DevMgrBootStageFirmwareBtn), "Stage in Firmware Center");
+
     public static string GetModuleTitle(NavigationSectionId id, string fallback) =>
         GetOrDefault($"ModuleTitle{id}", fallback);
 

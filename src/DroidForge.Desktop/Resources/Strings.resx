@@ -2584,4 +2584,40 @@
   <data name="AppMgrRootDatabasesLabel" xml:space="preserve">
     <value>Databases (SQLite Schema)</value>
   </data>
+  <data name="BusyStagingBootTitle" xml:space="preserve">
+    <value>Staging Stock Boot Image</value>
+  </data>
+  <data name="BusyStagingBootDetailFormat" xml:space="preserve">
+    <value>Inspecting and verifying '{0}'...</value>
+  </data>
+  <data name="BusyPushingBootTitle" xml:space="preserve">
+    <value>Pushing Stock Boot Image</value>
+  </data>
+  <data name="BusyPushingBootDetailFormat" xml:space="preserve">
+    <value>Uploading '{0}' to /sdcard/Download...</value>
+  </data>
+  <data name="BusyPullingPatchedBootTitle" xml:space="preserve">
+    <value>Pulling Patched Boot Image</value>
+  </data>
+  <data name="BusyPullingPatchedBootDetailFormat" xml:space="preserve">
+    <value>Searching /sdcard/Download on {0} for *patched*.img...</value>
+  </data>
+  <data name="DevMgrBootPatchTitle" xml:space="preserve">
+    <value>Guided init_boot / boot.img Patching Helper (Magisk / KernelSU)</value>
+  </data>
+  <data name="DevMgrBootStageStockBtn" xml:space="preserve">
+    <value>Stage Stock .img / AP .tar.md5</value>
+  </data>
+  <data name="DevMgrBootPushPhoneBtn" xml:space="preserve">
+    <value>Push to /sdcard/Download</value>
+  </data>
+  <data name="DevMgrBootPullPatchedBtn" xml:space="preserve">
+    <value>Pull Latest Patched .img</value>
+  </data>
+  <data name="DevMgrBootWrapOdinBtn" xml:space="preserve">
+    <value>Wrap as Odin .tar.md5</value>
+  </data>
+  <data name="DevMgrBootStageFirmwareBtn" xml:space="preserve">
+    <value>Stage in Firmware Center</value>
+  </data>
 </root>

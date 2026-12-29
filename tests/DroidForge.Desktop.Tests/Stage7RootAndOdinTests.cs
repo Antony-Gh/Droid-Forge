@@ -269,6 +269,94 @@ public sealed class Stage7RootAndOdinTests : IDisposable
         Assert.Contains("restorecon ok", vm.RootPrivateStatusBanner, StringComparison.Ordinal);
     }
 
+    [AvaloniaFact]
+    public async Task DeviceManagerViewModel_GuidedBootPatchingStagesPushesPullsAndWrapsForOdin()
+    {
+        var stockImg = Path.Combine(_tempDir, "init_boot.img");
+        await File.WriteAllBytesAsync(stockImg, [.. "ANDROID!"u8, .. new byte[64]]);
+
+        var device = new AndroidDevice
+        {
+            Serial = "PIX9PATCH",
+            Engine = DeviceEngine.Adb,
+            Status = DeviceStatus.Online,
+            Mode = DeviceMode.System,
+            ConnectionType = ConnectionType.Usb,
+            RawState = "device",
+            Info = new DeviceInfo { Manufacturer = "Google", Model = "Pixel 9", SdkLevel = 35, ActiveSlot = "_a" },
+        };
+        var registry = new SingleDeviceRegistry(device);
+        var workspace = new WorkspaceContext { IsAdvancedMode = true };
+        var dispatcher = new ImmediateTestDispatcher();
+        var picker = new FakePicker(_tempDir) { NextFile = stockImg };
+        var staging = new FakeBootPatchStagingService(stockImg, Path.Combine(_tempDir, "magisk_patched-28100.img"));
+
+        using var devVm = new DeviceManagerViewModel(
+            registry,
+            new DummyMaintenanceService(),
+            workspace,
+            dispatcher,
+            filePicker: picker,
+            bootPatchStagingService: staging);
+
+        Assert.True(devVm.HasBootPatchStaging);
+        Assert.Contains("init_boot_a", devVm.BootPatchGuidanceSummary, StringComparison.Ordinal);
+
+        await devVm.PrepareStockBootForPatchingAsync();
+        Assert.NotNull(devVm.StagedStockBootImage);
+        Assert.True(devVm.CanPushStockBoot);
+
+        await devVm.PushStockBootToPhoneAsync();
+        Assert.True(staging.Pushed);
+        Assert.Contains("/sdcard/Download/", devVm.BootPatchStepSummary, StringComparison.Ordinal);
+
+        await devVm.PullPatchedBootFromPhoneAsync();
+        Assert.NotNull(devVm.PulledPatchedBootImage);
+        Assert.True(devVm.CanPackagePatchedForOdin);
+        Assert.True(devVm.CanStagePatchedInFirmware);
+
+        await devVm.PackagePatchedBootForOdinAsync();
+        Assert.NotNull(devVm.PackagedPatchedOdinTar);
+        Assert.Contains("Odin Package Ready", devVm.BootPatchStepSummary, StringComparison.Ordinal);
+
+        await devVm.StagePatchedBootInFirmwareCenterAsync();
+        Assert.True(staging.StagedInLibrary);
+    }
+
+    private sealed class FakeBootPatchStagingService(string stockPath, string patchedPath) : IBootPatchStagingService
+    {
+        public bool Pushed { get; private set; }
+        public bool StagedInLibrary { get; private set; }
+
+        public BootPatchGuidance GetGuidanceForSelectedDevice() =>
+            BootImageInspector.RecommendPartitionTarget(35, "Google", true, "_a", true);
+
+        public Task<Result<BootImageInspection>> PrepareStockBootImageAsync(string sourceFilePath, string workingDirectory, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<BootImageInspection>.Success(new BootImageInspection(stockPath, Path.GetFileName(stockPath), 4096, new string('a', 64), "Android Boot/InitBoot (ANDROID! v4)", 4, false, null, "init_boot", ["OK"])));
+
+        public Task<Result<string>> PushImageToDeviceDownloadAsync(string serial, string localImagePath, CancellationToken cancellationToken = default)
+        {
+            Pushed = true;
+            return Task.FromResult(Result<string>.Success($"/sdcard/Download/{Path.GetFileName(localImagePath)}"));
+        }
+
+        public Task<Result<BootImageInspection>> PullLatestPatchedImageAsync(string serial, string localDestinationDirectory, CancellationToken cancellationToken = default)
+        {
+            Directory.CreateDirectory(localDestinationDirectory);
+            File.WriteAllBytes(patchedPath, [.. "ANDROID!"u8, .. new byte[64]]);
+            return Task.FromResult(Result<BootImageInspection>.Success(new BootImageInspection(patchedPath, Path.GetFileName(patchedPath), 4096, new string('b', 64), "Android Boot/InitBoot (ANDROID! v4)", 4, true, "magisk_patched filename", "init_boot", ["Patched"])));
+        }
+
+        public Task<Result<OdinTarPackagedImage>> PackageForSamsungOdinTarAsync(string patchedImagePath, string outputDirectory, bool appendMd5Footer = true, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<OdinTarPackagedImage>.Success(new OdinTarPackagedImage(patchedImagePath, Path.Combine(outputDirectory, "AP_PATCHED_init_boot.tar.md5"), "init_boot.img", 8192, new string('c', 32), appendMd5Footer)));
+
+        public Task<Result<FirmwarePackageRecord>> StageImageInFirmwareLibraryAsync(string imagePath, string? manufacturer, string? model, CancellationToken cancellationToken = default)
+        {
+            StagedInLibrary = true;
+            return Task.FromResult(Result<FirmwarePackageRecord>.Success(new FirmwarePackageRecord("id1", manufacturer ?? "Google", model ?? "Pixel 9", null, null, "ROOT_PATCHED", imagePath, 4096, new string('b', 64), DateTimeOffset.UtcNow)));
+        }
+    }
+
     private sealed class ImmediateTestDispatcher : IUiDispatcher
     {
         public bool CheckAccess() => true;

@@ -2,6 +2,14 @@
 
 All notable changes to **DroidForge** are documented in this file.
 
+## [7.3.0] — 2026-12-29 (Guided `init_boot` / `boot.img` Magisk & KernelSU Patching Helper + Odin/Fastboot Staging)
+
+- **Pure-.NET Boot Image Inspector & Samsung AP Partition Extraction (`BootImageInspector`, `SamsungTarMd5Inspector`)**:
+  - Validates AOSP `ANDROID!` (v0–v4) and `VNDRBOOT` binary headers, computes streaming SHA-256 checksums, detects Magisk/KernelSU/APatch signatures (`LooksPatchedByRootManager`), and recommends the right partition (`init_boot` vs `boot`) + slot syntax (`_a`/`_b` vs Odin) per connected device API level and manufacturer.
+  - Adds selective `ExtractSpecificPartitionsAsync` (for extracting stock `init_boot.img`/`boot.img` from verified `AP_*.tar.md5` archives without full system extraction) and `CreateSingleImageOdinTarAsync` to wrap patched `.img` outputs back into valid `AP_PATCHED_*.tar.md5` containers.
+- **End-to-End 4-Step Boot Patching Staging Helper (`IBootPatchStagingService`, `DeviceManagerViewModel`, `DeviceManagerView`)**:
+  - Orchestrates stock `.img`/Samsung `AP_*.tar.md5` staging -> push to `/sdcard/Download` (`ITransferQueueService`) -> pulling newest `*patched*.img` back from `/sdcard/Download` -> wrapping as Samsung Odin `.tar.md5` or importing directly into **Firmware Center** (`IFirmwareCenterService`) for 11-point pre-flash verification, with full 5-culture localization (`Strings.*.resx`) and version promotion (`versionCode = 70300`, `versionName = "7.3.0"`).
+
 ## [7.2.0] — 2026-12-29 (App Manager Root Private Data Integration & Read-Only Prefs/SQLite Schema Inspector)
 
 - **App Manager ↔ Root Private Data (`/data/user/0`) Integration (`RootAccessService`, `AppManagerViewModel`, `AppManagerView`)**:
