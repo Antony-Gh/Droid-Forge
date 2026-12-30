@@ -23,13 +23,36 @@
               <Border Classes="badge" Margin="0,2,6,0">
                 <TextBlock Classes="mono" FontSize="11" Text="{Binding EmbeddedMirrorTelemetryText}" />
               </Border>
-              <Border Classes="chip" Classes.active="{Binding IsEmbeddedAudioActive}" Margin="0,2,0,0">
+              <Border Classes="chip" Classes.active="{Binding IsEmbeddedAudioActive}" Margin="0,2,6,0">
                 <TextBlock Classes="caption" Text="{Binding EmbeddedAudioStatusText}" />
+              </Border>
+              <Border Classes="chip" Classes.active="{Binding IsEmbeddedMirrorRecording}" IsVisible="{Binding IsEmbeddedMirrorRecording}" Margin="0,2,0,0">
+                <TextBlock Classes="mono" FontSize="11" Text="{Binding EmbeddedRecordingStatusText}" />
               </Border>
             </WrapPanel>
           </StackPanel>
 
           <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <Button Classes="secondary"
+                    Content="{loc:Localize DevMgrMirrorSnapshot}"
+                    ToolTip.Tip="{loc:Localize DevMgrMirrorSnapshotTip}"
+                    Command="{Binding CaptureMirrorSnapshotCommand}"
+                    IsEnabled="{Binding CanCaptureMirrorSnapshot}"
+                    AutomationProperties.Name="{loc:Localize DevMgrMirrorSnapshot}" />
+            <Button Classes="secondary"
+                    Content="{loc:Localize DevMgrEmbeddedRecord}"
+                    ToolTip.Tip="{loc:Localize DevMgrEmbeddedRecordTip}"
+                    Command="{Binding StartEmbeddedRecordingCommand}"
+                    IsEnabled="{Binding CanStartEmbeddedRecording}"
+                    IsVisible="{Binding !IsEmbeddedMirrorRecording}"
+                    AutomationProperties.Name="{loc:Localize DevMgrEmbeddedRecord}" />
+            <Button Classes="danger"
+                    Content="{loc:Localize DevMgrEmbeddedStopRecord}"
+                    ToolTip.Tip="{loc:Localize DevMgrEmbeddedStopRecordTip}"
+                    Command="{Binding StopEmbeddedRecordingCommand}"
+                    IsEnabled="{Binding CanStopEmbeddedRecording}"
+                    IsVisible="{Binding IsEmbeddedMirrorRecording}"
+                    AutomationProperties.Name="{loc:Localize DevMgrEmbeddedStopRecord}" />
             <Button Classes="secondary"
                     Content="{loc:Localize DevMgrFullscreenMirror}"
                     Click="OnToggleFullScreenClicked"

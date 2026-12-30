@@ -2589,4 +2589,22 @@
   <data name="BusyExtractingPayloadDetailFormat" xml:space="preserve">
     <value>Desempaquetando imágenes verificadas por SHA-256 de '{0}'...</value>
   </data>
+  <data name="DevMgrMirrorSnapshot" xml:space="preserve">
+    <value>Captura PNG</value>
+  </data>
+  <data name="DevMgrMirrorSnapshotTip" xml:space="preserve">
+    <value>Guardar una captura instantánea PNG sin pérdida del fotograma actual</value>
+  </data>
+  <data name="DevMgrEmbeddedRecord" xml:space="preserve">
+    <value>Grabar Flujo</value>
+  </data>
+  <data name="DevMgrEmbeddedRecordTip" xml:space="preserve">
+    <value>Multiplexar paquetes en vivo del espejo a .mp4 o .mkv mediante FFmpeg sin recodificar</value>
+  </data>
+  <data name="DevMgrEmbeddedStopRecord" xml:space="preserve">
+    <value>Detener Grabación</value>
+  </data>
+  <data name="DevMgrEmbeddedStopRecordTip" xml:space="preserve">
+    <value>Finalizar y cerrar la grabación activa .mp4/.mkv</value>
+  </data>
 </root>

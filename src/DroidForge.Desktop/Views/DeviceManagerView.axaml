@@ -295,8 +295,16 @@
                       <Border x:Name="EmbeddedAudioStatusChip"
                               Classes="chip"
                               Classes.active="{Binding IsEmbeddedAudioActive}"
+                              Margin="0,0,6,2"
                               HorizontalAlignment="Left">
                         <TextBlock Classes="caption" Text="{Binding EmbeddedAudioStatusText}" TextWrapping="Wrap" />
+                      </Border>
+                      <Border Classes="chip"
+                              Classes.active="{Binding IsEmbeddedMirrorRecording}"
+                              IsVisible="{Binding IsEmbeddedMirrorRecording}"
+                              Margin="0,0,0,2"
+                              HorizontalAlignment="Left">
+                        <TextBlock Classes="mono" FontSize="11" Text="{Binding EmbeddedRecordingStatusText}" />
                       </Border>
                     </WrapPanel>
                   </StackPanel>
@@ -368,6 +376,30 @@
                             IsEnabled="{Binding CanSetupEmbeddedMirror}"
                             IsVisible="{Binding !IsEmbeddedMirrorActive}"
                             AutomationProperties.Name="{loc:Localize DevMgrSetupEmbedded}" />
+                    <Button Classes="secondary"
+                            Content="{loc:Localize DevMgrMirrorSnapshot}"
+                            ToolTip.Tip="{loc:Localize DevMgrMirrorSnapshotTip}"
+                            Margin="0,0,8,4"
+                            Command="{Binding CaptureMirrorSnapshotCommand}"
+                            IsEnabled="{Binding CanCaptureMirrorSnapshot}"
+                            IsVisible="{Binding IsEmbeddedMirrorActive}"
+                            AutomationProperties.Name="{loc:Localize DevMgrMirrorSnapshot}" />
+                    <Button Classes="secondary"
+                            Content="{loc:Localize DevMgrEmbeddedRecord}"
+                            ToolTip.Tip="{loc:Localize DevMgrEmbeddedRecordTip}"
+                            Margin="0,0,8,4"
+                            Command="{Binding StartEmbeddedRecordingCommand}"
+                            IsEnabled="{Binding CanStartEmbeddedRecording}"
+                            IsVisible="{Binding IsEmbeddedMirrorActive}"
+                            AutomationProperties.Name="{loc:Localize DevMgrEmbeddedRecord}" />
+                    <Button Classes="danger"
+                            Content="{loc:Localize DevMgrEmbeddedStopRecord}"
+                            ToolTip.Tip="{loc:Localize DevMgrEmbeddedStopRecordTip}"
+                            Margin="0,0,8,4"
+                            Command="{Binding StopEmbeddedRecordingCommand}"
+                            IsEnabled="{Binding CanStopEmbeddedRecording}"
+                            IsVisible="{Binding IsEmbeddedMirrorRecording}"
+                            AutomationProperties.Name="{loc:Localize DevMgrEmbeddedStopRecord}" />
                     <Button Classes="secondary"
                             Content="{loc:Localize DevMgrPopoutMirror}"
                             Margin="0,0,8,4"

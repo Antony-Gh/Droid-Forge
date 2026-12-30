@@ -674,6 +674,110 @@ public sealed class CleanMirrorServiceTests
         }
     }
 
+    [Fact]
+    public async Task CleanMirrorService_RecordsPrimesConfigPacketDegradesSafelyAndAutoStopsOnSessionEnd()
+    {
+        var mirrorClient = new FakeMirrorSessionClient();
+        var decoder = new FakeDecoder();
+        var recorder = new FakeVideoRecorder();
+        var ffmpeg = new FakeFfmpegToolManager { Available = true };
+        var registry = new OnlineRegistry();
+        var settings = CreateDefaultSettings();
+
+        await using var sut = new CleanMirrorService(
+            registry,
+            new FakeVerifier(),
+            new FakePackageClient(),
+            settings,
+            ffmpeg,
+            new FixedDecoderFactory(decoder),
+            mirrorClient,
+            videoRecorderFactory: new FixedVideoRecorderFactory(recorder));
+
+        var statuses = new List<MirrorRecordingStatus>();
+        sut.RecordingStatusChanged += (_, s) => statuses.Add(s);
+
+        // Cannot record when session is idle
+        var recOutPath = Path.Combine(Path.GetTempPath(), $"droidforge-rec-{Guid.NewGuid():N}.mp4");
+        var idleRec = await sut.StartRecordingAsync(recOutPath);
+        Assert.False(idleRec.IsSuccess);
+        Assert.Equal(ErrorCode.ValidationFailed, idleRec.Error.Code);
+
+        var configBytes = new byte[] { 0x00, 0x00, 0x00, 0x01, 0x67, 0x42 };
+        var idrBytes = new byte[] { 0x00, 0x00, 0x00, 0x01, 0x65, 0x88 };
+        var pFrameBytes = new byte[] { 0x00, 0x00, 0x00, 0x01, 0x41, 0x9A };
+        var pFrameGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        mirrorClient.PacketStreamHandler = async (onPacket, ct) =>
+        {
+            await onPacket(new MirrorMediaPacket(MirrorMediaKind.Video, MirrorMediaFlags.ConfigPacket, 0, configBytes), ct);
+            await onPacket(new MirrorMediaPacket(MirrorMediaKind.Video, MirrorMediaFlags.KeyFrame, 1000, idrBytes), ct);
+            await pFrameGate.Task.WaitAsync(ct);
+            await onPacket(new MirrorMediaPacket(MirrorMediaKind.Video, MirrorMediaFlags.None, 2000, pFrameBytes), ct);
+            try { await Task.Delay(Timeout.Infinite, ct); } catch (OperationCanceledException) { }
+            return Result.Success();
+        };
+
+        var startRes = await sut.StartAsync("DEV_MIR");
+        Assert.True(startRes.IsSuccess);
+        await WaitUntilAsync(() => mirrorClient.LastSession is not null);
+        await Task.Delay(40); // allow config + idr packets to pump cleanly
+
+        // Disallowed extension is rejected before starting recorder
+        var badExt = await sut.StartRecordingAsync(Path.Combine(Path.GetTempPath(), "bad.avi"));
+        Assert.False(badExt.IsSuccess);
+        Assert.Equal(ErrorCode.ValidationFailed, badExt.Error.Code);
+
+        // Start recording mid-stream: primes cached config packet immediately
+        var recStart = await sut.StartRecordingAsync(recOutPath);
+        Assert.True(recStart.IsSuccess, recStart.IsSuccess ? "" : recStart.Error.Message);
+        Assert.True(sut.IsRecording);
+        Assert.Equal(recOutPath, sut.ActiveRecordingPath);
+        Assert.Contains(recorder.FedPackets, p => p.SequenceEqual(configBytes));
+
+        pFrameGate.SetResult();
+        await WaitUntilAsync(() => recorder.FedPackets.Any(p => p.SequenceEqual(pFrameBytes)));
+
+        var recStop = await sut.StopRecordingAsync();
+        Assert.True(recStop.IsSuccess);
+        Assert.False(sut.IsRecording);
+        Assert.Equal(recOutPath, recStop.Value.OutputPath);
+        Assert.Contains(statuses, s => s.State == MirrorRecordingState.Recording);
+        Assert.Contains(statuses, s => s.State == MirrorRecordingState.Stopped);
+
+        // Error inside FeedEncodedPacketAsync fails recording non-fatally while session remains active
+        var recorder2 = new FakeVideoRecorder { FailNextFeed = true };
+        await using var sut2 = new CleanMirrorService(
+            registry,
+            new FakeVerifier(),
+            new FakePackageClient(),
+            settings,
+            ffmpeg,
+            new FixedDecoderFactory(new FakeDecoder()),
+            mirrorClient,
+            videoRecorderFactory: new FixedVideoRecorderFactory(recorder2));
+
+        var pGate2 = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        mirrorClient.PacketStreamHandler = async (onPacket, ct) =>
+        {
+            await onPacket(new MirrorMediaPacket(MirrorMediaKind.Video, MirrorMediaFlags.KeyFrame, 0, idrBytes), ct);
+            await pGate2.Task.WaitAsync(ct);
+            await onPacket(new MirrorMediaPacket(MirrorMediaKind.Video, MirrorMediaFlags.None, 3000, pFrameBytes), ct);
+            try { await Task.Delay(Timeout.Infinite, ct); } catch (OperationCanceledException) { }
+            return Result.Success();
+        };
+
+        var errStatuses = new List<MirrorRecordingStatus>();
+        sut2.RecordingStatusChanged += (_, s) => errStatuses.Add(s);
+        await sut2.StartAsync("DEV_MIR");
+        await sut2.StartRecordingAsync(Path.Combine(Path.GetTempPath(), $"droidforge-rec2-{Guid.NewGuid():N}.mkv"));
+        pGate2.SetResult();
+        await WaitUntilAsync(() => errStatuses.Any(s => s.State == MirrorRecordingState.Error));
+        Assert.True(sut2.IsActive);
+        Assert.False(sut2.IsRecording);
+        await sut2.StopAsync();
+    }
+
     private static FakeSettingsService CreateDefaultSettings() => new()
     {
         Current = new AppSettings
@@ -759,6 +863,53 @@ public sealed class CleanMirrorServiceTests
     private sealed class FixedDecoderFactory(FakeDecoder decoder) : IMirrorVideoDecoderFactory
     {
         public IMirrorVideoDecoder Create() => decoder;
+    }
+
+    private sealed class FixedVideoRecorderFactory(FakeVideoRecorder recorder) : IMirrorVideoRecorderFactory
+    {
+        public IMirrorVideoRecorder Create() => recorder;
+    }
+
+    private sealed class FakeVideoRecorder : IMirrorVideoRecorder
+    {
+        public List<byte[]> FedPackets { get; } = [];
+        public bool FailNextFeed { get; set; }
+        public bool IsRecording { get; private set; }
+        public string? OutputFilePath { get; private set; }
+        public long BytesWritten { get; private set; }
+        public long PacketsWritten { get; private set; }
+
+        public Task<Result> StartAsync(string ffmpegExecutablePath, string codec, string outputFilePath, CancellationToken cancellationToken = default)
+        {
+            OutputFilePath = outputFilePath;
+            IsRecording = true;
+            return Task.FromResult(Result.Success());
+        }
+
+        public Task<Result> FeedEncodedPacketAsync(ReadOnlyMemory<byte> encodedBytes, CancellationToken cancellationToken = default)
+        {
+            if (FailNextFeed)
+            {
+                return Task.FromResult(Result.Failure(ErrorCode.CommandFailed, "Simulated broken FFmpeg muxer pipe for DEV_MIR"));
+            }
+
+            FedPackets.Add(encodedBytes.ToArray());
+            BytesWritten += encodedBytes.Length;
+            PacketsWritten++;
+            return Task.FromResult(Result.Success());
+        }
+
+        public Task<Result<MirrorRecordingResult>> StopAsync(CancellationToken cancellationToken = default)
+        {
+            IsRecording = false;
+            return Task.FromResult(Result<MirrorRecordingResult>.Success(new MirrorRecordingResult(OutputFilePath ?? string.Empty, BytesWritten, PacketsWritten)));
+        }
+
+        public ValueTask DisposeAsync()
+        {
+            IsRecording = false;
+            return ValueTask.CompletedTask;
+        }
     }
 
     private sealed class FakeDecoder : IMirrorVideoDecoder

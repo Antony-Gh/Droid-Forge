@@ -381,6 +381,18 @@ public static class Strings
 
     public static string BusyExtractingPayloadDetailFormat => GetOrDefault(nameof(BusyExtractingPayloadDetailFormat), "Unpacking SHA-256 verified images from '{0}'...");
 
+    public static string DevMgrMirrorSnapshot => GetOrDefault(nameof(DevMgrMirrorSnapshot), "Snapshot PNG");
+
+    public static string DevMgrMirrorSnapshotTip => GetOrDefault(nameof(DevMgrMirrorSnapshotTip), "Save an instant lossless PNG snapshot of the current mirrored frame");
+
+    public static string DevMgrEmbeddedRecord => GetOrDefault(nameof(DevMgrEmbeddedRecord), "Record Stream");
+
+    public static string DevMgrEmbeddedRecordTip => GetOrDefault(nameof(DevMgrEmbeddedRecordTip), "Mux live embedded mirror packets cleanly to .mp4 or .mkv via FFmpeg without re-encoding");
+
+    public static string DevMgrEmbeddedStopRecord => GetOrDefault(nameof(DevMgrEmbeddedStopRecord), "Stop Recording");
+
+    public static string DevMgrEmbeddedStopRecordTip => GetOrDefault(nameof(DevMgrEmbeddedStopRecordTip), "Finalize and close the active .mp4/.mkv mirror recording");
+
     public static string GetModuleTitle(NavigationSectionId id, string fallback) =>
         GetOrDefault($"ModuleTitle{id}", fallback);
 

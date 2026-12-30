@@ -2635,4 +2635,22 @@
   <data name="BusyExtractingPayloadDetailFormat" xml:space="preserve">
     <value>Unpacking SHA-256 verified images from '{0}'...</value>
   </data>
+  <data name="DevMgrMirrorSnapshot" xml:space="preserve">
+    <value>Snapshot PNG</value>
+  </data>
+  <data name="DevMgrMirrorSnapshotTip" xml:space="preserve">
+    <value>Save an instant lossless PNG snapshot of the current mirrored frame</value>
+  </data>
+  <data name="DevMgrEmbeddedRecord" xml:space="preserve">
+    <value>Record Stream</value>
+  </data>
+  <data name="DevMgrEmbeddedRecordTip" xml:space="preserve">
+    <value>Mux live embedded mirror packets cleanly to .mp4 or .mkv via FFmpeg without re-encoding</value>
+  </data>
+  <data name="DevMgrEmbeddedStopRecord" xml:space="preserve">
+    <value>Stop Recording</value>
+  </data>
+  <data name="DevMgrEmbeddedStopRecordTip" xml:space="preserve">
+    <value>Finalize and close the active .mp4/.mkv mirror recording</value>
+  </data>
 </root>

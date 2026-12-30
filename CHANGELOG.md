@@ -2,6 +2,13 @@
 
 All notable changes to **DroidForge** are documented in this file.
 
+## [7.8.0] — 2026-12-30 (Embedded Clean-Room Mirror Recording `.mp4`/`.mkv` & Instant PNG Snapshot Capture)
+
+- **Embedded Clean-Room Mirror Recording (`IMirrorVideoRecorder`, `FfmpegMirrorRecorder`, `CleanMirrorService`)**:
+  - Added out-of-process FFmpeg muxing (`-c:v copy` to fragmented `.mp4` or Matroska `.mkv`) directly from live `DFCP/1` H.264/H.265 mirror packets without re-encoding overhead, priming cached `ConfigPacket` extradata so mid-stream recording starts initialize cleanly, degrading non-fatally if muxing fails, and auto-finalizing recordings when mirroring stops.
+- **Instant Lossless PNG Snapshot & Synchronized Controls (`DeviceManagerViewModel`, `DeviceManagerView`, `MirrorPopoutWindow`)**:
+  - Added 1-click **Snapshot PNG** capture from live `EmbeddedMirrorBitmap` (`WriteableBitmap.Save`), **Record Stream** / **Stop Recording** controls, and live `REC` status chips across both inline and pop-out/fullscreen viewports with full 5-culture localization (`Strings.*.resx`) alongside version promotion (`versionCode = 70800`, `versionName = "7.8.0"`).
+
 ## [7.7.0] — 2026-12-29 (Pure-.NET AOSP `payload.bin` `CrAU` OTA Manifest & Partition Extractor)
 
 - **Pure-.NET `CrAU` / `DeltaArchiveManifest` Parser & Partition Extractor (`PayloadBinExtractor`, `PureXzDecoder`, `PureBzip2Decoder`, `ProtobufWireReader`)**:

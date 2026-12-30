@@ -130,6 +130,42 @@ public sealed class FfmpegMirrorDecoderTests : IDisposable
         Assert.Contains("h264", args);
     }
 
+    [Fact]
+    public async Task FfmpegMirrorRecorder_BuildsCorrectArgumentsAndValidatesInputs()
+    {
+        var mp4Path = Path.Combine(_tempDir, "capture.mp4");
+        var mkvPath = Path.Combine(_tempDir, "capture.mkv");
+
+        var mp4Args = FfmpegMirrorRecorder.BuildFfmpegArguments("h264", mp4Path);
+        Assert.Contains("mp4", mp4Args);
+        Assert.Contains("+frag_keyframe+empty_moov+default_base_moof", mp4Args);
+        Assert.Contains("-c:v", mp4Args);
+        Assert.Contains("copy", mp4Args);
+        Assert.Equal(mp4Path, mp4Args[^1]);
+
+        var mkvArgs = FfmpegMirrorRecorder.BuildFfmpegArguments("hevc", mkvPath);
+        Assert.Contains("matroska", mkvArgs);
+        Assert.Contains("hevc", mkvArgs);
+        Assert.Equal(mkvPath, mkvArgs[^1]);
+
+        var fakeFfmpeg = Path.Combine(_tempDir, OperatingSystem.IsWindows() ? "ffmpeg.exe" : "ffmpeg");
+        await File.WriteAllTextAsync(fakeFfmpeg, "stub");
+
+        await using var recorder = new FfmpegMirrorRecorderFactory(NullLoggerFactory.Instance).Create();
+
+        var badCodec = await recorder.StartAsync(fakeFfmpeg, "vp9", mp4Path);
+        Assert.False(badCodec.IsSuccess);
+        Assert.Equal(ErrorCode.ValidationFailed, badCodec.Error.Code);
+
+        var badExt = await recorder.StartAsync(fakeFfmpeg, "h264", Path.Combine(_tempDir, "capture.avi"));
+        Assert.False(badExt.IsSuccess);
+        Assert.Equal(ErrorCode.ValidationFailed, badExt.Error.Code);
+
+        var missingTool = await recorder.StartAsync(Path.Combine(_tempDir, "missing.exe"), "h264", mp4Path);
+        Assert.False(missingTool.IsSuccess);
+        Assert.Equal(ErrorCode.ToolNotFound, missingTool.Error.Code);
+    }
+
     private static byte[] BuildBgraBmp(int width, int height, bool topDown, byte[] pixelBytes)
     {
         var totalSize = 54 + pixelBytes.Length;

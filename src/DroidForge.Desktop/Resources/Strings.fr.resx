@@ -2589,4 +2589,22 @@
   <data name="BusyExtractingPayloadDetailFormat" xml:space="preserve">
     <value>Décompression des images vérifiées SHA-256 depuis '{0}'...</value>
   </data>
+  <data name="DevMgrMirrorSnapshot" xml:space="preserve">
+    <value>Capture PNG</value>
+  </data>
+  <data name="DevMgrMirrorSnapshotTip" xml:space="preserve">
+    <value>Enregistrer instantanément une capture PNG sans perte de l'image miroir actuelle</value>
+  </data>
+  <data name="DevMgrEmbeddedRecord" xml:space="preserve">
+    <value>Enregistrer Flux</value>
+  </data>
+  <data name="DevMgrEmbeddedRecordTip" xml:space="preserve">
+    <value>Multiplexer le flux vidéo miroir en direct vers .mp4 ou .mkv via FFmpeg sans réencodage</value>
+  </data>
+  <data name="DevMgrEmbeddedStopRecord" xml:space="preserve">
+    <value>Arrêter Enregistrement</value>
+  </data>
+  <data name="DevMgrEmbeddedStopRecordTip" xml:space="preserve">
+    <value>Finaliser et fermer l'enregistrement .mp4/.mkv actif</value>
+  </data>
 </root>

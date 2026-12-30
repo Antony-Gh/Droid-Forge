@@ -298,7 +298,7 @@ public sealed class Stage5EnhancementsTests : IDisposable
     public async Task StartEmbeddedMirror_AutoInstallsLatestCompanionApkBeforeStartingMirroring_WhenSameSignerOlderVersionIsInstalled()
     {
         var mirror = new FakeCleanMirrorService();
-        var setup = new FakeUpgradeMirrorSetupService(@"C:\tools\DroidForgeCompanion-7.7.0-release.apk");
+        var setup = new FakeUpgradeMirrorSetupService(@"C:\tools\DroidForgeCompanion-7.8.0-release.apk");
         var onlineDevice = new AndroidDevice
         {
             Serial = "PIX9UPG01",
@@ -326,8 +326,72 @@ public sealed class Stage5EnhancementsTests : IDisposable
         await vm.StartEmbeddedMirrorCommand.ExecuteAsync(null);
         Dispatcher.UIThread.RunJobs();
 
-        Assert.Equal(@"C:\tools\DroidForgeCompanion-7.7.0-release.apk", Assert.Single(setup.InstalledPaths));
+        Assert.Equal(@"C:\tools\DroidForgeCompanion-7.8.0-release.apk", Assert.Single(setup.InstalledPaths));
         Assert.True(vm.IsEmbeddedMirrorActive);
+    }
+
+    [AvaloniaFact]
+    public async Task EmbeddedMirror_SnapshotPngAndStreamRecording_SaveArtifactsAndTrackStatus()
+    {
+        var mirror = new FakeCleanMirrorService();
+        var onlineDevice = new AndroidDevice
+        {
+            Serial = "PIX9REC01",
+            Engine = DeviceEngine.Adb,
+            Status = DeviceStatus.Online,
+            Mode = DeviceMode.System,
+            ConnectionType = ConnectionType.Usb,
+            RawState = "device",
+        };
+        var registry = new SingleOnlineRegistry(onlineDevice);
+        var saveFolder = Path.Combine(_tempDir, "captures");
+        Directory.CreateDirectory(saveFolder);
+        var picker = new Stage5SaveFilePicker(saveFolder);
+
+        var services = new ServiceCollection();
+        services.AddLogging(b => b.ClearProviders());
+        services.AddDroidForgeApplication();
+        services.AddDroidForgeInfrastructure(new TestPlatformService(_tempDir, _fakeBinDir));
+        services.AddDroidForgeDesktop();
+        services.AddSingleton<IDeviceRegistry>(registry);
+        services.AddSingleton<ICleanMirrorService>(mirror);
+        services.AddSingleton<IHostFilePicker>(picker);
+        services.AddSingleton<IProcessRunner>(new DummyProcessRunner());
+
+        using var sp = services.BuildServiceProvider();
+        await sp.GetRequiredService<IOperationEngine>().InitializeAsync();
+
+        var vm = sp.GetRequiredService<DeviceManagerViewModel>();
+        await vm.StartEmbeddedMirrorCommand.ExecuteAsync(null);
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(vm.IsEmbeddedMirrorActive);
+        Assert.False(vm.CanCaptureMirrorSnapshot);
+        Assert.True(vm.CanStartEmbeddedRecording);
+
+        // Render a frame -> CanCaptureMirrorSnapshot becomes true and writes real PNG
+        mirror.EmitDummyFrame("PIX9REC01", 64, 128, 1);
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(vm.CanCaptureMirrorSnapshot);
+
+        await vm.CaptureMirrorSnapshotCommand.ExecuteAsync(null);
+        Assert.NotNull(vm.LastCapturedArtifactPath);
+        Assert.EndsWith(".png", vm.LastCapturedArtifactPath, StringComparison.OrdinalIgnoreCase);
+        Assert.True(File.Exists(vm.LastCapturedArtifactPath));
+        var pngBytes = await File.ReadAllBytesAsync(vm.LastCapturedArtifactPath);
+        Assert.True(pngBytes.Length > 8);
+        Assert.Equal(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A }, pngBytes[..8]);
+
+        // Start & stop embedded stream recording
+        await vm.StartEmbeddedRecordingCommand.ExecuteAsync(null);
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(vm.IsEmbeddedMirrorRecording);
+        Assert.True(vm.CanStopEmbeddedRecording);
+        Assert.Contains("REC •", vm.EmbeddedRecordingStatusText, StringComparison.Ordinal);
+
+        await vm.StopEmbeddedRecordingCommand.ExecuteAsync(null);
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(vm.IsEmbeddedMirrorRecording);
+        Assert.EndsWith(".mp4", vm.LastCapturedArtifactPath, StringComparison.OrdinalIgnoreCase);
     }
 
     [AvaloniaFact]
@@ -655,8 +719,8 @@ public sealed class Stage5EnhancementsTests : IDisposable
                 Kind = LocalApkPackageKind.SingleApk,
                 DisplayTitle = "DroidForge Companion",
                 PackageName = CompanionProtocolConstants.DefaultCompanionPackageId,
-                VersionCode = 70700,
-                VersionName = "7.7.0",
+                VersionCode = 70800,
+                VersionName = "7.8.0",
                 Signing = new LocalApkSigningSummary("APK Sig v2", "CN=DroidForge", "CN=DroidForge", Sha, null, null),
             };
 
@@ -679,8 +743,8 @@ public sealed class Stage5EnhancementsTests : IDisposable
                 CompanionVerificationSource.DumpsysSignatures,
                 "Updated",
                 [],
-                InstalledVersionCode: 70700,
-                InstalledVersionName: "7.7.0",
+                InstalledVersionCode: 70800,
+                InstalledVersionName: "7.8.0",
                 ObservedSignerSha256: Sha)));
         }
 
@@ -881,6 +945,27 @@ public sealed class Stage5EnhancementsTests : IDisposable
         public event EventHandler<CleanMirrorFrameEventArgs>? FrameReceived;
         public event EventHandler<string>? SessionEnded;
         public event EventHandler<MirrorAudioStatus>? AudioStatusChanged;
+        public event EventHandler<MirrorRecordingStatus>? RecordingStatusChanged;
+        public bool IsRecording { get; private set; }
+        public string? ActiveRecordingPath { get; private set; }
+
+        public Task<Result<string>> StartRecordingAsync(string outputFilePath, CancellationToken cancellationToken = default)
+        {
+            IsRecording = true;
+            ActiveRecordingPath = outputFilePath;
+            RecordingStatusChanged?.Invoke(this, new MirrorRecordingStatus(MirrorRecordingState.Recording, outputFilePath, 0, 0, $"REC • {Path.GetFileName(outputFilePath)}"));
+            return Task.FromResult(Result<string>.Success(outputFilePath));
+        }
+
+        public Task<Result<MirrorRecordingResult>> StopRecordingAsync(CancellationToken cancellationToken = default)
+        {
+            var path = ActiveRecordingPath ?? string.Empty;
+            IsRecording = false;
+            ActiveRecordingPath = null;
+            var res = new MirrorRecordingResult(path, 2048, 12);
+            RecordingStatusChanged?.Invoke(this, new MirrorRecordingStatus(MirrorRecordingState.Stopped, path, res.FileSizeBytes, res.PacketsWritten, "Saved"));
+            return Task.FromResult(Result<MirrorRecordingResult>.Success(res));
+        }
 
         public FfmpegStatusInfo GetFfmpegStatus() =>
             new(true, "ffmpeg", "Test FFmpeg");
@@ -979,5 +1064,14 @@ public sealed class Stage5EnhancementsTests : IDisposable
             [new ToolSearchLocation(binDir, ToolSource.SystemPath)];
         public IReadOnlyList<string> GetConnectionTroubleshootingHints() => ["Check cable"];
         public IReadOnlyList<string> GetKnownLimitations() => ["Polling mode"];
+    }
+
+    private sealed class Stage5SaveFilePicker(string folder) : IHostFilePicker
+    {
+        public Task<string?> PickDestinationFolderAsync(string title, CancellationToken cancellationToken = default) => Task.FromResult<string?>(folder);
+        public Task<IReadOnlyList<string>> PickFilesForUploadAsync(string title, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<string>>([]);
+        public Task<string?> PickFileForUploadAsync(string title, CancellationToken cancellationToken = default) => Task.FromResult<string?>(null);
+        public Task<string?> PickSaveFileAsync(string title, string suggestedFileName, string defaultExtension, string filterLabel, CancellationToken cancellationToken = default) =>
+            Task.FromResult<string?>(Path.Combine(folder, suggestedFileName));
     }
 }

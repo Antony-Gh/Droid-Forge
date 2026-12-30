@@ -27,11 +27,21 @@ public interface ICleanMirrorService : IDisposable, IAsyncDisposable
 
     float AudioVolume { get; }
 
+    bool IsRecording => false;
+
+    string? ActiveRecordingPath => null;
+
     event EventHandler<CleanMirrorFrameEventArgs>? FrameReceived;
 
     event EventHandler<string>? SessionEnded;
 
     event EventHandler<MirrorAudioStatus>? AudioStatusChanged;
+
+    event EventHandler<MirrorRecordingStatus>? RecordingStatusChanged
+    {
+        add { }
+        remove { }
+    }
 
     FfmpegStatusInfo GetFfmpegStatus();
 
@@ -48,6 +58,12 @@ public interface ICleanMirrorService : IDisposable, IAsyncDisposable
         CancellationToken cancellationToken = default);
 
     Task<Result> SendControlAsync(MirrorControlMessage message, CancellationToken cancellationToken = default);
+
+    Task<Result<string>> StartRecordingAsync(string outputFilePath, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result<string>.Failure(ErrorCode.ValidationFailed, "Embedded mirror recording is not implemented by this provider."));
+
+    Task<Result<MirrorRecordingResult>> StopRecordingAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result<MirrorRecordingResult>.Failure(ErrorCode.Cancelled, "No active mirror recording."));
 
     void SetAudioMuted(bool muted);
 
@@ -73,16 +89,22 @@ public sealed class CleanMirrorService(
     IMirrorSessionClient mirrorSessionClient,
     IMirrorAudioDecoderFactory? audioDecoderFactory = null,
     IMirrorAudioSinkFactory? audioSinkFactory = null,
-    ILogger<CleanMirrorService>? logger = null) : ICleanMirrorService
+    ILogger<CleanMirrorService>? logger = null,
+    IMirrorVideoRecorderFactory? videoRecorderFactory = null) : ICleanMirrorService
 {
     private const int AudioChannelCapacityChunks = 12; // ~240 ms @ 20 ms/chunk to isolate video from sink stalls
 
     private readonly SemaphoreSlim _lifecycleGate = new(1, 1);
     private readonly SemaphoreSlim _audioInitGate = new(1, 1);
+    private readonly SemaphoreSlim _recordingGate = new(1, 1);
     private readonly Lock _audioStateLock = new();
 
     private IMirrorSession? _activeSession;
     private IMirrorVideoDecoder? _activeDecoder;
+    private IMirrorVideoRecorder? _activeRecorder;
+    private string? _activeFfmpegPath;
+    private string _activeVideoCodec = "h264";
+    private byte[]? _lastVideoConfigPacket;
     private CancellationTokenSource? _pumpCts;
     private Task? _pumpTask;
     private long _frameSequence;
@@ -118,11 +140,17 @@ public sealed class CleanMirrorService(
 
     public float AudioVolume => Volatile.Read(ref _audioVolume);
 
+    public bool IsRecording => _activeRecorder?.IsRecording == true;
+
+    public string? ActiveRecordingPath => _activeRecorder?.OutputFilePath;
+
     public event EventHandler<CleanMirrorFrameEventArgs>? FrameReceived;
 
     public event EventHandler<string>? SessionEnded;
 
     public event EventHandler<MirrorAudioStatus>? AudioStatusChanged;
+
+    public event EventHandler<MirrorRecordingStatus>? RecordingStatusChanged;
 
     public FfmpegStatusInfo GetFfmpegStatus() => ffmpegToolManager.DetectInstalled();
 
@@ -317,6 +345,9 @@ public sealed class CleanMirrorService(
 
             _activeDecoder = decoder;
             _activeSession = sessionRes.Value;
+            _activeFfmpegPath = ffmpegStatus.ExecutablePath;
+            _activeVideoCodec = opts.VideoCodec;
+            _lastVideoConfigPacket = null;
             ActiveDeviceSerial = validatedSerial.Value.Value;
             _frameSequence = 0;
             _pumpCts = new CancellationTokenSource();
@@ -363,7 +394,13 @@ public sealed class CleanMirrorService(
                         {
                             if (packet.Kind == MirrorMediaKind.Video && !packet.Payload.IsEmpty)
                             {
+                                if ((packet.Flags & MirrorMediaFlags.ConfigPacket) != 0)
+                                {
+                                    _lastVideoConfigPacket = packet.Payload.ToArray();
+                                }
+
                                 await decoder.FeedEncodedPacketAsync(packet.Payload, ct).ConfigureAwait(false);
+                                await FeedActiveRecorderNonFatalAsync(packet.Payload, ct).ConfigureAwait(false);
                             }
                             else if (packet.Kind == MirrorMediaKind.Audio && _audioSessionEnabled)
                             {
@@ -444,6 +481,206 @@ public sealed class CleanMirrorService(
             _lifecycleGate.Release();
         }
     }
+
+    public async Task<Result<string>> StartRecordingAsync(string outputFilePath, CancellationToken cancellationToken = default)
+    {
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            return Result<string>.Failure(ErrorCode.Cancelled, "Clean-room mirror service has been disposed.");
+        }
+
+        if (_activeSession is null || string.IsNullOrWhiteSpace(_activeFfmpegPath))
+        {
+            return Result<string>.Failure(ErrorCode.ValidationFailed, "Start an active embedded mirroring session before recording.");
+        }
+
+        if (videoRecorderFactory is null)
+        {
+            return Result<string>.Failure(ErrorCode.ToolNotFound, "Mirror video recorder backend is not configured.");
+        }
+
+        var parentDir = Path.GetDirectoryName(outputFilePath);
+        var fileName = Path.GetFileName(outputFilePath);
+        string? pathErr = null;
+        if (string.IsNullOrWhiteSpace(outputFilePath)
+            || !Path.IsPathFullyQualified(outputFilePath)
+            || !LocalDestinationGuard.TryValidateRootDirectory(parentDir, out var safeDir, out pathErr)
+            || !LocalDestinationGuard.TryResolveContainedPath(safeDir, [fileName], out var safeOutputPath, out pathErr))
+        {
+            return Result<string>.Failure(ErrorCode.ValidationFailed, pathErr ?? "Provide a valid destination file path for recording.");
+        }
+
+        var ext = Path.GetExtension(safeOutputPath);
+        if (!string.Equals(ext, ".mp4", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(ext, ".mkv", StringComparison.OrdinalIgnoreCase))
+        {
+            return Result<string>.Failure(ErrorCode.ValidationFailed, "Recording output must end with .mp4 or .mkv.");
+        }
+
+        await _recordingGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (_activeRecorder is not null)
+            {
+                return Result<string>.Failure(ErrorCode.OperationConflict, "A mirror recording is already active.");
+            }
+
+            var recorder = videoRecorderFactory.Create();
+            var startRes = await recorder.StartAsync(_activeFfmpegPath, _activeVideoCodec, safeOutputPath, cancellationToken).ConfigureAwait(false);
+            if (!startRes.IsSuccess)
+            {
+                await recorder.DisposeAsync().ConfigureAwait(false);
+                return Result<string>.Failure(startRes.Error);
+            }
+
+            if (_lastVideoConfigPacket is { Length: > 0 } cfg)
+            {
+                var cfgRes = await recorder.FeedEncodedPacketAsync(cfg, cancellationToken).ConfigureAwait(false);
+                if (!cfgRes.IsSuccess)
+                {
+                    await recorder.DisposeAsync().ConfigureAwait(false);
+                    return Result<string>.Failure(cfgRes.Error);
+                }
+            }
+
+            _activeRecorder = recorder;
+            RecordingStatusChanged?.Invoke(
+                this,
+                new MirrorRecordingStatus(
+                    MirrorRecordingState.Recording,
+                    safeOutputPath,
+                    recorder.BytesWritten,
+                    recorder.PacketsWritten,
+                    $"REC • {Path.GetFileName(safeOutputPath)}"));
+            return Result<string>.Success(safeOutputPath);
+        }
+        finally
+        {
+            _recordingGate.Release();
+        }
+    }
+
+    public async Task<Result<MirrorRecordingResult>> StopRecordingAsync(CancellationToken cancellationToken = default)
+    {
+        IMirrorVideoRecorder? recorder;
+        await _recordingGate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+        try
+        {
+            recorder = _activeRecorder;
+            _activeRecorder = null;
+        }
+        finally
+        {
+            _recordingGate.Release();
+        }
+
+        if (recorder is null)
+        {
+            return Result<MirrorRecordingResult>.Failure(ErrorCode.Cancelled, "No mirror recording is currently running.");
+        }
+
+        try
+        {
+            var res = await recorder.StopAsync(cancellationToken).ConfigureAwait(false);
+            RecordingStatusChanged?.Invoke(
+                this,
+                res.IsSuccess
+                    ? new MirrorRecordingStatus(
+                        MirrorRecordingState.Stopped,
+                        res.Value.OutputPath,
+                        res.Value.FileSizeBytes,
+                        res.Value.PacketsWritten,
+                        $"Saved recording '{Path.GetFileName(res.Value.OutputPath)}'")
+                    : new MirrorRecordingStatus(
+                        MirrorRecordingState.Error,
+                        recorder.OutputFilePath,
+                        recorder.BytesWritten,
+                        recorder.PacketsWritten,
+                        SanitizeMirrorText(res.Error.Message, ActiveDeviceSerial)));
+            return res;
+        }
+        finally
+        {
+            await recorder.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+
+    private async Task FeedActiveRecorderNonFatalAsync(ReadOnlyMemory<byte> encodedVideo, CancellationToken ct)
+    {
+        var recorder = _activeRecorder;
+        if (recorder is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var res = await recorder.FeedEncodedPacketAsync(encodedVideo, ct).ConfigureAwait(false);
+            if (res.IsSuccess)
+            {
+                if ((recorder.PacketsWritten % 30) == 0 && recorder.OutputFilePath is { } outPath)
+                {
+                    RecordingStatusChanged?.Invoke(
+                        this,
+                        new MirrorRecordingStatus(
+                            MirrorRecordingState.Recording,
+                            outPath,
+                            recorder.BytesWritten,
+                            recorder.PacketsWritten,
+                            $"REC • {Path.GetFileName(outPath)} • {DisplayBytesShort(recorder.BytesWritten)}"));
+                }
+
+                return;
+            }
+
+            if (!ct.IsCancellationRequested)
+            {
+                await FailAndStopRecorderAsync(res.Error.Message).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex)
+        {
+            await FailAndStopRecorderAsync(ex.Message).ConfigureAwait(false);
+        }
+    }
+
+    private async Task FailAndStopRecorderAsync(string errorMessage)
+    {
+        IMirrorVideoRecorder? recorder;
+        await _recordingGate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+        try
+        {
+            recorder = _activeRecorder;
+            _activeRecorder = null;
+        }
+        finally
+        {
+            _recordingGate.Release();
+        }
+
+        if (recorder is not null)
+        {
+            try { await recorder.DisposeAsync().ConfigureAwait(false); } catch { }
+            RecordingStatusChanged?.Invoke(
+                this,
+                new MirrorRecordingStatus(
+                    MirrorRecordingState.Error,
+                    recorder.OutputFilePath,
+                    recorder.BytesWritten,
+                    recorder.PacketsWritten,
+                    $"Recording stopped: {SanitizeMirrorText(errorMessage, ActiveDeviceSerial)}"));
+        }
+    }
+
+    private static string DisplayBytesShort(long bytes) => bytes switch
+    {
+        >= 1024 * 1024 => $"{bytes / (1024.0 * 1024.0):0.0} MiB",
+        >= 1024 => $"{bytes / 1024.0:0.0} KiB",
+        _ => $"{bytes} B",
+    };
 
     public Task<Result> SendControlAsync(MirrorControlMessage message, CancellationToken cancellationToken = default)
     {
@@ -942,6 +1179,13 @@ public sealed class CleanMirrorService(
 
         await TeardownAudioPipelineAsync(resetStatusToDisabled: true, waitPumpTask: true).ConfigureAwait(false);
 
+        if (_activeRecorder is not null)
+        {
+            await StopRecordingAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+        _lastVideoConfigPacket = null;
+        _activeFfmpegPath = null;
+
         cts?.Dispose();
         if (endedSerial is not null)
         {
@@ -964,6 +1208,7 @@ public sealed class CleanMirrorService(
         }
 
         StopInternalAsync(notifyReason: null).GetAwaiter().GetResult();
+        _recordingGate.Dispose();
         _audioInitGate.Dispose();
         _lifecycleGate.Dispose();
     }
@@ -976,6 +1221,7 @@ public sealed class CleanMirrorService(
         }
 
         await StopInternalAsync(notifyReason: null).ConfigureAwait(false);
+        _recordingGate.Dispose();
         _audioInitGate.Dispose();
         _lifecycleGate.Dispose();
     }

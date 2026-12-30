@@ -1,4 +1,6 @@
+using System.Buffers.Binary;
 using System.Collections.ObjectModel;
+using System.IO.Compression;
 using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Media.Imaging;
@@ -201,6 +203,12 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
     [ObservableProperty]
     private bool _mirrorAudioOutputToPc = true;
 
+    [ObservableProperty]
+    private bool _isEmbeddedMirrorRecording;
+
+    [ObservableProperty]
+    private string _embeddedRecordingStatusText = string.Empty;
+
     public bool IsMirrorAudioOutputPhone => !MirrorAudioOutputToPc;
 
     private bool _syncingAudioOutputToggle;
@@ -329,6 +337,7 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
             _cleanMirrorService.FrameReceived += OnCleanMirrorFrameReceived;
             _cleanMirrorService.SessionEnded += OnCleanMirrorSessionEnded;
             _cleanMirrorService.AudioStatusChanged += OnCleanMirrorAudioStatusChanged;
+            _cleanMirrorService.RecordingStatusChanged += OnCleanMirrorRecordingStatusChanged;
         }
         if (_settingsService is not null)
         {
@@ -415,6 +424,10 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
 
     partial void OnIsEmbeddedMirrorActiveChanged(bool value) => NotifyQuickActionCommands();
 
+    partial void OnEmbeddedMirrorBitmapChanged(WriteableBitmap? value) => NotifyQuickActionCommands();
+
+    partial void OnIsEmbeddedMirrorRecordingChanged(bool value) => NotifyQuickActionCommands();
+
     partial void OnIsEmbeddedAudioMutedChanged(bool value)
     {
         if (!_syncingAudioStatusFromService)
@@ -489,6 +502,12 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
     public bool CanSetupEmbeddedMirror => CanExecuteQuickAction && !IsEmbeddedMirrorActive && _embeddedMirrorSetupService is not null;
 
     public bool CanStopEmbeddedMirror => IsEmbeddedMirrorActive && _cleanMirrorService is not null;
+
+    public bool CanCaptureMirrorSnapshot => IsEmbeddedMirrorActive && EmbeddedMirrorBitmap is not null && !IsBusyQuickAction;
+
+    public bool CanStartEmbeddedRecording => IsEmbeddedMirrorActive && !IsEmbeddedMirrorRecording && _cleanMirrorService is not null;
+
+    public bool CanStopEmbeddedRecording => IsEmbeddedMirrorRecording && _cleanMirrorService is not null;
 
     public bool CanManagePortForwards => CanExecuteQuickAction && IsAdvancedMode;
 
@@ -1746,9 +1765,201 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         IsEmbeddedMirrorActive = false;
         IsEmbeddedMirrorPoppedOut = false;
         IsEmbeddedMirrorFullScreen = false;
+        IsEmbeddedMirrorRecording = false;
+        EmbeddedRecordingStatusText = string.Empty;
         HasEmbeddedMirrorTelemetry = false;
         EmbeddedMirrorTelemetryText = string.Empty;
         Synchronize();
+    }
+
+    [RelayCommand(CanExecute = nameof(CanCaptureMirrorSnapshot))]
+    public async Task CaptureMirrorSnapshotAsync()
+    {
+        var bmp = EmbeddedMirrorBitmap;
+        var selected = _deviceRegistry.SelectedDevice;
+        if (bmp is null || _filePicker is null)
+        {
+            return;
+        }
+
+        var deviceToken = SanitizeFileToken(selected?.DisplayName ?? _cleanMirrorService?.ActiveDeviceSerial);
+        var suggested = $"droidforge-snapshot_{deviceToken}_{DateTime.Now:yyyyMMdd_HHmmss}.png";
+        var destPath = await _filePicker.PickSaveFileAsync(
+            "Save Embedded Mirror Snapshot (PNG)",
+            suggested,
+            "png",
+            "PNG Image (*.png)").ConfigureAwait(true);
+
+        if (string.IsNullOrWhiteSpace(destPath))
+        {
+            return;
+        }
+
+        try
+        {
+            var dir = Path.GetDirectoryName(destPath);
+            if (!string.IsNullOrWhiteSpace(dir))
+            {
+                Directory.CreateDirectory(dir);
+            }
+
+            SaveWriteableBitmapAsPng(bmp, destPath);
+            LastCapturedArtifactPath = destPath;
+            _workspace.Notify($"Saved mirror snapshot to '{destPath}'.", NotificationTone.Success);
+        }
+        catch (Exception ex)
+        {
+            _workspace.Notify($"Snapshot failed: {ex.Message}", NotificationTone.Error);
+        }
+    }
+
+    private static void SaveWriteableBitmapAsPng(WriteableBitmap bmp, string destPath)
+    {
+        var width = bmp.PixelSize.Width;
+        var height = bmp.PixelSize.Height;
+        if (width <= 0 || height <= 0)
+        {
+            throw new InvalidOperationException("Mirror frame bitmap is empty.");
+        }
+
+        var rowData = new byte[width * 4];
+        var rawScanlines = new byte[height * (1 + (width * 4))];
+        using (var fb = bmp.Lock())
+        {
+            for (var y = 0; y < height; y++)
+            {
+                var dstOffset = y * (1 + (width * 4));
+                rawScanlines[dstOffset] = 0; // Filter None
+                Marshal.Copy(IntPtr.Add(fb.Address, y * fb.RowBytes), rowData, 0, rowData.Length);
+                for (var x = 0; x < width; x++)
+                {
+                    var s = x * 4;
+                    var d = dstOffset + 1 + s;
+                    rawScanlines[d] = rowData[s + 2];     // R
+                    rawScanlines[d + 1] = rowData[s + 1]; // G
+                    rawScanlines[d + 2] = rowData[s];     // B
+                    rawScanlines[d + 3] = rowData[s + 3]; // A
+                }
+            }
+        }
+
+        byte[] idatBytes;
+        using (var compressed = new MemoryStream())
+        {
+            using (var z = new ZLibStream(compressed, CompressionLevel.Optimal, leaveOpen: true))
+            {
+                z.Write(rawScanlines, 0, rawScanlines.Length);
+            }
+
+            idatBytes = compressed.ToArray();
+        }
+
+        using var outFs = new FileStream(destPath, FileMode.Create, FileAccess.Write, FileShare.None, 64 * 1024);
+        outFs.Write([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
+
+        var ihdr = new byte[13];
+        BinaryPrimitives.WriteInt32BigEndian(ihdr.AsSpan(0, 4), width);
+        BinaryPrimitives.WriteInt32BigEndian(ihdr.AsSpan(4, 4), height);
+        ihdr[8] = 8; // Bit depth
+        ihdr[9] = 6; // RGBA
+        WritePngChunk(outFs, "IHDR"u8, ihdr);
+        WritePngChunk(outFs, "IDAT"u8, idatBytes);
+        WritePngChunk(outFs, "IEND"u8, []);
+    }
+
+    private static void WritePngChunk(Stream s, ReadOnlySpan<byte> type, ReadOnlySpan<byte> payload)
+    {
+        Span<byte> lenAndType = stackalloc byte[8];
+        BinaryPrimitives.WriteInt32BigEndian(lenAndType[..4], payload.Length);
+        type.CopyTo(lenAndType[4..]);
+        s.Write(lenAndType[..4]);
+        s.Write(type);
+        s.Write(payload);
+
+        var crc = 0xFFFF_FFFFu;
+        foreach (var b in type)
+        {
+            crc = UpdateCrc32Byte(crc, b);
+        }
+
+        foreach (var b in payload)
+        {
+            crc = UpdateCrc32Byte(crc, b);
+        }
+
+        Span<byte> crcBytes = stackalloc byte[4];
+        BinaryPrimitives.WriteUInt32BigEndian(crcBytes, ~crc);
+        s.Write(crcBytes);
+
+        static uint UpdateCrc32Byte(uint c, byte b)
+        {
+            c ^= b;
+            for (var i = 0; i < 8; i++)
+            {
+                c = (c & 1) != 0 ? (c >> 1) ^ 0xEDB8_8320u : (c >> 1);
+            }
+
+            return c;
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanStartEmbeddedRecording))]
+    public async Task StartEmbeddedRecordingAsync()
+    {
+        if (_cleanMirrorService is null || _filePicker is null || !IsEmbeddedMirrorActive || IsEmbeddedMirrorRecording)
+        {
+            return;
+        }
+
+        var selected = _deviceRegistry.SelectedDevice;
+        var deviceToken = SanitizeFileToken(selected?.DisplayName ?? _cleanMirrorService.ActiveDeviceSerial);
+        var suggested = $"droidforge-mirror_{deviceToken}_{DateTime.Now:yyyyMMdd_HHmmss}.mp4";
+        var destPath = await _filePicker.PickSaveFileAsync(
+            "Record Embedded Mirror Stream (.mp4 / .mkv)",
+            suggested,
+            "mp4",
+            "MP4 Video (*.mp4)").ConfigureAwait(true);
+
+        if (string.IsNullOrWhiteSpace(destPath))
+        {
+            return;
+        }
+
+        var res = await _cleanMirrorService.StartRecordingAsync(destPath).ConfigureAwait(true);
+        if (res.IsSuccess)
+        {
+            IsEmbeddedMirrorRecording = true;
+            EmbeddedRecordingStatusText = $"REC • {Path.GetFileName(res.Value)}";
+            _workspace.Notify($"Recording embedded stream to '{res.Value}'.", NotificationTone.Success);
+        }
+        else
+        {
+            _workspace.Notify(res.Error.Message, NotificationTone.Error);
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanStopEmbeddedRecording))]
+    public async Task StopEmbeddedRecordingAsync()
+    {
+        if (_cleanMirrorService is null || !IsEmbeddedMirrorRecording)
+        {
+            return;
+        }
+
+        var res = await _cleanMirrorService.StopRecordingAsync().ConfigureAwait(true);
+        IsEmbeddedMirrorRecording = false;
+        EmbeddedRecordingStatusText = string.Empty;
+        if (res.IsSuccess)
+        {
+            LastCapturedArtifactPath = res.Value.OutputPath;
+            _workspace.Notify(
+                $"Saved mirror recording '{Path.GetFileName(res.Value.OutputPath)}' ({DisplayFormatters.FormatBytes(res.Value.FileSizeBytes)}, {res.Value.PacketsWritten} packet(s)).",
+                NotificationTone.Success);
+        }
+        else if (res.Error.Code != ErrorCode.Cancelled)
+        {
+            _workspace.Notify(res.Error.Message, NotificationTone.Warning);
+        }
     }
 
     [RelayCommand(CanExecute = nameof(CanStopEmbeddedMirror))]
@@ -2210,6 +2421,8 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
             IsEmbeddedMirrorPoppedOut = false;
             IsEmbeddedMirrorFullScreen = false;
             IsEmbeddedAudioActive = false;
+            IsEmbeddedMirrorRecording = false;
+            EmbeddedRecordingStatusText = string.Empty;
             HasEmbeddedMirrorTelemetry = false;
             EmbeddedMirrorTelemetryText = string.Empty;
             _fpsWindowStartTicks = 0;
@@ -2258,6 +2471,27 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         });
     }
 
+    private void OnCleanMirrorRecordingStatusChanged(object? sender, MirrorRecordingStatus status)
+    {
+        _dispatcher.Post(() =>
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            IsEmbeddedMirrorRecording = status.State == MirrorRecordingState.Recording;
+            EmbeddedRecordingStatusText = status.State == MirrorRecordingState.Recording
+                ? status.Description
+                : string.Empty;
+
+            if (status.State == MirrorRecordingState.Error && !string.IsNullOrWhiteSpace(status.Description))
+            {
+                _workspace.Notify(status.Description, NotificationTone.Warning);
+            }
+        });
+    }
+
     [RelayCommand]
     private async Task OpenLastCapturedArtifactAsync()
     {
@@ -2288,6 +2522,7 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
             _cleanMirrorService.FrameReceived -= OnCleanMirrorFrameReceived;
             _cleanMirrorService.SessionEnded -= OnCleanMirrorSessionEnded;
             _cleanMirrorService.AudioStatusChanged -= OnCleanMirrorAudioStatusChanged;
+            _cleanMirrorService.RecordingStatusChanged -= OnCleanMirrorRecordingStatusChanged;
         }
         EmbeddedMirrorBitmap?.Dispose();
         EmbeddedMirrorBitmap = null;
@@ -2719,6 +2954,9 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(CanStartEmbeddedMirror));
         OnPropertyChanged(nameof(CanSetupEmbeddedMirror));
         OnPropertyChanged(nameof(CanStopEmbeddedMirror));
+        OnPropertyChanged(nameof(CanCaptureMirrorSnapshot));
+        OnPropertyChanged(nameof(CanStartEmbeddedRecording));
+        OnPropertyChanged(nameof(CanStopEmbeddedRecording));
         OnPropertyChanged(nameof(CanManagePortForwards));
         OnPropertyChanged(nameof(CanSavePortForwardPreset));
         CaptureScreenshotCommand.NotifyCanExecuteChanged();
@@ -2729,6 +2967,9 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         StartEmbeddedMirrorCommand.NotifyCanExecuteChanged();
         SetupEmbeddedMirrorCommand.NotifyCanExecuteChanged();
         StopEmbeddedMirrorCommand.NotifyCanExecuteChanged();
+        CaptureMirrorSnapshotCommand.NotifyCanExecuteChanged();
+        StartEmbeddedRecordingCommand.NotifyCanExecuteChanged();
+        StopEmbeddedRecordingCommand.NotifyCanExecuteChanged();
         RequestEmbeddedMirrorPopoutCommand.NotifyCanExecuteChanged();
         RequestEmbeddedMirrorFullScreenCommand.NotifyCanExecuteChanged();
         ToggleEmbeddedAudioMuteCommand.NotifyCanExecuteChanged();

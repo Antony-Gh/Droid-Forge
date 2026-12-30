@@ -2589,4 +2589,22 @@
   <data name="BusyExtractingPayloadDetailFormat" xml:space="preserve">
     <value>Entpacke SHA-256-geprüfte Images aus '{0}'...</value>
   </data>
+  <data name="DevMgrMirrorSnapshot" xml:space="preserve">
+    <value>PNG-Schnappschuss</value>
+  </data>
+  <data name="DevMgrMirrorSnapshotTip" xml:space="preserve">
+    <value>Verlustfreien PNG-Schnappschuss des aktuellen Spiegel-Frames sofort speichern</value>
+  </data>
+  <data name="DevMgrEmbeddedRecord" xml:space="preserve">
+    <value>Stream aufnehmen</value>
+  </data>
+  <data name="DevMgrEmbeddedRecordTip" xml:space="preserve">
+    <value>Live-Spiegelpakete ohne Neukodierung mit FFmpeg als .mp4 oder .mkv muxen</value>
+  </data>
+  <data name="DevMgrEmbeddedStopRecord" xml:space="preserve">
+    <value>Aufnahme stoppen</value>
+  </data>
+  <data name="DevMgrEmbeddedStopRecordTip" xml:space="preserve">
+    <value>Aktive .mp4/.mkv-Spiegelaufnahme abschließen und schließen</value>
+  </data>
 </root>

@@ -2589,4 +2589,22 @@
   <data name="BusyExtractingPayloadDetailFormat" xml:space="preserve">
     <value>جارٍ استخراج الصور الموثقة بـ SHA-256 من '{0}'...</value>
   </data>
+  <data name="DevMgrMirrorSnapshot" xml:space="preserve">
+    <value>لقطة PNG</value>
+  </data>
+  <data name="DevMgrMirrorSnapshotTip" xml:space="preserve">
+    <value>حفظ لقطة PNG فورية بدون فقدان للإطار المعروض حالياً</value>
+  </data>
+  <data name="DevMgrEmbeddedRecord" xml:space="preserve">
+    <value>تسجيل البث</value>
+  </data>
+  <data name="DevMgrEmbeddedRecordTip" xml:space="preserve">
+    <value>حفظ حزم بث الشاشة المدمج مباشرة بصيغة .mp4 أو .mkv عبر FFmpeg بدون إعادة ترميز</value>
+  </data>
+  <data name="DevMgrEmbeddedStopRecord" xml:space="preserve">
+    <value>إيقاف التسجيل</value>
+  </data>
+  <data name="DevMgrEmbeddedStopRecordTip" xml:space="preserve">
+    <value>إنهاء وحفظ تسجيل الشاشة النشط (.mp4/.mkv)</value>
+  </data>
 </root>
