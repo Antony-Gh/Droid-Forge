@@ -108,8 +108,9 @@ public sealed partial class CliCommandDispatcher
             paths = backupService!.DefaultPresets.Select(p => p.RemotePath).ToArray();
         }
 
+        var password = GetOptionValue(args, "--password");
         await PrepareDeviceListAsync(cancellationToken).ConfigureAwait(false);
-        var res = await backupService!.CreateBackupAsync(serial, safeOutDir, paths, progress: null, cancellationToken).ConfigureAwait(false);
+        var res = await backupService!.CreateBackupAsync(serial, safeOutDir, paths, password, progress: null, cancellationToken).ConfigureAwait(false);
         if (!res.IsSuccess)
         {
             return await EmitCommandErrorAsync(jsonMode, "backup create", res.Error.Code.ToString(), res.Error.Message, MapResultExitCode(res.Error.Code), $"Error: {res.Error.Message}", serial).ConfigureAwait(false);
@@ -135,7 +136,8 @@ public sealed partial class CliCommandDispatcher
             return await EmitCommandErrorAsync(jsonMode, "backup verify", "InvalidUsage", "--target <ID_OR_PATH> is required.", 2, "Usage: droidforge-cli backup verify --target <ID_OR_PATH> [--json]").ConfigureAwait(false);
         }
 
-        var res = await backupService!.VerifyBackupAsync(target, progress: null, cancellationToken).ConfigureAwait(false);
+        var password = GetOptionValue(args, "--password");
+        var res = await backupService!.VerifyBackupAsync(target, password, progress: null, cancellationToken).ConfigureAwait(false);
         if (!res.IsSuccess)
         {
             return await EmitCommandErrorAsync(jsonMode, "backup verify", res.Error.Code.ToString(), res.Error.Message, MapResultExitCode(res.Error.Code), $"Error: {res.Error.Message}").ConfigureAwait(false);
@@ -212,8 +214,9 @@ public sealed partial class CliCommandDispatcher
         var conflictMode = string.Equals(conflictRaw, "overwrite", StringComparison.OrdinalIgnoreCase)
             ? BackupRestoreConflictMode.OverwriteExisting
             : BackupRestoreConflictMode.SkipExisting;
+        var password = GetOptionValue(args, "--password");
 
-        var res = await backupService!.RestoreBackupAsync(serial, id, selectedItems, conflictMode, progress: null, cancellationToken).ConfigureAwait(false);
+        var res = await backupService!.RestoreBackupAsync(serial, id, selectedItems, conflictMode, password, progress: null, cancellationToken).ConfigureAwait(false);
         if (!res.IsSuccess)
         {
             return await EmitCommandErrorAsync(jsonMode, "backup restore", res.Error.Code.ToString(), res.Error.Message, MapResultExitCode(res.Error.Code), $"Error: {res.Error.Message}", serial).ConfigureAwait(false);

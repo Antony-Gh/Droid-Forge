@@ -285,6 +285,29 @@
                   <StackPanel Spacing="4">
                     <TextBlock FontWeight="SemiBold" FontSize="12.5" Text="{loc:Localize DevMgrEmbeddedTitle}" TextWrapping="Wrap" />
                     <TextBlock Classes="caption" Text="{Binding EmbeddedMirrorStatusText}" TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding HasMultipleMirrorTargets}" Margin="0,2">
+                      <TextBlock Classes="muted" FontSize="11" Text="{loc:Localize DevMgrSwitchMirrorLabel}" VerticalAlignment="Center" />
+                      <ItemsControl ItemsSource="{Binding OnlineMirrorTargets}">
+                        <ItemsControl.ItemsPanel>
+                          <ItemsPanelTemplate>
+                            <WrapPanel Orientation="Horizontal" />
+                          </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:DeviceCardViewModel">
+                            <Button Classes="secondary"
+                                    Classes.primary="{Binding IsSelected}"
+                                    Padding="8,2"
+                                    FontSize="11"
+                                    Margin="0,0,6,2"
+                                    Content="{Binding DisplayName}"
+                                    Command="{Binding $parent[UserControl].((vm:DeviceManagerViewModel)DataContext).SwitchEmbeddedMirrorTargetCommand}"
+                                    CommandParameter="{Binding}"
+                                    AutomationProperties.Name="{Binding DisplayName}" />
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </StackPanel>
                     <WrapPanel Orientation="Horizontal">
                       <Border Classes="badge"
                               Margin="0,0,6,2"

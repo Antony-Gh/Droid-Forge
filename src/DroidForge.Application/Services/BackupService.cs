@@ -24,10 +24,28 @@ public interface IBackupService
         IProgress<BackupProgressInfo>? progress = null,
         CancellationToken cancellationToken = default);
 
+    Task<Result<BackupRecord>> CreateBackupAsync(
+        string serial,
+        string destinationRootDirectory,
+        IReadOnlyList<string> remoteSourcePaths,
+        string? encryptionPassword,
+        IProgress<BackupProgressInfo>? progress = null,
+        CancellationToken cancellationToken = default) =>
+        string.IsNullOrEmpty(encryptionPassword)
+            ? CreateBackupAsync(serial, destinationRootDirectory, remoteSourcePaths, progress, cancellationToken)
+            : Task.FromResult(Result<BackupRecord>.Failure(Core.Enums.ErrorCode.CommandFailed, "Encrypted backup creation is not implemented on this backup provider."));
+
     Task<Result<BackupVerificationResult>> VerifyBackupAsync(
         string backupIdOrPath,
         IProgress<BackupProgressInfo>? progress = null,
         CancellationToken cancellationToken = default);
+
+    Task<Result<BackupVerificationResult>> VerifyBackupAsync(
+        string backupIdOrPath,
+        string? decryptionPassword,
+        IProgress<BackupProgressInfo>? progress = null,
+        CancellationToken cancellationToken = default) =>
+        VerifyBackupAsync(backupIdOrPath, progress, cancellationToken);
 
     Task<Result<BackupRestorePreview>> PreviewRestoreAsync(
         string serial,
@@ -41,6 +59,18 @@ public interface IBackupService
         BackupRestoreConflictMode conflictMode,
         IProgress<BackupProgressInfo>? progress = null,
         CancellationToken cancellationToken = default);
+
+    Task<Result<BackupRestoreSummary>> RestoreBackupAsync(
+        string serial,
+        string backupId,
+        IReadOnlyList<string> selectedRelativePaths,
+        BackupRestoreConflictMode conflictMode,
+        string? decryptionPassword,
+        IProgress<BackupProgressInfo>? progress = null,
+        CancellationToken cancellationToken = default) =>
+        string.IsNullOrEmpty(decryptionPassword)
+            ? RestoreBackupAsync(serial, backupId, selectedRelativePaths, conflictMode, progress, cancellationToken)
+            : Task.FromResult(Result<BackupRestoreSummary>.Failure(Core.Enums.ErrorCode.CommandFailed, "Encrypted backup restore is not implemented on this backup provider."));
 
     Task<Result<BackupRecord>> ImportExistingBackupAsync(
         string backupFolderPath,
@@ -102,10 +132,19 @@ public sealed class BackupService(
         }
     }
 
+    public Task<Result<BackupRecord>> CreateBackupAsync(
+        string serial,
+        string destinationRootDirectory,
+        IReadOnlyList<string> remoteSourcePaths,
+        IProgress<BackupProgressInfo>? progress = null,
+        CancellationToken cancellationToken = default) =>
+        CreateBackupAsync(serial, destinationRootDirectory, remoteSourcePaths, encryptionPassword: null, progress, cancellationToken);
+
     public async Task<Result<BackupRecord>> CreateBackupAsync(
         string serial,
         string destinationRootDirectory,
         IReadOnlyList<string> remoteSourcePaths,
+        string? encryptionPassword,
         IProgress<BackupProgressInfo>? progress = null,
         CancellationToken cancellationToken = default)
     {
@@ -196,6 +235,10 @@ public sealed class BackupService(
 
                     var totalBytes = discovered.Sum(d => Math.Max(0, d.Size));
                     var entries = new List<BackupFileEntry>(discovered.Count);
+                    var encryptArchive = !string.IsNullOrEmpty(encryptionPassword);
+                    var encryptedDigests = encryptArchive
+                        ? new Dictionary<string, EncryptedBackupFileDigest>(StringComparer.OrdinalIgnoreCase)
+                        : null;
                     long processedBytes = 0;
 
                     var companionSession = await TryOpenVerifiedStorageCompanionAsync(validatedSerial.Value, ct)
@@ -298,6 +341,27 @@ public sealed class BackupService(
                                 }
                             }
 
+                            if (encryptArchive && encryptedDigests is not null)
+                            {
+                                var encDest = localDest + BackupArchiveCrypto.EncryptedFileExtension;
+                                var encTemp = LocalDestinationGuard.BuildAtomicPartPath(encDest);
+                                try
+                                {
+                                    await BackupArchiveCrypto.EncryptFileAsync(localDest, encTemp, backupId, encryptionPassword!, ct)
+                                        .ConfigureAwait(false);
+                                    File.Move(encTemp, encDest, overwrite: true);
+                                    var cipherFi = new FileInfo(encDest);
+                                    await using var encRead = new FileStream(encDest, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, useAsync: true);
+                                    var cipherSha = await ComputeSha256HexAsync(encRead, ct).ConfigureAwait(false);
+                                    encryptedDigests[item.RelativePath] = new EncryptedBackupFileDigest(cipherFi.Length, cipherSha);
+                                }
+                                finally
+                                {
+                                    if (File.Exists(encTemp)) { try { File.Delete(encTemp); } catch { } }
+                                    if (File.Exists(localDest)) { try { File.Delete(localDest); } catch { } }
+                                }
+                            }
+
                             processedBytes += actualSize;
                             entries.Add(new BackupFileEntry(item.RelativePath, item.RemotePath, actualSize, sha256Hex, item.Modified));
                         }
@@ -324,6 +388,9 @@ public sealed class BackupService(
                         FileCount = entries.Count,
                         TotalBytes = processedBytes,
                         ManifestSha256 = manifestSha,
+                        IsEncrypted = encryptArchive,
+                        EncryptionScheme = encryptArchive ? BackupArchiveCrypto.SchemeIdentifier : null,
+                        EncryptedDigests = encryptedDigests,
                         Files = entries,
                     };
 
@@ -372,8 +439,15 @@ public sealed class BackupService(
         return outcome;
     }
 
+    public Task<Result<BackupVerificationResult>> VerifyBackupAsync(
+        string backupIdOrPath,
+        IProgress<BackupProgressInfo>? progress = null,
+        CancellationToken cancellationToken = default) =>
+        VerifyBackupAsync(backupIdOrPath, decryptionPassword: null, progress, cancellationToken);
+
     public async Task<Result<BackupVerificationResult>> VerifyBackupAsync(
         string backupIdOrPath,
+        string? decryptionPassword,
         IProgress<BackupProgressInfo>? progress = null,
         CancellationToken cancellationToken = default)
     {
@@ -464,18 +538,22 @@ public sealed class BackupService(
                 {
                     ct.ThrowIfCancellationRequested();
                     var entry = manifest.Files[i];
-                    var normalizedRel = entry.RelativePath.Replace('\\', '/').TrimStart('/');
-                    if (!expectedSet.Add(normalizedRel))
+                    var rawRel = entry.RelativePath.Replace('\\', '/').TrimStart('/');
+                    var diskRel = manifest.IsEncrypted ? rawRel + BackupArchiveCrypto.EncryptedFileExtension : rawRel;
+                    if (!expectedSet.Add(diskRel))
                     {
                         corrupted++;
-                        issues.Add($"Duplicate or case-colliding path in manifest: {normalizedRel}");
+                        issues.Add($"Duplicate or case-colliding path in manifest: {rawRel}");
                         continue;
                     }
 
-                    progress?.Report(new BackupProgressInfo("Verifying", i, manifest.Files.Count, 0, manifest.TotalBytes, normalizedRel));
-                    ctx.ReportProgress((double)i / Math.Max(1, manifest.Files.Count), $"Checking {normalizedRel}");
+                    progress?.Report(new BackupProgressInfo("Verifying", i, manifest.Files.Count, 0, manifest.TotalBytes, rawRel));
+                    ctx.ReportProgress((double)i / Math.Max(1, manifest.Files.Count), $"Checking {rawRel}");
 
-                    if (!TryResolveContainedArchivePath(filesRoot, entry.RelativePath, out var localPath))
+                    var lookupRel = manifest.IsEncrypted
+                        ? entry.RelativePath + BackupArchiveCrypto.EncryptedFileExtension
+                        : entry.RelativePath;
+                    if (!TryResolveContainedArchivePath(filesRoot, lookupRel, out var localPath))
                     {
                         corrupted++;
                         issues.Add($"Blocked unsafe path traversal entry in manifest: {entry.RelativePath}");
@@ -485,7 +563,7 @@ public sealed class BackupService(
                     if (!File.Exists(localPath))
                     {
                         missing++;
-                        issues.Add($"Missing file: {normalizedRel}");
+                        issues.Add($"Missing file: {diskRel}");
                         continue;
                     }
 
@@ -493,27 +571,89 @@ public sealed class BackupService(
                     if (ContainsReparsePointInChain(filesRoot, localPath))
                     {
                         corrupted++;
-                        issues.Add($"Refused symlink/reparse point inside backup archive: {normalizedRel}");
+                        issues.Add($"Refused symlink/reparse point inside backup archive: {diskRel}");
                         continue;
                     }
 
-                    if (fi.Length != entry.SizeBytes)
+                    if (manifest.IsEncrypted)
                     {
-                        corrupted++;
-                        issues.Add($"Size mismatch for {normalizedRel}: expected {entry.SizeBytes} B, found {fi.Length} B.");
-                        continue;
-                    }
+                        if (manifest.EncryptedDigests is null
+                            || !manifest.EncryptedDigests.TryGetValue(entry.RelativePath, out var encDigest))
+                        {
+                            corrupted++;
+                            issues.Add($"Missing encrypted digest metadata for {rawRel}.");
+                            continue;
+                        }
 
-                    await using var fs = new FileStream(localPath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, useAsync: true);
-                    var actualHash = await ComputeSha256HexAsync(fs, ct).ConfigureAwait(false);
-                    if (!string.Equals(actualHash, entry.Sha256, StringComparison.OrdinalIgnoreCase))
-                    {
-                        corrupted++;
-                        issues.Add($"SHA-256 checksum mismatch for {normalizedRel}.");
+                        if (fi.Length != encDigest.CipherSizeBytes)
+                        {
+                            corrupted++;
+                            issues.Add($"Encrypted size mismatch for {diskRel}: expected {encDigest.CipherSizeBytes} B, found {fi.Length} B.");
+                            continue;
+                        }
+
+                        await using var encFs = new FileStream(localPath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, useAsync: true);
+                        var actualCipherHash = await ComputeSha256HexAsync(encFs, ct).ConfigureAwait(false);
+                        if (!string.Equals(actualCipherHash, encDigest.CipherSha256, StringComparison.OrdinalIgnoreCase))
+                        {
+                            corrupted++;
+                            issues.Add($"Encrypted ciphertext SHA-256 mismatch for {diskRel}.");
+                            continue;
+                        }
+
+                        if (!string.IsNullOrEmpty(decryptionPassword))
+                        {
+                            try
+                            {
+                                encFs.Position = 0;
+                                using var plainCounter = new Sha256CountingStream();
+                                await BackupArchiveCrypto.DecryptStreamAsync(encFs, plainCounter, manifest.BackupId, decryptionPassword, ct)
+                                    .ConfigureAwait(false);
+                                var decryptedHash = plainCounter.GetHexHash();
+                                if (plainCounter.BytesWritten != entry.SizeBytes
+                                    || !string.Equals(decryptedHash, entry.Sha256, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    corrupted++;
+                                    issues.Add($"Decrypted plaintext verification mismatch for {rawRel}.");
+                                    continue;
+                                }
+                            }
+                            catch (System.Security.Cryptography.CryptographicException)
+                            {
+                                corrupted++;
+                                issues.Add($"Wrong passphrase or GCM tag mismatch decrypting {rawRel}.");
+                                continue;
+                            }
+                            catch (InvalidDataException ex)
+                            {
+                                corrupted++;
+                                issues.Add($"Invalid encrypted container for {rawRel}: {ex.Message}");
+                                continue;
+                            }
+                        }
+
+                        checkedCount++;
                     }
                     else
                     {
-                        checkedCount++;
+                        if (fi.Length != entry.SizeBytes)
+                        {
+                            corrupted++;
+                            issues.Add($"Size mismatch for {rawRel}: expected {entry.SizeBytes} B, found {fi.Length} B.");
+                            continue;
+                        }
+
+                        await using var fs = new FileStream(localPath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, useAsync: true);
+                        var actualHash = await ComputeSha256HexAsync(fs, ct).ConfigureAwait(false);
+                        if (!string.Equals(actualHash, entry.Sha256, StringComparison.OrdinalIgnoreCase))
+                        {
+                            corrupted++;
+                            issues.Add($"SHA-256 checksum mismatch for {rawRel}.");
+                        }
+                        else
+                        {
+                            checkedCount++;
+                        }
                     }
                 }
 
@@ -621,11 +761,21 @@ public sealed class BackupService(
             TotalBytes: items.Sum(i => Math.Max(0, i.SizeBytes))));
     }
 
+    public Task<Result<BackupRestoreSummary>> RestoreBackupAsync(
+        string serial,
+        string backupId,
+        IReadOnlyList<string> selectedRelativePaths,
+        BackupRestoreConflictMode conflictMode,
+        IProgress<BackupProgressInfo>? progress = null,
+        CancellationToken cancellationToken = default) =>
+        RestoreBackupAsync(serial, backupId, selectedRelativePaths, conflictMode, decryptionPassword: null, progress, cancellationToken);
+
     public async Task<Result<BackupRestoreSummary>> RestoreBackupAsync(
         string serial,
         string backupId,
         IReadOnlyList<string> selectedRelativePaths,
         BackupRestoreConflictMode conflictMode,
+        string? decryptionPassword,
         IProgress<BackupProgressInfo>? progress = null,
         CancellationToken cancellationToken = default)
     {
@@ -650,6 +800,13 @@ public sealed class BackupService(
         if (!manifestRes.IsSuccess)
         {
             return Result<BackupRestoreSummary>.Failure(manifestRes.Error);
+        }
+
+        if (manifestRes.Value.IsEncrypted && string.IsNullOrEmpty(decryptionPassword))
+        {
+            return Result<BackupRestoreSummary>.Failure(
+                ErrorCode.ValidationFailed,
+                "This backup archive is encrypted with AES-256-GCM. Enter the archive passphrase before restoring.");
         }
 
         var selectedSet = new HashSet<string>(selectedRelativePaths, StringComparer.OrdinalIgnoreCase);
@@ -723,7 +880,11 @@ public sealed class BackupService(
                         continue;
                     }
 
-                    if (!TryResolveContainedArchivePath(filesRoot, entry.RelativePath, out var localSource))
+                    var isEncryptedArchive = liveManifestRes.Value.IsEncrypted;
+                    var lookupRel = isEncryptedArchive
+                        ? entry.RelativePath + BackupArchiveCrypto.EncryptedFileExtension
+                        : entry.RelativePath;
+                    if (!TryResolveContainedArchivePath(filesRoot, lookupRel, out var localSource))
                     {
                         failed++;
                         warnings.Add($"Blocked path traversal entry in backup manifest: {entry.RelativePath}");
@@ -733,7 +894,7 @@ public sealed class BackupService(
                     if (!File.Exists(localSource))
                     {
                         failed++;
-                        warnings.Add($"Missing local archive file: {entry.RelativePath}");
+                        warnings.Add($"Missing local archive file: {lookupRel}");
                         continue;
                     }
 
@@ -744,93 +905,123 @@ public sealed class BackupService(
                         continue;
                     }
 
-                    // Single-open verification + send (FileShare.Read denies concurrent modifications on Windows)
-                    await using var sourceStream = new FileStream(localSource, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, useAsync: true);
-                    if (ContainsReparsePointInChain(filesRoot, localSource))
+                    string? decryptedTempPath = null;
+                    string payloadSourcePath = localSource;
+                    if (isEncryptedArchive)
                     {
-                        failed++;
-                        warnings.Add($"Blocked symlink/reparse point detected on open: {entry.RelativePath}");
-                        continue;
-                    }
-
-                    if (sourceStream.Length != entry.SizeBytes)
-                    {
-                        failed++;
-                        warnings.Add($"Skipped backup file with size mismatch before touching device: {entry.RelativePath} (expected {entry.SizeBytes} B, found {sourceStream.Length} B).");
-                        continue;
-                    }
-
-                    var actualHash = await ComputeSha256HexAsync(sourceStream, ct).ConfigureAwait(false);
-                    if (!string.Equals(actualHash, entry.Sha256, StringComparison.OrdinalIgnoreCase))
-                    {
-                        failed++;
-                        warnings.Add($"Skipped corrupted backup file (SHA-256 mismatch): {entry.RelativePath}");
-                        continue;
-                    }
-
-                    if (!overwrite)
-                    {
-                        var stat = await syncClient.StatAsync(validatedSerial, remoteDest.Value, followSymlinks: true, ct).ConfigureAwait(false);
-                        if (stat.IsSuccess && stat.Value.Exists)
+                        decryptedTempPath = Path.Combine(Path.GetTempPath(), $"df-restore-{Guid.NewGuid():N}.tmp");
+                        try
                         {
-                            skipped++;
+                            await BackupArchiveCrypto.DecryptFileAsync(localSource, decryptedTempPath, liveManifestRes.Value.BackupId, decryptionPassword!, ct)
+                                .ConfigureAwait(false);
+                            payloadSourcePath = decryptedTempPath;
+                        }
+                        catch (Exception ex) when (ex is System.Security.Cryptography.CryptographicException or InvalidDataException)
+                        {
+                            if (File.Exists(decryptedTempPath)) { try { File.Delete(decryptedTempPath); } catch { } }
+                            failed++;
+                            warnings.Add($"Failed to decrypt {entry.RelativePath}: {ex.Message}");
                             continue;
                         }
                     }
 
-                    var parentDir = GetRemoteParent(remoteDest.Value.Value);
-                    if (!string.IsNullOrWhiteSpace(parentDir) && createdDirs.Add(parentDir) && RemotePath.TryCreate(parentDir, out var parentRp))
+                    try
                     {
-                        await mutationClient.CreateDirectoryAsync(validatedSerial, parentRp.Value, ct).ConfigureAwait(false);
-                    }
-
-                    sourceStream.Position = 0;
-                    var sendRes = await syncClient.SendFileAsync(
-                        validatedSerial,
-                        sourceStream,
-                        sourceStream.Length,
-                        remoteDest.Value,
-                        modifiedAt: entry.ModifiedAt,
-                        progress: null,
-                        cancellationToken: ct).ConfigureAwait(false);
-
-                    if (sendRes.IsSuccess)
-                    {
-                        // Post-restore independent size + streaming SHA-256 readback verification (up to 32 MiB) to detect truncation or same-size corruption
-                        var postStat = await syncClient.StatAsync(validatedSerial, remoteDest.Value, followSymlinks: true, ct).ConfigureAwait(false);
-                        if (!postStat.IsSuccess || !postStat.Value.Exists || postStat.Value.Size != entry.SizeBytes)
+                        // Single-open verification + send (FileShare.Read denies concurrent modifications on Windows)
+                        await using var sourceStream = new FileStream(payloadSourcePath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, useAsync: true);
+                        if (!isEncryptedArchive && ContainsReparsePointInChain(filesRoot, localSource))
                         {
                             failed++;
-                            warnings.Add($"Post-restore size verification failed for {entry.RelativePath} (partial/incomplete remote write possible): expected {entry.SizeBytes} B, device reports {(postStat.IsSuccess && postStat.Value.Exists ? postStat.Value.Size.ToString() : "missing")}.");
+                            warnings.Add($"Blocked symlink/reparse point detected on open: {entry.RelativePath}");
                             continue;
                         }
 
-                        if (entry.SizeBytes <= MaxRemoteHashReadbackBytes)
+                        if (sourceStream.Length != entry.SizeBytes)
                         {
-                            using var hashSink = new Sha256CountingStream();
-                            var readback = await syncClient.ReceiveFileAsync(validatedSerial, remoteDest.Value, hashSink, entry.SizeBytes, null, ct).ConfigureAwait(false);
-                            if (!readback.IsSuccess || hashSink.BytesWritten != entry.SizeBytes || !string.Equals(hashSink.GetHexHash(), entry.Sha256, StringComparison.OrdinalIgnoreCase))
+                            failed++;
+                            warnings.Add($"Skipped backup file with size mismatch before touching device: {entry.RelativePath} (expected {entry.SizeBytes} B, found {sourceStream.Length} B).");
+                            continue;
+                        }
+
+                        var actualHash = await ComputeSha256HexAsync(sourceStream, ct).ConfigureAwait(false);
+                        if (!string.Equals(actualHash, entry.Sha256, StringComparison.OrdinalIgnoreCase))
+                        {
+                            failed++;
+                            warnings.Add($"Skipped corrupted backup file (SHA-256 mismatch): {entry.RelativePath}");
+                            continue;
+                        }
+
+                        if (!overwrite)
+                        {
+                            var stat = await syncClient.StatAsync(validatedSerial, remoteDest.Value, followSymlinks: true, ct).ConfigureAwait(false);
+                            if (stat.IsSuccess && stat.Value.Exists)
+                            {
+                                skipped++;
+                                continue;
+                            }
+                        }
+
+                        var parentDir = GetRemoteParent(remoteDest.Value.Value);
+                        if (!string.IsNullOrWhiteSpace(parentDir) && createdDirs.Add(parentDir) && RemotePath.TryCreate(parentDir, out var parentRp))
+                        {
+                            await mutationClient.CreateDirectoryAsync(validatedSerial, parentRp.Value, ct).ConfigureAwait(false);
+                        }
+
+                        sourceStream.Position = 0;
+                        var sendRes = await syncClient.SendFileAsync(
+                            validatedSerial,
+                            sourceStream,
+                            sourceStream.Length,
+                            remoteDest.Value,
+                            modifiedAt: entry.ModifiedAt,
+                            progress: null,
+                            cancellationToken: ct).ConfigureAwait(false);
+
+                        if (sendRes.IsSuccess)
+                        {
+                            // Post-restore independent size + streaming SHA-256 readback verification (up to 32 MiB) to detect truncation or same-size corruption
+                            var postStat = await syncClient.StatAsync(validatedSerial, remoteDest.Value, followSymlinks: true, ct).ConfigureAwait(false);
+                            if (!postStat.IsSuccess || !postStat.Value.Exists || postStat.Value.Size != entry.SizeBytes)
                             {
                                 failed++;
-                                warnings.Add($"Post-restore remote SHA-256 readback mismatch for {entry.RelativePath} (possible same-size corruption on device).");
+                                warnings.Add($"Post-restore size verification failed for {entry.RelativePath} (partial/incomplete remote write possible): expected {entry.SizeBytes} B, device reports {(postStat.IsSuccess && postStat.Value.Exists ? postStat.Value.Size.ToString() : "missing")}.");
                                 continue;
                             }
 
-                            hashVerified++;
+                            if (entry.SizeBytes <= MaxRemoteHashReadbackBytes)
+                            {
+                                using var hashSink = new Sha256CountingStream();
+                                var readback = await syncClient.ReceiveFileAsync(validatedSerial, remoteDest.Value, hashSink, entry.SizeBytes, null, ct).ConfigureAwait(false);
+                                if (!readback.IsSuccess || hashSink.BytesWritten != entry.SizeBytes || !string.Equals(hashSink.GetHexHash(), entry.Sha256, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    failed++;
+                                    warnings.Add($"Post-restore remote SHA-256 readback mismatch for {entry.RelativePath} (possible same-size corruption on device).");
+                                    continue;
+                                }
+
+                                hashVerified++;
+                            }
+                            else
+                            {
+                                sizeOnlyVerified++;
+                                warnings.Add($"Size-only verified (> 32 MiB readback threshold, no remote SHA-256 readback performed): {entry.RelativePath}");
+                            }
+
+                            restored++;
+                            restoredBytes += sendRes.Value;
                         }
                         else
                         {
-                            sizeOnlyVerified++;
-                            warnings.Add($"Size-only verified (> 32 MiB readback threshold, no remote SHA-256 readback performed): {entry.RelativePath}");
+                            failed++;
+                            warnings.Add($"Failed to push {entry.RelativePath} (partial remote write possible if interrupted): {sendRes.Error.Message}");
                         }
-
-                        restored++;
-                        restoredBytes += sendRes.Value;
                     }
-                    else
+                    finally
                     {
-                        failed++;
-                        warnings.Add($"Failed to push {entry.RelativePath} (partial remote write possible if interrupted): {sendRes.Error.Message}");
+                        if (!string.IsNullOrEmpty(decryptedTempPath) && File.Exists(decryptedTempPath))
+                        {
+                            try { File.Delete(decryptedTempPath); } catch { }
+                        }
                     }
                 }
 

@@ -61,6 +61,7 @@ public sealed partial class CliCommandDispatcher(
             "info" => await RunInfoAsync(rest, cancellationToken).ConfigureAwait(false),
             "health" => await RunHealthAsync(rest, cancellationToken).ConfigureAwait(false),
             "packages" => await RunPackagesAsync(rest, cancellationToken).ConfigureAwait(false),
+            "packages-export" => await RunPackagesExportAsync(rest, yes, cancellationToken).ConfigureAwait(false),
             "forward" => await RunForwardListAsync(rest, cancellationToken).ConfigureAwait(false),
             "meminfo" => await RunMeminfoAsync(rest, cancellationToken).ConfigureAwait(false),
             "screenshot" => await RunScreenshotAsync(rest, cancellationToken).ConfigureAwait(false),
@@ -71,10 +72,82 @@ public sealed partial class CliCommandDispatcher(
             "backup" => await RunBackupAsync(rest, yes, cancellationToken).ConfigureAwait(false),
             "payload" => await RunPayloadAsync(rest, yes, cancellationToken).ConfigureAwait(false),
             "companion" => await RunCompanionAsync(rest, yes, cancellationToken).ConfigureAwait(false),
+            "fastboot-layout" => await RunFastbootLayoutAsync(rest, HasFlag(rest, "--json"), cancellationToken).ConfigureAwait(false),
+            "firmware-hash" => await RunFirmwareHashAsync(rest, HasFlag(rest, "--json"), cancellationToken).ConfigureAwait(false),
+            "profile" => await RunProfileAppAsync(rest, HasFlag(rest, "--json"), cancellationToken).ConfigureAwait(false),
+            "ui-dump" => await RunUiDumpAsync(rest, HasFlag(rest, "--json"), cancellationToken).ConfigureAwait(false),
+            "deep-link" => await RunDeepLinkAsync(rest, yes, HasFlag(rest, "--json"), cancellationToken).ConfigureAwait(false),
             "root" => await RunRootAsync(rest, yes, cancellationToken).ConfigureAwait(false),
             "odin" => await RunOdinAsync(rest, yes, cancellationToken).ConfigureAwait(false),
             _ => await UnknownVerbAsync(verb, HasFlag(rest, "--json")).ConfigureAwait(false),
         };
+    }
+
+    private async Task<int> RunPackagesExportAsync(string[] args, bool yes, CancellationToken cancellationToken)
+    {
+        var jsonMode = HasFlag(args, "--json");
+        var serial = GetOptionValue(args, "--serial", "-s");
+        var outDir = GetOptionValue(args, "--out", "-o");
+        var packages = GetAllOptionValues(args, "--package", "-p");
+        if (string.IsNullOrWhiteSpace(serial) || string.IsNullOrWhiteSpace(outDir) || packages.Count == 0)
+        {
+            return await EmitCommandErrorAsync(jsonMode, "packages-export", "InvalidUsage", "--serial, --out <DIR>, and at least one --package <PKG> are required.", 2, "Usage: droidforge-cli packages-export --serial <SERIAL> --out <DIR> --package <PKG> [--package <PKG2>...] --yes [--json]", serial).ConfigureAwait(false);
+        }
+
+        if (!yes)
+        {
+            return await EmitCommandErrorAsync(jsonMode, "packages-export", "ConfirmationRequired", "Batch APK export in CLI mode requires '--yes'.", 2, "Re-run 'packages-export' with '--yes' to authorize.", serial).ConfigureAwait(false);
+        }
+
+        if (!LocalDestinationGuard.TryValidateRootDirectory(outDir, out var safeOutDir, out var dirErr))
+        {
+            return await EmitCommandErrorAsync(jsonMode, "packages-export", nameof(ErrorCode.ValidationFailed), dirErr ?? "Invalid destination directory.", 2, dirErr ?? "Invalid destination directory.", serial).ConfigureAwait(false);
+        }
+
+        Directory.CreateDirectory(safeOutDir);
+        await toolRegistry.DetectAsync(cancellationToken).ConfigureAwait(false);
+        _ = await deviceRegistry.RefreshAsync(cancellationToken).ConfigureAwait(false);
+
+        var listRes = await appManagerService.ListPackagesAsync(serial, cancellationToken).ConfigureAwait(false);
+        if (!listRes.IsSuccess)
+        {
+            return await EmitCommandErrorAsync(jsonMode, "packages-export", listRes.Error.Code.ToString(), listRes.Error.Message, MapResultExitCode(listRes.Error.Code), $"Error: {listRes.Error.Message}", serial).ConfigureAwait(false);
+        }
+
+        var wanted = new HashSet<string>(packages, StringComparer.Ordinal);
+        var matched = listRes.Value.Where(p => wanted.Contains(p.PackageName.Value)).ToList();
+        var results = new List<object>();
+        var failures = 0;
+
+        foreach (var pkg in matched)
+        {
+            var (_, expRes) = await appManagerService.ExportApkAsync(serial, pkg, safeOutDir, cancellationToken).ConfigureAwait(false);
+            if (expRes.IsSuccess)
+            {
+                results.Add(new { Package = pkg.PackageName.Value, ExportedPath = expRes.Value, Success = true });
+            }
+            else
+            {
+                failures++;
+                results.Add(new { Package = pkg.PackageName.Value, Error = expRes.Error.Message, Success = false });
+            }
+        }
+
+        if (matched.Count == 0)
+        {
+            return await EmitCommandErrorAsync(jsonMode, "packages-export", nameof(ErrorCode.ValidationFailed), "None of the requested package names were found on device.", 4, "No matching packages found.", serial).ConfigureAwait(false);
+        }
+
+        if (jsonMode)
+        {
+            await stdout.WriteLineAsync(JsonSerializer.Serialize(new { Serial = serial, Requested = packages.Count, Matched = matched.Count, Failures = failures, Exports = results }, JsonOptions)).ConfigureAwait(false);
+        }
+        else
+        {
+            await stdout.WriteLineAsync($"Batch exported {matched.Count - failures}/{matched.Count} package(s) -> {safeOutDir}").ConfigureAwait(false);
+        }
+
+        return failures == 0 ? 0 : 4;
     }
 
     private async Task<int> RunDevicesAsync(string[] args, CancellationToken cancellationToken)
@@ -868,6 +941,7 @@ public sealed partial class CliCommandDispatcher(
         stdout.WriteLine("  info --serial <SERIAL> [--json]                   Inspect device hardware, Android & security state");
         stdout.WriteLine("  health [--json]                                   Check ADB/Fastboot/scrcpy readiness & diagnostics");
         stdout.WriteLine("  packages --serial <SERIAL> [--scope <SCOPE>] [--json]      List installed packages (user/system/disabled/archived/all)");
+        stdout.WriteLine("  packages-export --serial <SERIAL> --out <DIR> --package <PKG>... --yes [--json]  Batch export .apk/.apks bundles");
         stdout.WriteLine("  forward --serial <SERIAL> [--json]                         List active ADB forward & reverse port rules");
         stdout.WriteLine("  meminfo --serial <SERIAL> [--json]                         Read device RAM & top process memory usage");
         stdout.WriteLine("  screenshot --serial <SERIAL> --out <PATH.png> [--json]     Capture lossless PNG screenshot");
@@ -878,6 +952,11 @@ public sealed partial class CliCommandDispatcher(
         stdout.WriteLine("  backup <list|presets|create|verify|preview|restore> [options]  Manage SHA-256 verified device backups");
         stdout.WriteLine("  payload <inspect|extract> [options]               Inspect & extract pure-.NET AOSP payload.bin partitions");
         stdout.WriteLine("  companion <telemetry|clipboard-get|clipboard-set> [options]    Query DFCP/1 telemetry & sync clipboard");
+        stdout.WriteLine("  fastboot-layout --serial <SERIAL> [--json]                     Inspect Fastboot dynamic super & A/B slot layout");
+        stdout.WriteLine("  firmware-hash --file <ARCHIVE> --checksum <HEX|FILE> [--json]  Verify firmware image against SHA-256/SHA-512");
+        stdout.WriteLine("  profile --serial <SERIAL> --package <PKG> [--json]             Profile app Java/Native heap, PSS, CPU & Net stats");
+        stdout.WriteLine("  ui-dump --serial <SERIAL> [--clickable-only] [--json]          Dump foreground Android UI Automator view hierarchy");
+        stdout.WriteLine("  deep-link --serial <SERIAL> --uri <URI> [--package <PKG>] --yes [--json]  Launch validated ACTION_VIEW deep link");
         stdout.WriteLine("  root <probe|verify|security|modules|module-enable|module-disable|dump-boot|backup-app|restore-app|app-inspect|read-pref|sqlite-schema|ls|dmesg> [options]");
         stdout.WriteLine("  odin <info|detect|pit|inspect|validate|flash|wrap-boot> [options]");
     }

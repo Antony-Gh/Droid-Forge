@@ -148,6 +148,12 @@ public sealed partial class BackupRestoreViewModel : FeedbackViewModelBase, IDis
     private string _customRemotePath = string.Empty;
 
     [ObservableProperty]
+    private bool _encryptArchive;
+
+    [ObservableProperty]
+    private string _backupPassphrase = string.Empty;
+
+    [ObservableProperty]
     private bool _isBusy;
 
     [ObservableProperty]
@@ -317,7 +323,16 @@ public sealed partial class BackupRestoreViewModel : FeedbackViewModelBase, IDis
             return;
         }
 
-        BeginBusy("Preparing backup...", "Scanning selected folders");
+        var pass = EncryptArchive && !string.IsNullOrEmpty(BackupPassphrase)
+            ? BackupPassphrase
+            : null;
+        if (EncryptArchive && string.IsNullOrEmpty(pass))
+        {
+            SetFeedback("Enter a passphrase before creating an AES-256-GCM encrypted backup.", isError: true);
+            return;
+        }
+
+        BeginBusy("Preparing backup...", EncryptArchive ? "Encrypting (AES-256-GCM) & scanning folders" : "Scanning selected folders");
         var cts = ReplaceCts();
         var progress = new Progress<BackupProgressInfo>(ReportProgress);
 
@@ -327,6 +342,7 @@ public sealed partial class BackupRestoreViewModel : FeedbackViewModelBase, IDis
                 _activeSerial,
                 DestinationDirectory,
                 selectedPaths,
+                pass,
                 progress,
                 cts.Token).ConfigureAwait(false);
 
@@ -334,7 +350,7 @@ public sealed partial class BackupRestoreViewModel : FeedbackViewModelBase, IDis
             {
                 if (res.IsSuccess)
                 {
-                    SetFeedback($"Backup completed: {res.Value.FileCount} file(s) ({BackupArchiveItemViewModel.FormatBytes(res.Value.TotalBytes)}) verified with SHA-256.", isError: false);
+                    SetFeedback($"Backup completed{(pass is not null ? " (AES-256-GCM encrypted)" : string.Empty)}: {res.Value.FileCount} file(s) ({BackupArchiveItemViewModel.FormatBytes(res.Value.TotalBytes)}) verified with SHA-256.", isError: false);
                     _workspace.Notify($"Backup created ({res.Value.FileCount} files).", NotificationTone.Success);
                     await LoadBackupsAsync(selectId: res.Value.Id).ConfigureAwait(true);
                 }
@@ -366,7 +382,8 @@ public sealed partial class BackupRestoreViewModel : FeedbackViewModelBase, IDis
 
         try
         {
-            var res = await _backupService.VerifyBackupAsync(target.Id, progress, cts.Token).ConfigureAwait(false);
+            var pass = string.IsNullOrEmpty(BackupPassphrase) ? null : BackupPassphrase;
+            var res = await _backupService.VerifyBackupAsync(target.Id, pass, progress, cts.Token).ConfigureAwait(false);
             await DispatchAsync(() =>
             {
                 if (!res.IsSuccess)
@@ -473,7 +490,8 @@ public sealed partial class BackupRestoreViewModel : FeedbackViewModelBase, IDis
 
         try
         {
-            var res = await _backupService.RestoreBackupAsync(_activeSerial, SelectedBackup.Id, chosen, mode, progress, cts.Token).ConfigureAwait(false);
+            var pass = string.IsNullOrEmpty(BackupPassphrase) ? null : BackupPassphrase;
+            var res = await _backupService.RestoreBackupAsync(_activeSerial, SelectedBackup.Id, chosen, mode, pass, progress, cts.Token).ConfigureAwait(false);
             await DispatchAsync(() =>
             {
                 if (res.IsSuccess)

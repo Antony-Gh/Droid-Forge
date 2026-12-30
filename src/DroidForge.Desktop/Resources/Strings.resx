@@ -2695,4 +2695,100 @@
   <data name="BusyInspectingRootSecurityDetailFormat" xml:space="preserve">
     <value>Reading verified boot, slot, and Zygisk status on '{0}'...</value>
   </data>
+  <data name="DashLiveTelemetryTitle" xml:space="preserve">
+    <value>Live Fleet Telemetry &amp; Mirror Switcher</value>
+  </data>
+  <data name="DashRefreshTelemetry" xml:space="preserve">
+    <value>Refresh Live Telemetry</value>
+  </data>
+  <data name="DashMirrorDevice" xml:space="preserve">
+    <value>Mirror</value>
+  </data>
+  <data name="DashOpenFiles" xml:space="preserve">
+    <value>Files</value>
+  </data>
+  <data name="DashOpenApps" xml:space="preserve">
+    <value>Apps</value>
+  </data>
+  <data name="DashOpenFirmware" xml:space="preserve">
+    <value>Firmware</value>
+  </data>
+  <data name="DashCompareDevicesTitle" xml:space="preserve">
+    <value>Side-by-Side Connected Device Comparison</value>
+  </data>
+  <data name="DashCompareNow" xml:space="preserve">
+    <value>Compare</value>
+  </data>
+  <data name="DashCompareDiffsOnly" xml:space="preserve">
+    <value>Differences Only</value>
+  </data>
+  <data name="DevMgrSwitchMirrorLabel" xml:space="preserve">
+    <value>Mirror Target:</value>
+  </data>
+  <data name="BackupEncryptToggle" xml:space="preserve">
+    <value>Encrypt (AES-256-GCM)</value>
+  </data>
+  <data name="BackupPassphraseWatermark" xml:space="preserve">
+    <value>Optional archive passphrase (PBKDF2-SHA256)...</value>
+  </data>
+  <data name="BackupDecryptPassphraseWatermark" xml:space="preserve">
+    <value>Passphrase for encrypted archive verification/restore (optional unless encrypted)...</value>
+  </data>
+  <data name="AppMgrExportBatchApks" xml:space="preserve">
+    <value>Export Selected APKs</value>
+  </data>
+  <data name="BusyExportingBatchApksTitle" xml:space="preserve">
+    <value>Batch Exporting APK Bundles</value>
+  </data>
+  <data name="BusyExportingBatchApksDetailFormat" xml:space="preserve">
+    <value>Pulling {0} selected application package(s)...</value>
+  </data>
+  <data name="FirmwareLoadSha256Btn" xml:space="preserve">
+    <value>Load .sha256 Sidecar</value>
+  </data>
+  <data name="FirmwareVerifyHashBtn" xml:space="preserve">
+    <value>Verify Checksum</value>
+  </data>
+  <data name="FirmwareInspectSuperBtn" xml:space="preserve">
+    <value>Inspect Super / Slot</value>
+  </data>
+  <data name="FirmwareInspectSuperTip" xml:space="preserve">
+    <value>Parse dynamic logical super partitions and A/B slot health from Fastboot getvar variables</value>
+  </data>
+  <data name="RepairTabLogcat" xml:space="preserve">
+    <value>Logcat &amp; Crash Inspector</value>
+  </data>
+  <data name="RepairTabDeveloperV2" xml:space="preserve">
+    <value>Profiler / UI Tree / Deep-Link</value>
+  </data>
+  <data name="RepairProfilerTitle" xml:space="preserve">
+    <value>Per-App Runtime Profiler (PSS Heap, CPU &amp; Network)</value>
+  </data>
+  <data name="RepairProfilerPkgWatermark" xml:space="preserve">
+    <value>Package name (e.g. com.android.settings)...</value>
+  </data>
+  <data name="RepairProfilerRunBtn" xml:space="preserve">
+    <value>Profile App</value>
+  </data>
+  <data name="RepairDeepLinkTitle" xml:space="preserve">
+    <value>Deep-Link &amp; Intent Launcher</value>
+  </data>
+  <data name="RepairDeepLinkUriWatermark" xml:space="preserve">
+    <value>URI (e.g. https://example.com or myapp://route)...</value>
+  </data>
+  <data name="RepairDeepLinkPkgWatermark" xml:space="preserve">
+    <value>Optional target package filter...</value>
+  </data>
+  <data name="RepairDeepLinkLaunchBtn" xml:space="preserve">
+    <value>Launch Deep-Link</value>
+  </data>
+  <data name="RepairUiTreeTitle" xml:space="preserve">
+    <value>Live UI Automator Layout Hierarchy</value>
+  </data>
+  <data name="RepairUiTreeDumpBtn" xml:space="preserve">
+    <value>Dump UI Hierarchy</value>
+  </data>
+  <data name="RepairUiTreeClickableOnly" xml:space="preserve">
+    <value>Show Clickable Nodes Only</value>
+  </data>
 </root>

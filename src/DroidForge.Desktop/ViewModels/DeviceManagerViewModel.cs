@@ -1398,6 +1398,48 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         }
     }
 
+    public ObservableCollection<DeviceCardViewModel> OnlineMirrorTargets { get; } = [];
+
+    public bool HasMultipleMirrorTargets => OnlineMirrorTargets.Count > 1;
+
+    [RelayCommand]
+    public async Task SwitchEmbeddedMirrorTargetAsync(DeviceCardViewModel? target)
+    {
+        if (target is null || IsBusyQuickAction)
+        {
+            return;
+        }
+
+        var wasActive = IsEmbeddedMirrorActive;
+        if (wasActive && _cleanMirrorService is not null)
+        {
+            if (IsEmbeddedMirrorRecording)
+            {
+                await _cleanMirrorService.StopRecordingAsync().ConfigureAwait(true);
+            }
+
+            await _cleanMirrorService.StopAsync().ConfigureAwait(true);
+            IsEmbeddedMirrorActive = false;
+        }
+
+        _deviceRegistry.SelectDevice(target.Device.Serial);
+        Synchronize();
+
+        if (wasActive && _cleanMirrorService is not null && CanStartEmbeddedMirror)
+        {
+            IsBusyQuickAction = true;
+            try
+            {
+                await StartEmbeddedMirrorCoreAsync(target.Device).ConfigureAwait(true);
+                Synchronize();
+            }
+            finally
+            {
+                IsBusyQuickAction = false;
+            }
+        }
+    }
+
     private async Task<bool> StartEmbeddedMirrorCoreAsync(AndroidDevice selected)
     {
         if (_cleanMirrorService is null)
@@ -2671,11 +2713,19 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         {
             _lastDevicesSignature = sig;
             Devices.Clear();
+            OnlineMirrorTargets.Clear();
             foreach (var d in all)
             {
                 var isSel = selected is not null && string.Equals(selected.Serial, d.Serial, StringComparison.Ordinal);
-                Devices.Add(new DeviceCardViewModel(d, isSel, mask, adv, _deviceRegistry.SelectDevice));
+                var card = new DeviceCardViewModel(d, isSel, mask, adv, _deviceRegistry.SelectDevice);
+                Devices.Add(card);
+                if (d.Engine == DeviceEngine.Adb && d.Status == DeviceStatus.Online && d.Mode == DeviceMode.System)
+                {
+                    OnlineMirrorTargets.Add(card);
+                }
             }
+
+            OnPropertyChanged(nameof(HasMultipleMirrorTargets));
 
             SelectedCard = selected is not null
                 ? new DeviceCardViewModel(selected, true, mask, adv, _deviceRegistry.SelectDevice)

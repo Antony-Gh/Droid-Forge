@@ -784,6 +784,7 @@ public sealed partial class RepairCenterViewModel : FeedbackViewModelBase, IDisp
         ExportDiagnosticsCommand.NotifyCanExecuteChanged();
         CaptureScreenshotCommand.NotifyCanExecuteChanged();
         CollectBugreportCommand.NotifyCanExecuteChanged();
+        NotifyDeveloperV2CommandsChanged();
     }
 
     private Task DispatchAsync(Action action)

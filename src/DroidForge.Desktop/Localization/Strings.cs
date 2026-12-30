@@ -421,6 +421,70 @@ public static class Strings
 
     public static string BusyInspectingRootSecurityDetailFormat => GetOrDefault(nameof(BusyInspectingRootSecurityDetailFormat), "Reading verified boot, slot, and Zygisk status on '{0}'...");
 
+    public static string DashLiveTelemetryTitle => GetOrDefault(nameof(DashLiveTelemetryTitle), "Live Fleet Telemetry & Mirror Switcher");
+
+    public static string DashRefreshTelemetry => GetOrDefault(nameof(DashRefreshTelemetry), "Refresh Live Telemetry");
+
+    public static string DashMirrorDevice => GetOrDefault(nameof(DashMirrorDevice), "Mirror");
+
+    public static string DashOpenFiles => GetOrDefault(nameof(DashOpenFiles), "Files");
+
+    public static string DashOpenApps => GetOrDefault(nameof(DashOpenApps), "Apps");
+
+    public static string DashOpenFirmware => GetOrDefault(nameof(DashOpenFirmware), "Firmware");
+
+    public static string DashCompareDevicesTitle => GetOrDefault(nameof(DashCompareDevicesTitle), "Side-by-Side Connected Device Comparison");
+
+    public static string DashCompareNow => GetOrDefault(nameof(DashCompareNow), "Compare");
+
+    public static string DashCompareDiffsOnly => GetOrDefault(nameof(DashCompareDiffsOnly), "Differences Only");
+
+    public static string DevMgrSwitchMirrorLabel => GetOrDefault(nameof(DevMgrSwitchMirrorLabel), "Mirror Target:");
+
+    public static string BackupEncryptToggle => GetOrDefault(nameof(BackupEncryptToggle), "Encrypt (AES-256-GCM)");
+
+    public static string BackupPassphraseWatermark => GetOrDefault(nameof(BackupPassphraseWatermark), "Optional archive passphrase (PBKDF2-SHA256)...");
+
+    public static string BackupDecryptPassphraseWatermark => GetOrDefault(nameof(BackupDecryptPassphraseWatermark), "Passphrase for encrypted archive verification/restore (optional unless encrypted)...");
+
+    public static string AppMgrExportBatchApks => GetOrDefault(nameof(AppMgrExportBatchApks), "Export Selected APKs");
+
+    public static string BusyExportingBatchApksTitle => GetOrDefault(nameof(BusyExportingBatchApksTitle), "Batch Exporting APK Bundles");
+
+    public static string BusyExportingBatchApksDetailFormat => GetOrDefault(nameof(BusyExportingBatchApksDetailFormat), "Pulling {0} selected application package(s)...");
+
+    public static string FirmwareLoadSha256Btn => GetOrDefault(nameof(FirmwareLoadSha256Btn), "Load .sha256 Sidecar");
+
+    public static string FirmwareVerifyHashBtn => GetOrDefault(nameof(FirmwareVerifyHashBtn), "Verify Checksum");
+
+    public static string FirmwareInspectSuperBtn => GetOrDefault(nameof(FirmwareInspectSuperBtn), "Inspect Super / Slot");
+
+    public static string FirmwareInspectSuperTip => GetOrDefault(nameof(FirmwareInspectSuperTip), "Parse dynamic logical super partitions and A/B slot health from Fastboot getvar variables");
+
+    public static string RepairTabLogcat => GetOrDefault(nameof(RepairTabLogcat), "Logcat & Crash Inspector");
+
+    public static string RepairTabDeveloperV2 => GetOrDefault(nameof(RepairTabDeveloperV2), "Profiler / UI Tree / Deep-Link");
+
+    public static string RepairProfilerTitle => GetOrDefault(nameof(RepairProfilerTitle), "Per-App Runtime Profiler (PSS Heap, CPU & Network)");
+
+    public static string RepairProfilerPkgWatermark => GetOrDefault(nameof(RepairProfilerPkgWatermark), "Package name (e.g. com.android.settings)...");
+
+    public static string RepairProfilerRunBtn => GetOrDefault(nameof(RepairProfilerRunBtn), "Profile App");
+
+    public static string RepairDeepLinkTitle => GetOrDefault(nameof(RepairDeepLinkTitle), "Deep-Link & Intent Launcher");
+
+    public static string RepairDeepLinkUriWatermark => GetOrDefault(nameof(RepairDeepLinkUriWatermark), "URI (e.g. https://example.com or myapp://route)...");
+
+    public static string RepairDeepLinkPkgWatermark => GetOrDefault(nameof(RepairDeepLinkPkgWatermark), "Optional target package filter...");
+
+    public static string RepairDeepLinkLaunchBtn => GetOrDefault(nameof(RepairDeepLinkLaunchBtn), "Launch Deep-Link");
+
+    public static string RepairUiTreeTitle => GetOrDefault(nameof(RepairUiTreeTitle), "Live UI Automator Layout Hierarchy");
+
+    public static string RepairUiTreeDumpBtn => GetOrDefault(nameof(RepairUiTreeDumpBtn), "Dump UI Hierarchy");
+
+    public static string RepairUiTreeClickableOnly => GetOrDefault(nameof(RepairUiTreeClickableOnly), "Show Clickable Nodes Only");
+
     public static string GetModuleTitle(NavigationSectionId id, string fallback) =>
         GetOrDefault($"ModuleTitle{id}", fallback);
 

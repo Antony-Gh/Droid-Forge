@@ -30,6 +30,10 @@ public sealed record BackupFileEntry(
     string Sha256,
     DateTimeOffset? ModifiedAt = null);
 
+public sealed record EncryptedBackupFileDigest(
+    long CipherSizeBytes,
+    string CipherSha256);
+
 public sealed class BackupManifest
 {
     public const int CurrentFormatVersion = 1;
@@ -44,6 +48,9 @@ public sealed class BackupManifest
     public int FileCount { get; init; }
     public long TotalBytes { get; init; }
     public required string ManifestSha256 { get; init; }
+    public bool IsEncrypted { get; init; }
+    public string? EncryptionScheme { get; init; }
+    public IReadOnlyDictionary<string, EncryptedBackupFileDigest>? EncryptedDigests { get; init; }
     public IReadOnlyList<BackupFileEntry> Files { get; init; } = [];
 }
 

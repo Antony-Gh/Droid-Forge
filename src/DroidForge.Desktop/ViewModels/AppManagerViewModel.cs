@@ -9,6 +9,7 @@ using DroidForge.Core.Interfaces;
 using DroidForge.Core.Models;
 using DroidForge.Core.ValueObjects;
 using DroidForge.Desktop.Converters;
+using DroidForge.Desktop.Localization;
 using DroidForge.Desktop.Navigation;
 using DroidForge.Desktop.Services;
 using DroidForge.Modules;
@@ -363,6 +364,7 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(CanBatchDebloat));
         SaveBatchAsProfileCommand.NotifyCanExecuteChanged();
         DisableBatchSelectedCommand.NotifyCanExecuteChanged();
+        ExportBatchSelectedApksCommand.NotifyCanExecuteChanged();
     }
 
     [ObservableProperty]
@@ -922,6 +924,65 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
         {
             _logger.LogWarning(ex, "Failed to save batch profile to {Path}.", savePath);
             SetFeedback($"Failed to save batch profile: {ex.Message}", success: false, warning: false, error: true);
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanBatchDebloat))]
+    public async Task ExportBatchSelectedApksAsync()
+    {
+        var serial = _activeSerial;
+        var activeDevice = _deviceRegistry.Devices.FirstOrDefault(d => string.Equals(d.Serial, serial, StringComparison.Ordinal));
+        if (string.IsNullOrWhiteSpace(serial) || activeDevice is null)
+        {
+            return;
+        }
+
+        var selectedItems = _allPackages
+            .Where(p => p.IsSelectedForBatch)
+            .ToArray();
+        if (selectedItems.Length == 0)
+        {
+            SetFeedback("Select at least one application checkbox first.", success: false, warning: true, error: false);
+            return;
+        }
+
+        var destFolder = await _hostFilePicker.PickDestinationFolderAsync($"Export {selectedItems.Length} Selected APK(s) / Bundle(s)").ConfigureAwait(true);
+        if (string.IsNullOrWhiteSpace(destFolder))
+        {
+            return;
+        }
+
+        IsOperationRunning = true;
+        var exportedCount = 0;
+        var failedCount = 0;
+        using var busy = _workspace.BeginBusyOperation(
+            Strings.BusyExportingBatchApksTitle,
+            string.Format(Strings.BusyExportingBatchApksDetailFormat, selectedItems.Length));
+        try
+        {
+            for (var i = 0; i < selectedItems.Length; i++)
+            {
+                var pkg = selectedItems[i];
+                busy.ReportProgress($"Exporting {pkg.PackageName} ({i + 1}/{selectedItems.Length})...", (i * 100.0) / selectedItems.Length);
+                var (_, res) = await _appManagerService.ExportApkAsync(serial, pkg.Summary, destFolder).ConfigureAwait(true);
+                if (res.IsSuccess)
+                {
+                    exportedCount++;
+                }
+                else
+                {
+                    failedCount++;
+                }
+            }
+
+            var tone = failedCount > 0;
+            var msg = $"Batch APK export finished: {exportedCount} exported, {failedCount} failed -> {destFolder}";
+            SetFeedback(msg, success: !tone, warning: tone && exportedCount > 0, error: tone && exportedCount == 0);
+            _workspace.Notify(msg, failedCount == 0 ? NotificationTone.Success : NotificationTone.Warning);
+        }
+        finally
+        {
+            IsOperationRunning = false;
         }
     }
 

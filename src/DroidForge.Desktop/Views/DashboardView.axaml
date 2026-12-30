@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:loc="using:DroidForge.Desktop.Localization"
              xmlns:vm="using:DroidForge.Desktop.ViewModels"
+             xmlns:app="using:DroidForge.Application.Services"
              x:Class="DroidForge.Desktop.Views.DashboardView"
              x:DataType="vm:DashboardViewModel">
   <ScrollViewer HorizontalScrollBarVisibility="Disabled">
@@ -263,6 +264,9 @@
                 <TextBlock Classes="section-header" Text="{loc:Localize DashQuickActionsHeader}" />
                 <WrapPanel Orientation="Horizontal">
                   <Button Classes="primary" Content="{loc:Localize DashInspectDevice}" Command="{Binding OpenDeviceManagerCommand}" Margin="0,0,8,8" AutomationProperties.Name="{loc:Localize DashInspectDevice}" />
+                  <Button Classes="secondary" Content="{loc:Localize DashOpenFiles}" Command="{Binding OpenFileManagerCommand}" Margin="0,0,8,8" AutomationProperties.Name="{loc:Localize DashOpenFiles}" />
+                  <Button Classes="secondary" Content="{loc:Localize DashOpenApps}" Command="{Binding OpenAppManagerCommand}" Margin="0,0,8,8" AutomationProperties.Name="{loc:Localize DashOpenApps}" />
+                  <Button Classes="secondary" Content="{loc:Localize DashOpenFirmware}" Command="{Binding OpenFirmwareCenterCommand}" Margin="0,0,8,8" AutomationProperties.Name="{loc:Localize DashOpenFirmware}" />
                   <Button Classes="secondary" Content="{loc:Localize DashConnectionDiagnostics}" Command="{Binding OpenConnectionCenterCommand}" Margin="0,0,8,8" AutomationProperties.Name="{loc:Localize DashConnectionDiagnostics}" />
                   <Button Classes="secondary" Content="{loc:Localize DashRebootDevice}" Command="{Binding RebootSelectedSystemCommand}"
                           IsEnabled="{Binding CanRebootSelected}" Margin="0,0,8,8" AutomationProperties.Name="{loc:Localize DashRebootDevice}" />
@@ -314,6 +318,109 @@
           </Border>
         </StackPanel>
       </Grid>
+
+      <!-- Live Fleet Telemetry Cards -->
+      <Border Classes="card" IsVisible="{Binding HasLiveTelemetryTiles}">
+        <StackPanel Spacing="10">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+            <TextBlock Classes="h2" Text="{loc:Localize DashLiveTelemetryTitle}" TextWrapping="Wrap" VerticalAlignment="Center" />
+            <Button Grid.Column="1" Classes="secondary" Content="{loc:Localize DashRefreshTelemetry}"
+                    Command="{Binding RefreshDashboardTelemetryCommand}" IsEnabled="{Binding CanRefreshTelemetry}"
+                    AutomationProperties.Name="{loc:Localize DashRefreshTelemetry}" />
+          </Grid>
+
+          <ItemsControl ItemsSource="{Binding LiveTelemetryTiles}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <WrapPanel Orientation="Horizontal" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:DashboardTelemetryTile">
+                <Border Classes="elevated-card" Width="320" Margin="0,0,10,10" Padding="10,8">
+                  <StackPanel Spacing="6">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                      <TextBlock Classes="h3" Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis" />
+                      <Border Grid.Column="1" Classes="badge" Padding="6,2">
+                        <TextBlock FontSize="10" Classes="mono" Text="{Binding TelemetrySource}" />
+                      </Border>
+                    </Grid>
+                    <TextBlock Classes="mono muted" FontSize="11" Text="{Binding SerialDisplay}" />
+                    <TextBlock Classes="secondary" FontSize="11.5" Text="{Binding BatterySummary}" TextWrapping="Wrap" />
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                      <TextBlock Classes="muted" FontSize="11" Text="{Binding ThermalSummary}" />
+                      <TextBlock Grid.Column="1" Classes="mono secondary" FontSize="11" Text="{Binding StorageSummary}" TextTrimming="CharacterEllipsis" />
+                    </Grid>
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                      <Button Classes="secondary" Padding="8,3" FontSize="11"
+                              Content="{loc:Localize DashMirrorDevice}"
+                              Command="{Binding $parent[UserControl].((vm:DashboardViewModel)DataContext).OpenDeviceMirrorTargetCommand}"
+                              CommandParameter="{Binding RawSerial}"
+                              AutomationProperties.Name="{Binding DisplayName}" />
+                    </StackPanel>
+                  </StackPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </Border>
+
+      <!-- Side-by-Side Connected Device Comparison (2+ Devices) -->
+      <Border Classes="card" IsVisible="{Binding HasMultipleDevicesForComparison}">
+        <StackPanel Spacing="10">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+            <StackPanel Spacing="2">
+              <TextBlock Classes="h2" Text="{loc:Localize DashCompareDevicesTitle}" TextWrapping="Wrap" />
+              <TextBlock Classes="muted" FontSize="11.5" Text="{Binding ComparisonSummaryText}" TextWrapping="Wrap" />
+            </StackPanel>
+            <Button Grid.Column="1" Classes="secondary" Content="{loc:Localize DashCompareNow}" Command="{Binding CompareDevicesCommand}"
+                    VerticalAlignment="Top" AutomationProperties.Name="{loc:Localize DashCompareNow}" />
+          </Grid>
+
+          <WrapPanel Orientation="Horizontal">
+            <ComboBox Width="210" ItemsSource="{Binding DeviceCards}" SelectedItem="{Binding CompareLeftDevice, Mode=TwoWay}" Margin="0,0,8,6">
+              <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:DeviceCardViewModel">
+                  <TextBlock Text="{Binding DisplayName}" />
+                </DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+            <TextBlock Classes="muted" Text="vs" VerticalAlignment="Center" Margin="0,0,8,6" />
+            <ComboBox Width="210" ItemsSource="{Binding DeviceCards}" SelectedItem="{Binding CompareRightDevice, Mode=TwoWay}" Margin="0,0,12,6">
+              <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:DeviceCardViewModel">
+                  <TextBlock Text="{Binding DisplayName}" />
+                </DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+            <CheckBox IsChecked="{Binding ShowComparisonDifferencesOnly, Mode=TwoWay}"
+                      Content="{loc:Localize DashCompareDiffsOnly}"
+                      FontSize="12"
+                      VerticalAlignment="Center"
+                      Margin="0,0,0,6" />
+          </WrapPanel>
+
+          <Border Classes="elevated-card" Padding="8">
+            <ScrollViewer MaxHeight="240" VerticalScrollBarVisibility="Auto">
+              <ItemsControl ItemsSource="{Binding ComparisonRows}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="app:DeviceDiffRow">
+                    <Grid ColumnDefinitions="150,*,*,Auto" ColumnSpacing="8" Margin="0,3">
+                      <TextBlock Grid.Column="0" Classes="muted" FontSize="11.5" Text="{Binding Field}" TextTrimming="CharacterEllipsis" />
+                      <TextBlock Grid.Column="1" Classes="mono" FontSize="11.5" Text="{Binding LeftValue}" TextTrimming="CharacterEllipsis" />
+                      <TextBlock Grid.Column="2" Classes="mono" FontSize="11.5" Text="{Binding RightValue}" TextTrimming="CharacterEllipsis" />
+                      <Border Grid.Column="3" Classes="badge-purple" Padding="5,1" IsVisible="{Binding IsDifferent}">
+                        <TextBlock FontSize="10" Text="DIFF" />
+                      </Border>
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+          </Border>
+        </StackPanel>
+      </Border>
 
       <!-- Advanced Mode Technical Telemetry Panel -->
       <Border Classes="card" IsVisible="{Binding IsAdvancedMode}">

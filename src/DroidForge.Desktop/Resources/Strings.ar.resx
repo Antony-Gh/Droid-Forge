@@ -2649,4 +2649,100 @@
   <data name="BusyInspectingRootSecurityDetailFormat" xml:space="preserve">
     <value>جاري قراءة الإقلاع الموثق والفتحة وحالة Zygisk على '{0}'...</value>
   </data>
+  <data name="DashLiveTelemetryTitle" xml:space="preserve">
+    <value>القياس الحي للأسطول ومبدّل العرض</value>
+  </data>
+  <data name="DashRefreshTelemetry" xml:space="preserve">
+    <value>تحديث القياس الحي</value>
+  </data>
+  <data name="DashMirrorDevice" xml:space="preserve">
+    <value>عرض الشاشة</value>
+  </data>
+  <data name="DashOpenFiles" xml:space="preserve">
+    <value>الملفات</value>
+  </data>
+  <data name="DashOpenApps" xml:space="preserve">
+    <value>التطبيقات</value>
+  </data>
+  <data name="DashOpenFirmware" xml:space="preserve">
+    <value>البرنامج الثابت</value>
+  </data>
+  <data name="DashCompareDevicesTitle" xml:space="preserve">
+    <value>مقارنة الأجهزة المتصلة جنباً إلى جنب</value>
+  </data>
+  <data name="DashCompareNow" xml:space="preserve">
+    <value>مقارنة</value>
+  </data>
+  <data name="DashCompareDiffsOnly" xml:space="preserve">
+    <value>الاختلافات فقط</value>
+  </data>
+  <data name="DevMgrSwitchMirrorLabel" xml:space="preserve">
+    <value>الجهاز المعروض:</value>
+  </data>
+  <data name="BackupEncryptToggle" xml:space="preserve">
+    <value>تشفير (AES-256-GCM)</value>
+  </data>
+  <data name="BackupPassphraseWatermark" xml:space="preserve">
+    <value>كلمة مرور اختيارية للأرشيف (PBKDF2-SHA256)...</value>
+  </data>
+  <data name="BackupDecryptPassphraseWatermark" xml:space="preserve">
+    <value>كلمة المرور للتحقق من الأرشيف المشفر أو استعادته...</value>
+  </data>
+  <data name="AppMgrExportBatchApks" xml:space="preserve">
+    <value>تصدير ملفات APK المحددة</value>
+  </data>
+  <data name="BusyExportingBatchApksTitle" xml:space="preserve">
+    <value>تصدير حزم APK دفعة واحدة</value>
+  </data>
+  <data name="BusyExportingBatchApksDetailFormat" xml:space="preserve">
+    <value>جاري سحب {0} حزم تطبيقات محددة...</value>
+  </data>
+  <data name="FirmwareLoadSha256Btn" xml:space="preserve">
+    <value>تحميل ملف .sha256</value>
+  </data>
+  <data name="FirmwareVerifyHashBtn" xml:space="preserve">
+    <value>التحقق من البصمة</value>
+  </data>
+  <data name="FirmwareInspectSuperBtn" xml:space="preserve">
+    <value>فحص Super والفتحة</value>
+  </data>
+  <data name="FirmwareInspectSuperTip" xml:space="preserve">
+    <value>تحليل أقسام super المنطقية الديناميكية وصحة فتحات A/B عبر متغيرات Fastboot</value>
+  </data>
+  <data name="RepairTabLogcat" xml:space="preserve">
+    <value>محلل Logcat والأعطال</value>
+  </data>
+  <data name="RepairTabDeveloperV2" xml:space="preserve">
+    <value>محلل الأداء / شجرة الواجهة / الروابط</value>
+  </data>
+  <data name="RepairProfilerTitle" xml:space="preserve">
+    <value>محلل أداء التطبيقات (الذاكرة، المعالج والشبكة)</value>
+  </data>
+  <data name="RepairProfilerPkgWatermark" xml:space="preserve">
+    <value>اسم الحزمة (مثال: com.android.settings)...</value>
+  </data>
+  <data name="RepairProfilerRunBtn" xml:space="preserve">
+    <value>تحليل التطبيق</value>
+  </data>
+  <data name="RepairDeepLinkTitle" xml:space="preserve">
+    <value>مُشغِّل الروابط العميقة و Intents</value>
+  </data>
+  <data name="RepairDeepLinkUriWatermark" xml:space="preserve">
+    <value>الرابط (مثال: https://example.com أو myapp://route)...</value>
+  </data>
+  <data name="RepairDeepLinkPkgWatermark" xml:space="preserve">
+    <value>فلتر الحزمة المستهدفة (اختياري)...</value>
+  </data>
+  <data name="RepairDeepLinkLaunchBtn" xml:space="preserve">
+    <value>فتح الرابط العميق</value>
+  </data>
+  <data name="RepairUiTreeTitle" xml:space="preserve">
+    <value>شجرة تخطيط واجهة UI Automator</value>
+  </data>
+  <data name="RepairUiTreeDumpBtn" xml:space="preserve">
+    <value>استخراج شجرة الواجهة</value>
+  </data>
+  <data name="RepairUiTreeClickableOnly" xml:space="preserve">
+    <value>العناصر القابلة للنقر فقط</value>
+  </data>
 </root>

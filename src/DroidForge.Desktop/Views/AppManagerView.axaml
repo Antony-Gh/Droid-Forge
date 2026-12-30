@@ -202,6 +202,10 @@
             <TextBlock FontWeight="SemiBold" Text="{loc:Localize AppMgrBatchSelectedSuffix}" />
           </WrapPanel>
           <WrapPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+            <Button Classes="secondary" Margin="0,0,8,0" Padding="10,4" Content="{loc:Localize AppMgrExportBatchApks}"
+                    Command="{Binding ExportBatchSelectedApksCommand}"
+                    IsEnabled="{Binding CanBatchDebloat}"
+                    AutomationProperties.Name="{loc:Localize AppMgrExportBatchApks}" />
             <Button Classes="danger" Margin="0,0,8,0" Padding="10,4" Content="{loc:Localize AppMgrDisableSelected}"
                     Command="{Binding DisableBatchSelectedCommand}"
                     IsEnabled="{Binding CanBatchDebloat}"

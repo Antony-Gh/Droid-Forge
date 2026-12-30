@@ -149,14 +149,26 @@
         </Border>
       </Grid>
 
-      <!-- Right Column: Authorized Logcat & Crash-Buffer Inspector -->
+      <!-- Right Column: Authorized Logcat Inspector + Developer Diagnostics v2 -->
       <Border Grid.Column="1" Classes="card" Padding="14">
-        <Grid RowDefinitions="Auto,Auto,Auto,*" RowSpacing="8">
-          <StackPanel Grid.Row="0" Spacing="8">
-            <StackPanel Spacing="2">
-              <TextBlock Classes="h2" Text="{loc:Localize RepairLogcatTitle}" TextWrapping="Wrap" />
-              <TextBlock Classes="muted" FontSize="11" Text="{Binding LogcatSummaryText}" TextWrapping="Wrap" />
-            </StackPanel>
+        <Grid RowDefinitions="Auto,*" RowSpacing="8">
+          <WrapPanel Grid.Row="0" Orientation="Horizontal">
+            <Button Classes="secondary" Classes.primary="{Binding IsLogcatInspectorTab}" Margin="0,0,6,2" Padding="10,4"
+                    Command="{Binding SelectRightInspectorTabCommand}" CommandParameter="logcat"
+                    Content="{loc:Localize RepairTabLogcat}" AutomationProperties.Name="{loc:Localize RepairTabLogcat}" />
+            <Button Classes="secondary" Classes.primary="{Binding IsDeveloperToolsTab}" Margin="0,0,0,2" Padding="10,4"
+                    Command="{Binding SelectRightInspectorTabCommand}" CommandParameter="dev"
+                    Content="{loc:Localize RepairTabDeveloperV2}" AutomationProperties.Name="{loc:Localize RepairTabDeveloperV2}" />
+          </WrapPanel>
+
+          <Panel Grid.Row="1">
+            <!-- Tab 0: Logcat Inspector -->
+            <Grid RowDefinitions="Auto,Auto,Auto,*" RowSpacing="8" IsVisible="{Binding IsLogcatInspectorTab}">
+              <StackPanel Grid.Row="0" Spacing="8">
+                <StackPanel Spacing="2">
+                  <TextBlock Classes="h2" Text="{loc:Localize RepairLogcatTitle}" TextWrapping="Wrap" />
+                  <TextBlock Classes="muted" FontSize="11" Text="{Binding LogcatSummaryText}" TextWrapping="Wrap" />
+                </StackPanel>
             <WrapPanel Orientation="Horizontal">
               <Button Classes="primary" Margin="0,2,6,2" Padding="11,6" Command="{Binding CaptureLogcatCommand}" IsEnabled="{Binding CanRunDeviceChecks}"
                       AutomationProperties.Name="{loc:Localize RepairSnapshot}">
@@ -238,6 +250,70 @@
                    AutomationProperties.Name="{loc:Localize RepairLogcatTitle}"
                    ScrollViewer.HorizontalScrollBarVisibility="Auto"
                    ScrollViewer.VerticalScrollBarVisibility="Auto" />
+            </Grid>
+
+            <!-- Tab 1: Developer Diagnostics v2 (Profiler, Deep-Link, UI Hierarchy) -->
+            <ScrollViewer IsVisible="{Binding IsDeveloperToolsTab}">
+              <StackPanel Spacing="12">
+                <!-- App CPU/RAM/Network Profiler -->
+                <Border Classes="elevated-card" Padding="10,9">
+                  <StackPanel Spacing="7">
+                    <TextBlock FontWeight="SemiBold" FontSize="13" Text="{loc:Localize RepairProfilerTitle}" />
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                      <TextBox Classes="mono" FlowDirection="LeftToRight" Text="{Binding ProfilePackageInput, Mode=TwoWay}"
+                               Watermark="{loc:Localize RepairProfilerPkgWatermark}" FontSize="11.5" />
+                      <Button Grid.Column="1" Classes="primary" Padding="10,5" Command="{Binding ProfileAppCommand}"
+                              IsEnabled="{Binding CanRunDeviceChecks}" Content="{loc:Localize RepairProfilerRunBtn}" />
+                    </Grid>
+                    <TextBlock Classes="muted" FontSize="11.5" Text="{Binding AppProfileSummary}" TextWrapping="Wrap" />
+                    <TextBox Classes="mono" IsReadOnly="True" Text="{Binding AppProfileDetail}" IsVisible="{Binding HasAppProfileDetail}"
+                             AcceptsReturn="True" MaxHeight="120" FontSize="10.5" Background="{DynamicResource MainBgBrush}" />
+                  </StackPanel>
+                </Border>
+
+                <!-- Deep-Link / Intent Launcher -->
+                <Border Classes="elevated-card" Padding="10,9">
+                  <StackPanel Spacing="7">
+                    <TextBlock FontWeight="SemiBold" FontSize="13" Text="{loc:Localize RepairDeepLinkTitle}" />
+                    <TextBox Classes="mono" FlowDirection="LeftToRight" Text="{Binding DeepLinkUriInput, Mode=TwoWay}"
+                             Watermark="{loc:Localize RepairDeepLinkUriWatermark}" FontSize="11.5" />
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                      <TextBox Classes="mono" FlowDirection="LeftToRight" Text="{Binding DeepLinkPackageInput, Mode=TwoWay}"
+                               Watermark="{loc:Localize RepairDeepLinkPkgWatermark}" FontSize="11.5" />
+                      <Button Grid.Column="1" Classes="secondary" Padding="10,5" Command="{Binding LaunchDeepLinkCommand}"
+                              IsEnabled="{Binding CanRunDeviceChecks}" Content="{loc:Localize RepairDeepLinkLaunchBtn}" />
+                    </Grid>
+                  </StackPanel>
+                </Border>
+
+                <!-- Live UI Hierarchy Inspector -->
+                <Border Classes="elevated-card" Padding="10,9">
+                  <StackPanel Spacing="7">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                      <StackPanel Spacing="2">
+                        <TextBlock FontWeight="SemiBold" FontSize="13" Text="{loc:Localize RepairUiTreeTitle}" />
+                        <TextBlock Classes="muted" FontSize="11" Text="{Binding UiHierarchySummary}" TextWrapping="Wrap" />
+                      </StackPanel>
+                      <Button Grid.Column="1" Classes="primary" Padding="10,5" Command="{Binding DumpUiHierarchyCommand}"
+                              IsEnabled="{Binding CanRunDeviceChecks}" Content="{loc:Localize RepairUiTreeDumpBtn}" VerticalAlignment="Top" />
+                    </Grid>
+                    <CheckBox IsChecked="{Binding FilterClickableUiOnly, Mode=TwoWay}" Content="{loc:Localize RepairUiTreeClickableOnly}" FontSize="11.5" />
+                    <Border Background="{DynamicResource MainBgBrush}" CornerRadius="6" Padding="8" IsVisible="{Binding HasUiHierarchyNodes}" MaxHeight="240">
+                      <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
+                        <ItemsControl ItemsSource="{Binding UiHierarchyNodes}">
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="models:UiHierarchyNode">
+                              <TextBlock Classes="mono secondary" FontSize="10.5" Text="{Binding DisplaySummary}" Margin="0,1.5" />
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                      </ScrollViewer>
+                    </Border>
+                  </StackPanel>
+                </Border>
+              </StackPanel>
+            </ScrollViewer>
+          </Panel>
         </Grid>
       </Border>
     </Grid>

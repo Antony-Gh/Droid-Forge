@@ -42,4 +42,31 @@ public interface IAdbDiagnosticsClient
         Task.FromResult(Result<MemoryDiagnosticsSummary>.Failure(
             Enums.ErrorCode.CommandFailed,
             "GetMemoryDiagnosticsAsync is not implemented by this diagnostics client."));
+
+    /// <summary>Profiles an installed package's PSS heap, CPU share, and network stats over allowlisted ADB dumpsys calls.</summary>
+    Task<Result<AppRuntimeProfile>> ProfileAppAsync(
+        DeviceSerial serial,
+        AndroidPackageName packageName,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result<AppRuntimeProfile>.Failure(
+            Enums.ErrorCode.CommandFailed,
+            "ProfileAppAsync is not implemented by this diagnostics client."));
+
+    /// <summary>Dumps and parses the foreground Android UI Automator view hierarchy safely (with temp-file cleanup).</summary>
+    Task<Result<UiHierarchyDumpResult>> DumpUiHierarchyAsync(
+        DeviceSerial serial,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result<UiHierarchyDumpResult>.Failure(
+            Enums.ErrorCode.CommandFailed,
+            "DumpUiHierarchyAsync is not implemented by this diagnostics client."));
+
+    /// <summary>Launches an allowlisted deep-link URI (<c>ACTION_VIEW</c>) via ArgumentList-only <c>am start</c>.</summary>
+    Task<Result<string>> LaunchDeepLinkAsync(
+        DeviceSerial serial,
+        string validatedUri,
+        AndroidPackageName? targetPackage = null,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result<string>.Failure(
+            Enums.ErrorCode.CommandFailed,
+            "LaunchDeepLinkAsync is not implemented by this diagnostics client."));
 }

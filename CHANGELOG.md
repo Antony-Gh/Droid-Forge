@@ -2,6 +2,17 @@
 
 All notable changes to **DroidForge** are documented in this file.
 
+## [8.0.0] — 2026-12-30 (Live Fleet Telemetry & Comparison, Encrypted AES-256-GCM Backups, Dynamic `super` Layout, App Profiler & UI Dump v2)
+
+- **Workstation Fleet Telemetry, Side-by-Side Device Comparison & Multi-Mirror Switching (`DeviceDiffAdvisor`, `DashboardViewModel.TelemetryAndComparison.cs`, `DashboardView`, `DeviceManagerViewModel`, `DeviceManagerView`)**:
+  - Added pure-.NET `DeviceDiffAdvisor` comparing hardware, SDK, security patch, baseband/kernel, AVB/unlock state, A/B slot, battery, and internal/shared storage side by side on Dashboard with a Differences-Only toggle, live Fleet Telemetry cards (`DFCP/1` + ADB fallback), quick section navigation jumps, and instant multi-device Embedded Mirror target switching (`SwitchEmbeddedMirrorTargetCommand`).
+- **AES-256-GCM Encrypted Backups & Batch Multi-App APK Export (`BackupArchiveCrypto`, `BackupService`, `BackupRestoreViewModel`, `AppManagerViewModel`, `CliCommandDispatcher`)**:
+  - Added streaming 64 KiB chunked `DFENC1` AES-256-GCM + PBKDF2-SHA256 archive encryption/verification/restore (`--password` / GUI passphrase) preserving plaintext SHA-256 manifests and rejecting wrong keys or truncated chunks, plus batch multi-package APK/bundle export in Application Manager (`ExportBatchSelectedApksCommand`) and `droidforge-cli packages-export`.
+- **Fastboot Dynamic `super` Partition Inspector & SHA-256/SHA-512 Firmware Verification (`DynamicPartitionAndHashAdvisor`, `FirmwareCenterViewModel`, `FirmwareCenterView`, `CliCommandDispatcher.DiagnosticsV2`)**:
+  - Added `DynamicPartitionAndHashAdvisor` (`ParseFromFastbootVariables`, `TryExtractChecksumFromManifestText`, `VerifyFileAgainstChecksumTextAsync`), Fastboot/`super` slot & logical partition layout inspection, `.sha256`/`.sha512` sidecar file loading and streaming verification in Firmware Center, and `droidforge-cli fastboot-layout` / `firmware-hash`.
+- **App Runtime Profiler, XXE-Safe UI Automator Dump & Deep-Link Launcher v2 (`AppProfilerAndUiParser`, `AdbDiagnosticsClient`, `RepairCenterService`, `RepairCenterViewModel.DeveloperV2.cs`, `CliCommandDispatcher.DiagnosticsV2`)**:
+  - Added allowlisted `ProfileAppAsync` (PSS/Java/Native/Views/CPU/Net), `DumpUiHierarchyAsync` (strict `XmlReader` DTD-prohibited `uiautomator dump` parser with clickable filter), shell-safe validated `LaunchDeepLinkAsync`, tabbed Repair Center v2 inspector, `droidforge-cli profile` / `ui-dump` / `deep-link`, 5-culture localization (`Strings.*.resx`), and version promotion (`versionCode = 80000`, `versionName = "8.0.0"`).
+
 ## [7.11.0] — 2026-12-30 (Full Headless `droidforge-cli` Parity: Root Private Data/Security, Files/Transfers, Backups, `payload.bin` & Companion RPCs)
 
 - **Headless CLI Storage, Transfer, Backup, Payload & Companion Parity (`Program`, `CliCommandDispatcher`, `CliCommandDispatcher.Files`, `CliCommandDispatcher.Backup`, `CliCommandDispatcher.PayloadAndCompanion`, `CliCommandDispatcher.Root`)**:

@@ -95,6 +95,71 @@ public sealed class BackupServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task EncryptedBackup_RoundTripEncryptsOnDiskRejectsWrongPassphraseAndRestoresPlaintext()
+    {
+        var secretPayload = Encoding.UTF8.GetBytes("TopSecretBackupPayload_1234567890_MultiBlock!");
+        var remoteFiles = new Dictionary<string, byte[]>(StringComparer.Ordinal)
+        {
+            ["/sdcard/Documents/vault.txt"] = secretPayload,
+        };
+
+        var sync = new FakeBackupSyncClient(remoteFiles);
+        var mutation = new FakeBackupMutationClient();
+        var repo = new InMemoryBackupRepository();
+        var service = CreateService(sync, mutation, repo, confirmAll: true);
+
+        const string passphrase = "CorrectHorseBatteryStaple!v8";
+        var createRes = await service.CreateBackupAsync(
+            "DEV001",
+            _tempRoot,
+            ["/sdcard/Documents"],
+            passphrase);
+        Assert.True(createRes.IsSuccess);
+
+        var encPath = Path.Combine(createRes.Value.BackupPath, "files", "sdcard", "Documents", "vault.txt.dfenc");
+        var plainPath = Path.Combine(createRes.Value.BackupPath, "files", "sdcard", "Documents", "vault.txt");
+        Assert.True(File.Exists(encPath));
+        Assert.False(File.Exists(plainPath));
+        Assert.DoesNotContain("TopSecretBackupPayload", Encoding.UTF8.GetString(await File.ReadAllBytesAsync(encPath)), StringComparison.Ordinal);
+
+        // Cipher-only verify succeeds without passphrase; verify WITH correct passphrase decrypts and validates plaintext
+        var cipherVerify = await service.VerifyBackupAsync(createRes.Value.Id);
+        Assert.True(cipherVerify.IsSuccess);
+        Assert.True(cipherVerify.Value.IsValid);
+
+        var fullVerifyOk = await service.VerifyBackupAsync(createRes.Value.Id, passphrase);
+        Assert.True(fullVerifyOk.IsSuccess);
+        Assert.True(fullVerifyOk.Value.IsValid);
+
+        var wrongPassVerify = await service.VerifyBackupAsync(createRes.Value.Id, "WrongPassphrase");
+        Assert.True(wrongPassVerify.IsSuccess);
+        Assert.False(wrongPassVerify.Value.IsValid);
+        Assert.Equal(1, wrongPassVerify.Value.CorruptedFiles);
+
+        // Remove on device and verify restore refuses empty passphrase, then restores exact plaintext with valid passphrase
+        remoteFiles.Remove("/sdcard/Documents/vault.txt");
+        var missingPassRestore = await service.RestoreBackupAsync(
+            "DEV001",
+            createRes.Value.Id,
+            ["sdcard/Documents/vault.txt"],
+            BackupRestoreConflictMode.OverwriteExisting,
+            decryptionPassword: null);
+        Assert.False(missingPassRestore.IsSuccess);
+        Assert.Equal(ErrorCode.ValidationFailed, missingPassRestore.Error.Code);
+
+        var okRestore = await service.RestoreBackupAsync(
+            "DEV001",
+            createRes.Value.Id,
+            ["sdcard/Documents/vault.txt"],
+            BackupRestoreConflictMode.OverwriteExisting,
+            decryptionPassword: passphrase);
+        Assert.True(okRestore.IsSuccess);
+        Assert.Equal(1, okRestore.Value.RestoredFiles);
+        Assert.Equal(1, okRestore.Value.HashVerifiedFiles);
+        Assert.Equal(secretPayload, remoteFiles["/sdcard/Documents/vault.txt"]);
+    }
+
+    [Fact]
     public async Task CreateBackupAsync_BlocksProtectedSystemPathOutsideSharedStorage()
     {
         var service = CreateService(new FakeBackupSyncClient([]), new FakeBackupMutationClient(), new InMemoryBackupRepository(), confirmAll: true);

@@ -3,6 +3,7 @@
              xmlns:loc="using:DroidForge.Desktop.Localization"
              xmlns:vm="using:DroidForge.Desktop.ViewModels"
              xmlns:models="using:DroidForge.Core.Models"
+             xmlns:app="using:DroidForge.Application.Services"
              x:Class="DroidForge.Desktop.Views.FirmwareCenterView"
              x:DataType="vm:FirmwareCenterViewModel">
   <Grid RowDefinitions="Auto,Auto,*" RowSpacing="10" Margin="0,0,2,4">
@@ -79,6 +80,14 @@
             <TextBox Classes="mono" Text="{Binding ImportExpectedSha256, Mode=TwoWay}"
                      Watermark="{loc:Localize FirmwareSha256Watermark}" FontSize="11"
                      AutomationProperties.Name="{loc:Localize FirmwareSha256Watermark}" />
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
+              <Button Grid.Column="0" Classes="secondary" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="8,5"
+                      Command="{Binding BrowseHashSidecarCommand}"
+                      Content="{loc:Localize FirmwareLoadSha256Btn}" AutomationProperties.Name="{loc:Localize FirmwareLoadSha256Btn}" />
+              <Button Grid.Column="1" Classes="secondary" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="8,5"
+                      Command="{Binding VerifyLocalChecksumCommand}"
+                      Content="{loc:Localize FirmwareVerifyHashBtn}" AutomationProperties.Name="{loc:Localize FirmwareVerifyHashBtn}" />
+            </Grid>
             <Button Classes="primary" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="10,7"
                     Command="{Binding ImportPackageCommand}" IsEnabled="{Binding CanImport}"
                     AutomationProperties.Name="{loc:Localize FirmwareImportVerifyButton}">
@@ -125,6 +134,9 @@
               <Button Classes="secondary" Margin="0,2,6,2" Padding="10,6" Command="{Binding ExtractPayloadBootPartitionsCommand}" IsEnabled="{Binding CanExtractPayloadPartitions}"
                       Content="{loc:Localize FirmwareExtractPayloadBoot}" ToolTip.Tip="{loc:Localize FirmwareExtractPayloadBootTip}"
                       AutomationProperties.Name="{loc:Localize FirmwareExtractPayloadBoot}" />
+              <Button Classes="secondary" Margin="0,2,6,2" Padding="10,6" Command="{Binding InspectDynamicPartitionsCommand}" IsEnabled="{Binding CanInspectDynamicPartitions}"
+                      Content="{loc:Localize FirmwareInspectSuperBtn}" ToolTip.Tip="{loc:Localize FirmwareInspectSuperTip}"
+                      AutomationProperties.Name="{loc:Localize FirmwareInspectSuperBtn}" />
               <Button Classes="primary" Margin="0,2,6,2" Padding="11,6" Command="{Binding RunCompatibilityCheckCommand}" IsEnabled="{Binding CanValidate}"
                       AutomationProperties.Name="{loc:Localize FirmwareRun11PointCheck}">
                 <TextBlock Text="{loc:Localize FirmwareRun11PointCheck}" />
@@ -157,29 +169,54 @@
             </ItemsControl.ItemTemplate>
           </ItemsControl>
 
-          <!-- 11-Point Checklist -->
-          <ScrollViewer Grid.Row="2">
-            <ItemsControl ItemsSource="{Binding CompatibilityChecks}">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="models:FirmwareCompatibilityCheck">
-                  <Border Background="{DynamicResource ElevatedBgBrush}" CornerRadius="7" Padding="10,7" Margin="0,0,0,5"
-                          BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1">
-                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
-                      <TextBlock Grid.Column="0" Classes="mono muted" FontSize="11" VerticalAlignment="Center" Text="{Binding Index, StringFormat='#{0:00}'}" />
-                      <StackPanel Grid.Column="1" Spacing="1">
-                        <TextBlock FontWeight="SemiBold" FontSize="12" Text="{Binding Name}" TextWrapping="Wrap" />
-                        <TextBlock Classes="muted" FontSize="11" Text="{Binding Detail}" TextWrapping="Wrap" />
-                      </StackPanel>
-                      <Border Grid.Column="2" Padding="8,2" CornerRadius="8" VerticalAlignment="Center"
-                              Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1">
-                        <TextBlock FontSize="11" FontWeight="SemiBold" Text="{Binding Status}" />
-                      </Border>
-                    </Grid>
-                  </Border>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-          </ScrollViewer>
+          <!-- 11-Point Checklist & Dynamic Super Inspector -->
+          <Grid Grid.Row="2" RowDefinitions="*,Auto" RowSpacing="8">
+            <ScrollViewer Grid.Row="0">
+              <ItemsControl ItemsSource="{Binding CompatibilityChecks}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="models:FirmwareCompatibilityCheck">
+                    <Border Background="{DynamicResource ElevatedBgBrush}" CornerRadius="7" Padding="10,7" Margin="0,0,0,5"
+                            BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1">
+                      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                        <TextBlock Grid.Column="0" Classes="mono muted" FontSize="11" VerticalAlignment="Center" Text="{Binding Index, StringFormat='#{0:00}'}" />
+                        <StackPanel Grid.Column="1" Spacing="1">
+                          <TextBlock FontWeight="SemiBold" FontSize="12" Text="{Binding Name}" TextWrapping="Wrap" />
+                          <TextBlock Classes="muted" FontSize="11" Text="{Binding Detail}" TextWrapping="Wrap" />
+                        </StackPanel>
+                        <Border Grid.Column="2" Padding="8,2" CornerRadius="8" VerticalAlignment="Center"
+                                Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1">
+                          <TextBlock FontSize="11" FontWeight="SemiBold" Text="{Binding Status}" />
+                        </Border>
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+
+            <Border Grid.Row="1" Background="{DynamicResource ElevatedBgBrush}" CornerRadius="7" Padding="10,7"
+                    IsVisible="{Binding HasDynamicPartitions}" MaxHeight="135">
+              <StackPanel Spacing="4">
+                <TextBlock Classes="mono" FontSize="11" FontWeight="SemiBold" Text="{Binding DynamicPartitionSummary}" TextWrapping="Wrap" />
+                <ScrollViewer MaxHeight="86" VerticalScrollBarVisibility="Auto">
+                  <ItemsControl ItemsSource="{Binding DynamicPartitions}">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate>
+                        <WrapPanel Orientation="Horizontal" />
+                      </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="app:DynamicPartitionEntry">
+                        <Border Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="5" Padding="6,2" Margin="0,0,6,4">
+                          <TextBlock Classes="mono" FontSize="10.5" Text="{Binding PartitionName}" />
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </ScrollViewer>
+              </StackPanel>
+            </Border>
+          </Grid>
 
           <!-- Recent Firmware Audit History -->
           <Border Grid.Row="3" Background="{DynamicResource ElevatedBgBrush}" CornerRadius="7" Padding="10,7" MaxHeight="110">

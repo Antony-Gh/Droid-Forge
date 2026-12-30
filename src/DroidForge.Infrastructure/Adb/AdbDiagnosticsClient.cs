@@ -131,6 +131,124 @@ public sealed partial class AdbDiagnosticsClient(
         return Result.Success();
     }
 
+    public async Task<Result<AppRuntimeProfile>> ProfileAppAsync(
+        DeviceSerial serial,
+        AndroidPackageName packageName,
+        CancellationToken cancellationToken = default)
+    {
+        var memExec = await RunAdbAsync(
+            ["-s", serial.Value, "shell", "dumpsys", "meminfo", packageName.Value],
+            $"adb shell dumpsys meminfo {packageName.Value}",
+            cancellationToken).ConfigureAwait(false);
+        if (!memExec.IsSuccess)
+        {
+            return Result<AppRuntimeProfile>.Failure(memExec.Error);
+        }
+
+        if (memExec.Value.ExitCode != 0)
+        {
+            var err = string.IsNullOrWhiteSpace(memExec.Value.StandardError) ? memExec.Value.StandardOutput : memExec.Value.StandardError;
+            return Result<AppRuntimeProfile>.Failure(ErrorCode.CommandFailed, $"App profiling failed: {err.Trim()}", LogSanitizer.Sanitize(err));
+        }
+
+        var cpuExec = await RunAdbAsync(
+            ["-s", serial.Value, "shell", "dumpsys", "cpuinfo"],
+            "adb shell dumpsys cpuinfo",
+            cancellationToken).ConfigureAwait(false);
+        var netExec = await RunAdbAsync(
+            ["-s", serial.Value, "shell", "dumpsys", "netstats", "--detail"],
+            "adb shell dumpsys netstats --detail",
+            cancellationToken).ConfigureAwait(false);
+
+        return Result<AppRuntimeProfile>.Success(AppProfilerAndUiParser.ParseAppRuntimeProfile(
+            packageName.Value,
+            memExec.Value.StandardOutput,
+            cpuExec.IsSuccess && cpuExec.Value.ExitCode == 0 ? cpuExec.Value.StandardOutput : null,
+            netExec.IsSuccess && netExec.Value.ExitCode == 0 ? netExec.Value.StandardOutput : null,
+            DateTimeOffset.UtcNow));
+    }
+
+    public async Task<Result<UiHierarchyDumpResult>> DumpUiHierarchyAsync(
+        DeviceSerial serial,
+        CancellationToken cancellationToken = default)
+    {
+        const string tempRemoteXml = "/data/local/tmp/droidforge_ui_hierarchy.xml";
+        var dumpExec = await RunAdbAsync(
+            ["-s", serial.Value, "shell", "uiautomator", "dump", tempRemoteXml],
+            "adb shell uiautomator dump",
+            cancellationToken).ConfigureAwait(false);
+        if (!dumpExec.IsSuccess)
+        {
+            return Result<UiHierarchyDumpResult>.Failure(dumpExec.Error);
+        }
+
+        if (dumpExec.Value.ExitCode != 0)
+        {
+            var err = string.IsNullOrWhiteSpace(dumpExec.Value.StandardError) ? dumpExec.Value.StandardOutput : dumpExec.Value.StandardError;
+            return Result<UiHierarchyDumpResult>.Failure(ErrorCode.CommandFailed, $"UI hierarchy dump failed: {err.Trim()}", LogSanitizer.Sanitize(err));
+        }
+
+        try
+        {
+            var catExec = await RunAdbAsync(
+                ["-s", serial.Value, "exec-out", "cat", tempRemoteXml],
+                "adb exec-out cat ui hierarchy xml",
+                cancellationToken).ConfigureAwait(false);
+            if (!catExec.IsSuccess || catExec.Value.ExitCode != 0)
+            {
+                var err = catExec.IsSuccess ? catExec.Value.StandardError : catExec.Error.Message;
+                return Result<UiHierarchyDumpResult>.Failure(ErrorCode.CommandFailed, $"Failed reading UI hierarchy XML: {err}");
+            }
+
+            return Result<UiHierarchyDumpResult>.Success(AppProfilerAndUiParser.ParseUiHierarchyXml(
+                serial.Value,
+                catExec.Value.StandardOutput,
+                DateTimeOffset.UtcNow));
+        }
+        finally
+        {
+            _ = await RunAdbAsync(
+                ["-s", serial.Value, "shell", "rm", "-f", tempRemoteXml],
+                "cleanup temp ui xml",
+                CancellationToken.None).ConfigureAwait(false);
+        }
+    }
+
+    public async Task<Result<string>> LaunchDeepLinkAsync(
+        DeviceSerial serial,
+        string validatedUri,
+        AndroidPackageName? targetPackage = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (!AppProfilerAndUiParser.ValidateDeepLinkUri(validatedUri, out var parsed, out var err) || parsed is null)
+        {
+            return Result<string>.Failure(ErrorCode.ValidationFailed, err ?? "Invalid deep-link URI.");
+        }
+
+        var args = new List<string> { "-s", serial.Value, "shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", parsed.OriginalString };
+        if (targetPackage is { } pkg)
+        {
+            args.Add("-p");
+            args.Add(pkg.Value);
+        }
+
+        var exec = await RunAdbAsync(args, $"adb shell am start deep-link ({parsed.Scheme})", cancellationToken).ConfigureAwait(false);
+        if (!exec.IsSuccess)
+        {
+            return Result<string>.Failure(exec.Error);
+        }
+
+        if (exec.Value.ExitCode != 0 || exec.Value.StandardOutput.Contains("Error:", StringComparison.OrdinalIgnoreCase))
+        {
+            var errText = string.IsNullOrWhiteSpace(exec.Value.StandardError) ? exec.Value.StandardOutput : exec.Value.StandardError;
+            return Result<string>.Failure(ErrorCode.CommandFailed, $"Deep-link launch failed: {errText.Trim()}", LogSanitizer.Sanitize(errText));
+        }
+
+        return Result<string>.Success(string.IsNullOrWhiteSpace(exec.Value.StandardOutput)
+            ? $"Launched {parsed.OriginalString}"
+            : exec.Value.StandardOutput.Trim());
+    }
+
     private static string MapBufferArgument(LogcatBuffer buffer) => buffer switch
     {
         LogcatBuffer.Crash => "crash",

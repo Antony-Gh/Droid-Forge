@@ -58,6 +58,30 @@ public interface IRepairCenterService
         Task.FromResult(Result<MemoryDiagnosticsSummary>.Failure(
             ErrorCode.CommandFailed,
             "GetMemoryDiagnosticsAsync is not implemented by this service."));
+
+    Task<Result<AppRuntimeProfile>> ProfileAppAsync(
+        string serial,
+        string packageName,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result<AppRuntimeProfile>.Failure(
+            ErrorCode.CommandFailed,
+            "ProfileAppAsync is not implemented by this service."));
+
+    Task<Result<UiHierarchyDumpResult>> DumpUiHierarchyAsync(
+        string serial,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result<UiHierarchyDumpResult>.Failure(
+            ErrorCode.CommandFailed,
+            "DumpUiHierarchyAsync is not implemented by this service."));
+
+    Task<Result<string>> LaunchDeepLinkAsync(
+        string serial,
+        string rawUri,
+        string? targetPackage = null,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result<string>.Failure(
+            ErrorCode.CommandFailed,
+            "LaunchDeepLinkAsync is not implemented by this service."));
 }
 
 public sealed class RepairCenterService(
@@ -190,6 +214,115 @@ public sealed class RepairCenterService(
                 ctx.ReportProgress(1.0, $"Health score {score}/100 ({overall}).");
                 return Result<DeviceHealthReport>.Success(report);
             },
+        };
+
+        var (_, outcome) = await operationEngine.RunAsync(def, cancellationToken).ConfigureAwait(false);
+        return outcome;
+    }
+
+    public async Task<Result<AppRuntimeProfile>> ProfileAppAsync(
+        string serial,
+        string packageName,
+        CancellationToken cancellationToken = default)
+    {
+        var validated = ValidateOnlineAdbDevice(serial);
+        if (!validated.IsSuccess)
+        {
+            return Result<AppRuntimeProfile>.Failure(validated.Error);
+        }
+
+        if (!AndroidPackageName.TryCreate(packageName, out var pkg, out var pkgErr) || pkg is not { } validPkg)
+        {
+            return Result<AppRuntimeProfile>.Failure(ErrorCode.ValidationFailed, pkgErr ?? "Enter a valid Android application package name (e.g., com.example.app).");
+        }
+
+        var (device, validatedSerial) = validated.Value;
+        var def = new OperationDefinition<AppRuntimeProfile>
+        {
+            Name = $"Profile app '{validPkg.Value}' on {device.DisplayName}",
+            Category = OperationCategory.Diagnostics,
+            Risk = RiskLevel.None,
+            DeviceSerial = validatedSerial.Value,
+            LockMode = DeviceLockMode.Shared,
+            ExecuteAsync = ctx => diagnosticsClient.ProfileAppAsync(validatedSerial, validPkg, ctx.CancellationToken),
+        };
+
+        var (_, outcome) = await operationEngine.RunAsync(def, cancellationToken).ConfigureAwait(false);
+        return outcome;
+    }
+
+    public async Task<Result<UiHierarchyDumpResult>> DumpUiHierarchyAsync(
+        string serial,
+        CancellationToken cancellationToken = default)
+    {
+        var validated = ValidateOnlineAdbDevice(serial);
+        if (!validated.IsSuccess)
+        {
+            return Result<UiHierarchyDumpResult>.Failure(validated.Error);
+        }
+
+        var (device, validatedSerial) = validated.Value;
+        var def = new OperationDefinition<UiHierarchyDumpResult>
+        {
+            Name = $"Dump foreground UI hierarchy on {device.DisplayName}",
+            Category = OperationCategory.Diagnostics,
+            Risk = RiskLevel.None,
+            DeviceSerial = validatedSerial.Value,
+            LockMode = DeviceLockMode.Shared,
+            ExecuteAsync = ctx => diagnosticsClient.DumpUiHierarchyAsync(validatedSerial, ctx.CancellationToken),
+        };
+
+        var (_, outcome) = await operationEngine.RunAsync(def, cancellationToken).ConfigureAwait(false);
+        return outcome;
+    }
+
+    public async Task<Result<string>> LaunchDeepLinkAsync(
+        string serial,
+        string rawUri,
+        string? targetPackage = null,
+        CancellationToken cancellationToken = default)
+    {
+        var validated = ValidateOnlineAdbDevice(serial);
+        if (!validated.IsSuccess)
+        {
+            return Result<string>.Failure(validated.Error);
+        }
+
+        if (!AppProfilerAndUiParser.ValidateDeepLinkUri(rawUri, out var parsedUri, out var uriErr) || parsedUri is null)
+        {
+            return Result<string>.Failure(ErrorCode.ValidationFailed, uriErr ?? "Invalid deep-link URI.");
+        }
+
+        AndroidPackageName? pkgObj = null;
+        if (!string.IsNullOrWhiteSpace(targetPackage))
+        {
+            if (!AndroidPackageName.TryCreate(targetPackage, out var parsedPkg, out var pkgErr) || parsedPkg is not { } validPkg)
+            {
+                return Result<string>.Failure(ErrorCode.ValidationFailed, pkgErr ?? $"Invalid target package name: '{targetPackage}'.");
+            }
+
+            pkgObj = validPkg;
+        }
+
+        var (device, validatedSerial) = validated.Value;
+        var def = new OperationDefinition<string>
+        {
+            Name = $"Launch deep-link ({parsedUri.Scheme}) on {device.DisplayName}",
+            Category = OperationCategory.Diagnostics,
+            Risk = RiskLevel.Low,
+            DeviceSerial = validatedSerial.Value,
+            LockMode = DeviceLockMode.Exclusive,
+            Confirmation = new ConfirmationRequest
+            {
+                Title = "Launch Deep-Link / Intent",
+                Message = $"Send ACTION_VIEW deep-link to {device.DisplayName}?",
+                Risk = RiskLevel.Low,
+                ConfirmButtonText = "Launch URI",
+                DeviceSerial = validatedSerial.Value,
+                DeviceName = device.DisplayName,
+                Details = [$"URI: {parsedUri.OriginalString}", pkgObj is { } p ? $"Target Package: {p.Value}" : "Target: Default Activity Resolver"],
+            },
+            ExecuteAsync = ctx => diagnosticsClient.LaunchDeepLinkAsync(validatedSerial, parsedUri.OriginalString, pkgObj, ctx.CancellationToken),
         };
 
         var (_, outcome) = await operationEngine.RunAsync(def, cancellationToken).ConfigureAwait(false);

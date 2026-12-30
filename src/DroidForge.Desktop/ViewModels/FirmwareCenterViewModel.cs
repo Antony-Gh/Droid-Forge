@@ -51,6 +51,10 @@ public sealed partial class FirmwareCenterViewModel : FeedbackViewModelBase, IDi
     public ObservableCollection<FirmwarePartitionEntry> InspectedPartitions { get; } = [];
     public ObservableCollection<FirmwareCompatibilityCheck> CompatibilityChecks { get; } = [];
     public ObservableCollection<FirmwareHistoryEntry> AuditHistory { get; } = [];
+    public ObservableCollection<DynamicPartitionEntry> DynamicPartitions { get; } = [];
+
+    [ObservableProperty]
+    private string _dynamicPartitionSummary = string.Empty;
 
     [ObservableProperty]
     private string _deviceBannerText = "Connect a device (or inspect local archives offline). Flashing requires Bootloader/Fastbootd mode + Advanced Mode.";
@@ -533,6 +537,8 @@ public sealed partial class FirmwareCenterViewModel : FeedbackViewModelBase, IDi
     public bool HasPackages => Packages.Count > 0;
     public bool CanInspectOrManage => HasSelectedPackage && !IsBusy;
     public bool CanExtractPayloadPartitions => !IsBusy && HasSelectedPackage && (SelectedInspection?.HasPayloadBin == true);
+    public bool HasDynamicPartitions => DynamicPartitions.Count > 0 || !string.IsNullOrEmpty(DynamicPartitionSummary);
+    public bool CanInspectDynamicPartitions => !IsBusy && HasTargetDevice;
     public bool CanImport => !IsBusy && !string.IsNullOrWhiteSpace(ImportArchivePath) && !string.IsNullOrWhiteSpace(ImportManufacturer) && !string.IsNullOrWhiteSpace(ImportModel);
     public bool CanValidate => !IsBusy && HasSelectedPackage && HasTargetDevice;
     public bool CanFlash => !IsBusy && HasSelectedPackage && HasTargetDevice && IsAdvancedMode && CompatibilityReport?.CanFlash == true;
@@ -582,6 +588,118 @@ public sealed partial class FirmwareCenterViewModel : FeedbackViewModelBase, IDi
         {
             ImportArchivePath = picked;
         }
+    }
+
+    [RelayCommand]
+    public async Task BrowseHashSidecarAsync()
+    {
+        var picked = await _filePicker.PickFileForUploadAsync("Select SHA-256 / SHA-512 Checksum Sidecar (.sha256, .txt, SHA256SUMS)").ConfigureAwait(true);
+        if (string.IsNullOrWhiteSpace(picked) || !File.Exists(picked))
+        {
+            return;
+        }
+
+        try
+        {
+            var raw = await File.ReadAllTextAsync(picked).ConfigureAwait(true);
+            var targetFile = !string.IsNullOrWhiteSpace(ImportArchivePath) ? ImportArchivePath : SelectedPackage?.ArchivePath;
+            if (DynamicPartitionAndHashAdvisor.TryExtractChecksumFromManifestText(raw, targetFile, out var alg, out var digest))
+            {
+                ImportExpectedSha256 = digest;
+                SetFeedback($"Loaded {alg} digest from '{Path.GetFileName(picked)}' ({digest[..16]}...).", NotificationTone.Info);
+            }
+            else
+            {
+                SetFeedback($"No valid SHA-256 or SHA-512 digest found inside '{Path.GetFileName(picked)}'.", NotificationTone.Warning);
+            }
+        }
+        catch (Exception ex)
+        {
+            SetFeedback($"Failed to read checksum sidecar: {ex.Message}", NotificationTone.Error);
+        }
+    }
+
+    [RelayCommand]
+    public async Task VerifyLocalChecksumAsync()
+    {
+        var filePath = !string.IsNullOrWhiteSpace(ImportArchivePath) ? ImportArchivePath : SelectedPackage?.ArchivePath;
+        if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
+        {
+            SetFeedback("Choose an archive path or select a library package first.", NotificationTone.Warning);
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(ImportExpectedSha256))
+        {
+            SetFeedback("Enter or load an expected SHA-256/SHA-512 checksum first.", NotificationTone.Warning);
+            return;
+        }
+
+        IsBusy = true;
+        try
+        {
+            var result = await DynamicPartitionAndHashAdvisor.VerifyFileAgainstChecksumTextAsync(filePath, ImportExpectedSha256)
+                .ConfigureAwait(false);
+            await DispatchAsync(() =>
+            {
+                SetFeedback(result.Summary, result.IsMatch ? NotificationTone.Success : NotificationTone.Error);
+                _workspace.Notify(result.Summary, result.IsMatch ? NotificationTone.Success : NotificationTone.Error);
+            }).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            await DispatchAsync(() => SetFeedback($"Checksum verification failed: {ex.Message}", NotificationTone.Error)).ConfigureAwait(false);
+        }
+        finally
+        {
+            _dispatcher.Post(() => IsBusy = false);
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanInspectDynamicPartitions))]
+    public void InspectDynamicPartitions()
+    {
+        var dev = _deviceRegistry.SelectedDevice;
+        if (dev is null)
+        {
+            return;
+        }
+
+        DynamicPartitions.Clear();
+        if (dev.FastbootInfo is { Variables.Count: > 0 } fb)
+        {
+            var report = DynamicPartitionAndHashAdvisor.ParseFromFastbootVariables(dev.Serial, fb.Variables);
+            foreach (var p in report.Partitions)
+            {
+                DynamicPartitions.Add(p);
+            }
+
+            DynamicPartitionSummary = report.Summary;
+            SetFeedback(report.Summary, NotificationTone.Info);
+        }
+        else if (dev.Info is { } info)
+        {
+            var props = new List<DeviceProperty>();
+            if (!string.IsNullOrWhiteSpace(info.ActiveSlot))
+            {
+                props.Add(new DeviceProperty("current-slot", info.ActiveSlot));
+            }
+            if (info.Properties.Any(p => string.Equals(p.Key, "ro.boot.dynamic_partitions", StringComparison.Ordinal) && string.Equals(p.Value, "true", StringComparison.OrdinalIgnoreCase)))
+            {
+                props.Add(new DeviceProperty("super-partition-name", "super"));
+            }
+
+            var report = DynamicPartitionAndHashAdvisor.ParseFromFastbootVariables(dev.Serial, props);
+            DynamicPartitionSummary = $"{report.Summary} (Boot into Fastbootd to enumerate full logical partition extents.)";
+            SetFeedback(DynamicPartitionSummary, NotificationTone.Info);
+        }
+        else
+        {
+            DynamicPartitionSummary = "Connect in Fastboot / Fastbootd or ADB System mode to inspect super & A/B slot layout.";
+            SetFeedback(DynamicPartitionSummary, NotificationTone.Warning);
+        }
+
+        OnPropertyChanged(nameof(HasDynamicPartitions));
     }
 
     [RelayCommand(CanExecute = nameof(CanImport))]
@@ -879,6 +997,8 @@ public sealed partial class FirmwareCenterViewModel : FeedbackViewModelBase, IDi
         OnPropertyChanged(nameof(HasSelectedPackage));
         OnPropertyChanged(nameof(CanInspectOrManage));
         OnPropertyChanged(nameof(CanExtractPayloadPartitions));
+        OnPropertyChanged(nameof(HasDynamicPartitions));
+        OnPropertyChanged(nameof(CanInspectDynamicPartitions));
         OnPropertyChanged(nameof(CanImport));
         OnPropertyChanged(nameof(CanValidate));
         OnPropertyChanged(nameof(CanFlash));
@@ -888,6 +1008,7 @@ public sealed partial class FirmwareCenterViewModel : FeedbackViewModelBase, IDi
         OnPropertyChanged(nameof(CanFlashOdin));
         ImportPackageCommand.NotifyCanExecuteChanged();
         ExtractPayloadBootPartitionsCommand.NotifyCanExecuteChanged();
+        InspectDynamicPartitionsCommand.NotifyCanExecuteChanged();
         RunCompatibilityCheckCommand.NotifyCanExecuteChanged();
         FlashSelectedPackageCommand.NotifyCanExecuteChanged();
         ReadSamsungInfoCommand.NotifyCanExecuteChanged();

@@ -671,6 +671,101 @@ public sealed class CliCommandDispatcherTests : IDisposable
         Assert.Contains("AP_PATCHED_init_boot.tar.md5", outWrap.ToString());
     }
 
+    [Fact]
+    public async Task ExecuteAsync_V8CommandsSupportEncryptedBackupPackagesExportLayoutHashAndDiagnosticsV2()
+    {
+        // backup create/verify/restore with --password
+        var encOut = Path.Combine(_tempDir, "enc-backups");
+        Directory.CreateDirectory(encOut);
+        var (dBkpEnc, outBkpEnc, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(0, await dBkpEnc.ExecuteAsync(["backup", "create", "--serial", "PIX9CLI", "--out", encOut, "--path", "/sdcard/Download", "--password", "StrongPass!8", "--yes", "--json"]));
+        Assert.Contains("bkp-created", outBkpEnc.ToString());
+
+        var (dBkpEncVer, outBkpEncVer, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(0, await dBkpEncVer.ExecuteAsync(["backup", "verify", "--target", "bkp-001", "--password", "StrongPass!8", "--json"]));
+        Assert.Contains("\"isValid\": true", outBkpEncVer.ToString());
+
+        var (dBkpEncRes, outBkpEncRes, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(0, await dBkpEncRes.ExecuteAsync(["backup", "restore", "--serial", "PIX9CLI", "--id", "bkp-001", "--password", "StrongPass!8", "--yes", "--json"]));
+        Assert.Contains("\"restoredFiles\": 1", outBkpEncRes.ToString());
+
+        // packages-export (batch multi-package export)
+        var apkExportDir = Path.Combine(_tempDir, "apk-export");
+        var (dPkgNoYes, _, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(2, await dPkgNoYes.ExecuteAsync(["packages-export", "--serial", "PIX9CLI", "--out", apkExportDir, "--package", "com.example.user"]));
+
+        var (dPkgExp, outPkgExp, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(0, await dPkgExp.ExecuteAsync(["packages-export", "--serial", "PIX9CLI", "--out", apkExportDir, "--package", "com.example.user", "--package", "com.android.settings", "--yes", "--json"]));
+        using (var doc = JsonDocument.Parse(outPkgExp.ToString()))
+        {
+            Assert.Equal(2, doc.RootElement.GetProperty("matched").GetInt32());
+        }
+
+        // fastboot-layout
+        var fbDevice = new AndroidDevice
+        {
+            Serial = "FBCLI8",
+            Engine = DeviceEngine.Fastboot,
+            Status = DeviceStatus.Online,
+            Mode = DeviceMode.Fastbootd,
+            ConnectionType = ConnectionType.Usb,
+            RawState = "fastboot",
+            FastbootInfo = new FastbootDeviceInfo
+            {
+                Product = "tokay",
+                CurrentSlot = "a",
+                IsUserspaceFastbootd = true,
+                Variables =
+                [
+                    new("is-userspace", "yes"),
+                    new("is-logical:system_a", "yes"),
+                    new("partition-size:system_a", "0x10000000"),
+                    new("partition-type:system_a", "ext4"),
+                    new("current-slot", "a"),
+                    new("super-partition-name", "super"),
+                ],
+            },
+        };
+        var (dFbLayout, outFbLayout, _) = CreateDispatcher(adbAvailable: true, devices: [fbDevice]);
+        Assert.Equal(0, await dFbLayout.ExecuteAsync(["fastboot-layout", "--serial", "FBCLI8", "--json"]));
+        using (var doc = JsonDocument.Parse(outFbLayout.ToString()))
+        {
+            Assert.True(doc.RootElement.GetProperty("isUserspaceFastbootd").GetBoolean());
+            Assert.Equal("super", doc.RootElement.GetProperty("superPartitionName").GetString());
+        }
+
+        // firmware-hash
+        var fwFile = Path.Combine(_tempDir, "factory.zip");
+        var fwBytes = "DROIDFORGE-V8-FIRMWARE"u8.ToArray();
+        await File.WriteAllBytesAsync(fwFile, fwBytes);
+        var shaHex = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(fwBytes)).ToLowerInvariant();
+        var (dHashOk, outHashOk, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(0, await dHashOk.ExecuteAsync(["firmware-hash", "--file", fwFile, "--checksum", shaHex, "--json"]));
+        Assert.Contains("\"isMatch\": true", outHashOk.ToString());
+
+        var (dHashBad, _, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(4, await dHashBad.ExecuteAsync(["firmware-hash", "--file", fwFile, "--checksum", new string('0', 64), "--json"]));
+
+        // profile, ui-dump, deep-link
+        var (dProf, outProf, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(0, await dProf.ExecuteAsync(["profile", "--serial", "PIX9CLI", "--package", "com.example.user", "--json"]));
+        Assert.Contains("com.example.user", outProf.ToString());
+
+        var (dUi, outUi, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(0, await dUi.ExecuteAsync(["ui-dump", "--serial", "PIX9CLI", "--clickable-only", "--json"]));
+        using (var doc = JsonDocument.Parse(outUi.ToString()))
+        {
+            Assert.Equal(1, doc.RootElement.GetProperty("nodes").GetArrayLength());
+        }
+
+        var (dDeepNoYes, _, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(2, await dDeepNoYes.ExecuteAsync(["deep-link", "--serial", "PIX9CLI", "--uri", "https://example.org/app"]));
+
+        var (dDeep, outDeep, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(0, await dDeep.ExecuteAsync(["deep-link", "--serial", "PIX9CLI", "--uri", "https://example.org/app", "--yes", "--json"]));
+        Assert.Contains("Starting: Intent", outDeep.ToString());
+    }
+
     private static (CliCommandDispatcher Dispatcher, StringWriter Stdout, StringWriter Stderr) CreateDispatcher(
         bool adbAvailable,
         IReadOnlyList<AndroidDevice> devices,
@@ -810,8 +905,13 @@ public sealed class CliCommandDispatcherTests : IDisposable
             throw new NotSupportedException();
         public Task<(OperationRecord Record, Result Outcome)> ForceStopPackageAsync(string serial, AndroidPackageName packageName, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
-        public Task<(OperationRecord Record, Result<string> Outcome)> ExportApkAsync(string serial, AndroidPackageSummary package, string hostDestinationDirectory, CancellationToken cancellationToken = default) =>
-            throw new NotSupportedException();
+        public async Task<(OperationRecord Record, Result<string> Outcome)> ExportApkAsync(string serial, AndroidPackageSummary package, string hostDestinationDirectory, CancellationToken cancellationToken = default)
+        {
+            Directory.CreateDirectory(hostDestinationDirectory);
+            var outPath = Path.Combine(hostDestinationDirectory, $"{package.PackageName.Value}.apk");
+            await File.WriteAllTextAsync(outPath, "apk-stub", cancellationToken).ConfigureAwait(false);
+            return (MakeCliOp(), Result<string>.Success(outPath));
+        }
     }
 
     private sealed class StubFleet : IFleetExecutionService
@@ -850,6 +950,37 @@ public sealed class CliCommandDispatcherTests : IDisposable
                     6_291_456L,
                     [new MemoryProcessUsage("com.android.systemui", 450_000L)],
                     "Total RAM: 8,388,608K")));
+
+        public Task<Result<AppRuntimeProfile>> ProfileAppAsync(string serial, string packageName, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<AppRuntimeProfile>.Success(new AppRuntimeProfile(
+                PackageName: packageName,
+                TotalPssKilobytes: 120_000,
+                JavaHeapKilobytes: 24_000,
+                NativeHeapKilobytes: 36_000,
+                ViewCount: 42,
+                ActivityCount: 2,
+                CpuSummaryLine: "4.2%",
+                NetworkSummary: "RX=1 MiB TX=256 KiB",
+                RawMeminfoExcerpt: "TOTAL PSS: 120000",
+                CapturedAt: DateTimeOffset.UtcNow,
+                Summary: $"{packageName} — Total PSS: 120,000 KiB")));
+
+        public Task<Result<UiHierarchyDumpResult>> DumpUiHierarchyAsync(string serial, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<UiHierarchyDumpResult>.Success(new UiHierarchyDumpResult(
+                DeviceSerial: serial,
+                NodeCount: 2,
+                ClickableCount: 1,
+                Nodes:
+                [
+                    new UiHierarchyNode(0, "android.widget.Button", "btn_continue", "Continue", null, "[0,0][200,100]", true, true),
+                    new UiHierarchyNode(1, "android.widget.TextView", "tv_header", "Header", null, "[0,100][200,150]", false, true),
+                ],
+                RawXmlPreview: "<hierarchy/>",
+                CapturedAt: DateTimeOffset.UtcNow,
+                Summary: "Captured 2 UI nodes (1 clickable).")));
+
+        public Task<Result<string>> LaunchDeepLinkAsync(string serial, string rawUri, string? targetPackage = null, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<string>.Success($"Starting: Intent {{ act=android.intent.action.VIEW dat={rawUri} }}"));
     }
 
     private static OperationRecord MakeCliOp() => new()
@@ -991,13 +1122,22 @@ public sealed class CliCommandDispatcherTests : IDisposable
         public Task<Result<BackupRecord>> CreateBackupAsync(string serial, string destinationRootDirectory, IReadOnlyList<string> remoteSourcePaths, IProgress<BackupProgressInfo>? progress = null, CancellationToken cancellationToken = default) =>
             Task.FromResult(Result<BackupRecord>.Success(new BackupRecord("bkp-created", serial, "Pixel 9", "15", destinationRootDirectory, 1, remoteSourcePaths.Count, 4096, new string('b', 64), DateTimeOffset.UtcNow)));
 
+        public Task<Result<BackupRecord>> CreateBackupAsync(string serial, string destinationRootDirectory, IReadOnlyList<string> remoteSourcePaths, string? encryptionPassword, IProgress<BackupProgressInfo>? progress = null, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<BackupRecord>.Success(new BackupRecord("bkp-created", serial, "Pixel 9", "15", destinationRootDirectory, 1, remoteSourcePaths.Count, 4096, new string('b', 64), DateTimeOffset.UtcNow)));
+
         public Task<Result<BackupVerificationResult>> VerifyBackupAsync(string backupIdOrPath, IProgress<BackupProgressInfo>? progress = null, CancellationToken cancellationToken = default) =>
             Task.FromResult(Result<BackupVerificationResult>.Success(new BackupVerificationResult(backupIdOrPath, backupIdOrPath, true, false, true, true, 1, 0, 0, 0, [])));
+
+        public Task<Result<BackupVerificationResult>> VerifyBackupAsync(string backupIdOrPath, string? decryptionPassword, IProgress<BackupProgressInfo>? progress = null, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<BackupVerificationResult>.Success(new BackupVerificationResult(backupIdOrPath, backupIdOrPath, true, !string.IsNullOrEmpty(decryptionPassword), true, true, 1, 0, 0, 0, [])));
 
         public Task<Result<BackupRestorePreview>> PreviewRestoreAsync(string serial, string backupId, CancellationToken cancellationToken = default) =>
             Task.FromResult(Result<BackupRestorePreview>.Success(new BackupRestorePreview(backupId, serial, [new BackupRestorePreviewItem("Download/doc.pdf", "/sdcard/Download/doc.pdf", 2048, new string('c', 64), false, null)], 0, 1, 2048)));
 
         public Task<Result<BackupRestoreSummary>> RestoreBackupAsync(string serial, string backupId, IReadOnlyList<string> selectedRelativePaths, BackupRestoreConflictMode conflictMode, IProgress<BackupProgressInfo>? progress = null, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<BackupRestoreSummary>.Success(new BackupRestoreSummary(backupId, serial, selectedRelativePaths.Count, 0, 0, 2048, [])));
+
+        public Task<Result<BackupRestoreSummary>> RestoreBackupAsync(string serial, string backupId, IReadOnlyList<string> selectedRelativePaths, BackupRestoreConflictMode conflictMode, string? decryptionPassword, IProgress<BackupProgressInfo>? progress = null, CancellationToken cancellationToken = default) =>
             Task.FromResult(Result<BackupRestoreSummary>.Success(new BackupRestoreSummary(backupId, serial, selectedRelativePaths.Count, 0, 0, 2048, [])));
 
         public Task<Result<BackupRecord>> ImportExistingBackupAsync(string backupFolderPath, CancellationToken cancellationToken = default) => throw new NotSupportedException();

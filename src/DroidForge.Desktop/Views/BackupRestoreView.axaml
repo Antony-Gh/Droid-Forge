@@ -100,6 +100,15 @@
                       Content="{loc:Localize BackupFolderButton}" AutomationProperties.Name="{loc:Localize BackupFolderButton}" />
             </Grid>
 
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+              <CheckBox Grid.Column="0" IsChecked="{Binding EncryptArchive, Mode=TwoWay}"
+                        Content="{loc:Localize BackupEncryptToggle}" FontSize="11.5"
+                        VerticalAlignment="Center" AutomationProperties.Name="{loc:Localize BackupEncryptToggle}" />
+              <TextBox Grid.Column="1" PasswordChar="•" Text="{Binding BackupPassphrase, Mode=TwoWay}"
+                       Watermark="{loc:Localize BackupPassphraseWatermark}" FontSize="11.5"
+                       AutomationProperties.Name="{loc:Localize BackupPassphraseWatermark}" />
+            </Grid>
+
             <Button Classes="primary" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="12,8"
                     Command="{Binding StartBackupCommand}" IsEnabled="{Binding CanCreateBackup}"
                     AutomationProperties.Name="{loc:Localize BackupStartVerified}">
@@ -194,6 +203,9 @@
                 <PathIcon Data="{StaticResource IconTrash}" Width="14" Height="14" />
               </Button>
             </WrapPanel>
+            <TextBox PasswordChar="•" Text="{Binding BackupPassphrase, Mode=TwoWay}"
+                     Watermark="{loc:Localize BackupDecryptPassphraseWatermark}" FontSize="11.5"
+                     AutomationProperties.Name="{loc:Localize BackupDecryptPassphraseWatermark}" />
           </StackPanel>
 
           <!-- Verification Issues (visible when issues exist) -->

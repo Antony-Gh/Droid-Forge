@@ -6,6 +6,7 @@ using DroidForge.Application.Services;
 using DroidForge.Application.UseCases;
 using DroidForge.Core.Entities;
 using DroidForge.Core.Enums;
+using DroidForge.Core.Interfaces;
 using DroidForge.Desktop.Converters;
 using DroidForge.Desktop.Navigation;
 using DroidForge.Desktop.Services;
@@ -23,6 +24,7 @@ public sealed partial class DashboardViewModel : ViewModelBase, IDisposable
     private readonly ILiveLogBuffer _liveLogBuffer;
     private readonly IWorkspaceContext _workspace;
     private readonly IUiDispatcher _dispatcher;
+    private readonly ICompanionSessionService? _companionSessionService;
 
     private string _lastDeviceCardsSignature = string.Empty;
     private string _lastOperationsSignature = string.Empty;
@@ -142,7 +144,8 @@ public sealed partial class DashboardViewModel : ViewModelBase, IDisposable
         IDiagnosticsService diagnosticsService,
         ILiveLogBuffer liveLogBuffer,
         IWorkspaceContext workspace,
-        IUiDispatcher dispatcher)
+        IUiDispatcher dispatcher,
+        ICompanionSessionService? companionSessionService = null)
     {
         _deviceRegistry = deviceRegistry ?? throw new ArgumentNullException(nameof(deviceRegistry));
         _maintenanceService = maintenanceService ?? throw new ArgumentNullException(nameof(maintenanceService));
@@ -151,6 +154,7 @@ public sealed partial class DashboardViewModel : ViewModelBase, IDisposable
         _liveLogBuffer = liveLogBuffer ?? throw new ArgumentNullException(nameof(liveLogBuffer));
         _workspace = workspace ?? throw new ArgumentNullException(nameof(workspace));
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
+        _companionSessionService = companionSessionService;
 
         _deviceRegistry.StateChanged += OnExternalChanged;
         _operationEngine.OperationUpdated += OnOperationUpdated;
@@ -437,6 +441,7 @@ public sealed partial class DashboardViewModel : ViewModelBase, IDisposable
 
         SynchronizeOperations();
         SynchronizeLogs();
+        SynchronizeTelemetryAndComparison();
     }
 
     private void SynchronizeOperations()

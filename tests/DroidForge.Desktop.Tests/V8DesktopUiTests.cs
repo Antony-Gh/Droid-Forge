@@ -1,0 +1,440 @@
+using Avalonia.Headless.XUnit;
+using DroidForge.Application.Operations;
+using DroidForge.Application.Services;
+using DroidForge.Application.UseCases;
+using DroidForge.Core.Entities;
+using DroidForge.Core.Enums;
+using DroidForge.Core.Interfaces;
+using DroidForge.Core.Models;
+using DroidForge.Core.Protocols;
+using DroidForge.Core.Results;
+using DroidForge.Core.ValueObjects;
+using DroidForge.Desktop.Navigation;
+using DroidForge.Desktop.Services;
+using DroidForge.Desktop.ViewModels;
+using Microsoft.Extensions.Logging.Abstractions;
+using Xunit;
+
+namespace DroidForge.Desktop.Tests;
+
+public sealed class V8DesktopUiTests : IDisposable
+{
+    private readonly string _tempDir;
+
+    public V8DesktopUiTests()
+    {
+        _tempDir = Path.Combine(Path.GetTempPath(), "df-v8-ui-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(_tempDir);
+    }
+
+    public void Dispose()
+    {
+        try
+        {
+            if (Directory.Exists(_tempDir)) Directory.Delete(_tempDir, recursive: true);
+        }
+        catch
+        {
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task DashboardAndDeviceManager_SupportLiveTelemetryComparisonAndMultiMirrorSwitch()
+    {
+        var dev1 = MakeAdbDevice("PIX9A", "Pixel 9 Pro", "Google", 90, 29.5);
+        var dev2 = MakeAdbDevice("SAMS24", "SM-S928B", "Samsung", 55, 33.1);
+        var registry = new MultiDeviceRegistry([dev1, dev2]);
+        var workspace = new WorkspaceContext { IsAdvancedMode = true };
+        var dispatcher = new ImmediateDispatcher();
+
+        using var dashVm = new DashboardViewModel(
+            registry,
+            new StubMaintenanceService(),
+            new NoOpOperationEngine(),
+            new StubDiagnosticsService(),
+            new LiveLogBuffer(),
+            workspace,
+            dispatcher,
+            new StubCompanionSessionService());
+
+        Assert.True(dashVm.HasMultipleDevicesForComparison);
+        Assert.Equal(2, dashVm.LiveTelemetryTiles.Count);
+        Assert.True(dashVm.HasComparisonRows);
+
+        await dashVm.RefreshDashboardTelemetryAsync();
+        Assert.Contains(dashVm.LiveTelemetryTiles, t => t.RawSerial == "PIX9A" && t.TelemetrySource == "DFCP/1 Live" && t.ThermalSummary == "Nominal");
+
+        dashVm.ShowComparisonDifferencesOnly = true;
+        Assert.All(dashVm.ComparisonRows, r => Assert.True(r.IsDifferent));
+
+        var mirrorSvc = new FakeCleanMirrorService();
+        using var devVm = new DeviceManagerViewModel(
+            registry,
+            new StubMaintenanceService(),
+            workspace,
+            dispatcher,
+            cleanMirrorService: mirrorSvc);
+
+        Assert.True(devVm.HasMultipleMirrorTargets);
+        Assert.Equal(2, devVm.OnlineMirrorTargets.Count);
+
+        await devVm.StartEmbeddedMirrorAsync();
+        Assert.Equal("PIX9A", mirrorSvc.LastStartedSerial);
+
+        await devVm.SwitchEmbeddedMirrorTargetAsync(devVm.OnlineMirrorTargets[1]);
+        Assert.Equal("SAMS24", registry.SelectedDevice?.Serial);
+        Assert.Equal("SAMS24", mirrorSvc.LastStartedSerial);
+        Assert.True(mirrorSvc.StopCalls >= 1);
+    }
+
+    [AvaloniaFact]
+    public async Task BackupAppManagerFirmwareAndRepairViewModels_ExerciseV8Features()
+    {
+        var adbDev = MakeAdbDevice("PIX9A", "Pixel 9", "Google", 80, 30.0);
+        var fbDev = new AndroidDevice
+        {
+            Serial = "FB001",
+            Engine = DeviceEngine.Fastboot,
+            Status = DeviceStatus.Online,
+            Mode = DeviceMode.Fastbootd,
+            ConnectionType = ConnectionType.Usb,
+            FastbootInfo = new FastbootDeviceInfo
+            {
+                Product = "tokay",
+                Variables =
+                [
+                    new("super-partition-name", "super"),
+                    new("is-userspace", "yes"),
+                    new("current-slot", "b"),
+                    new("is-logical:system_b", "yes"),
+                    new("partition-size:system_b", "0x20000000"),
+                ],
+                RetrievedAt = DateTimeOffset.UtcNow,
+            },
+        };
+        var registry = new MultiDeviceRegistry([adbDev]);
+        var workspace = new WorkspaceContext { IsAdvancedMode = true };
+        var dispatcher = new ImmediateDispatcher();
+
+        // 1. BackupRestoreViewModel passphrase propagation
+        var fakeBackup = new SpyBackupService();
+        var picker = new FakePicker(_tempDir);
+        using var bkpVm = new BackupRestoreViewModel(fakeBackup, registry, workspace, picker, new FakeOpener(), dispatcher);
+        bkpVm.DestinationDirectory = _tempDir;
+        bkpVm.CustomRemotePath = "/sdcard/Download";
+        bkpVm.EncryptArchive = true;
+        bkpVm.BackupPassphrase = "VaultPassword8";
+        await bkpVm.StartBackupAsync();
+        Assert.Equal("VaultPassword8", fakeBackup.LastEncryptionPassword);
+
+        // 2. AppManagerViewModel batch export
+        var fakeApps = new SpyAppManagerService(_tempDir);
+        using var appVm = new AppManagerViewModel(
+            fakeApps,
+            registry,
+            workspace,
+            picker,
+            dispatcher,
+            localApkInspector: new StubLocalApkInspector(),
+            oemCatalogService: new StubOemCatalogService());
+        await appVm.RefreshPackagesAsync();
+        Assert.NotEmpty(appVm.VisiblePackages);
+        appVm.VisiblePackages[0].IsSelectedForBatch = true;
+        await appVm.ExportBatchSelectedApksAsync();
+        Assert.Contains("com.example.one", fakeApps.ExportedPackages);
+
+        // 3. FirmwareCenterViewModel dynamic super layout & .sha256 sidecar verification
+        var fwFile = Path.Combine(_tempDir, "factory.zip");
+        var fwBytes = "FACTORY-ZIP-V8"u8.ToArray();
+        await File.WriteAllBytesAsync(fwFile, fwBytes);
+        var sidecarFile = Path.Combine(_tempDir, "factory.zip.sha256");
+        var expectedSha = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(fwBytes));
+        await File.WriteAllTextAsync(sidecarFile, $"{expectedSha}  factory.zip\n");
+
+        registry.ReplaceDevices([fbDev]);
+        using var fwVm = new FirmwareCenterViewModel(new StubFirmwareService(), registry, workspace, picker with { NextFile = sidecarFile }, dispatcher);
+        fwVm.ImportArchivePath = fwFile;
+        await fwVm.BrowseHashSidecarAsync();
+        Assert.Equal(expectedSha, fwVm.ImportExpectedSha256);
+        await fwVm.VerifyLocalChecksumAsync();
+        Assert.Contains("VERIFIED", fwVm.FeedbackMessage, StringComparison.Ordinal);
+
+        fwVm.InspectDynamicPartitions();
+        Assert.True(fwVm.HasDynamicPartitions);
+        Assert.Contains(fwVm.DynamicPartitions, p => p.PartitionName == "system_b" && p.IsLogical);
+
+        // 4. RepairCenterViewModel Profiler, Deep-Link & UI Hierarchy v2
+        registry.ReplaceDevices([adbDev]);
+        using var repairVm = new RepairCenterViewModel(new FakeRepairServiceV8(), registry, workspace, picker, new FakeClipboard(), dispatcher);
+        repairVm.SelectRightInspectorTab("dev");
+        Assert.True(repairVm.IsDeveloperToolsTab);
+
+        repairVm.ProfilePackageInput = "com.example.one";
+        await repairVm.ProfileAppAsync();
+        Assert.Contains("PSS", repairVm.AppProfileSummary, StringComparison.Ordinal);
+
+        repairVm.DeepLinkUriInput = "myapp://home";
+        await repairVm.LaunchDeepLinkAsync();
+        Assert.Contains("Launched", repairVm.FeedbackMessage, StringComparison.Ordinal);
+
+        await repairVm.DumpUiHierarchyAsync();
+        Assert.True(repairVm.HasUiHierarchyNodes);
+        repairVm.FilterClickableUiOnly = true;
+        Assert.Single(repairVm.UiHierarchyNodes);
+    }
+
+    private static AndroidDevice MakeAdbDevice(string serial, string model, string mfg, int battPct, double tempC) => new()
+    {
+        Serial = serial,
+        Engine = DeviceEngine.Adb,
+        Status = DeviceStatus.Online,
+        Mode = DeviceMode.System,
+        ConnectionType = ConnectionType.Usb,
+        Info = new DeviceInfo
+        {
+            Manufacturer = mfg,
+            Model = model,
+            AndroidVersion = "15",
+            SdkLevel = 35,
+            Battery = new BatteryInfo { Level = battPct, Scale = 100, Status = BatteryChargingStatus.Charging, TemperatureCelsius = tempC },
+            Storage = new StorageInfo { MountPoint = "/data", TotalBytes = 128L * 1024 * 1024 * 1024, UsedBytes = 64L * 1024 * 1024 * 1024, AvailableBytes = 64L * 1024 * 1024 * 1024 },
+        },
+    };
+
+    private sealed class ImmediateDispatcher : IUiDispatcher
+    {
+        public bool CheckAccess() => true;
+        public void Post(Action action) => action();
+    }
+
+    private sealed class MultiDeviceRegistry(IReadOnlyList<AndroidDevice> initial) : IDeviceRegistry
+    {
+        private List<AndroidDevice> _devices = [.. initial];
+        private AndroidDevice? _selected = initial.FirstOrDefault();
+        public IReadOnlyList<AndroidDevice> Devices => _devices;
+        public AndroidDevice? SelectedDevice => _selected;
+        public ConnectionState ConnectionState => new()
+        {
+            AdbTool = new ToolInfo { Kind = ToolKind.Adb, Status = ToolStatus.Available, Path = "adb", Version = "37.0" },
+            TotalConnectedDevices = _devices.Count,
+            AuthorizedDevices = _devices.Count(d => d.Status == DeviceStatus.Online),
+        };
+        public IReadOnlyList<DeviceSession> Sessions => [];
+        public IReadOnlyList<MdnsWirelessService> DiscoveredWirelessServices => [];
+        public event EventHandler? StateChanged;
+        public void SelectDevice(string? serial)
+        {
+            _selected = _devices.FirstOrDefault(d => d.Serial == serial);
+            StateChanged?.Invoke(this, EventArgs.Empty);
+        }
+        public void ReplaceDevices(IReadOnlyList<AndroidDevice> next)
+        {
+            _devices = [.. next];
+            _selected = _devices.FirstOrDefault();
+            StateChanged?.Invoke(this, EventArgs.Empty);
+        }
+        public Task<Result<IReadOnlyList<AndroidDevice>>> RefreshAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<IReadOnlyList<AndroidDevice>>.Success(_devices));
+        public Task<Result<IReadOnlyList<MdnsWirelessService>>> RefreshWirelessServicesAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<IReadOnlyList<MdnsWirelessService>>.Success([]));
+    }
+
+    private sealed class NoOpOperationEngine : IOperationEngine
+    {
+        public IReadOnlyList<OperationRecord> Operations => [];
+        public int PersistenceFailureCount => 0;
+        public OperationPersistenceFailure? LastPersistenceFailure => null;
+        public event EventHandler<OperationRecord>? OperationUpdated { add { } remove { } }
+        public event EventHandler? HistoryCleared { add { } remove { } }
+        public event EventHandler<OperationPersistenceFailure>? PersistenceFailed { add { } remove { } }
+        public Task InitializeAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task<(OperationRecord Record, Result Outcome)> RunAsync(OperationDefinition definition, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<(OperationRecord Record, Result<T> Outcome)> RunAsync<T>(OperationDefinition<T> definition, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public bool CancelOperation(Guid operationId) => false;
+        public Task ClearHistoryAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+    }
+
+    private sealed class StubDiagnosticsService : IDiagnosticsService
+    {
+        public IReadOnlyList<DeviceDiagnostic> Evaluate(ConnectionState state, IReadOnlyList<AndroidDevice> devices, bool maskSerialNumbers = true) => [];
+    }
+
+    private sealed class StubMaintenanceService : IDeviceMaintenanceService
+    {
+        private static OperationRecord OkOp(string n) => new() { Id = Guid.NewGuid(), Name = n, Category = OperationCategory.Maintenance, Risk = RiskLevel.Low, State = OperationState.Completed, CreatedAt = DateTimeOffset.UtcNow };
+        public Task<(OperationRecord Record, Result<IReadOnlyList<AndroidDevice>> Outcome)> ScanDevicesAsync(CancellationToken cancellationToken = default) => Task.FromResult((OkOp("Scan"), Result<IReadOnlyList<AndroidDevice>>.Success([])));
+        public Task<(OperationRecord Record, Result<IReadOnlyList<ToolInfo>> Outcome)> RedetectToolsAsync(CancellationToken cancellationToken = default) => Task.FromResult((OkOp("Tools"), Result<IReadOnlyList<ToolInfo>>.Success([])));
+        public Task<(OperationRecord Record, Result Outcome)> StartAdbServerAsync(CancellationToken cancellationToken = default) => Task.FromResult((OkOp("Start"), Result.Success()));
+        public Task<(OperationRecord Record, Result Outcome)> RestartAdbServerAsync(CancellationToken cancellationToken = default) => Task.FromResult((OkOp("Restart"), Result.Success()));
+        public Task<(OperationRecord Record, Result Outcome)> RebootDeviceAsync(string serial, RebootMode mode, CancellationToken cancellationToken = default) => Task.FromResult((OkOp("Reboot"), Result.Success()));
+        public Task<(OperationRecord Record, Result<IReadOnlyList<MdnsWirelessService>> Outcome)> DiscoverWirelessServicesAsync(CancellationToken cancellationToken = default) => Task.FromResult((OkOp("mDNS"), Result<IReadOnlyList<MdnsWirelessService>>.Success([])));
+        public Task<(OperationRecord Record, Result<string> Outcome)> PairWirelessDeviceAsync(string endpointText, string pairingCodeText, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<(OperationRecord Record, Result<string> Outcome)> ConnectWirelessDeviceAsync(string endpointText, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<(OperationRecord Record, Result<string> Outcome)> DisconnectWirelessDeviceAsync(string endpointText, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    }
+
+    private sealed class StubCompanionSessionService : ICompanionSessionService
+    {
+        public Task<Result<ICompanionSession>> OpenVerifiedSessionAsync(string serial, CompanionHelperProfile? profileOverride = null, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<ICompanionSession>.Success(new StubCompanionSession(DeviceSerial.Create(serial))));
+    }
+
+    private sealed class StubCompanionSession(DeviceSerial serial) : ICompanionSession
+    {
+        public DeviceSerial DeviceSerial => serial;
+        public int LocalForwardPort => 27183;
+        public Task<Result<long>> PingAsync(CancellationToken cancellationToken = default) => Task.FromResult(Result<long>.Success(1));
+        public Task<Result<CompanionCapabilities>> GetCapabilitiesAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<CompanionDeviceTelemetry>> GetTelemetryAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<CompanionDeviceTelemetry>.Success(new CompanionDeviceTelemetry(90, 29.5, 4200, "Charging", "USB", 0, "Nominal", 64L * 1024 * 1024 * 1024, 128L * 1024 * 1024 * 1024, true, true, 1735516800000)));
+        public Task<Result<IReadOnlyList<PimContactEntry>>> ExportContactsAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<IReadOnlyList<PimCallLogEntry>>> ExportCallLogsAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<IReadOnlyList<PimSmsEntry>>> ExportSmsAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<IReadOnlyList<CompanionBackupRoot>>> GetBackupRootsAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<long>> StreamBackupFileAsync(string remotePath, Stream destination, IProgress<long>? bytesProgress = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private sealed class FakeCleanMirrorService : ICleanMirrorService
+    {
+        public string? LastStartedSerial { get; private set; }
+        public int StopCalls { get; private set; }
+        public bool IsActive { get; private set; }
+        public string? ActiveDeviceSerial { get; private set; }
+        public MirrorAudioStatus AudioStatus { get; } = new(MirrorAudioState.Disabled, false, false, 1.0f, "Audio idle");
+        public bool IsAudioMuted { get; private set; }
+        public float AudioVolume { get; private set; } = 1.0f;
+        public bool IsRecording { get; private set; }
+        public string? ActiveRecordingPath { get; private set; }
+        public event EventHandler<CleanMirrorFrameEventArgs>? FrameReceived { add { } remove { } }
+        public event EventHandler<string>? SessionEnded { add { } remove { } }
+        public event EventHandler<MirrorAudioStatus>? AudioStatusChanged { add { } remove { } }
+        public event EventHandler<MirrorRecordingStatus>? RecordingStatusChanged { add { } remove { } }
+        public FfmpegStatusInfo GetFfmpegStatus() => new(true, "ffmpeg", "Test FFmpeg");
+        public Task<Result<FfmpegStatusInfo>> InstallFfmpegAsync(bool lgplLicenseAccepted, FfmpegReleaseDescriptor release, IProgress<string>? progress = null, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<FfmpegStatusInfo>.Success(GetFfmpegStatus()));
+        public Task<Result> StartAsync(string serial, CleanMirrorStartOptions? options = null, CompanionHelperProfile? profileOverride = null, CancellationToken cancellationToken = default)
+        {
+            LastStartedSerial = serial;
+            ActiveDeviceSerial = serial;
+            IsActive = true;
+            return Task.FromResult(Result.Success());
+        }
+        public Task StopAsync()
+        {
+            StopCalls++;
+            IsActive = false;
+            ActiveDeviceSerial = null;
+            return Task.CompletedTask;
+        }
+        public Task<Result> SendControlAsync(MirrorControlMessage message, CancellationToken cancellationToken = default) => Task.FromResult(Result.Success());
+        public void SetAudioMuted(bool muted) => IsAudioMuted = muted;
+        public void SetAudioVolume(float volume) => AudioVolume = volume;
+        public Task<Result<string>> StartRecordingAsync(string outputFilePath, CancellationToken cancellationToken = default) => Task.FromResult(Result<string>.Success(outputFilePath));
+        public Task<Result<MirrorRecordingResult>> StopRecordingAsync(CancellationToken cancellationToken = default) => Task.FromResult(Result<MirrorRecordingResult>.Success(new MirrorRecordingResult(string.Empty, 0, 0)));
+        public void Dispose() { }
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private sealed class SpyBackupService : IBackupService
+    {
+        public string? LastEncryptionPassword { get; private set; }
+        public IReadOnlyList<BackupSourceTarget> DefaultPresets => [new("dl", "Downloads", "/sdcard/Download", BackupPresetCategory.Downloads, "Downloads")];
+        public Task<Result<IReadOnlyList<BackupRecord>>> ListBackupsAsync(CancellationToken cancellationToken = default) => Task.FromResult(Result<IReadOnlyList<BackupRecord>>.Success([]));
+        public Task<Result<BackupRecord>> CreateBackupAsync(string serial, string destinationRootDirectory, IReadOnlyList<string> remoteSourcePaths, IProgress<BackupProgressInfo>? progress = null, CancellationToken cancellationToken = default) =>
+            CreateBackupAsync(serial, destinationRootDirectory, remoteSourcePaths, null, progress, cancellationToken);
+        public Task<Result<BackupRecord>> CreateBackupAsync(string serial, string destinationRootDirectory, IReadOnlyList<string> remoteSourcePaths, string? encryptionPassword, IProgress<BackupProgressInfo>? progress = null, CancellationToken cancellationToken = default)
+        {
+            LastEncryptionPassword = encryptionPassword;
+            return Task.FromResult(Result<BackupRecord>.Success(new BackupRecord("bkp-v8", serial, "Pixel 9", "15", destinationRootDirectory, 1, 1, 512, new string('f', 64), DateTimeOffset.UtcNow)));
+        }
+        public Task<Result<BackupVerificationResult>> VerifyBackupAsync(string backupIdOrPath, IProgress<BackupProgressInfo>? progress = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<BackupRestorePreview>> PreviewRestoreAsync(string serial, string backupId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<BackupRestoreSummary>> RestoreBackupAsync(string serial, string backupId, IReadOnlyList<string> selectedRelativePaths, BackupRestoreConflictMode conflictMode, IProgress<BackupProgressInfo>? progress = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<BackupRecord>> ImportExistingBackupAsync(string backupFolderPath, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result> DeleteBackupAsync(string backupId, bool deleteFilesOnDisk, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    }
+
+    private sealed class SpyAppManagerService(string outDir) : IAppManagerService
+    {
+        public List<string> ExportedPackages { get; } = [];
+        private static OperationRecord OkOp(string n) => new() { Id = Guid.NewGuid(), Name = n, Category = OperationCategory.Applications, Risk = RiskLevel.Low, State = OperationState.Completed, CreatedAt = DateTimeOffset.UtcNow };
+        public Task<Result<IReadOnlyList<AndroidPackageSummary>>> ListPackagesAsync(string serial, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<IReadOnlyList<AndroidPackageSummary>>.Success([
+                new AndroidPackageSummary { PackageName = AndroidPackageName.Create("com.example.one"), IsSystemApp = false, IsDisabled = false, InstallerPackage = "com.android.vending" },
+            ]));
+        public Task<Result<AndroidPackageDetails>> GetPackageDetailsAsync(string serial, AndroidPackageName packageName, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<AndroidPackageDetails>.Success(new AndroidPackageDetails { PackageName = packageName, VersionName = "1.0", VersionCode = 1 }));
+        public Task<(OperationRecord Record, Result<string> Outcome)> InstallApksAsync(string serial, IReadOnlyList<string> localApkPaths, ApkInstallOptions? options = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<(OperationRecord Record, Result Outcome)> UninstallPackageAsync(string serial, AndroidPackageSummary package, bool keepData = false, bool allowSystemUserUninstall = false, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<(OperationRecord Record, Result Outcome)> SetPackageEnabledAsync(string serial, AndroidPackageSummary package, bool enabled, bool allowSystemModification = false, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<(OperationRecord Record, Result Outcome)> ForceStopPackageAsync(string serial, AndroidPackageName packageName, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<(OperationRecord Record, Result<string> Outcome)> ExportApkAsync(string serial, AndroidPackageSummary package, string hostDestinationDirectory, CancellationToken cancellationToken = default)
+        {
+            ExportedPackages.Add(package.PackageName.Value);
+            return Task.FromResult((OkOp("Export"), Result<string>.Success(Path.Combine(outDir, package.PackageName.Value + ".apk"))));
+        }
+    }
+
+    private sealed class StubOemCatalogService : IOemCatalogService
+    {
+        public OemPackageCatalogEntry? TryGetEntry(string? packageName) => null;
+        public IReadOnlyList<OemPackageCatalogEntry> GetAllEntries() => [];
+        public IReadOnlyList<OemPackageCatalogEntry> GetEntriesForManufacturer(string? manufacturer) => [];
+        public bool IsProtectedCriticalPackage(string? packageName) => false;
+    }
+
+    private sealed class StubLocalApkInspector : ILocalApkInspector
+    {
+        public Task<Result<LocalApkInspection>> InspectAsync(IReadOnlyList<string> sourcePaths, string? targetDeviceAbi = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    }
+
+    private sealed class StubFirmwareService : IFirmwareCenterService
+    {
+        public Task<Result<IReadOnlyList<FirmwarePackageRecord>>> ListPackagesAsync(CancellationToken cancellationToken = default) => Task.FromResult(Result<IReadOnlyList<FirmwarePackageRecord>>.Success([]));
+        public Task<Result<IReadOnlyList<FirmwareHistoryEntry>>> GetHistoryAsync(string? packageId = null, CancellationToken cancellationToken = default) => Task.FromResult(Result<IReadOnlyList<FirmwareHistoryEntry>>.Success([]));
+        public Task<Result<(FirmwarePackageRecord Record, FirmwareArchiveInspection Inspection)>> ImportPackageAsync(FirmwareImportRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<FirmwareArchiveInspection>> InspectAndVerifyPackageAsync(string packageId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<FirmwareCompatibilityReport>> ValidateCompatibilityAsync(string serial, string packageId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<string>> FlashVerifiedPackageAsync(string serial, string packageId, bool isAdvancedMode, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result> DeletePackageAsync(string packageId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    }
+
+    private sealed class FakeRepairServiceV8 : IRepairCenterService
+    {
+        public IReadOnlyList<MaintenanceWorkflowDescriptor> MaintenanceWorkflows => [];
+        public Task<Result<DeviceHealthReport>> RunHealthReportAsync(string serial, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<IReadOnlyList<DeviceHealthReport>>> GetReportHistoryAsync(int limit = 25, CancellationToken cancellationToken = default) => Task.FromResult(Result<IReadOnlyList<DeviceHealthReport>>.Success([]));
+        public Task<Result<LogcatCaptureResult>> CaptureLogcatAsync(string serial, LogcatBuffer buffer, int maxLines, bool applyPrivacyRedaction = true, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<string>> ExecuteMaintenanceWorkflowAsync(string? serial, MaintenanceWorkflowKind kind, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<string>> ExportDiagnosticsBundleAsync(DeviceHealthReport? report, LogcatCaptureResult? logcat, string destinationFolder, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<AppRuntimeProfile>> ProfileAppAsync(string serial, string packageName, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<AppRuntimeProfile>.Success(new AppRuntimeProfile(packageName, 24576, 8192, 6144, 90, 1, "5% app", null, "TOTAL PSS: 24576", DateTimeOffset.UtcNow, $"{packageName}: 24.0 MB PSS")));
+        public Task<Result<UiHierarchyDumpResult>> DumpUiHierarchyAsync(string serial, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<UiHierarchyDumpResult>.Success(new UiHierarchyDumpResult(serial, 2, 1, [
+                new UiHierarchyNode(0, "FrameLayout", null, null, null, "[0,0][1080,2400]", false, true),
+                new UiHierarchyNode(1, "Button", "com.example.one:id/go", "Go", null, "[10,10][200,80]", true, true),
+            ], "<hierarchy/>", DateTimeOffset.UtcNow, "Captured 2 UI node(s)")));
+        public Task<Result<string>> LaunchDeepLinkAsync(string serial, string rawUri, string? targetPackage = null, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<string>.Success($"Starting: Intent {{ act=android.intent.action.VIEW dat={rawUri} }}"));
+    }
+
+    private sealed record FakePicker(string Folder) : IHostFilePicker
+    {
+        public string? NextFile { get; init; }
+        public Task<string?> PickDestinationFolderAsync(string title, CancellationToken cancellationToken = default) => Task.FromResult<string?>(Folder);
+        public Task<IReadOnlyList<string>> PickFilesForUploadAsync(string title, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<string>>([]);
+        public Task<string?> PickFileForUploadAsync(string title, CancellationToken cancellationToken = default) => Task.FromResult(NextFile);
+        public Task<string?> PickSaveFileAsync(string title, string suggestedFileName, string defaultExtension, string filterLabel, CancellationToken cancellationToken = default) => Task.FromResult<string?>(Path.Combine(Folder, suggestedFileName));
+    }
+
+    private sealed class FakeOpener : IHostFileOpener
+    {
+        public Task<Result> OpenFileAsync(string localFilePath, CancellationToken cancellationToken = default) => Task.FromResult(Result.Success());
+    }
+
+    private sealed class FakeClipboard : IClipboardService
+    {
+        public Task<bool> SetTextAsync(string text, CancellationToken cancellationToken = default) => Task.FromResult(true);
+    }
+}
