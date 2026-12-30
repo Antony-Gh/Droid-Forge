@@ -125,6 +125,11 @@ public interface IRootAccessService
         bool isAdvancedMode,
         CancellationToken cancellationToken = default) =>
         Task.FromResult(Result<RootSqliteDbPreview>.Failure(ErrorCode.CommandFailed, "SQLite schema preview is not implemented on this root provider."));
+
+    Task<Result<RootSecurityDiagnostics>> InspectSecurityAndBootDiagnosticsAsync(
+        string serial,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result<RootSecurityDiagnostics>.Failure(ErrorCode.CommandFailed, "Zygisk / AVB / boot-slot inspection is not implemented on this root provider."));
 }
 
 public sealed class RootAccessService(
@@ -825,6 +830,22 @@ public sealed class RootAccessService(
         }
 
         return Result<RootSqliteDbPreview>.Success(RootAppPrivateDataParser.InspectSqliteHeaderAndSchema(filePath.Value, bytesRes.Value));
+    }
+
+    public Task<Result<RootSecurityDiagnostics>> InspectSecurityAndBootDiagnosticsAsync(
+        string serial,
+        CancellationToken cancellationToken = default)
+    {
+        var ready = ValidateOnlineSystemDevice(serial, out var validatedSerial, out _);
+        if (!ready.IsSuccess)
+        {
+            return Task.FromResult(Result<RootSecurityDiagnostics>.Failure(ready.Error));
+        }
+
+        var suPath = _cache.TryGetValue(validatedSerial.Value, out var caps) && caps.IsRootGranted
+            ? caps.SuBinaryPath
+            : null;
+        return rootClient.InspectSecurityAndBootDiagnosticsAsync(validatedSerial, suPath, cancellationToken);
     }
 
     private static bool IsAllowedAppPrivateDataFile(RemotePath path) =>

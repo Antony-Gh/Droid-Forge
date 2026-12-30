@@ -2634,4 +2634,19 @@
   <data name="DevMgrCompanionClipboardLabel" xml:space="preserve">
     <value>Synchronisierte Ablage:</value>
   </data>
+  <data name="DevMgrRootSecurityInspectButton" xml:space="preserve">
+    <value>Zygisk / AVB / Slot prüfen</value>
+  </data>
+  <data name="DevMgrRootSecuritySectionTitle" xml:space="preserve">
+    <value>Zygisk / DenyList &amp; AVB / Boot-Slot-Diagnose</value>
+  </data>
+  <data name="DevMgrRootDenyListTitle" xml:space="preserve">
+    <value>Aktive DenyList-Einträge (Nur Lesen)</value>
+  </data>
+  <data name="BusyInspectingRootSecurityTitle" xml:space="preserve">
+    <value>Zygisk- &amp; AVB-Diagnose wird gelesen</value>
+  </data>
+  <data name="BusyInspectingRootSecurityDetailFormat" xml:space="preserve">
+    <value>Lese Verified Boot, Boot-Slot und Zygisk-Status auf '{0}'...</value>
+  </data>
 </root>

@@ -2,6 +2,13 @@
 
 All notable changes to **DroidForge** are documented in this file.
 
+## [7.10.0] — 2026-12-30 (Cross-Platform `libusb-1.0` Native Loke Backend + Magisk Zygisk / DenyList & AVB / Boot-Slot Diagnostics)
+
+- **Cross-Platform `libusb-1.0` Native Samsung Loke/Odin Backend (`PlatformLokeUsbChannelFactory`, `ILibUsbNativeApi`, `SamsungDownloadFlashClient`, `SamsungFirmwareSafetyParser`)**:
+  - Extended `PlatformLokeUsbChannelFactory` beyond Windows WinUSB with dynamic zero-NuGet `NativeLibrary.TryLoad` bindings (`ILibUsbNativeApi`) to `libusb-1.0` on Linux (`libusb-1.0.so.0`/`libusb-1.0.so`) and macOS (`libusb-1.0.0.dylib`/`libusb-1.0.dylib`/Homebrew paths), probing Samsung Download Mode devices (`VID_04E8`, `PID_685D`/`6601`/`68C3`), scanning active configuration interfaces for Bulk IN/OUT endpoints, detaching active kernel drivers (`cdc_acm`), claiming interfaces, streaming bulk transfers, and surfacing OS-specific udev/macOS/libusb guidance.
+- **Magisk Zygisk / DenyList & AVB / Boot-Slot Diagnostics (`RootSecurityDiagnostics`, `RootSecurityDiagnosticsParser`, `RootMaintenanceClient`, `RootAccessService`, `DeviceManagerViewModel`, `DeviceManagerView`)**:
+  - Added read-only **Inspect Zygisk / AVB / Slot** inspection collecting Android Verified Boot (`ro.boot.verifiedbootstate`, `vbmeta.device_state`, `veritymode`, `flash.locked`) and A/B dynamic-partition slot telemetry over ADB plus verified-root Magisk Zygisk/DenyList & `bootctl` state (`magisk --sqlite`, `magisk --denylist status`, `magisk --denylist ls`, ZygiskNext/ReZygisk module checks) with 5-culture localization (`Strings.*.resx`) alongside version promotion (`versionCode = 71000`, `versionName = "7.10.0"`).
+
 ## [7.9.0] — 2026-12-30 (Bi-Directional `DFCP/1` Companion Clipboard Sync & Live Battery/Thermal/Storage Telemetry)
 
 - **`DFCP/1` Telemetry & Clipboard Protocol Extensions (`CompanionProtocol`, `ICompanionRpcClient`, `AdbCompanionRpcClient`, `DroidForgeCompanion`)**:

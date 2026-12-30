@@ -110,4 +110,12 @@ public interface IRootMaintenanceClient
         DeviceSerial serial,
         string? suBinaryPath = null,
         CancellationToken cancellationToken = default);
+
+    Task<Result<RootSecurityDiagnostics>> InspectSecurityAndBootDiagnosticsAsync(
+        DeviceSerial serial,
+        string? suBinaryPath = null,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result<RootSecurityDiagnostics>.Failure(
+            DroidForge.Core.Enums.ErrorCode.CommandFailed,
+            "Zygisk / AVB / boot-slot inspection is not implemented on this root maintenance client."));
 }

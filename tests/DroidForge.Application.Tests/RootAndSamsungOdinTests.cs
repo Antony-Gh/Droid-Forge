@@ -181,6 +181,61 @@ public sealed class RootAndSamsungOdinTests : IDisposable
     }
 
     [Fact]
+    public async Task RootSecurityDiagnosticsParser_AndRootAccessService_InspectZygiskDenyListAvbAndSlots()
+    {
+        var parsedKsu = RootSecurityDiagnosticsParser.Parse(
+            "KSUDEV",
+            RootProvider.KernelSU,
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["ro.boot.verifiedbootstate"] = "orange",
+                ["ro.boot.vbmeta.device_state"] = "unlocked",
+                ["ro.boot.veritymode"] = "logging",
+                ["ro.build.ab_update"] = "true",
+                ["ro.boot.slot_suffix"] = "_b",
+                ["ro.boot.dynamic_partitions"] = "true",
+            },
+            magiskSqliteOutput: null,
+            denyListStatusOutput: "Denylist is not enforced",
+            denyListEntriesOutput: "# comment\ninaccessible\ncom.bank.one\n",
+            bootCtlSlotOutput: "1\n",
+            zygiskModuleMarkerOutput: "__DF_ZYGISK_MOD_ACTIVE",
+            usedRootPrivileges: true,
+            DateTimeOffset.UtcNow);
+
+        Assert.True(parsedKsu.ZygiskEnabled);
+        Assert.False(parsedKsu.DenyListEnforced);
+        Assert.Equal(["com.bank.one"], parsedKsu.DenyListEntries);
+        Assert.Equal("_b", parsedKsu.ActiveSlotSuffix);
+        Assert.Equal("slot 1 (_b)", parsedKsu.BootCtlCurrentSlotSummary);
+        Assert.True(parsedKsu.DynamicPartitions);
+        Assert.Contains("orange", parsedKsu.Summary, StringComparison.Ordinal);
+
+        var client = new FakeRootMaintenanceClient();
+        var deviceRegistry = new StubDeviceRegistry(MakeOnlineAdbDevice("PIX9ROOT"));
+        var engine = new OperationEngine(new NoOpOperationRepository(), new RecordingConfirmationService(approve: true), new DeviceLockManager(), NullLogger<OperationEngine>.Instance);
+        var service = new RootAccessService(client, deviceRegistry, engine, TimeProvider.System);
+
+        // Before root verification, AVB and boot-slot properties still report without triggering su
+        var unverified = await service.InspectSecurityAndBootDiagnosticsAsync("PIX9ROOT");
+        Assert.True(unverified.IsSuccess);
+        Assert.False(unverified.Value.UsedRootPrivileges);
+        Assert.Equal("orange", unverified.Value.VerifiedBootState);
+        Assert.Null(unverified.Value.ZygiskEnabled);
+
+        // After root verification, Zygisk, DenyList, and bootctl populate too
+        var verified = await service.VerifyRootAccessAsync("PIX9ROOT");
+        Assert.True(verified.IsSuccess);
+        var full = await service.InspectSecurityAndBootDiagnosticsAsync("PIX9ROOT");
+        Assert.True(full.IsSuccess);
+        Assert.True(full.Value.UsedRootPrivileges);
+        Assert.True(full.Value.ZygiskEnabled);
+        Assert.True(full.Value.DenyListEnforced);
+        Assert.Equal(2, full.Value.DenyListEntries.Count);
+        Assert.Equal("slot 0 (_a)", full.Value.BootCtlCurrentSlotSummary);
+    }
+
+    [Fact]
     public async Task SamsungOdinService_ValidatesPreFlashChecksAndCleansStagingAfterHeimdallFlash()
     {
         var rawBoot = Encoding.ASCII.GetBytes("SAMSUNG-BOOT-IMAGE");
@@ -691,6 +746,28 @@ public sealed class RootAndSamsungOdinTests : IDisposable
 
         public Task<Result<string>> CaptureKernelDmesgAsync(DeviceSerial serial, string? suBinaryPath = null, CancellationToken cancellationToken = default) =>
             Task.FromResult(Result<string>.Success("[0.123] serial=PIX9ROOT user=secret@example.com init ok\n"));
+
+        public Task<Result<RootSecurityDiagnostics>> InspectSecurityAndBootDiagnosticsAsync(DeviceSerial serial, string? suBinaryPath = null, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<RootSecurityDiagnostics>.Success(RootSecurityDiagnosticsParser.Parse(
+                serial.Value,
+                RootProvider.Magisk,
+                new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["ro.boot.verifiedbootstate"] = "orange",
+                    ["ro.boot.vbmeta.device_state"] = "unlocked",
+                    ["ro.boot.flash.locked"] = "0",
+                    ["ro.boot.veritymode"] = "enforcing",
+                    ["ro.build.ab_update"] = "true",
+                    ["ro.boot.slot_suffix"] = "_a",
+                    ["ro.boot.dynamic_partitions"] = "true",
+                },
+                suBinaryPath is not null ? "zygisk|1\ndenylist|1\n" : null,
+                suBinaryPath is not null ? "Denylist is enforced\n" : null,
+                suBinaryPath is not null ? "com.example.bank|com.example.bank\ncom.example.wallet\n" : null,
+                suBinaryPath is not null ? "0\n" : null,
+                null,
+                usedRootPrivileges: suBinaryPath is not null,
+                DateTimeOffset.UtcNow)));
     }
 
     private sealed class FakeSamsungDownloadClient : ISamsungDownloadFlashClient

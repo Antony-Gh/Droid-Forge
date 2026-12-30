@@ -649,8 +649,41 @@
                 <Button Classes="secondary" Content="{loc:Localize DevMgrRootRefreshModulesButton}" Command="{Binding RefreshRootModulesCommand}"
                         IsEnabled="{Binding CanRefreshRootModules}" Margin="0,0,8,6" AutomationProperties.Name="{loc:Localize DevMgrRootRefreshModulesButton}" />
                 <Button Classes="secondary" Content="{loc:Localize DevMgrRootInstallModuleButton}" Command="{Binding InstallRootModuleZipCommand}"
-                        IsEnabled="{Binding CanManageRootModules}" Margin="0,0,0,6" AutomationProperties.Name="{loc:Localize DevMgrRootInstallModuleButton}" />
+                        IsEnabled="{Binding CanManageRootModules}" Margin="0,0,8,6" AutomationProperties.Name="{loc:Localize DevMgrRootInstallModuleButton}" />
+                <Button Classes="secondary" Content="{loc:Localize DevMgrRootSecurityInspectButton}" Command="{Binding InspectRootSecurityAndAvbCommand}"
+                        IsEnabled="{Binding CanInspectRootSecurity}" Margin="0,0,0,6" AutomationProperties.Name="{loc:Localize DevMgrRootSecurityInspectButton}" />
               </WrapPanel>
+
+              <!-- Zygisk / DenyList & AVB / Boot-Slot Read-Only Diagnostics -->
+              <Border Classes="elevated-card" Padding="10,8" IsVisible="{Binding HasSecurityDiagnostics}">
+                <StackPanel Spacing="6">
+                  <TextBlock FontSize="12" FontWeight="SemiBold" Text="{loc:Localize DevMgrRootSecuritySectionTitle}" />
+                  <WrapPanel Orientation="Horizontal">
+                    <Border Classes="badge" Padding="7,2" Margin="0,0,6,4">
+                      <TextBlock FontSize="10.5" Classes="mono" Text="{Binding RootZygiskBadge}" />
+                    </Border>
+                    <Border Classes="badge" Padding="7,2" Margin="0,0,6,4">
+                      <TextBlock FontSize="10.5" Classes="mono" Text="{Binding RootAvbBadge}" />
+                    </Border>
+                    <Border Classes="badge" Padding="7,2" Margin="0,0,0,4">
+                      <TextBlock FontSize="10.5" Classes="mono" Text="{Binding RootBootSlotBadge}" />
+                    </Border>
+                  </WrapPanel>
+                  <TextBlock Classes="mono secondary" FontSize="10.5" Text="{Binding RootSecuritySummary}" TextWrapping="Wrap" />
+                  <StackPanel Spacing="3" IsVisible="{Binding HasRootDenyListEntries}">
+                    <TextBlock Classes="muted" FontSize="11" Text="{loc:Localize DevMgrRootDenyListTitle}" />
+                    <ScrollViewer MaxHeight="95" VerticalScrollBarVisibility="Auto">
+                      <ItemsControl ItemsSource="{Binding RootDenyListEntries}">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate>
+                            <TextBlock Classes="mono secondary" FontSize="10.5" Text="{Binding}" Margin="0,1" />
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </ScrollViewer>
+                  </StackPanel>
+                </StackPanel>
+              </Border>
 
               <!-- Boot / init_boot Extraction -->
               <Border Classes="elevated-card" Padding="10,8" IsVisible="{Binding IsRootVerified}">

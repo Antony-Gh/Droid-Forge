@@ -411,6 +411,16 @@ public static class Strings
 
     public static string DevMgrCompanionClipboardLabel => GetOrDefault(nameof(DevMgrCompanionClipboardLabel), "Synced Clipboard:");
 
+    public static string DevMgrRootSecurityInspectButton => GetOrDefault(nameof(DevMgrRootSecurityInspectButton), "Inspect Zygisk / AVB / Slot");
+
+    public static string DevMgrRootSecuritySectionTitle => GetOrDefault(nameof(DevMgrRootSecuritySectionTitle), "Zygisk / DenyList & AVB / Boot-Slot Diagnostics");
+
+    public static string DevMgrRootDenyListTitle => GetOrDefault(nameof(DevMgrRootDenyListTitle), "Active DenyList Entries (Read-Only)");
+
+    public static string BusyInspectingRootSecurityTitle => GetOrDefault(nameof(BusyInspectingRootSecurityTitle), "Inspecting Zygisk & AVB Diagnostics");
+
+    public static string BusyInspectingRootSecurityDetailFormat => GetOrDefault(nameof(BusyInspectingRootSecurityDetailFormat), "Reading verified boot, slot, and Zygisk status on '{0}'...");
+
     public static string GetModuleTitle(NavigationSectionId id, string fallback) =>
         GetOrDefault($"ModuleTitle{id}", fallback);
 

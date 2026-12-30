@@ -2634,4 +2634,19 @@
   <data name="DevMgrCompanionClipboardLabel" xml:space="preserve">
     <value>الحافظة المزامنة:</value>
   </data>
+  <data name="DevMgrRootSecurityInspectButton" xml:space="preserve">
+    <value>فحص Zygisk و AVB وفتحة الإقلاع</value>
+  </data>
+  <data name="DevMgrRootSecuritySectionTitle" xml:space="preserve">
+    <value>تشخيصات Zygisk / DenyList و AVB / فتحة الإقلاع</value>
+  </data>
+  <data name="DevMgrRootDenyListTitle" xml:space="preserve">
+    <value>عناصر DenyList النشطة (للقراءة فقط)</value>
+  </data>
+  <data name="BusyInspectingRootSecurityTitle" xml:space="preserve">
+    <value>جاري فحص Zygisk و AVB</value>
+  </data>
+  <data name="BusyInspectingRootSecurityDetailFormat" xml:space="preserve">
+    <value>جاري قراءة الإقلاع الموثق والفتحة وحالة Zygisk على '{0}'...</value>
+  </data>
 </root>

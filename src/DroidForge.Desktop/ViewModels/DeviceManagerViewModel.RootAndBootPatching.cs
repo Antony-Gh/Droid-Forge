@@ -58,15 +58,38 @@ public sealed partial class DeviceManagerViewModel
     [ObservableProperty]
     private string _bootPatchStepSummary = string.Empty;
 
+    [ObservableProperty]
+    private RootSecurityDiagnostics? _securityDiagnostics;
+
+    [ObservableProperty]
+    private string _rootZygiskBadge = "Zygisk: Unchecked";
+
+    [ObservableProperty]
+    private string _rootAvbBadge = "AVB: Unchecked";
+
+    [ObservableProperty]
+    private string _rootBootSlotBadge = "Slot: Unknown";
+
+    [ObservableProperty]
+    private string _rootSecuritySummary = string.Empty;
+
     public ObservableCollection<RootModuleInfo> RootModules { get; } = [];
+
+    public ObservableCollection<string> RootDenyListEntries { get; } = [];
 
     public IReadOnlyList<RootPartitionTarget> RootPartitionTargets { get; } = Enum.GetValues<RootPartitionTarget>();
 
     public bool HasRootModules => RootModules.Count > 0;
 
+    public bool HasSecurityDiagnostics => SecurityDiagnostics is not null;
+
+    public bool HasRootDenyListEntries => RootDenyListEntries.Count > 0;
+
     public bool CanProbeRoot => CanRunAdbDeviceActions && _rootAccessService is not null && !IsBusyRootAction;
 
     public bool CanVerifyRoot => CanRunAdbDeviceActions && _rootAccessService is not null && !IsBusyRootAction;
+
+    public bool CanInspectRootSecurity => CanRunAdbDeviceActions && _rootAccessService is not null && !IsBusyRootAction;
 
     public bool CanManageRootModules => CanRunAdbDeviceActions && _rootAccessService is not null && IsRootVerified && IsAdvancedMode && !IsBusyRootAction;
 
@@ -100,8 +123,11 @@ public sealed partial class DeviceManagerViewModel
     private void NotifyRootCommandsChanged()
     {
         OnPropertyChanged(nameof(HasRootModules));
+        OnPropertyChanged(nameof(HasSecurityDiagnostics));
+        OnPropertyChanged(nameof(HasRootDenyListEntries));
         OnPropertyChanged(nameof(CanProbeRoot));
         OnPropertyChanged(nameof(CanVerifyRoot));
+        OnPropertyChanged(nameof(CanInspectRootSecurity));
         OnPropertyChanged(nameof(CanRefreshRootModules));
         OnPropertyChanged(nameof(CanManageRootModules));
         OnPropertyChanged(nameof(CanExtractRootPartition));
@@ -115,6 +141,7 @@ public sealed partial class DeviceManagerViewModel
         OnPropertyChanged(nameof(PulledPatchedBootDisplay));
         ProbeRootCommand.NotifyCanExecuteChanged();
         VerifyRootAccessCommand.NotifyCanExecuteChanged();
+        InspectRootSecurityAndAvbCommand.NotifyCanExecuteChanged();
         RefreshRootModulesCommand.NotifyCanExecuteChanged();
         InstallRootModuleZipCommand.NotifyCanExecuteChanged();
         ExtractRootPartitionCommand.NotifyCanExecuteChanged();
@@ -143,6 +170,12 @@ public sealed partial class DeviceManagerViewModel
             RootSelinuxBadge = "Unknown";
             RootStatusSummary = "Click 'Probe Root' (non-intrusive) or 'Verify Root Access' (su -c id).";
             RootModules.Clear();
+            SecurityDiagnostics = null;
+            RootDenyListEntries.Clear();
+            RootZygiskBadge = "Zygisk: Unchecked";
+            RootAvbBadge = "AVB: Unchecked";
+            RootBootSlotBadge = "Slot: Unknown";
+            RootSecuritySummary = string.Empty;
             OnPropertyChanged(nameof(HasRootModules));
             RefreshBootPatchGuidance();
             NotifyRootCommandsChanged();
@@ -219,6 +252,57 @@ public sealed partial class DeviceManagerViewModel
             else if (res.Error.Code != ErrorCode.ConfirmationDeclined)
             {
                 _workspace.Notify(res.Error.Message, NotificationTone.Error);
+            }
+        }
+        finally
+        {
+            IsBusyRootAction = false;
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanInspectRootSecurity))]
+    public async Task InspectRootSecurityAndAvbAsync()
+    {
+        var selected = _deviceRegistry.SelectedDevice;
+        if (_rootAccessService is null || selected is null) return;
+
+        IsBusyRootAction = true;
+        using var busy = _workspace.BeginBusyOperation(
+            Strings.BusyInspectingRootSecurityTitle,
+            string.Format(Strings.BusyInspectingRootSecurityDetailFormat, selected.DisplayName));
+        try
+        {
+            var res = await _rootAccessService.InspectSecurityAndBootDiagnosticsAsync(selected.Serial).ConfigureAwait(true);
+            if (res.IsSuccess)
+            {
+                var diag = res.Value;
+                SecurityDiagnostics = diag;
+                RootZygiskBadge = diag.ZygiskEnabled switch
+                {
+                    true => diag.DenyListEnforced == true ? "Zygisk ON • DenyList ON" : "Zygisk ON",
+                    false => "Zygisk OFF",
+                    null => diag.UsedRootPrivileges ? "Zygisk N/A" : "Zygisk (Need Root)",
+                };
+                RootAvbBadge = string.IsNullOrWhiteSpace(diag.VerifiedBootState)
+                    ? "AVB: Unknown"
+                    : $"AVB: {diag.VerifiedBootState}";
+                RootBootSlotBadge = diag.SupportsAbSlots
+                    ? $"Slot {diag.ActiveSlotSuffix ?? diag.BootCtlCurrentSlotSummary ?? "A/B"}"
+                    : "A-Only Layout";
+                RootSecuritySummary = diag.Summary;
+
+                RootDenyListEntries.Clear();
+                foreach (var entry in diag.DenyListEntries)
+                {
+                    RootDenyListEntries.Add(entry);
+                }
+
+                NotifyRootCommandsChanged();
+                _workspace.Notify(diag.Summary, NotificationTone.Info);
+            }
+            else
+            {
+                _workspace.Notify(res.Error.Message, NotificationTone.Warning);
             }
         }
         finally

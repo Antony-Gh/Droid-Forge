@@ -116,6 +116,66 @@ public sealed class RootAndSamsungClientTests : IDisposable
     }
 
     [Fact]
+    public async Task PlatformLokeUsbChannelFactory_SupportsLinuxAndMacOsViaLibUsb_AndHandlesErrorsCleanly()
+    {
+        // 1. Missing library returns ToolNotFound with OS-specific guidance
+        var missingApi = new FakeLibUsbNativeApi { IsLoaded = false };
+        var linuxMissing = new PlatformLokeUsbChannelFactory(() => false, () => true, () => false, missingApi);
+        Assert.Null(linuxMissing.ProbeDownloadDeviceId());
+        var missingRes = await linuxMissing.TryOpenChannelAsync();
+        Assert.False(missingRes.IsSuccess);
+        Assert.Equal(ErrorCode.ToolNotFound, missingRes.Error.Code);
+        Assert.Contains("libusb-1.0-0", missingRes.Error.Message, StringComparison.Ordinal);
+
+        // 2. Linux probe + open + auto/explicit detach + claim + bulk OUT/IN + dispose cleanup
+        var readyApi = new FakeLibUsbNativeApi
+        {
+            IsLoaded = true,
+            LoadedLibraryName = "libusb-1.0.so.0",
+            Devices = [new LibUsbDiscoveredDevice(new IntPtr(0x1111), 2, 14, 0x04E8, 0x685D)],
+            BulkSelection = new LibUsbBulkInterfaceSelection(1, 0x81, 0x02),
+            KernelDriverWasActive = true,
+        };
+        var linuxFactory = new PlatformLokeUsbChannelFactory(() => false, () => true, () => false, readyApi);
+        var probedId = linuxFactory.ProbeDownloadDeviceId();
+        Assert.Equal("libusb:bus=002,addr=014,vid=04E8,pid=685D", probedId);
+
+        var openRes = await linuxFactory.TryOpenChannelAsync();
+        Assert.True(openRes.IsSuccess);
+        await using (var channel = openRes.Value)
+        {
+            Assert.Contains("if=1", channel.DevicePath, StringComparison.Ordinal);
+            await channel.WriteAsync("ODIN"u8.ToArray());
+            Assert.Equal("ODIN"u8.ToArray(), readyApi.LastWritten);
+            readyApi.NextRead = "LOKE\0\0\0\0"u8.ToArray();
+            var readBuf = new byte[8];
+            var n = await channel.ReadAsync(readBuf);
+            Assert.Equal(8, n);
+            Assert.Equal("LOKE", Encoding.ASCII.GetString(readBuf, 0, 4));
+        }
+
+        Assert.True(readyApi.DetachedKernelDriver);
+        Assert.True(readyApi.ReleasedInterface);
+        Assert.True(readyApi.ClosedDevice);
+        Assert.True(readyApi.ExitedContext);
+
+        // 3. macOS permission denied on libusb_open surfaces PermissionDenied with guidance
+        var deniedApi = new FakeLibUsbNativeApi
+        {
+            IsLoaded = true,
+            LoadedLibraryName = "libusb-1.0.0.dylib",
+            Devices = [new LibUsbDiscoveredDevice(new IntPtr(0x2222), 1, 5, 0x04E8, 0x685D)],
+            BulkSelection = new LibUsbBulkInterfaceSelection(1, 0x81, 0x02),
+            OpenReturnCode = -3,
+        };
+        var macFactory = new PlatformLokeUsbChannelFactory(() => false, () => false, () => true, deniedApi);
+        var deniedRes = await macFactory.TryOpenChannelAsync();
+        Assert.False(deniedRes.IsSuccess);
+        Assert.Equal(ErrorCode.PermissionDenied, deniedRes.Error.Code);
+        Assert.Contains("libusb-1.0", deniedRes.Error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task RootAppPrivateDataParser_ReadsRealSqlite3EngineHeaderWalAndSchemaTables()
     {
         var dbPath = Path.Combine(_tempDir, "app_state.db");
@@ -396,5 +456,91 @@ public sealed class RootAndSamsungClientTests : IDisposable
         public event EventHandler<AppSettings>? SettingsChanged { add { } remove { } }
         public Task InitializeAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task<Result> UpdateAsync(AppSettings newSettings, CancellationToken cancellationToken = default) => Task.FromResult(Result.Success());
+    }
+
+    private sealed class FakeLibUsbNativeApi : ILibUsbNativeApi
+    {
+        public bool IsLoaded { get; init; }
+        public string LoadedLibraryName { get; init; } = "libusb-1.0.so.0";
+        public IReadOnlyList<LibUsbDiscoveredDevice> Devices { get; init; } = [];
+        public LibUsbBulkInterfaceSelection BulkSelection { get; init; } = new(1, 0x81, 0x02);
+        public bool KernelDriverWasActive { get; init; }
+        public int OpenReturnCode { get; init; }
+        public byte[] LastWritten { get; private set; } = [];
+        public byte[] NextRead { get; set; } = [];
+        public bool DetachedKernelDriver { get; private set; }
+        public bool ReleasedInterface { get; private set; }
+        public bool ClosedDevice { get; private set; }
+        public bool ExitedContext { get; private set; }
+
+        public int Init(out IntPtr context)
+        {
+            context = new IntPtr(0xCAFE);
+            return 0;
+        }
+
+        public void Exit(IntPtr context)
+        {
+            if (context != IntPtr.Zero) ExitedContext = true;
+        }
+
+        public IReadOnlyList<LibUsbDiscoveredDevice> EnumerateDevices(IntPtr context, out IntPtr rawDeviceListPtr)
+        {
+            rawDeviceListPtr = new IntPtr(0xBEEF);
+            return Devices;
+        }
+
+        public void FreeDeviceList(IntPtr rawDeviceListPtr) { }
+
+        public int Open(IntPtr devicePtr, out IntPtr deviceHandle)
+        {
+            deviceHandle = OpenReturnCode == 0 ? new IntPtr(0xD00D) : IntPtr.Zero;
+            return OpenReturnCode;
+        }
+
+        public void Close(IntPtr deviceHandle)
+        {
+            if (deviceHandle != IntPtr.Zero) ClosedDevice = true;
+        }
+
+        public bool TryFindBulkInterface(IntPtr devicePtr, out LibUsbBulkInterfaceSelection selection)
+        {
+            selection = BulkSelection;
+            return BulkSelection.InEndpoint != 0 && BulkSelection.OutEndpoint != 0;
+        }
+
+        public int SetAutoDetachKernelDriver(IntPtr deviceHandle, int enable) => 0;
+        public int KernelDriverActive(IntPtr deviceHandle, int interfaceNumber) => KernelDriverWasActive ? 1 : 0;
+
+        public int DetachKernelDriver(IntPtr deviceHandle, int interfaceNumber)
+        {
+            DetachedKernelDriver = true;
+            return 0;
+        }
+
+        public int ClaimInterface(IntPtr deviceHandle, int interfaceNumber) => 0;
+
+        public int ReleaseInterface(IntPtr deviceHandle, int interfaceNumber)
+        {
+            ReleasedInterface = true;
+            return 0;
+        }
+
+        public int BulkTransfer(IntPtr deviceHandle, byte endpoint, byte[] data, int length, out int transferred, uint timeoutMs)
+        {
+            if ((endpoint & 0x80) == 0)
+            {
+                LastWritten = data[..length];
+                transferred = length;
+                return 0;
+            }
+
+            var copyLen = Math.Min(length, NextRead.Length);
+            Array.Copy(NextRead, data, copyLen);
+            transferred = copyLen;
+            return 0;
+        }
+
+        public string FormatError(int errorCode) => $"LIBUSB_ERR_{errorCode}";
     }
 }

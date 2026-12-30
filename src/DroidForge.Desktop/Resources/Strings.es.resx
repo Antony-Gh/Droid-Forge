@@ -2634,4 +2634,19 @@
   <data name="DevMgrCompanionClipboardLabel" xml:space="preserve">
     <value>Portapapeles Sincronizado:</value>
   </data>
+  <data name="DevMgrRootSecurityInspectButton" xml:space="preserve">
+    <value>Inspeccionar Zygisk / AVB / Ranura</value>
+  </data>
+  <data name="DevMgrRootSecuritySectionTitle" xml:space="preserve">
+    <value>Diagnóstico Zygisk / DenyList y AVB / Ranura de Arranque</value>
+  </data>
+  <data name="DevMgrRootDenyListTitle" xml:space="preserve">
+    <value>Entradas Activas de DenyList (Solo Lectura)</value>
+  </data>
+  <data name="BusyInspectingRootSecurityTitle" xml:space="preserve">
+    <value>Inspeccionando Zygisk y AVB</value>
+  </data>
+  <data name="BusyInspectingRootSecurityDetailFormat" xml:space="preserve">
+    <value>Leyendo arranque verificado, ranura y estado Zygisk en '{0}'...</value>
+  </data>
 </root>

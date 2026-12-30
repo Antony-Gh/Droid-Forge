@@ -167,9 +167,13 @@ public sealed partial class SamsungDownloadFlashClient(
                 {
                     return Result<SamsungDownloadDeviceInfo>.Success(new SamsungDownloadDeviceInfo(
                         IsDownloadDeviceDetected: true,
-                        DetectionMethod: "Native Loke USB (WinUSB ODIN/LOKE)",
+                        DetectionMethod: OperatingSystem.IsWindows()
+                            ? "Native Loke USB (WinUSB ODIN/LOKE)"
+                            : "Native Loke USB (libusb-1.0 ODIN/LOKE)",
                         UsbVidPid: "VID_04E8",
-                        Description: "Samsung Download Mode handshake ('ODIN' -> 'LOKE') succeeded over Native WinUSB channel.",
+                        Description: OperatingSystem.IsWindows()
+                            ? "Samsung Download Mode handshake ('ODIN' -> 'LOKE') succeeded over Native WinUSB channel."
+                            : "Samsung Download Mode handshake ('ODIN' -> 'LOKE') succeeded over Native libusb-1.0 channel.",
                         HeimdallAvailable: heimdall.IsAvailable,
                         HeimdallVersion: heimdall.Version,
                         HeimdallPath: heimdall.Path,
@@ -195,17 +199,23 @@ public sealed partial class SamsungDownloadFlashClient(
             }
         }
 
+        var nativeSetupHint = OperatingSystem.IsWindows()
+            ? "Bind WinUSB via Zadig or switch transport to Auto/Heimdall."
+            : OperatingSystem.IsMacOS()
+                ? "Install libusb ('brew install libusb') and allow USB accessory access, or switch transport to Heimdall."
+                : "Install libusb-1.0 and add udev rule SUBSYSTEM==\"usb\", ATTR{idVendor}==\"04e8\", MODE=\"0666\", or switch transport to Heimdall.";
+
         return Result<SamsungDownloadDeviceInfo>.Success(new SamsungDownloadDeviceInfo(
             IsDownloadDeviceDetected: false,
             DetectionMethod: transportMode == SamsungOdinTransportMode.NativeLokeUsb
-                ? "Native Loke WinUSB Probe"
+                ? (OperatingSystem.IsWindows() ? "Native Loke WinUSB Probe" : "Native Loke libusb-1.0 Probe")
                 : heimdall.IsAvailable ? "Heimdall Detect" : "Passive USB Probe",
             UsbVidPid: null,
             Description: transportMode == SamsungOdinTransportMode.NativeLokeUsb
-                ? "No WinUSB-bound Samsung Download Mode interface detected. Bind WinUSB via Zadig or switch transport to Auto/Heimdall."
+                ? $"No Samsung Download Mode interface detected over native USB. {nativeSetupHint}"
                 : heimdall.IsAvailable
-                    ? "No Samsung Download Mode device detected. Boot the device into Download Mode and verify USB/Zadig WinUSB driver."
-                    : "Heimdall executable not found and no Native Loke WinUSB target detected. Install Heimdall or use Native Loke USB mode with Zadig WinUSB.",
+                    ? "No Samsung Download Mode device detected. Boot the device into Download Mode and verify USB driver / permissions."
+                    : $"Heimdall executable not found and no Native Loke USB target detected. {nativeSetupHint}",
             HeimdallAvailable: heimdall.IsAvailable,
             HeimdallVersion: heimdall.Version,
             HeimdallPath: heimdall.Path,

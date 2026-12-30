@@ -200,3 +200,24 @@ public sealed record OdinTarPackagedImage(
     long TarSizeBytes,
     string Md5Hex,
     bool IncludesMd5Footer);
+
+/// <summary>
+/// Read-only Magisk Zygisk / DenyList and Android Verified Boot (AVB) / A-B boot-slot diagnostic snapshot.
+/// </summary>
+public sealed record RootSecurityDiagnostics(
+    string DeviceSerial,
+    RootProvider Provider,
+    bool? ZygiskEnabled,
+    bool? DenyListEnforced,
+    IReadOnlyList<string> DenyListEntries,
+    string? VerifiedBootState,
+    string? VbmetaDeviceState,
+    string? BootloaderLockedProp,
+    string? VerityMode,
+    bool SupportsAbSlots,
+    string? ActiveSlotSuffix,
+    bool DynamicPartitions,
+    string? BootCtlCurrentSlotSummary,
+    bool UsedRootPrivileges,
+    DateTimeOffset CapturedAt,
+    string Summary);

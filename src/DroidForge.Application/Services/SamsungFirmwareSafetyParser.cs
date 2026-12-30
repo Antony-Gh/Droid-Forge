@@ -172,14 +172,14 @@ public static partial class SamsungFirmwareSafetyParser
         {
             return heimdallAvailable
                 ? "macOS Hint: Connect phone in Download Mode over direct USB-C/USB-A, allow USB accessory access if prompted, and click 'Detect Download Mode'."
-                : "macOS Setup: Install Heimdall via Homebrew ('brew install heimdall') or configure heimdall path in Settings.";
+                : "macOS Setup: Native Loke USB uses libusb-1.0 ('brew install libusb'), or install Heimdall ('brew install heimdall') and configure it in Settings.";
         }
 
         if (isLinux)
         {
             return heimdallAvailable
                 ? "Linux Hint: Ensure udev rule SUBSYSTEM==\"usb\", ATTR{idVendor}==\"04e8\", MODE=\"0666\" is active, connect Download Mode, and click 'Detect Download Mode'."
-                : "Linux Setup: Install 'heimdall-flash' (apt/dnf/pacman) and configure udev rule SUBSYSTEM==\"usb\", ATTR{idVendor}==\"04e8\", MODE=\"0666\".";
+                : "Linux Setup: Native Loke USB uses libusb-1.0 ('libusb-1.0-0' package) or install 'heimdall-flash', plus udev rule SUBSYSTEM==\"usb\", ATTR{idVendor}==\"04e8\", MODE=\"0666\".";
         }
 
         return heimdallAvailable

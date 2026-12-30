@@ -2634,4 +2634,19 @@
   <data name="DevMgrCompanionClipboardLabel" xml:space="preserve">
     <value>Presse-papiers Synchronisé :</value>
   </data>
+  <data name="DevMgrRootSecurityInspectButton" xml:space="preserve">
+    <value>Inspecter Zygisk / AVB / Slot</value>
+  </data>
+  <data name="DevMgrRootSecuritySectionTitle" xml:space="preserve">
+    <value>Diagnostics Zygisk / DenyList &amp; AVB / Slot de Démarrage</value>
+  </data>
+  <data name="DevMgrRootDenyListTitle" xml:space="preserve">
+    <value>Entrées DenyList Actives (Lecture Seule)</value>
+  </data>
+  <data name="BusyInspectingRootSecurityTitle" xml:space="preserve">
+    <value>Inspection Zygisk &amp; AVB</value>
+  </data>
+  <data name="BusyInspectingRootSecurityDetailFormat" xml:space="preserve">
+    <value>Lecture du démarrage vérifié, du slot et de Zygisk sur '{0}'...</value>
+  </data>
 </root>

@@ -71,6 +71,13 @@ public sealed class Stage7RootAndOdinTests : IDisposable
         Assert.True(devVm.IsRootVerified);
         Assert.Single(devVm.RootModules);
 
+        await devVm.InspectRootSecurityAndAvbAsync();
+        Assert.True(devVm.HasSecurityDiagnostics);
+        Assert.Contains("Zygisk ON", devVm.RootZygiskBadge, StringComparison.Ordinal);
+        Assert.Contains("orange", devVm.RootAvbBadge, StringComparison.Ordinal);
+        Assert.Contains("_a", devVm.RootBootSlotBadge, StringComparison.Ordinal);
+        Assert.True(devVm.HasRootDenyListEntries);
+
         await devVm.ToggleRootModuleEnabledAsync(devVm.RootModules[0]);
         Assert.True(rootService.ModuleToggleCalled);
 
@@ -558,6 +565,25 @@ public sealed class Stage7RootAndOdinTests : IDisposable
             Task.FromResult(Result<byte[]>.Success([]));
         public Task<Result> RootCreateDirectoryAsync(string s, RemotePath path, bool isAdvancedMode, CancellationToken cancellationToken = default) => Task.FromResult(Result.Success());
         public Task<Result> RootRenameAsync(string s, RemotePath sourcePath, RemotePath destinationPath, bool isAdvancedMode, CancellationToken cancellationToken = default) => Task.FromResult(Result.Success());
+
+        public Task<Result<RootSecurityDiagnostics>> InspectSecurityAndBootDiagnosticsAsync(string s, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<RootSecurityDiagnostics>.Success(new RootSecurityDiagnostics(
+                DeviceSerial: s,
+                Provider: RootProvider.Magisk,
+                ZygiskEnabled: true,
+                DenyListEnforced: true,
+                DenyListEntries: ["com.example.bank"],
+                VerifiedBootState: "orange",
+                VbmetaDeviceState: "unlocked",
+                BootloaderLockedProp: "0",
+                VerityMode: "enforcing",
+                SupportsAbSlots: true,
+                ActiveSlotSuffix: "_a",
+                DynamicPartitions: true,
+                BootCtlCurrentSlotSummary: "slot 0 (_a)",
+                UsedRootPrivileges: true,
+                CapturedAt: DateTimeOffset.UtcNow,
+                Summary: "AVB=orange (vbmeta:unlocked), A/B slot=_a; Magisk: Zygisk=enabled, DenyList=enforced (1 rule(s))")));
         public Task<Result> RootDeleteAsync(string s, RemotePath path, bool recursive, bool isAdvancedMode, CancellationToken cancellationToken = default) => Task.FromResult(Result.Success());
         public Task<Result<KernelDmesgCaptureResult>> CaptureKernelDmesgAsync(string s, bool applyPrivacyRedaction = true, CancellationToken cancellationToken = default) =>
             Task.FromResult(Result<KernelDmesgCaptureResult>.Success(new KernelDmesgCaptureResult(s, 1, applyPrivacyRedaction, 0, DateTimeOffset.UtcNow, "dmesg test line")));

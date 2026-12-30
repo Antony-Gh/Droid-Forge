@@ -155,7 +155,7 @@ public sealed class EmbeddedMirrorSetupServiceTests
         };
 
         var olderPath = Path.Combine(Path.GetTempPath(), "DroidForgeCompanion-5.0.0-release.apk");
-        var latestPath = Path.Combine(Path.GetTempPath(), "DroidForgeCompanion-7.9.0-release.apk");
+        var latestPath = Path.Combine(Path.GetTempPath(), "DroidForgeCompanion-7.10.0-release.apk");
         var apkInspector = new FakeLocalApkInspectorByPath(new Dictionary<string, LocalApkInspection>(StringComparer.OrdinalIgnoreCase)
         {
             [olderPath] = new()
@@ -174,8 +174,8 @@ public sealed class EmbeddedMirrorSetupServiceTests
                 Kind = LocalApkPackageKind.SingleApk,
                 DisplayTitle = "DroidForge Companion",
                 PackageName = "com.droidforge.companion",
-                VersionCode = 70900,
-                VersionName = "7.9.0",
+                VersionCode = 71000,
+                VersionName = "7.10.0",
                 Signing = new LocalApkSigningSummary("APK Sig v2", "CN=DroidForge", "CN=DroidForge", SampleSha, null, null),
             },
         });
@@ -197,7 +197,7 @@ public sealed class EmbeddedMirrorSetupServiceTests
         Assert.True(preflight.IsSuccess);
         Assert.Equal(EmbeddedMirrorSetupAction.UpgradeAndPinLocalApk, preflight.Value.Action);
         Assert.Equal(latestPath, preflight.Value.LocalApkCandidate?.FilePath);
-        Assert.Equal(70900L, preflight.Value.ProposedProfile?.MinVersionCode);
+        Assert.Equal(71000L, preflight.Value.ProposedProfile?.MinVersionCode);
     }
 
     [Fact]

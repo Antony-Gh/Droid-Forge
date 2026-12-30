@@ -1017,6 +1017,90 @@ public sealed partial class RootMaintenanceClient(
             _ => ["boot"],
         };
 
+    public async Task<Result<RootSecurityDiagnostics>> InspectSecurityAndBootDiagnosticsAsync(
+        DeviceSerial serial,
+        string? suBinaryPath = null,
+        CancellationToken cancellationToken = default)
+    {
+        const string adbPropsCmd =
+            "for k in ro.boot.verifiedbootstate ro.boot.flash.verifiedbootstate ro.boot.vbmeta.device_state ro.boot.flash.locked ro.boot.veritymode partition.system.verified partition.vendor.verified ro.boot.slot_suffix ro.build.ab_update ro.boot.dynamic_partitions ro.boot.dynamic_partitions_retrofit; do " +
+            "v=$(getprop \"$k\" 2>/dev/null); if [ -n \"$v\" ]; then echo \"$k=$v\"; fi; done; " +
+            "echo " + ProbeSeparator + "; " +
+            "(test -d /data/adb/magisk && echo __DF_MAGISK) 2>/dev/null || true; " +
+            "(test -x /data/adb/ksu/bin/ksud -o -d /data/adb/ksu && echo __DF_KSU) 2>/dev/null || true; " +
+            "(test -d /data/adb/ap && echo __DF_APATCH) 2>/dev/null || true";
+
+        var propsExec = await ExecuteAdbAsync(serial, ["shell", adbPropsCmd], "inspect AVB and boot-slot diagnostics", TimeSpan.FromSeconds(10), cancellationToken)
+            .ConfigureAwait(false);
+        if (!propsExec.IsSuccess)
+        {
+            return Result<RootSecurityDiagnostics>.Failure(propsExec.Error);
+        }
+
+        var parts = propsExec.Value.StandardOutput.Split(ProbeSeparator, StringSplitOptions.None);
+        var props = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (parts.Length > 0)
+        {
+            foreach (var line in parts[0].Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                var eq = line.IndexOf('=');
+                if (eq > 0 && eq < line.Length - 1)
+                {
+                    props[line[..eq].Trim()] = line[(eq + 1)..].Trim();
+                }
+            }
+        }
+
+        var markers = parts.Length > 1 ? parts[1] : string.Empty;
+        var provider = DetectProviderFromMarkers(markers, suBinaryPath);
+
+        string? sqliteOut = null;
+        string? denyStatusOut = null;
+        string? denyListOut = null;
+        string? bootCtlOut = null;
+        string? zygiskModOut = null;
+        var usedRoot = false;
+
+        if (!string.IsNullOrWhiteSpace(suBinaryPath) && TryNormalizeSuBinary(suBinaryPath, out var safeSu))
+        {
+            const string rootInspectScript =
+                "(magisk --sqlite \"SELECT key,value FROM settings WHERE key IN ('zygisk','denylist');\" 2>/dev/null || true); " +
+                "echo __DF_S1__; " +
+                "(magisk --denylist status 2>&1 || true); " +
+                "echo __DF_S2__; " +
+                "(magisk --denylist ls 2>/dev/null || true); " +
+                "echo __DF_S3__; " +
+                "(bootctl get-current-slot 2>/dev/null || true); " +
+                "echo __DF_S4__; " +
+                "(for m in /data/adb/modules/zygisksu /data/adb/modules/rezygisk; do if [ -d \"$m\" ]; then if [ -f \"$m/disable\" ]; then echo __DF_ZYGISK_MOD_DISABLED; else echo __DF_ZYGISK_MOD_ACTIVE; fi; fi; done)";
+
+            var suExec = await ExecuteRootShellAsync(serial, safeSu, rootInspectScript, "inspect Magisk Zygisk/DenyList & bootctl", TimeSpan.FromSeconds(10), cancellationToken)
+                .ConfigureAwait(false);
+            if (suExec.IsSuccess)
+            {
+                usedRoot = true;
+                var segs = suExec.Value.StandardOutput.Split(["__DF_S1__", "__DF_S2__", "__DF_S3__", "__DF_S4__"], StringSplitOptions.None);
+                sqliteOut = segs.Length > 0 ? segs[0] : null;
+                denyStatusOut = segs.Length > 1 ? segs[1] : null;
+                denyListOut = segs.Length > 2 ? segs[2] : null;
+                bootCtlOut = segs.Length > 3 ? segs[3] : null;
+                zygiskModOut = segs.Length > 4 ? segs[4] : null;
+            }
+        }
+
+        return Result<RootSecurityDiagnostics>.Success(RootSecurityDiagnosticsParser.Parse(
+            serial.Value,
+            provider,
+            props,
+            sqliteOut,
+            denyStatusOut,
+            denyListOut,
+            bootCtlOut,
+            zygiskModOut,
+            usedRoot,
+            timeProvider.GetUtcNow()));
+    }
+
     private static RootProvider DetectProviderFromMarkers(string markers, string? suPath)
     {
         if (markers.Contains("__DF_MAGISK", StringComparison.Ordinal)) return RootProvider.Magisk;
