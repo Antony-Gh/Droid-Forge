@@ -2,6 +2,12 @@
 
 All notable changes to **DroidForge** are documented in this file.
 
+## [7.11.0] — 2026-12-30 (Full Headless `droidforge-cli` Parity: Root Private Data/Security, Files/Transfers, Backups, `payload.bin` & Companion RPCs)
+
+- **Headless CLI Storage, Transfer, Backup, Payload & Companion Parity (`Program`, `CliCommandDispatcher`, `CliCommandDispatcher.Files`, `CliCommandDispatcher.Backup`, `CliCommandDispatcher.PayloadAndCompanion`, `CliCommandDispatcher.Root`)**:
+  - Extended `root` with `security` (AVB/slot diagnostics + `--yes` Zygisk/DenyList), `read-pref`, `sqlite-schema`, `ls`, and `restore-app`.
+  - Added full top-level command families with `--json` output, `LocalDestinationGuard`/`RemotePath` validation, and `--yes` mutation gates: `files <roots|ls|mkdir|get|put>` (backed by `IFileManagerService` and SHA-256 `ITransferQueueService`), `backup <list|presets|create|verify|preview|restore>` (`IBackupService`), `payload <inspect|extract>` (`PayloadBinExtractor`), and `companion <telemetry|clipboard-get|clipboard-set>` (`ICompanionSessionService` over `DFCP/1`) alongside version promotion (`versionCode = 71100`, `versionName = "7.11.0"`).
+
 ## [7.10.0] — 2026-12-30 (Cross-Platform `libusb-1.0` Native Loke Backend + Magisk Zygisk / DenyList & AVB / Boot-Slot Diagnostics)
 
 - **Cross-Platform `libusb-1.0` Native Samsung Loke/Odin Backend (`PlatformLokeUsbChannelFactory`, `ILibUsbNativeApi`, `SamsungDownloadFlashClient`, `SamsungFirmwareSafetyParser`)**:

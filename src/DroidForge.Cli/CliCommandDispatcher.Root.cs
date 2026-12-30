@@ -13,7 +13,7 @@ public sealed partial class CliCommandDispatcher
         var jsonMode = HasFlag(args, "--json");
         if (args.Length == 0 || IsHelpFlag(args[0]))
         {
-            await stdout.WriteLineAsync("Usage: droidforge-cli root <probe|verify|modules|module-enable|module-disable|dump-boot|backup-app|app-inspect|dmesg> --serial <SERIAL> [--yes] [--json]").ConfigureAwait(false);
+            await stdout.WriteLineAsync("Usage: droidforge-cli root <probe|verify|security|modules|module-enable|module-disable|dump-boot|backup-app|restore-app|app-inspect|read-pref|sqlite-schema|ls|dmesg> --serial <SERIAL> [--yes] [--json]").ConfigureAwait(false);
             return 0;
         }
 
@@ -35,12 +35,17 @@ public sealed partial class CliCommandDispatcher
         {
             "probe" => await RunRootProbeAsync(subArgs, jsonMode, cancellationToken).ConfigureAwait(false),
             "verify" => await RunRootVerifyAsync(subArgs, yes, jsonMode, cancellationToken).ConfigureAwait(false),
+            "security" => await RunRootSecurityAsync(subArgs, yes, jsonMode, cancellationToken).ConfigureAwait(false),
             "modules" => await RunRootModulesAsync(subArgs, yes, jsonMode, cancellationToken).ConfigureAwait(false),
             "module-enable" => await RunRootModuleToggleAsync(subArgs, enabled: true, yes, jsonMode, cancellationToken).ConfigureAwait(false),
             "module-disable" => await RunRootModuleToggleAsync(subArgs, enabled: false, yes, jsonMode, cancellationToken).ConfigureAwait(false),
             "dump-boot" => await RunRootDumpBootAsync(subArgs, yes, jsonMode, cancellationToken).ConfigureAwait(false),
             "backup-app" => await RunRootBackupAppAsync(subArgs, yes, jsonMode, cancellationToken).ConfigureAwait(false),
+            "restore-app" => await RunRootRestoreAppAsync(subArgs, yes, jsonMode, cancellationToken).ConfigureAwait(false),
             "app-inspect" => await RunRootAppInspectAsync(subArgs, yes, jsonMode, cancellationToken).ConfigureAwait(false),
+            "read-pref" => await RunRootReadPrefAsync(subArgs, yes, jsonMode, cancellationToken).ConfigureAwait(false),
+            "sqlite-schema" => await RunRootSqliteSchemaAsync(subArgs, yes, jsonMode, cancellationToken).ConfigureAwait(false),
+            "ls" => await RunRootLsAsync(subArgs, yes, jsonMode, cancellationToken).ConfigureAwait(false),
             "dmesg" => await RunRootDmesgAsync(subArgs, yes, jsonMode, cancellationToken).ConfigureAwait(false),
             _ => await EmitCommandErrorAsync(
                 jsonMode,
@@ -271,6 +276,184 @@ public sealed partial class CliCommandDispatcher
         else
         {
             await stdout.WriteLineAsync($"{res.Value.RootPath}: {res.Value.SharedPrefFiles.Count} shared_prefs, {res.Value.DatabaseFiles.Count} databases").ConfigureAwait(false);
+        }
+
+        return 0;
+    }
+
+    private async Task<int> RunRootSecurityAsync(string[] args, bool yes, bool jsonMode, CancellationToken cancellationToken)
+    {
+        var serial = GetOptionValue(args, "--serial", "-s");
+        if (string.IsNullOrWhiteSpace(serial))
+        {
+            return await EmitMissingSerialAsync("root security", jsonMode).ConfigureAwait(false);
+        }
+
+        await PrepareDeviceListAsync(cancellationToken).ConfigureAwait(false);
+        if (yes && rootAccessService!.GetCachedCapabilities(serial) is not { IsRootGranted: true })
+        {
+            var verifyRes = await rootAccessService.VerifyRootAccessAsync(serial, cancellationToken).ConfigureAwait(false);
+            if (!verifyRes.IsSuccess)
+            {
+                return await EmitCommandErrorAsync(jsonMode, "root security", verifyRes.Error.Code.ToString(), verifyRes.Error.Message, MapResultExitCode(verifyRes.Error.Code), $"Error: {verifyRes.Error.Message}", serial).ConfigureAwait(false);
+            }
+        }
+
+        var res = await rootAccessService!.InspectSecurityAndBootDiagnosticsAsync(serial, cancellationToken).ConfigureAwait(false);
+        if (!res.IsSuccess)
+        {
+            return await EmitCommandErrorAsync(jsonMode, "root security", res.Error.Code.ToString(), res.Error.Message, MapResultExitCode(res.Error.Code), $"Error: {res.Error.Message}", serial).ConfigureAwait(false);
+        }
+
+        if (jsonMode)
+        {
+            await stdout.WriteLineAsync(JsonSerializer.Serialize(res.Value, JsonOptions)).ConfigureAwait(false);
+        }
+        else
+        {
+            await stdout.WriteLineAsync(res.Value.Summary).ConfigureAwait(false);
+            foreach (var entry in res.Value.DenyListEntries)
+            {
+                await stdout.WriteLineAsync($"  denylist: {entry}").ConfigureAwait(false);
+            }
+        }
+
+        return 0;
+    }
+
+    private async Task<int> RunRootRestoreAppAsync(string[] args, bool yes, bool jsonMode, CancellationToken cancellationToken)
+    {
+        var serial = GetOptionValue(args, "--serial", "-s");
+        var backupDir = GetOptionValue(args, "--backup-dir", "--dir");
+        if (string.IsNullOrWhiteSpace(serial) || string.IsNullOrWhiteSpace(backupDir))
+        {
+            return await EmitCommandErrorAsync(jsonMode, "root restore-app", "InvalidUsage", "Both --serial and --backup-dir <DIR> are required.", 2, "Usage: droidforge-cli root restore-app --serial <SERIAL> --backup-dir <DIR> [--restore-apk] --yes [--json]", serial).ConfigureAwait(false);
+        }
+
+        if (!LocalDestinationGuard.TryValidateRootDirectory(backupDir, out var safeDir, out var dirErr) || !Directory.Exists(safeDir))
+        {
+            return await EmitCommandErrorAsync(jsonMode, "root restore-app", nameof(ErrorCode.ValidationFailed), dirErr ?? $"Backup directory does not exist: '{backupDir}'.", 2, dirErr ?? $"Backup directory does not exist: '{backupDir}'.", serial).ConfigureAwait(false);
+        }
+
+        var gateExit = await EnsureCliRootVerifiedAsync("root restore-app", serial, yes, jsonMode, cancellationToken).ConfigureAwait(false);
+        if (gateExit != 0) return gateExit;
+
+        var restoreApk = HasFlag(args, "--restore-apk");
+        var res = await rootAccessService!.RestoreAppAndPrivateDataAsync(serial, safeDir, restoreApk, isAdvancedMode: true, cancellationToken).ConfigureAwait(false);
+        if (!res.IsSuccess)
+        {
+            return await EmitCommandErrorAsync(jsonMode, "root restore-app", res.Error.Code.ToString(), res.Error.Message, MapResultExitCode(res.Error.Code), $"Error: {res.Error.Message}", serial).ConfigureAwait(false);
+        }
+
+        if (jsonMode)
+        {
+            await stdout.WriteLineAsync(JsonSerializer.Serialize(res.Value, JsonOptions)).ConfigureAwait(false);
+        }
+        else
+        {
+            await stdout.WriteLineAsync($"Restored {res.Value.PackageName} ({res.Value.OwnershipSummary}; {res.Value.SelinuxRestoreStatus})").ConfigureAwait(false);
+        }
+
+        return 0;
+    }
+
+    private async Task<int> RunRootReadPrefAsync(string[] args, bool yes, bool jsonMode, CancellationToken cancellationToken)
+    {
+        var serial = GetOptionValue(args, "--serial", "-s");
+        var rawPath = GetOptionValue(args, "--path");
+        if (string.IsNullOrWhiteSpace(serial) || string.IsNullOrWhiteSpace(rawPath) || !RemotePath.TryCreate(rawPath, out var parsedRemote) || parsedRemote is not { } remotePath)
+        {
+            return await EmitCommandErrorAsync(jsonMode, "root read-pref", "InvalidUsage", "Both --serial and valid POSIX --path </data/user/0/...> are required.", 2, "Usage: droidforge-cli root read-pref --serial <SERIAL> --path </data/user/0/.../prefs.xml> --yes [--json]", serial).ConfigureAwait(false);
+        }
+
+        var gateExit = await EnsureCliRootVerifiedAsync("root read-pref", serial, yes, jsonMode, cancellationToken).ConfigureAwait(false);
+        if (gateExit != 0) return gateExit;
+
+        var res = await rootAccessService!.ReadAppSharedPrefsFileAsync(serial, remotePath, isAdvancedMode: true, cancellationToken).ConfigureAwait(false);
+        if (!res.IsSuccess)
+        {
+            return await EmitCommandErrorAsync(jsonMode, "root read-pref", res.Error.Code.ToString(), res.Error.Message, MapResultExitCode(res.Error.Code), $"Error: {res.Error.Message}", serial).ConfigureAwait(false);
+        }
+
+        if (jsonMode)
+        {
+            await stdout.WriteLineAsync(JsonSerializer.Serialize(res.Value, JsonOptions)).ConfigureAwait(false);
+        }
+        else
+        {
+            await stdout.WriteLineAsync($"{res.Value.FileName} ({res.Value.Entries.Count} entries):").ConfigureAwait(false);
+            foreach (var entry in res.Value.Entries)
+            {
+                await stdout.WriteLineAsync($"  [{entry.Type}] {entry.Key} = {entry.Value}").ConfigureAwait(false);
+            }
+        }
+
+        return 0;
+    }
+
+    private async Task<int> RunRootSqliteSchemaAsync(string[] args, bool yes, bool jsonMode, CancellationToken cancellationToken)
+    {
+        var serial = GetOptionValue(args, "--serial", "-s");
+        var rawPath = GetOptionValue(args, "--path");
+        if (string.IsNullOrWhiteSpace(serial) || string.IsNullOrWhiteSpace(rawPath) || !RemotePath.TryCreate(rawPath, out var parsedRemote) || parsedRemote is not { } remotePath)
+        {
+            return await EmitCommandErrorAsync(jsonMode, "root sqlite-schema", "InvalidUsage", "Both --serial and valid POSIX --path </data/user/0/...> are required.", 2, "Usage: droidforge-cli root sqlite-schema --serial <SERIAL> --path </data/user/0/.../app.db> --yes [--json]", serial).ConfigureAwait(false);
+        }
+
+        var gateExit = await EnsureCliRootVerifiedAsync("root sqlite-schema", serial, yes, jsonMode, cancellationToken).ConfigureAwait(false);
+        if (gateExit != 0) return gateExit;
+
+        var res = await rootAccessService!.ReadAppSqlitePreviewAsync(serial, remotePath, isAdvancedMode: true, cancellationToken).ConfigureAwait(false);
+        if (!res.IsSuccess)
+        {
+            return await EmitCommandErrorAsync(jsonMode, "root sqlite-schema", res.Error.Code.ToString(), res.Error.Message, MapResultExitCode(res.Error.Code), $"Error: {res.Error.Message}", serial).ConfigureAwait(false);
+        }
+
+        if (jsonMode)
+        {
+            await stdout.WriteLineAsync(JsonSerializer.Serialize(res.Value, JsonOptions)).ConfigureAwait(false);
+        }
+        else
+        {
+            await stdout.WriteLineAsync($"{res.Value.FileName}: {res.Value.Encoding}, page={res.Value.PageSize}, WAL={res.Value.IsWalMode}, user_version={res.Value.UserVersion}, objects={res.Value.SchemaObjects.Count}").ConfigureAwait(false);
+            foreach (var obj in res.Value.SchemaObjects)
+            {
+                await stdout.WriteLineAsync($"  {obj.ObjectType,-7} {obj.Name}").ConfigureAwait(false);
+            }
+        }
+
+        return 0;
+    }
+
+    private async Task<int> RunRootLsAsync(string[] args, bool yes, bool jsonMode, CancellationToken cancellationToken)
+    {
+        var serial = GetOptionValue(args, "--serial", "-s");
+        var rawPath = GetOptionValue(args, "--path") ?? "/";
+        if (string.IsNullOrWhiteSpace(serial) || !RemotePath.TryCreate(rawPath, out var parsedRemote) || parsedRemote is not { } remotePath)
+        {
+            return await EmitCommandErrorAsync(jsonMode, "root ls", "InvalidUsage", "--serial and valid POSIX --path are required.", 2, "Usage: droidforge-cli root ls --serial <SERIAL> --path </data/adb> --yes [--json]", serial).ConfigureAwait(false);
+        }
+
+        var gateExit = await EnsureCliRootVerifiedAsync("root ls", serial, yes, jsonMode, cancellationToken).ConfigureAwait(false);
+        if (gateExit != 0) return gateExit;
+
+        var res = await rootAccessService!.ListRootDirectoryAsync(serial, remotePath, isAdvancedMode: true, cancellationToken).ConfigureAwait(false);
+        if (!res.IsSuccess)
+        {
+            return await EmitCommandErrorAsync(jsonMode, "root ls", res.Error.Code.ToString(), res.Error.Message, MapResultExitCode(res.Error.Code), $"Error: {res.Error.Message}", serial).ConfigureAwait(false);
+        }
+
+        if (jsonMode)
+        {
+            await stdout.WriteLineAsync(JsonSerializer.Serialize(res.Value, JsonOptions)).ConfigureAwait(false);
+        }
+        else
+        {
+            foreach (var e in res.Value)
+            {
+                var tag = e.IsDirectory ? "<DIR>" : e.IsSymlink ? "<LNK>" : $"{e.Size,10}";
+                await stdout.WriteLineAsync($"{tag}  {e.FullPath}").ConfigureAwait(false);
+            }
         }
 
         return 0;

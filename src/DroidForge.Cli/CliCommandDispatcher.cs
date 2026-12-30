@@ -27,7 +27,11 @@ public sealed partial class CliCommandDispatcher(
     IRepairCenterService? repairCenterService = null,
     IRootAccessService? rootAccessService = null,
     ISamsungOdinService? samsungOdinService = null,
-    IBootPatchStagingService? bootPatchStagingService = null)
+    IBootPatchStagingService? bootPatchStagingService = null,
+    IBackupService? backupService = null,
+    IFileManagerService? fileManagerService = null,
+    ITransferQueueService? transferQueueService = null,
+    ICompanionSessionService? companionSessionService = null)
 {
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -63,6 +67,10 @@ public sealed partial class CliCommandDispatcher(
             "bugreport" => await RunBugreportAsync(rest, cancellationToken).ConfigureAwait(false),
             "install" => await RunInstallAsync(rest, cancellationToken).ConfigureAwait(false),
             "fleet-run" => await RunFleetAsync(rest, yes, cancellationToken).ConfigureAwait(false),
+            "files" => await RunFilesAsync(rest, yes, cancellationToken).ConfigureAwait(false),
+            "backup" => await RunBackupAsync(rest, yes, cancellationToken).ConfigureAwait(false),
+            "payload" => await RunPayloadAsync(rest, yes, cancellationToken).ConfigureAwait(false),
+            "companion" => await RunCompanionAsync(rest, yes, cancellationToken).ConfigureAwait(false),
             "root" => await RunRootAsync(rest, yes, cancellationToken).ConfigureAwait(false),
             "odin" => await RunOdinAsync(rest, yes, cancellationToken).ConfigureAwait(false),
             _ => await UnknownVerbAsync(verb, HasFlag(rest, "--json")).ConfigureAwait(false),
@@ -866,7 +874,11 @@ public sealed partial class CliCommandDispatcher(
         stdout.WriteLine("  bugreport --serial <SERIAL> --out <PATH.zip> [--json]      Capture full ADB diagnostic bugreport");
         stdout.WriteLine("  install --serial <SERIAL> --apk <PATH> [--replace] [--grant] [--yes] [--json]  Install APK or split APKs");
         stdout.WriteLine("  fleet-run --profile <JSON> [--out <JSON>] [--json] --yes   Apply validated DeviceProfile across connected fleet");
-        stdout.WriteLine("  root <probe|verify|modules|module-enable|module-disable|dump-boot|backup-app|app-inspect|dmesg> [options]");
+        stdout.WriteLine("  files <roots|ls|mkdir|get|put> [options]          Browse Android storage & transfer files (SHA-256 verified)");
+        stdout.WriteLine("  backup <list|presets|create|verify|preview|restore> [options]  Manage SHA-256 verified device backups");
+        stdout.WriteLine("  payload <inspect|extract> [options]               Inspect & extract pure-.NET AOSP payload.bin partitions");
+        stdout.WriteLine("  companion <telemetry|clipboard-get|clipboard-set> [options]    Query DFCP/1 telemetry & sync clipboard");
+        stdout.WriteLine("  root <probe|verify|security|modules|module-enable|module-disable|dump-boot|backup-app|restore-app|app-inspect|read-pref|sqlite-schema|ls|dmesg> [options]");
         stdout.WriteLine("  odin <info|detect|pit|inspect|validate|flash|wrap-boot> [options]");
     }
 

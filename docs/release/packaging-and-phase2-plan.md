@@ -4,7 +4,7 @@
 
 - **Official Product Name**: `DroidForge`
 - **Tagline**: `Control. Diagnose. Engineer.`
-- **Version**: `7.10.0` (defined in `Directory.Build.props`; release tag-driven via `release.yml`)
+- **Version**: `7.11.0` (defined in `Directory.Build.props`; release tag-driven via `release.yml`)
 - **Provisional Application Identifier**: `io.droidforge.workstation.provisional`
   - *Note*: This identifier is explicitly marked **provisional** because no public reverse-domain name has been registered yet. Replace it with an officially owned reverse-domain identifier before notarizing macOS releases or publishing to OS app stores.
 
@@ -21,7 +21,7 @@ DroidForge's `DroidForge.Desktop` project is packaged across all three desktop o
 
 ---
 
-## Completed Roadmap Milestones (Phases 1–9, `v3.0.0`–`v7.10.0`)
+## Completed Roadmap Milestones (Phases 1–9, `v3.0.0`–`v7.11.0`)
 
 - **Phase 1 — Foundation & Working MVP**: Layered .NET 10 solution, Avalonia dark workstation, central `OperationEngine`, SQLite + Dapper migrations, Serilog logging, and core ADB enumeration.
 - **Phase 1.5 — Connection Engine**: Fastboot enumeration & `getvar` inspection, native Windows/Linux/macOS (`MacOsIokitUsbMonitor`) USB hot-plug monitoring, unified ADB/Fastboot mode classification, and Android 11+ Wireless Debugging.
@@ -51,3 +51,4 @@ DroidForge's `DroidForge.Desktop` project is packaged across all three desktop o
 - **`v7.8.0` — Embedded Clean-Room Mirror Recording (`.mp4`/`.mkv`) & Instant PNG Snapshot Capture**: `DroidForgeCompanion` (`versionCode = 70800`, `versionName = "7.8.0"`), added `IMirrorVideoRecorder` / `FfmpegMirrorRecorder` (`-c:v copy` muxing to fragmented `.mp4` or `.mkv`), `ConfigPacket` extradata priming and non-fatal error isolation in `CleanMirrorService`, 1-click **Snapshot PNG** (`WriteableBitmap.Save`) + **Record Stream** / **Stop Recording** + active `REC` status chip across `DeviceManagerViewModel`, `DeviceManagerView`, and `MirrorPopoutWindow` with 5-culture `.resx` localization.
 - **`v7.9.0` — Bi-Directional `DFCP/1` Companion Clipboard Sync & Live Battery/Thermal/Storage Telemetry**: `DroidForgeCompanion` (`versionCode = 70900`, `versionName = "7.9.0"`), added allowlisted `companion.telemetry`, `clipboard.get`, and `clipboard.set` RPCs across C# and Kotlin (`CompanionDataExporter`, `CompanionForegroundService`, `AdbCompanionRpcClient`), added `IClipboardService.GetTextAsync`, and wired live telemetry badges + 5s auto-refresh + PC <-> Phone clipboard sync into `DeviceManagerViewModel.CompanionTelemetry.cs` and `DeviceManagerView` with 5-culture localization.
 - **`v7.10.0` — Cross-Platform `libusb-1.0` Native Loke Backend + Magisk Zygisk / DenyList & AVB / Boot-Slot Diagnostics**: `DroidForgeCompanion` (`versionCode = 71000`, `versionName = "7.10.0"`), added cross-platform dynamic `libusb-1.0` (`ILibUsbNativeApi`) Odin/Loke USB transport in `PlatformLokeUsbChannelFactory` for Linux and macOS (interface Bulk endpoint scan, kernel-driver detach, udev/macOS error guidance), and read-only Magisk Zygisk / DenyList & AVB / A-B boot-slot diagnostics (`RootSecurityDiagnosticsParser`, `RootMaintenanceClient`, `RootAccessService`, `DeviceManagerView`) with 5-culture localization.
+- **`v7.11.0` — Full Headless `droidforge-cli` Parity**: `DroidForgeCompanion` (`versionCode = 71100`, `versionName = "7.11.0"`), expanded `droidforge-cli` (`Program.cs`, `CliCommandDispatcher`) with `root <security|read-pref|sqlite-schema|ls|restore-app>`, `files <roots|ls|mkdir|get|put>` (`IFileManagerService` + `ITransferQueueService`), `backup <list|presets|create|verify|preview|restore>` (`IBackupService`), `payload <inspect|extract>` (`PayloadBinExtractor`), and `companion <telemetry|clipboard-get|clipboard-set>` (`ICompanionSessionService` over `DFCP/1`) with `--json` output and `--yes` authorization gates.

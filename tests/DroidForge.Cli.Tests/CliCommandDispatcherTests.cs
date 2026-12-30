@@ -425,6 +425,192 @@ public sealed class CliCommandDispatcherTests : IDisposable
         var (dDmesg, outDmesg, _) = CreateDispatcher(adbAvailable: true, devices: []);
         Assert.Equal(0, await dDmesg.ExecuteAsync(["root", "dmesg", "--serial", "PIX9CLI", "--yes", "--json"]));
         Assert.Contains("dmesg cli line", outDmesg.ToString());
+
+        var (dPref, outPref, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(0, await dPref.ExecuteAsync(["root", "read-pref", "--serial", "PIX9CLI", "--path", "/data/user/0/com.example.app/shared_prefs/prefs.xml", "--yes", "--json"]));
+        using (var doc = JsonDocument.Parse(outPref.ToString()))
+        {
+            Assert.Equal("dark_mode", doc.RootElement.GetProperty("entries")[0].GetProperty("key").GetString());
+        }
+
+        var (dSql, outSql, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(0, await dSql.ExecuteAsync(["root", "sqlite-schema", "--serial", "PIX9CLI", "--path", "/data/user/0/com.example.app/databases/app.db", "--yes", "--json"]));
+        using (var doc = JsonDocument.Parse(outSql.ToString()))
+        {
+            Assert.Equal("notes", doc.RootElement.GetProperty("schemaObjects")[0].GetProperty("name").GetString());
+        }
+
+        var (dSec, outSec, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(0, await dSec.ExecuteAsync(["root", "security", "--serial", "PIX9CLI", "--yes", "--json"]));
+        using (var doc = JsonDocument.Parse(outSec.ToString()))
+        {
+            Assert.True(doc.RootElement.GetProperty("zygiskEnabled").GetBoolean());
+            Assert.Equal("orange", doc.RootElement.GetProperty("verifiedBootState").GetString());
+        }
+
+        var (dLs, outLs, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(0, await dLs.ExecuteAsync(["root", "ls", "--serial", "PIX9CLI", "--path", "/data/adb", "--yes", "--json"]));
+        Assert.Contains("/data/adb/modules", outLs.ToString());
+
+        var rootRestoreDir = Path.Combine(_tempDir, "root-restore");
+        Directory.CreateDirectory(rootRestoreDir);
+        var (dRestore, outRestore, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(0, await dRestore.ExecuteAsync(["root", "restore-app", "--serial", "PIX9CLI", "--backup-dir", rootRestoreDir, "--restore-apk", "--yes", "--json"]));
+        Assert.Contains("chown -R", outRestore.ToString());
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_FilesBackupPayloadAndCompanionCommandsAchieveFullHeadlessParity()
+    {
+        var uploadHostFile = Path.Combine(_tempDir, "upload.txt");
+        await File.WriteAllTextAsync(uploadHostFile, "hello cli");
+
+        // files: roots, ls, mkdir, get, put
+        var (dRoots, outRoots, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(0, await dRoots.ExecuteAsync(["files", "roots", "--serial", "PIX9CLI", "--advanced", "--json"]));
+        Assert.Contains("/sdcard", outRoots.ToString());
+
+        var (dLs, outLs, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(0, await dLs.ExecuteAsync(["files", "ls", "--serial", "PIX9CLI", "--path", "/sdcard/Download", "--json"]));
+        Assert.Contains("report.pdf", outLs.ToString());
+
+        var (dMkdirNoYes, _, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(2, await dMkdirNoYes.ExecuteAsync(["files", "mkdir", "--serial", "PIX9CLI", "--parent", "/sdcard", "--name", ".AME"]));
+
+        var (dMkdir, outMkdir, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(0, await dMkdir.ExecuteAsync(["files", "mkdir", "--serial", "PIX9CLI", "--parent", "/sdcard", "--name", ".AME", "--yes", "--json"]));
+        Assert.Contains("/sdcard/.AME", outMkdir.ToString());
+
+        var (dGet, outGet, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(0, await dGet.ExecuteAsync(["files", "get", "--serial", "PIX9CLI", "--remote", "/sdcard/Download/report.pdf", "--out", _tempDir, "--conflict", "rename", "--yes", "--json"]));
+        Assert.Contains("Completed", outGet.ToString());
+
+        var (dPut, outPut, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(0, await dPut.ExecuteAsync(["files", "put", "--serial", "PIX9CLI", "--file", uploadHostFile, "--remote", "/sdcard/Download", "--yes", "--json"]));
+        Assert.Contains("Completed", outPut.ToString());
+
+        // backup: presets, list, create, verify, preview, restore
+        var (dPresets, outPresets, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(0, await dPresets.ExecuteAsync(["backup", "presets", "--json"]));
+        Assert.Contains("/sdcard/Download", outPresets.ToString());
+
+        var (dList, outList, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(0, await dList.ExecuteAsync(["backup", "list", "--json"]));
+        Assert.Contains("bkp-001", outList.ToString());
+
+        var (dCreate, outCreate, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(0, await dCreate.ExecuteAsync(["backup", "create", "--serial", "PIX9CLI", "--out", _tempDir, "--path", "/sdcard/Download", "--yes", "--json"]));
+        Assert.Contains("bkp-created", outCreate.ToString());
+
+        var (dVerify, outVerify, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(0, await dVerify.ExecuteAsync(["backup", "verify", "--target", "bkp-001", "--json"]));
+        using (var doc = JsonDocument.Parse(outVerify.ToString()))
+        {
+            Assert.True(doc.RootElement.GetProperty("isValid").GetBoolean());
+        }
+
+        var (dPreview, outPreview, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(0, await dPreview.ExecuteAsync(["backup", "preview", "--serial", "PIX9CLI", "--id", "bkp-001", "--json"]));
+        Assert.Contains("Download/doc.pdf", outPreview.ToString());
+
+        var (dBkpRestoreNoYes, _, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(2, await dBkpRestoreNoYes.ExecuteAsync(["backup", "restore", "--serial", "PIX9CLI", "--id", "bkp-001"]));
+
+        var (dBkpRestore, outBkpRestore, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(0, await dBkpRestore.ExecuteAsync(["backup", "restore", "--serial", "PIX9CLI", "--id", "bkp-001", "--conflict", "overwrite", "--yes", "--json"]));
+        using (var doc = JsonDocument.Parse(outBkpRestore.ToString()))
+        {
+            Assert.Equal(1, doc.RootElement.GetProperty("restoredFiles").GetInt32());
+        }
+
+        // companion: telemetry, clipboard-get, clipboard-set
+        var (dTel, outTel, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(0, await dTel.ExecuteAsync(["companion", "telemetry", "--serial", "PIX9CLI", "--json"]));
+        using (var doc = JsonDocument.Parse(outTel.ToString()))
+        {
+            Assert.Equal(92, doc.RootElement.GetProperty("batteryLevelPercent").GetInt32());
+        }
+
+        var (dClipGet, outClipGet, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(0, await dClipGet.ExecuteAsync(["companion", "clipboard-get", "--serial", "PIX9CLI", "--json"]));
+        Assert.Contains("phone-clipboard-text", outClipGet.ToString());
+
+        var (dClipSetNoYes, _, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(2, await dClipSetNoYes.ExecuteAsync(["companion", "clipboard-set", "--serial", "PIX9CLI", "--text", "abc"]));
+
+        var (dClipSet, outClipSet, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(0, await dClipSet.ExecuteAsync(["companion", "clipboard-set", "--serial", "PIX9CLI", "--text", "hello phone", "--yes", "--json"]));
+        Assert.Contains("true", outClipSet.ToString(), StringComparison.OrdinalIgnoreCase);
+
+        // payload: inspect + extract
+        var payloadPath = Path.Combine(_tempDir, "payload.bin");
+        var partData = "ANDROID!CLI-TEST"u8.ToArray();
+        await File.WriteAllBytesAsync(payloadPath, BuildTestCrAuPayload("init_boot", partData));
+
+        var (dPayInsp, outPayInsp, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(0, await dPayInsp.ExecuteAsync(["payload", "inspect", "--file", payloadPath, "--json"]));
+        Assert.Contains("init_boot", outPayInsp.ToString());
+
+        var payOutDir = Path.Combine(_tempDir, "extracted");
+        var (dPayExt, outPayExt, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(0, await dPayExt.ExecuteAsync(["payload", "extract", "--file", payloadPath, "--out", payOutDir, "--partition", "init_boot", "--yes", "--json"]));
+        Assert.Contains("init_boot.img", outPayExt.ToString());
+        Assert.Equal(partData, await File.ReadAllBytesAsync(Path.Combine(payOutDir, "init_boot.img")));
+    }
+
+    private static byte[] BuildTestCrAuPayload(string partitionName, byte[] rawBytes)
+    {
+        var partHash = System.Security.Cryptography.SHA256.HashData(rawBytes);
+        var dataHash = System.Security.Cryptography.SHA256.HashData(rawBytes);
+
+        // Minimal valid Protobuf encoding for InstallOperation & PartitionUpdate & DeltaArchiveManifest
+        static void WriteVarint(Stream s, ulong v)
+        {
+            while (v >= 0x80) { s.WriteByte((byte)((v & 0x7F) | 0x80)); v >>= 7; }
+            s.WriteByte((byte)v);
+        }
+        static void WriteTag(Stream s, int field, int wire) => WriteVarint(s, (ulong)((field << 3) | wire));
+        static void WriteBytes(Stream s, int field, byte[] b) { WriteTag(s, field, 2); WriteVarint(s, (ulong)b.Length); s.Write(b); }
+
+        using var extentMs = new MemoryStream();
+        WriteTag(extentMs, 1, 0); WriteVarint(extentMs, 0); // start_block = 0
+        WriteTag(extentMs, 2, 0); WriteVarint(extentMs, 1); // num_blocks = 1
+
+        using var opMs = new MemoryStream();
+        WriteTag(opMs, 1, 0); WriteVarint(opMs, 0); // type = REPLACE (0)
+        WriteTag(opMs, 2, 0); WriteVarint(opMs, 0); // data_offset = 0
+        WriteTag(opMs, 3, 0); WriteVarint(opMs, (ulong)rawBytes.Length); // data_length
+        WriteBytes(opMs, 5, extentMs.ToArray()); // dst_extents (field 5)
+        WriteBytes(opMs, 6, dataHash); // data_sha256_hash (field 6)
+
+        using var infoMs = new MemoryStream();
+        WriteTag(infoMs, 1, 0); WriteVarint(infoMs, (ulong)rawBytes.Length);
+        WriteBytes(infoMs, 2, partHash);
+
+        using var partMs = new MemoryStream();
+        WriteBytes(partMs, 1, System.Text.Encoding.UTF8.GetBytes(partitionName));
+        WriteBytes(partMs, 6, infoMs.ToArray()); // new_partition_info (field 6)
+        WriteBytes(partMs, 8, opMs.ToArray()); // operations (field 8)
+
+        using var manMs = new MemoryStream();
+        WriteTag(manMs, 3, 0); WriteVarint(manMs, 4096); // block_size
+        WriteTag(manMs, 12, 0); WriteVarint(manMs, 2); // minor_version
+        WriteBytes(manMs, 13, partMs.ToArray()); // partitions
+        var manifest = manMs.ToArray();
+
+        using var finalMs = new MemoryStream();
+        finalMs.Write("CrAU"u8);
+        var u64 = new byte[8];
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt64BigEndian(u64, 2);
+        finalMs.Write(u64);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt64BigEndian(u64, (ulong)manifest.Length);
+        finalMs.Write(u64);
+        var u32 = new byte[4];
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(u32, 0); // metadata signature size = 0
+        finalMs.Write(u32);
+        finalMs.Write(manifest);
+        finalMs.Write(rawBytes);
+        return finalMs.ToArray();
     }
 
     [Fact]
@@ -511,7 +697,11 @@ public sealed class CliCommandDispatcherTests : IDisposable
             includeRepairCenter ? new StubRepairCenter(failDeviceLookup) : null,
             new StubRootAccessService(),
             new StubSamsungOdinService(),
-            new StubBootPatchStagingService());
+            new StubBootPatchStagingService(),
+            new StubBackupService(),
+            new StubFileManagerService(),
+            new StubTransferQueueService(Path.GetTempPath()),
+            new StubCompanionSessionService());
         return (dispatcher, stdout, stderr);
     }
 
@@ -695,7 +885,10 @@ public sealed class CliCommandDispatcherTests : IDisposable
             Task.FromResult(Result<RootAppBackupResult>.Success(new RootAppBackupResult(serial, packageName, localDestinationRootDirectory, null, "data.tar", "root-app-manifest.json", 4096, new string('b', 64), 10123, DateTimeOffset.UtcNow)));
         public Task<Result<RootAppRestoreResult>> RestoreAppAndPrivateDataAsync(string serial, string backupDirectory, bool restoreApk, bool isAdvancedMode, CancellationToken cancellationToken = default) =>
             Task.FromResult(Result<RootAppRestoreResult>.Success(new RootAppRestoreResult(serial, "com.example.app", backupDirectory, restoreApk, true, "chown -R", "restorecon", DateTimeOffset.UtcNow)));
-        public Task<Result<IReadOnlyList<AdbSyncEntry>>> ListRootDirectoryAsync(string serial, RemotePath path, bool isAdvancedMode, CancellationToken cancellationToken = default) => Task.FromResult(Result<IReadOnlyList<AdbSyncEntry>>.Success([]));
+        public Task<Result<IReadOnlyList<AdbSyncEntry>>> ListRootDirectoryAsync(string serial, RemotePath path, bool isAdvancedMode, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<IReadOnlyList<AdbSyncEntry>>.Success([
+                new AdbSyncEntry { Name = "modules", FullPath = "/data/adb/modules", Mode = 0x41ED, Size = 0 },
+            ]));
         public Task<Result<byte[]>> ReadRootFileBytesAsync(string serial, RemotePath path, int maxBytes, bool isAdvancedMode, CancellationToken cancellationToken = default) => Task.FromResult(Result<byte[]>.Success([]));
         public Task<Result> RootCreateDirectoryAsync(string serial, RemotePath path, bool isAdvancedMode, CancellationToken cancellationToken = default) => Task.FromResult(Result.Success());
         public Task<Result> RootRenameAsync(string serial, RemotePath sourcePath, RemotePath destinationPath, bool isAdvancedMode, CancellationToken cancellationToken = default) => Task.FromResult(Result.Success());
@@ -708,6 +901,25 @@ public sealed class CliCommandDispatcherTests : IDisposable
                 $"/data/user/0/{packageName}",
                 [new AdbSyncEntry { Name = "prefs.xml", FullPath = $"/data/user/0/{packageName}/shared_prefs/prefs.xml", Mode = 0x81A4, Size = 128 }],
                 [new AdbSyncEntry { Name = "app.db", FullPath = $"/data/user/0/{packageName}/databases/app.db", Mode = 0x81A4, Size = 4096 }])));
+        public Task<Result<RootSharedPrefFilePreview>> ReadAppSharedPrefsFileAsync(string serial, RemotePath filePath, bool isAdvancedMode, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<RootSharedPrefFilePreview>.Success(new RootSharedPrefFilePreview(
+                filePath.Value,
+                "prefs.xml",
+                1,
+                [new RootSharedPrefEntry("boolean", "dark_mode", "true")])));
+        public Task<Result<RootSqliteDbPreview>> ReadAppSqlitePreviewAsync(string serial, RemotePath filePath, bool isAdvancedMode, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<RootSqliteDbPreview>.Success(new RootSqliteDbPreview(
+                filePath.Value,
+                "app.db",
+                4096,
+                4096,
+                "UTF-8",
+                true,
+                3,
+                [new RootSqliteTableInfo("table", "notes", "notes", "CREATE TABLE notes(id INT)")])));
+        public Task<Result<RootSecurityDiagnostics>> InspectSecurityAndBootDiagnosticsAsync(string serial, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<RootSecurityDiagnostics>.Success(new RootSecurityDiagnostics(
+                serial, RootProvider.Magisk, true, true, ["com.bank.app"], "orange", "unlocked", "0", "enforcing", true, "_a", true, "slot 0 (_a)", true, DateTimeOffset.UtcNow, "AVB=orange, A/B=_a; Magisk Zygisk=enabled")));
     }
 
     private sealed class StubSamsungOdinService : ISamsungOdinService
@@ -762,5 +974,140 @@ public sealed class CliCommandDispatcherTests : IDisposable
             Task.FromResult(Result<OdinTarPackagedImage>.Success(new OdinTarPackagedImage(patchedImagePath, Path.Combine(outputDirectory, "AP_PATCHED_init_boot.tar.md5"), "init_boot.img", 8192, new string('e', 32), appendMd5Footer)));
         public Task<Result<FirmwarePackageRecord>> StageImageInFirmwareLibraryAsync(string imagePath, string? manufacturer, string? model, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
+    }
+
+    private sealed class StubBackupService : IBackupService
+    {
+        public IReadOnlyList<BackupSourceTarget> DefaultPresets =>
+        [
+            new BackupSourceTarget("downloads", "Downloads", "/sdcard/Download", BackupPresetCategory.Downloads, "User downloads"),
+        ];
+
+        public Task<Result<IReadOnlyList<BackupRecord>>> ListBackupsAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<IReadOnlyList<BackupRecord>>.Success([
+                new BackupRecord("bkp-001", "PIX9CLI", "Pixel 9", "15", "C:\\backups\\bkp-001", 1, 1, 2048, new string('a', 64), DateTimeOffset.UtcNow),
+            ]));
+
+        public Task<Result<BackupRecord>> CreateBackupAsync(string serial, string destinationRootDirectory, IReadOnlyList<string> remoteSourcePaths, IProgress<BackupProgressInfo>? progress = null, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<BackupRecord>.Success(new BackupRecord("bkp-created", serial, "Pixel 9", "15", destinationRootDirectory, 1, remoteSourcePaths.Count, 4096, new string('b', 64), DateTimeOffset.UtcNow)));
+
+        public Task<Result<BackupVerificationResult>> VerifyBackupAsync(string backupIdOrPath, IProgress<BackupProgressInfo>? progress = null, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<BackupVerificationResult>.Success(new BackupVerificationResult(backupIdOrPath, backupIdOrPath, true, false, true, true, 1, 0, 0, 0, [])));
+
+        public Task<Result<BackupRestorePreview>> PreviewRestoreAsync(string serial, string backupId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<BackupRestorePreview>.Success(new BackupRestorePreview(backupId, serial, [new BackupRestorePreviewItem("Download/doc.pdf", "/sdcard/Download/doc.pdf", 2048, new string('c', 64), false, null)], 0, 1, 2048)));
+
+        public Task<Result<BackupRestoreSummary>> RestoreBackupAsync(string serial, string backupId, IReadOnlyList<string> selectedRelativePaths, BackupRestoreConflictMode conflictMode, IProgress<BackupProgressInfo>? progress = null, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<BackupRestoreSummary>.Success(new BackupRestoreSummary(backupId, serial, selectedRelativePaths.Count, 0, 0, 2048, [])));
+
+        public Task<Result<BackupRecord>> ImportExistingBackupAsync(string backupFolderPath, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result> DeleteBackupAsync(string backupId, bool deleteFilesOnDisk, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    }
+
+    private sealed class StubFileManagerService : IFileManagerService
+    {
+        public Task<Result<IReadOnlyList<StorageRootEntry>>> DiscoverStorageRootsAsync(string serial, bool includeAdvancedRoots = false, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<IReadOnlyList<StorageRootEntry>>.Success([
+                new StorageRootEntry { DisplayName = "Shared Storage", Path = RemotePath.Create("/sdcard"), Kind = StorageRootKind.InternalShared, AccessState = PathAccessState.Accessible },
+            ]));
+
+        public Task<Result<DirectoryListingResult>> ListDirectoryAsync(string serial, RemotePath path, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<DirectoryListingResult>.Success(new DirectoryListingResult
+            {
+                Path = path,
+                Entries = [new AdbSyncEntry { Name = "report.pdf", FullPath = path.Value + "/report.pdf", Mode = 0x81A4, Size = 1024 }],
+                Capability = new DirectoryCapabilityInfo { Path = path, AccessState = PathAccessState.Accessible, CanBrowse = true },
+            }));
+
+        public Task<Result<AdbSyncEntry>> StatPathAsync(string serial, RemotePath path, bool followSymlinks = false, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public Task<(OperationRecord Record, Result<RemotePath> Outcome)> CreateDirectoryAsync(string serial, RemotePath parentDirectory, string folderName, CancellationToken cancellationToken = default) =>
+            Task.FromResult((new OperationRecord { Id = Guid.NewGuid(), Name = "mkdir", Category = OperationCategory.FileTransfer, Risk = RiskLevel.Low, State = OperationState.Completed, CreatedAt = DateTimeOffset.UtcNow },
+                Result<RemotePath>.Success(RemotePath.Create($"{parentDirectory.Value.TrimEnd('/')}/{folderName}"))));
+        public Task<(OperationRecord Record, Result<RemotePath> Outcome)> RenameAsync(string serial, RemotePath sourcePath, string newName, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<(OperationRecord Record, Result<int> Outcome)> DeleteAsync(string serial, IReadOnlyList<RemotePath> targetPaths, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    }
+
+    private sealed class StubTransferQueueService(string hostRoot) : ITransferQueueService
+    {
+        private readonly List<TransferJob> _jobs = [];
+        public IReadOnlyList<TransferJob> Jobs => _jobs;
+        public event EventHandler<TransferJob>? JobUpdated { add { } remove { } }
+        public Task InitializeAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public void StartQueuedJobs() { }
+
+        public Task<Result<TransferJob>> EnqueueDownloadAsync(string serial, RemotePath remoteSource, string hostDestinationDirectory, string? hostFileNameOverride = null, TransferConflictPolicy conflictPolicy = TransferConflictPolicy.Skip, string? expectedSha256 = null, CancellationToken cancellationToken = default)
+        {
+            var job = new TransferJob
+            {
+                Id = Guid.NewGuid(),
+                DeviceSerial = serial,
+                Direction = TransferDirection.Download,
+                SourcePath = remoteSource.Value,
+                DestinationPath = Path.Combine(hostDestinationDirectory, Path.GetFileName(remoteSource.Value)),
+                TotalBytes = 1024,
+                TransferredBytes = 1024,
+                State = TransferJobState.Completed,
+                ConflictPolicy = conflictPolicy,
+                LocalSha256 = new string('d', 64),
+                CreatedAt = DateTimeOffset.UtcNow,
+                CompletedAt = DateTimeOffset.UtcNow,
+            };
+            _jobs.Add(job);
+            return Task.FromResult(Result<TransferJob>.Success(job));
+        }
+
+        public Task<Result<TransferJob>> EnqueueUploadAsync(string serial, string hostSourceFile, RemotePath remoteDestinationDirectory, string? remoteFileNameOverride = null, TransferConflictPolicy conflictPolicy = TransferConflictPolicy.Skip, CancellationToken cancellationToken = default)
+        {
+            var job = new TransferJob
+            {
+                Id = Guid.NewGuid(),
+                DeviceSerial = serial,
+                Direction = TransferDirection.Upload,
+                SourcePath = hostSourceFile,
+                DestinationPath = $"{remoteDestinationDirectory.Value.TrimEnd('/')}/{Path.GetFileName(hostSourceFile)}",
+                TotalBytes = 9,
+                TransferredBytes = 9,
+                State = TransferJobState.Completed,
+                ConflictPolicy = conflictPolicy,
+                CreatedAt = DateTimeOffset.UtcNow,
+                CompletedAt = DateTimeOffset.UtcNow,
+            };
+            _jobs.Add(job);
+            return Task.FromResult(Result<TransferJob>.Success(job));
+        }
+
+        public Task<bool> CancelJobAsync(Guid jobId, CancellationToken cancellationToken = default) => Task.FromResult(false);
+        public Task<Result<TransferJob>> RetryJobAsync(Guid jobId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<int> ClearTerminalJobsAsync(CancellationToken cancellationToken = default) => Task.FromResult(0);
+        public Task<TransferJob?> WaitForJobAsync(Guid jobId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(_jobs.FirstOrDefault(j => j.Id == jobId));
+        public void Dispose() { _ = hostRoot; }
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private sealed class StubCompanionSessionService : ICompanionSessionService
+    {
+        public Task<Result<ICompanionSession>> OpenVerifiedSessionAsync(string serial, CompanionHelperProfile? profileOverride = null, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<ICompanionSession>.Success(new StubCompanionSession(DeviceSerial.Create(serial))));
+    }
+
+    private sealed class StubCompanionSession(DeviceSerial serial) : ICompanionSession
+    {
+        public DeviceSerial DeviceSerial => serial;
+        public int LocalForwardPort => 27183;
+        public Task<Result<long>> PingAsync(CancellationToken cancellationToken = default) => Task.FromResult(Result<long>.Success(5));
+        public Task<Result<CompanionCapabilities>> GetCapabilitiesAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<CompanionDeviceTelemetry>> GetTelemetryAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<CompanionDeviceTelemetry>.Success(new CompanionDeviceTelemetry(92, 31.5, 4210, "Charging", "USB", 0, "Nominal", 64L * 1024 * 1024 * 1024, 128L * 1024 * 1024 * 1024, true, true, 1735516800000)));
+        public Task<Result<CompanionClipboardSnapshot>> GetClipboardAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<CompanionClipboardSnapshot>.Success(new CompanionClipboardSnapshot("phone-clipboard-text", true, 1735516800000)));
+        public Task<Result> SetClipboardAsync(string text, CancellationToken cancellationToken = default) => Task.FromResult(Result.Success());
+        public Task<Result<IReadOnlyList<PimContactEntry>>> ExportContactsAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<IReadOnlyList<PimCallLogEntry>>> ExportCallLogsAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<IReadOnlyList<PimSmsEntry>>> ExportSmsAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<IReadOnlyList<CompanionBackupRoot>>> GetBackupRootsAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<long>> StreamBackupFileAsync(string remotePath, Stream destination, IProgress<long>? bytesProgress = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 }

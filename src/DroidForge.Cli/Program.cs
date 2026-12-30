@@ -28,7 +28,11 @@ services.AddSingleton<CliCommandDispatcher>(sp => new CliCommandDispatcher(
     sp.GetRequiredService<IRepairCenterService>(),
     sp.GetRequiredService<IRootAccessService>(),
     sp.GetRequiredService<ISamsungOdinService>(),
-    sp.GetRequiredService<IBootPatchStagingService>()));
+    sp.GetRequiredService<IBootPatchStagingService>(),
+    sp.GetRequiredService<IBackupService>(),
+    sp.GetRequiredService<DroidForge.Application.UseCases.IFileManagerService>(),
+    sp.GetRequiredService<ITransferQueueService>(),
+    sp.GetRequiredService<ICompanionSessionService>()));
 
 await using var provider = services.BuildServiceProvider();
 await provider.GetRequiredService<DatabaseMigrator>().MigrateAsync().ConfigureAwait(false);
