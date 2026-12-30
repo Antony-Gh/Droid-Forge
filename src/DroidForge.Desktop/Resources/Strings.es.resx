@@ -2607,4 +2607,31 @@
   <data name="DevMgrEmbeddedStopRecordTip" xml:space="preserve">
     <value>Finalizar y cerrar la grabación activa .mp4/.mkv</value>
   </data>
+  <data name="DevMgrCompanionBridgeTitle" xml:space="preserve">
+    <value>Puente Companion DFCP/1 — Portapapeles y Telemetría en Vivo</value>
+  </data>
+  <data name="DevMgrCompanionTelemetryAuto" xml:space="preserve">
+    <value>Telemetría en Vivo (5s)</value>
+  </data>
+  <data name="DevMgrCompanionTelemetryRefresh" xml:space="preserve">
+    <value>Actualizar Telemetría</value>
+  </data>
+  <data name="DevMgrCompanionClipboardPull" xml:space="preserve">
+    <value>Portapapeles Teléfono -&gt; PC</value>
+  </data>
+  <data name="DevMgrCompanionClipboardPush" xml:space="preserve">
+    <value>Portapapeles PC -&gt; Teléfono</value>
+  </data>
+  <data name="DevMgrCompanionBatteryLabel" xml:space="preserve">
+    <value>Batería:</value>
+  </data>
+  <data name="DevMgrCompanionThermalLabel" xml:space="preserve">
+    <value>Térmico:</value>
+  </data>
+  <data name="DevMgrCompanionStorageLabel" xml:space="preserve">
+    <value>Almacenamiento:</value>
+  </data>
+  <data name="DevMgrCompanionClipboardLabel" xml:space="preserve">
+    <value>Portapapeles Sincronizado:</value>
+  </data>
 </root>

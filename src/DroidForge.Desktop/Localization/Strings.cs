@@ -393,6 +393,24 @@ public static class Strings
 
     public static string DevMgrEmbeddedStopRecordTip => GetOrDefault(nameof(DevMgrEmbeddedStopRecordTip), "Finalize and close the active .mp4/.mkv mirror recording");
 
+    public static string DevMgrCompanionBridgeTitle => GetOrDefault(nameof(DevMgrCompanionBridgeTitle), "DFCP/1 Companion Bridge — Clipboard Sync & Live Telemetry");
+
+    public static string DevMgrCompanionTelemetryAuto => GetOrDefault(nameof(DevMgrCompanionTelemetryAuto), "Live Telemetry (5s)");
+
+    public static string DevMgrCompanionTelemetryRefresh => GetOrDefault(nameof(DevMgrCompanionTelemetryRefresh), "Refresh Telemetry");
+
+    public static string DevMgrCompanionClipboardPull => GetOrDefault(nameof(DevMgrCompanionClipboardPull), "Pull Phone Clipboard -> PC");
+
+    public static string DevMgrCompanionClipboardPush => GetOrDefault(nameof(DevMgrCompanionClipboardPush), "Push PC Clipboard -> Phone");
+
+    public static string DevMgrCompanionBatteryLabel => GetOrDefault(nameof(DevMgrCompanionBatteryLabel), "Battery:");
+
+    public static string DevMgrCompanionThermalLabel => GetOrDefault(nameof(DevMgrCompanionThermalLabel), "Thermal:");
+
+    public static string DevMgrCompanionStorageLabel => GetOrDefault(nameof(DevMgrCompanionStorageLabel), "Storage:");
+
+    public static string DevMgrCompanionClipboardLabel => GetOrDefault(nameof(DevMgrCompanionClipboardLabel), "Synced Clipboard:");
+
     public static string GetModuleTitle(NavigationSectionId id, string fallback) =>
         GetOrDefault($"ModuleTitle{id}", fallback);
 

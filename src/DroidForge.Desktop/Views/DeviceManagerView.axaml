@@ -514,6 +514,65 @@
             </StackPanel>
           </Border>
 
+          <!-- DFCP/1 Companion Bridge: Bi-Directional Clipboard & Live Telemetry (v7.9.0) -->
+          <Border Classes="card" IsVisible="{Binding HasCompanionBridge}">
+            <StackPanel Spacing="10">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <TextBlock Classes="h2" Text="{loc:Localize DevMgrCompanionBridgeTitle}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                <CheckBox Grid.Column="1"
+                          IsChecked="{Binding IsCompanionTelemetryAutoRefresh, Mode=TwoWay}"
+                          Content="{loc:Localize DevMgrCompanionTelemetryAuto}"
+                          FontSize="11.5"
+                          AutomationProperties.Name="{loc:Localize DevMgrCompanionTelemetryAuto}" />
+              </Grid>
+              <TextBlock Classes="secondary" Text="{Binding CompanionTelemetrySummary}" TextWrapping="Wrap" />
+              <WrapPanel Orientation="Horizontal">
+                <Button Classes="secondary"
+                        Margin="0,0,8,6"
+                        Content="{loc:Localize DevMgrCompanionTelemetryRefresh}"
+                        Command="{Binding RefreshCompanionTelemetryCommand}"
+                        IsEnabled="{Binding CanUseCompanionBridgeActions}"
+                        AutomationProperties.Name="{loc:Localize DevMgrCompanionTelemetryRefresh}" />
+                <Button Classes="secondary"
+                        Margin="0,0,8,6"
+                        Content="{loc:Localize DevMgrCompanionClipboardPull}"
+                        Command="{Binding PullPhoneClipboardToPcCommand}"
+                        IsEnabled="{Binding CanUseCompanionBridgeActions}"
+                        AutomationProperties.Name="{loc:Localize DevMgrCompanionClipboardPull}" />
+                <Button Classes="secondary"
+                        Margin="0,0,0,6"
+                        Content="{loc:Localize DevMgrCompanionClipboardPush}"
+                        Command="{Binding PushPcClipboardToPhoneCommand}"
+                        IsEnabled="{Binding CanUseCompanionBridgeActions}"
+                        AutomationProperties.Name="{loc:Localize DevMgrCompanionClipboardPush}" />
+              </WrapPanel>
+              <WrapPanel Orientation="Horizontal">
+                <Border Classes="badge" Margin="0,0,8,4">
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <TextBlock Classes="muted" FontSize="11" Text="{loc:Localize DevMgrCompanionBatteryLabel}" />
+                    <TextBlock Classes="mono" FontSize="11" Text="{Binding CompanionBatteryBadge}" />
+                  </StackPanel>
+                </Border>
+                <Border Classes="badge" Margin="0,0,8,4">
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <TextBlock Classes="muted" FontSize="11" Text="{loc:Localize DevMgrCompanionThermalLabel}" />
+                    <TextBlock Classes="mono" FontSize="11" Text="{Binding CompanionThermalBadge}" />
+                  </StackPanel>
+                </Border>
+                <Border Classes="badge" Margin="0,0,0,4">
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <TextBlock Classes="muted" FontSize="11" Text="{loc:Localize DevMgrCompanionStorageLabel}" />
+                    <TextBlock Classes="mono" FontSize="11" Text="{Binding CompanionStorageBadge}" />
+                  </StackPanel>
+                </Border>
+              </WrapPanel>
+              <WrapPanel Orientation="Horizontal">
+                <TextBlock Classes="muted" FontSize="11.5" Text="{loc:Localize DevMgrCompanionClipboardLabel}" Margin="0,0,6,0" VerticalAlignment="Center" />
+                <SelectableTextBlock Classes="mono muted" FontSize="11.5" Text="{Binding CompanionClipboardPreview}" TextWrapping="Wrap" VerticalAlignment="Center" />
+              </WrapPanel>
+            </StackPanel>
+          </Border>
+
           <!-- Developer Quick Toggles & Window/Layout Inspector -->
           <Border Classes="card">
             <StackPanel Spacing="10">

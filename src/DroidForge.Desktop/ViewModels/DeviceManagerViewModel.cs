@@ -47,6 +47,7 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
     private readonly ILocalApkInspector? _localApkInspector;
     private readonly IRootAccessService? _rootAccessService;
     private readonly IBootPatchStagingService? _bootPatchStagingService;
+    private readonly ICompanionSessionService? _companionSessionService;
     private readonly ILogger<DeviceManagerViewModel> _logger;
 
     private IReadOnlyList<DeviceProperty> _allProperties = [];
@@ -302,7 +303,8 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         ITransferQueueService? transferQueueService = null,
         ILocalApkInspector? localApkInspector = null,
         IRootAccessService? rootAccessService = null,
-        IBootPatchStagingService? bootPatchStagingService = null)
+        IBootPatchStagingService? bootPatchStagingService = null,
+        ICompanionSessionService? companionSessionService = null)
     {
         _deviceRegistry = deviceRegistry ?? throw new ArgumentNullException(nameof(deviceRegistry));
         _maintenanceService = maintenanceService ?? throw new ArgumentNullException(nameof(maintenanceService));
@@ -323,6 +325,7 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         _localApkInspector = localApkInspector;
         _rootAccessService = rootAccessService;
         _bootPatchStagingService = bootPatchStagingService;
+        _companionSessionService = companionSessionService;
         _logger = logger ?? NullLogger<DeviceManagerViewModel>.Instance;
 
         _deviceRegistry.StateChanged += OnExternalChanged;
@@ -2510,6 +2513,7 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         if (_disposed) return;
         _disposed = true;
         CancelAutoPortForwardRefresh();
+        CancelCompanionTelemetryPolling();
         _deviceRegistry.StateChanged -= OnExternalChanged;
         _workspace.ModeChanged -= OnExternalChanged;
         _workspace.PrivacyChanged -= OnExternalChanged;
@@ -2683,6 +2687,7 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         if (selected is null)
         {
             CancelAutoPortForwardRefresh();
+            CancelCompanionTelemetryPolling();
             _lastAutoTunnelKey = string.Empty;
             HasSelectedDevice = false;
             IsSelectedFastboot = false;
@@ -2988,6 +2993,7 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         ApplyPortForwardPresetCommand.NotifyCanExecuteChanged();
         SavePortForwardPresetCommand.NotifyCanExecuteChanged();
         DeletePortForwardPresetCommand.NotifyCanExecuteChanged();
+        NotifyCompanionBridgeCommandsChanged();
         NotifyRootCommandsChanged();
     }
 

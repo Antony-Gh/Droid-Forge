@@ -42,6 +42,9 @@ class CompanionProtocolTest {
     fun allowlistedRpcVerbsRejectShellAndUnknownMethods() {
         assertTrue(CompanionProtocol.isAllowlistedMethod("companion.ping"))
         assertTrue(CompanionProtocol.isAllowlistedMethod("companion.logs"))
+        assertTrue(CompanionProtocol.isAllowlistedMethod("companion.telemetry"))
+        assertTrue(CompanionProtocol.isAllowlistedMethod("clipboard.get"))
+        assertTrue(CompanionProtocol.isAllowlistedMethod("clipboard.set"))
         assertTrue(CompanionProtocol.isAllowlistedMethod("pim.contacts.export"))
         assertTrue(CompanionProtocol.isAllowlistedMethod("backup.stream"))
         assertTrue(CompanionProtocol.isAllowlistedMethod("mirror.start"))

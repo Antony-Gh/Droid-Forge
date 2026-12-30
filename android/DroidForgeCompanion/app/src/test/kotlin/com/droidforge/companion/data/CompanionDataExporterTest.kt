@@ -52,4 +52,16 @@ class CompanionDataExporterTest {
         assertEquals(2, warnErr.size)
         assertFalse(warnErr.any { it.contains("[I]") })
     }
+
+    @Test
+    fun telemetryMappersFormatBatteryThermalAndPluggedSourcesCleanly() {
+        assertEquals("Charging", CompanionDataExporter.mapBatteryStatus(2))
+        assertEquals("Full", CompanionDataExporter.mapBatteryStatus(5))
+        assertEquals("USB", CompanionDataExporter.mapPluggedSource(2))
+        assertEquals("Wireless", CompanionDataExporter.mapPluggedSource(4))
+        assertEquals("None", CompanionDataExporter.mapPluggedSource(0))
+        assertEquals("Nominal", CompanionDataExporter.mapThermalStatus(0))
+        assertEquals("Moderate", CompanionDataExporter.mapThermalStatus(2))
+        assertEquals("Unavailable", CompanionDataExporter.mapThermalStatus(null))
+    }
 }

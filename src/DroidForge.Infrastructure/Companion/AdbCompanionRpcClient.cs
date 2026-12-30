@@ -206,6 +206,31 @@ public sealed class AdbCompanionRpcClient(
                 : Result<IReadOnlyList<string>>.Failure(res.Error);
         }
 
+        public Task<Result<CompanionDeviceTelemetry>> GetTelemetryAsync(CancellationToken cancellationToken = default) =>
+            InvokeRpcAsync<CompanionDeviceTelemetry>(CompanionRpcMethod.CompanionTelemetry, new { }, cancellationToken);
+
+        public Task<Result<CompanionClipboardSnapshot>> GetClipboardAsync(CancellationToken cancellationToken = default) =>
+            InvokeRpcAsync<CompanionClipboardSnapshot>(CompanionRpcMethod.ClipboardGet, new { }, cancellationToken);
+
+        public async Task<Result> SetClipboardAsync(string text, CancellationToken cancellationToken = default)
+        {
+            if (text is null)
+            {
+                return Result.Failure(ErrorCode.InvalidArgument, "Clipboard text cannot be null.");
+            }
+
+            if (System.Text.Encoding.UTF8.GetByteCount(text) > CompanionProtocolConstants.MaxControlTextBytes)
+            {
+                return Result.Failure(
+                    ErrorCode.ValidationFailed,
+                    $"Clipboard text exceeds {CompanionProtocolConstants.MaxControlTextBytes:N0} byte DFCP limit.");
+            }
+
+            var res = await InvokeRpcAsync<JsonElement>(CompanionRpcMethod.ClipboardSet, new { text }, cancellationToken)
+                .ConfigureAwait(false);
+            return res.ToResult();
+        }
+
         public async Task<Result<IReadOnlyList<PimContactEntry>>> ExportContactsAsync(CancellationToken cancellationToken = default)
         {
             var res = await InvokeRpcAsync<ItemsEnvelope<PimContactEntry>>(CompanionRpcMethod.PimContactsExport, new { }, cancellationToken)

@@ -2653,4 +2653,31 @@
   <data name="DevMgrEmbeddedStopRecordTip" xml:space="preserve">
     <value>Finalize and close the active .mp4/.mkv mirror recording</value>
   </data>
+  <data name="DevMgrCompanionBridgeTitle" xml:space="preserve">
+    <value>DFCP/1 Companion Bridge — Clipboard Sync &amp; Live Telemetry</value>
+  </data>
+  <data name="DevMgrCompanionTelemetryAuto" xml:space="preserve">
+    <value>Live Telemetry (5s)</value>
+  </data>
+  <data name="DevMgrCompanionTelemetryRefresh" xml:space="preserve">
+    <value>Refresh Telemetry</value>
+  </data>
+  <data name="DevMgrCompanionClipboardPull" xml:space="preserve">
+    <value>Pull Phone Clipboard -&gt; PC</value>
+  </data>
+  <data name="DevMgrCompanionClipboardPush" xml:space="preserve">
+    <value>Push PC Clipboard -&gt; Phone</value>
+  </data>
+  <data name="DevMgrCompanionBatteryLabel" xml:space="preserve">
+    <value>Battery:</value>
+  </data>
+  <data name="DevMgrCompanionThermalLabel" xml:space="preserve">
+    <value>Thermal:</value>
+  </data>
+  <data name="DevMgrCompanionStorageLabel" xml:space="preserve">
+    <value>Storage:</value>
+  </data>
+  <data name="DevMgrCompanionClipboardLabel" xml:space="preserve">
+    <value>Synced Clipboard:</value>
+  </data>
 </root>

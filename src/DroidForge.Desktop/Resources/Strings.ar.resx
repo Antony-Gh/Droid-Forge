@@ -2607,4 +2607,31 @@
   <data name="DevMgrEmbeddedStopRecordTip" xml:space="preserve">
     <value>إنهاء وحفظ تسجيل الشاشة النشط (.mp4/.mkv)</value>
   </data>
+  <data name="DevMgrCompanionBridgeTitle" xml:space="preserve">
+    <value>جسر DFCP/1 المرافق — مزامنة الحافظة والقياس الحي</value>
+  </data>
+  <data name="DevMgrCompanionTelemetryAuto" xml:space="preserve">
+    <value>القياس الحي (5ث)</value>
+  </data>
+  <data name="DevMgrCompanionTelemetryRefresh" xml:space="preserve">
+    <value>تحديث القياس</value>
+  </data>
+  <data name="DevMgrCompanionClipboardPull" xml:space="preserve">
+    <value>حافظة الهاتف -&gt; الحاسوب</value>
+  </data>
+  <data name="DevMgrCompanionClipboardPush" xml:space="preserve">
+    <value>حافظة الحاسوب -&gt; الهاتف</value>
+  </data>
+  <data name="DevMgrCompanionBatteryLabel" xml:space="preserve">
+    <value>البطارية:</value>
+  </data>
+  <data name="DevMgrCompanionThermalLabel" xml:space="preserve">
+    <value>الحرارة:</value>
+  </data>
+  <data name="DevMgrCompanionStorageLabel" xml:space="preserve">
+    <value>التخزين:</value>
+  </data>
+  <data name="DevMgrCompanionClipboardLabel" xml:space="preserve">
+    <value>الحافظة المزامنة:</value>
+  </data>
 </root>

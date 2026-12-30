@@ -298,7 +298,7 @@ public sealed class Stage5EnhancementsTests : IDisposable
     public async Task StartEmbeddedMirror_AutoInstallsLatestCompanionApkBeforeStartingMirroring_WhenSameSignerOlderVersionIsInstalled()
     {
         var mirror = new FakeCleanMirrorService();
-        var setup = new FakeUpgradeMirrorSetupService(@"C:\tools\DroidForgeCompanion-7.8.0-release.apk");
+        var setup = new FakeUpgradeMirrorSetupService(@"C:\tools\DroidForgeCompanion-7.9.0-release.apk");
         var onlineDevice = new AndroidDevice
         {
             Serial = "PIX9UPG01",
@@ -326,7 +326,7 @@ public sealed class Stage5EnhancementsTests : IDisposable
         await vm.StartEmbeddedMirrorCommand.ExecuteAsync(null);
         Dispatcher.UIThread.RunJobs();
 
-        Assert.Equal(@"C:\tools\DroidForgeCompanion-7.8.0-release.apk", Assert.Single(setup.InstalledPaths));
+        Assert.Equal(@"C:\tools\DroidForgeCompanion-7.9.0-release.apk", Assert.Single(setup.InstalledPaths));
         Assert.True(vm.IsEmbeddedMirrorActive);
     }
 
@@ -392,6 +392,54 @@ public sealed class Stage5EnhancementsTests : IDisposable
         Dispatcher.UIThread.RunJobs();
         Assert.False(vm.IsEmbeddedMirrorRecording);
         Assert.EndsWith(".mp4", vm.LastCapturedArtifactPath, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [AvaloniaFact]
+    public async Task CompanionBridge_SyncsClipboardBidirectionallyAndUpdatesTelemetryBadges()
+    {
+        var onlineDevice = new AndroidDevice
+        {
+            Serial = "PIX9SYNC1",
+            Engine = DeviceEngine.Adb,
+            Status = DeviceStatus.Online,
+            Mode = DeviceMode.System,
+            ConnectionType = ConnectionType.Usb,
+            RawState = "device",
+        };
+        var registry = new SingleOnlineRegistry(onlineDevice);
+        var session = new FakeCompanionBridgeSession { PhoneClipboardText = "OTP-482910" };
+        var sessionService = new FixedCompanionSessionService(session);
+        var clipboard = new InMemoryClipboardService { Text = "FromPC-Text" };
+
+        var services = new ServiceCollection();
+        services.AddLogging(b => b.ClearProviders());
+        services.AddDroidForgeApplication();
+        services.AddDroidForgeInfrastructure(new TestPlatformService(_tempDir, _fakeBinDir));
+        services.AddDroidForgeDesktop();
+        services.AddSingleton<IDeviceRegistry>(registry);
+        services.AddSingleton<ICompanionSessionService>(sessionService);
+        services.AddSingleton<IClipboardService>(clipboard);
+        services.AddSingleton<IProcessRunner>(new DummyProcessRunner());
+
+        using var sp = services.BuildServiceProvider();
+        await sp.GetRequiredService<IOperationEngine>().InitializeAsync();
+
+        var vm = sp.GetRequiredService<DeviceManagerViewModel>();
+        Assert.True(vm.HasCompanionBridge);
+        Assert.True(vm.CanUseCompanionBridgeActions);
+
+        await vm.RefreshCompanionTelemetryCommand.ExecuteAsync(null);
+        Assert.Contains("91%", vm.CompanionBatteryBadge, StringComparison.Ordinal);
+        Assert.Contains("Moderate", vm.CompanionThermalBadge, StringComparison.Ordinal);
+        Assert.Contains("Unrestricted", vm.CompanionTelemetrySummary, StringComparison.Ordinal);
+
+        await vm.PullPhoneClipboardToPcCommand.ExecuteAsync(null);
+        Assert.Equal("OTP-482910", clipboard.Text);
+        Assert.Contains("OTP-482910", vm.CompanionClipboardPreview, StringComparison.Ordinal);
+
+        clipboard.Text = "SyncBackToPhone-123";
+        await vm.PushPcClipboardToPhoneCommand.ExecuteAsync(null);
+        Assert.Equal("SyncBackToPhone-123", session.PhoneClipboardText);
     }
 
     [AvaloniaFact]
@@ -719,8 +767,8 @@ public sealed class Stage5EnhancementsTests : IDisposable
                 Kind = LocalApkPackageKind.SingleApk,
                 DisplayTitle = "DroidForge Companion",
                 PackageName = CompanionProtocolConstants.DefaultCompanionPackageId,
-                VersionCode = 70800,
-                VersionName = "7.8.0",
+                VersionCode = 70900,
+                VersionName = "7.9.0",
                 Signing = new LocalApkSigningSummary("APK Sig v2", "CN=DroidForge", "CN=DroidForge", Sha, null, null),
             };
 
@@ -743,8 +791,8 @@ public sealed class Stage5EnhancementsTests : IDisposable
                 CompanionVerificationSource.DumpsysSignatures,
                 "Updated",
                 [],
-                InstalledVersionCode: 70800,
-                InstalledVersionName: "7.8.0",
+                InstalledVersionCode: 70900,
+                InstalledVersionName: "7.9.0",
                 ObservedSignerSha256: Sha)));
         }
 
@@ -1073,5 +1121,47 @@ public sealed class Stage5EnhancementsTests : IDisposable
         public Task<string?> PickFileForUploadAsync(string title, CancellationToken cancellationToken = default) => Task.FromResult<string?>(null);
         public Task<string?> PickSaveFileAsync(string title, string suggestedFileName, string defaultExtension, string filterLabel, CancellationToken cancellationToken = default) =>
             Task.FromResult<string?>(Path.Combine(folder, suggestedFileName));
+    }
+
+    private sealed class InMemoryClipboardService : IClipboardService
+    {
+        public string? Text { get; set; }
+        public Task<bool> SetTextAsync(string text, CancellationToken cancellationToken = default)
+        {
+            Text = text;
+            return Task.FromResult(true);
+        }
+        public Task<string?> GetTextAsync(CancellationToken cancellationToken = default) => Task.FromResult(Text);
+    }
+
+    private sealed class FixedCompanionSessionService(ICompanionSession session) : ICompanionSessionService
+    {
+        public Task<Result<ICompanionSession>> OpenVerifiedSessionAsync(string serial, CompanionHelperProfile? profileOverride = null, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<ICompanionSession>.Success(session));
+    }
+
+    private sealed class FakeCompanionBridgeSession : ICompanionSession
+    {
+        public string PhoneClipboardText { get; set; } = string.Empty;
+        public DeviceSerial DeviceSerial { get; } = DeviceSerial.Create("PIX9SYNC1");
+        public int LocalForwardPort => 55501;
+        public Task<Result<long>> PingAsync(CancellationToken cancellationToken = default) => Task.FromResult(Result<long>.Success(1));
+        public Task<Result<CompanionCapabilities>> GetCapabilitiesAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<IReadOnlyList<PimContactEntry>>> ExportContactsAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<IReadOnlyList<PimCallLogEntry>>> ExportCallLogsAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<IReadOnlyList<PimSmsEntry>>> ExportSmsAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<IReadOnlyList<CompanionBackupRoot>>> GetBackupRootsAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<long>> StreamBackupFileAsync(string remotePath, Stream destination, IProgress<long>? bytesProgress = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<CompanionDeviceTelemetry>> GetTelemetryAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<CompanionDeviceTelemetry>.Success(new CompanionDeviceTelemetry(
+                91, 33.2, 4210, "Charging", "USB", 2, "Moderate", 16L * 1024 * 1024 * 1024, 64L * 1024 * 1024 * 1024, true, true, 1_760_000_000_000L)));
+        public Task<Result<CompanionClipboardSnapshot>> GetClipboardAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<CompanionClipboardSnapshot>.Success(new CompanionClipboardSnapshot(PhoneClipboardText, PhoneClipboardText.Length > 0, 1_760_000_000_000L)));
+        public Task<Result> SetClipboardAsync(string text, CancellationToken cancellationToken = default)
+        {
+            PhoneClipboardText = text;
+            return Task.FromResult(Result.Success());
+        }
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 }

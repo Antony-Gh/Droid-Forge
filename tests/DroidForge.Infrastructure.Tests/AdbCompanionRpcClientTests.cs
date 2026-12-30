@@ -113,6 +113,26 @@ public sealed class AdbCompanionRpcClientTests
                 Assert.True(streamRes.IsSuccess);
                 Assert.Equal(10, streamRes.Value);
                 Assert.Equal("HELLO-BACK"u8.ToArray(), dest.ToArray());
+
+                var telemetry = await session.GetTelemetryAsync();
+                Assert.True(telemetry.IsSuccess);
+                Assert.Equal(88, telemetry.Value.BatteryLevelPercent);
+                Assert.Equal("Charging", telemetry.Value.BatteryStatus);
+                Assert.Equal("USB", telemetry.Value.PluggedSource);
+                Assert.Equal("Nominal", telemetry.Value.ThermalStatusLabel);
+                Assert.True(telemetry.Value.BatteryOptimizationExempt);
+
+                var setClip = await session.SetClipboardAsync("مرحبا DroidForge 7.9");
+                Assert.True(setClip.IsSuccess);
+
+                var getClip = await session.GetClipboardAsync();
+                Assert.True(getClip.IsSuccess);
+                Assert.True(getClip.Value.HasText);
+                Assert.Equal("مرحبا DroidForge 7.9", getClip.Value.Text);
+
+                var oversizedClip = await session.SetClipboardAsync(new string('A', CompanionProtocolConstants.MaxControlTextBytes + 1));
+                Assert.False(oversizedClip.IsSuccess);
+                Assert.Equal(ErrorCode.ValidationFailed, oversizedClip.Error.Code);
             }
 
             await serverTask;
@@ -291,6 +311,7 @@ public sealed class AdbCompanionRpcClientTests
             return;
         }
 
+        var syncedClipboardText = string.Empty;
         while (true)
         {
             var frame = await ReadFrameAsync(stream);
@@ -314,10 +335,38 @@ public sealed class AdbCompanionRpcClientTests
                 continue;
             }
 
+            if (method == "clipboard.set")
+            {
+                syncedClipboardText = reqDoc.RootElement.GetProperty("params").GetProperty("text").GetString() ?? string.Empty;
+            }
+
             object resultObj = method switch
             {
                 "companion.ping" => new { pong = true },
                 "companion.logs" => new { items = new[] { "12:00:00.000 [I] DFCP mutual authentication succeeded" } },
+                "companion.telemetry" => new
+                {
+                    batteryLevelPercent = 88,
+                    batteryTemperatureCelsius = 31.5,
+                    batteryVoltageMillivolts = 4150,
+                    batteryStatus = "Charging",
+                    pluggedSource = "USB",
+                    thermalStatusCode = 0,
+                    thermalStatusLabel = "Nominal",
+                    storageAvailableBytes = 32_000_000_000L,
+                    storageTotalBytes = 128_000_000_000L,
+                    screenInteractive = true,
+                    batteryOptimizationExempt = true,
+                    timestampUtcMs = 1_760_000_000_000L,
+                },
+                "clipboard.get" => new
+                {
+                    text = syncedClipboardText,
+                    hasText = syncedClipboardText.Length > 0,
+                    capturedAtUtcMs = 1_760_000_000_000L,
+                    note = (string?)null,
+                },
+                "clipboard.set" => new { writtenBytes = System.Text.Encoding.UTF8.GetByteCount(syncedClipboardText), timestampUtcMs = 1_760_000_000_000L },
                 "companion.capabilities" => new
                 {
                     sdkInt = 35,

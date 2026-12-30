@@ -4,7 +4,7 @@
 
 - **Official Product Name**: `DroidForge`
 - **Tagline**: `Control. Diagnose. Engineer.`
-- **Version**: `7.8.0` (defined in `Directory.Build.props`; release tag-driven via `release.yml`)
+- **Version**: `7.9.0` (defined in `Directory.Build.props`; release tag-driven via `release.yml`)
 - **Provisional Application Identifier**: `io.droidforge.workstation.provisional`
   - *Note*: This identifier is explicitly marked **provisional** because no public reverse-domain name has been registered yet. Replace it with an officially owned reverse-domain identifier before notarizing macOS releases or publishing to OS app stores.
 
@@ -21,7 +21,7 @@ DroidForge's `DroidForge.Desktop` project is packaged across all three desktop o
 
 ---
 
-## Completed Roadmap Milestones (Phases 1–9, `v3.0.0`–`v7.8.0`)
+## Completed Roadmap Milestones (Phases 1–9, `v3.0.0`–`v7.9.0`)
 
 - **Phase 1 — Foundation & Working MVP**: Layered .NET 10 solution, Avalonia dark workstation, central `OperationEngine`, SQLite + Dapper migrations, Serilog logging, and core ADB enumeration.
 - **Phase 1.5 — Connection Engine**: Fastboot enumeration & `getvar` inspection, native Windows/Linux/macOS (`MacOsIokitUsbMonitor`) USB hot-plug monitoring, unified ADB/Fastboot mode classification, and Android 11+ Wireless Debugging.
@@ -49,3 +49,4 @@ DroidForge's `DroidForge.Desktop` project is packaged across all three desktop o
 - **`v7.6.0` — Transfer Queue Shutdown Race Fix, Per-Chunk Odin Flash Progress & ViewModel Partials**: `DroidForgeCompanion` (`versionCode = 70600`, `versionName = "7.6.0"`), serialized `TransferQueueService.DisposeAsync` cleanup inside `_persistGate` to eliminate concurrent-enqueue shutdown races, added streaming `SamsungFlashProgress` chunk reporting across Native Loke USB / Heimdall / `FirmwareCenterViewModel`, and split `DeviceManagerViewModel.RootAndBootPatching.cs` & `AppManagerViewModel.RootPrivateData.cs` into partial files.
 - **`v7.7.0` — Pure-.NET AOSP `payload.bin` (`CrAU`) OTA Manifest & Partition Extractor**: `DroidForgeCompanion` (`versionCode = 70700`, `versionName = "7.7.0"`), implemented zero-dependency pure-.NET `PayloadBinExtractor` (`CrAU` v1/v2 Protobuf `DeltaArchiveManifest` reader, `PureXzDecoder` LZMA2, `PureBzip2Decoder`, per-operation and full-partition SHA-256 verification), populated `payload.bin` partition manifests in `FirmwareArchiveInspector`, added **Extract Boot/Recovery (.img)** in **Firmware Center**, and enabled OTA `.zip` / `payload.bin` `init_boot`/`boot` extraction in `BootPatchStagingService`.
 - **`v7.8.0` — Embedded Clean-Room Mirror Recording (`.mp4`/`.mkv`) & Instant PNG Snapshot Capture**: `DroidForgeCompanion` (`versionCode = 70800`, `versionName = "7.8.0"`), added `IMirrorVideoRecorder` / `FfmpegMirrorRecorder` (`-c:v copy` muxing to fragmented `.mp4` or `.mkv`), `ConfigPacket` extradata priming and non-fatal error isolation in `CleanMirrorService`, 1-click **Snapshot PNG** (`WriteableBitmap.Save`) + **Record Stream** / **Stop Recording** + active `REC` status chip across `DeviceManagerViewModel`, `DeviceManagerView`, and `MirrorPopoutWindow` with 5-culture `.resx` localization.
+- **`v7.9.0` — Bi-Directional `DFCP/1` Companion Clipboard Sync & Live Battery/Thermal/Storage Telemetry**: `DroidForgeCompanion` (`versionCode = 70900`, `versionName = "7.9.0"`), added allowlisted `companion.telemetry`, `clipboard.get`, and `clipboard.set` RPCs across C# and Kotlin (`CompanionDataExporter`, `CompanionForegroundService`, `AdbCompanionRpcClient`), added `IClipboardService.GetTextAsync`, and wired live telemetry badges + 5s auto-refresh + PC <-> Phone clipboard sync into `DeviceManagerViewModel.CompanionTelemetry.cs` and `DeviceManagerView` with 5-culture localization.

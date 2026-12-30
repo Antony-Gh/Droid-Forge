@@ -334,6 +334,13 @@ class CompanionForegroundService : Service() {
                 "companion.ping" -> JSONObject().put("pong", true)
                 "companion.capabilities" -> exporter.buildCapabilities()
                 "companion.logs" -> JSONObject().put("items", JSONArray(getRecentLogs()))
+                "companion.telemetry" -> exporter.buildTelemetry()
+                "clipboard.get" -> exporter.readClipboard()
+                "clipboard.set" -> {
+                    val text = req.optJSONObject("params")?.optString("text", "")
+                        ?: throw IllegalArgumentException("Missing clipboard text parameter.")
+                    exporter.writeClipboard(text)
+                }
                 "pim.contacts.export" -> exporter.exportContacts()
                 "pim.calllog.export" -> exporter.exportCallLogs()
                 "pim.sms.export" -> exporter.exportSms()

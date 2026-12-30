@@ -48,6 +48,9 @@ public enum CompanionRpcMethod
     MirrorStart = 8,
     MirrorStop = 9,
     CompanionLogs = 10,
+    CompanionTelemetry = 11,
+    ClipboardGet = 12,
+    ClipboardSet = 13,
 }
 
 public static class CompanionRpcMethodCatalog
@@ -65,6 +68,9 @@ public static class CompanionRpcMethodCatalog
             ["mirror.start"] = CompanionRpcMethod.MirrorStart,
             ["mirror.stop"] = CompanionRpcMethod.MirrorStop,
             ["companion.logs"] = CompanionRpcMethod.CompanionLogs,
+            ["companion.telemetry"] = CompanionRpcMethod.CompanionTelemetry,
+            ["clipboard.get"] = CompanionRpcMethod.ClipboardGet,
+            ["clipboard.set"] = CompanionRpcMethod.ClipboardSet,
         };
 
     private static readonly IReadOnlyDictionary<CompanionRpcMethod, string> MethodToWire =
@@ -91,13 +97,16 @@ public static class CompanionRpcMethodCatalog
         CompanionRpcMethod.CompanionPing
             or CompanionRpcMethod.CompanionCapabilities
             or CompanionRpcMethod.CompanionLogs
+            or CompanionRpcMethod.CompanionTelemetry
+            or CompanionRpcMethod.ClipboardGet
             or CompanionRpcMethod.PimContactsExport
             or CompanionRpcMethod.PimCallLogExport
             or CompanionRpcMethod.PimSmsExport
             or CompanionRpcMethod.BackupRoots => DeviceLockMode.Shared,
         CompanionRpcMethod.BackupStream
             or CompanionRpcMethod.MirrorStart
-            or CompanionRpcMethod.MirrorStop => DeviceLockMode.Exclusive,
+            or CompanionRpcMethod.MirrorStop
+            or CompanionRpcMethod.ClipboardSet => DeviceLockMode.Exclusive,
         _ => throw new ArgumentOutOfRangeException(nameof(method), method, "Unsupported companion RPC method."),
     };
 }

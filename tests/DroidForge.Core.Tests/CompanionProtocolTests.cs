@@ -48,6 +48,19 @@ public sealed class CompanionProtocolTests
         Assert.Equal("companion.logs", CompanionRpcMethodCatalog.ToWireName(logs));
         Assert.Equal(DeviceLockMode.Shared, CompanionRpcMethodCatalog.GetRequiredLockMode(logs));
 
+        Assert.True(CompanionRpcMethodCatalog.TryParse("companion.telemetry", out var telemetry));
+        Assert.Equal(CompanionRpcMethod.CompanionTelemetry, telemetry);
+        Assert.Equal("companion.telemetry", CompanionRpcMethodCatalog.ToWireName(telemetry));
+        Assert.Equal(DeviceLockMode.Shared, CompanionRpcMethodCatalog.GetRequiredLockMode(telemetry));
+
+        Assert.True(CompanionRpcMethodCatalog.TryParse("clipboard.get", out var clipGet));
+        Assert.Equal(CompanionRpcMethod.ClipboardGet, clipGet);
+        Assert.Equal(DeviceLockMode.Shared, CompanionRpcMethodCatalog.GetRequiredLockMode(clipGet));
+
+        Assert.True(CompanionRpcMethodCatalog.TryParse("clipboard.set", out var clipSet));
+        Assert.Equal(CompanionRpcMethod.ClipboardSet, clipSet);
+        Assert.Equal(DeviceLockMode.Exclusive, CompanionRpcMethodCatalog.GetRequiredLockMode(clipSet));
+
         Assert.True(CompanionRpcMethodCatalog.TryParse("pim.contacts.export", out var contacts));
         Assert.Equal(DeviceLockMode.Shared, CompanionRpcMethodCatalog.GetRequiredLockMode(contacts));
 

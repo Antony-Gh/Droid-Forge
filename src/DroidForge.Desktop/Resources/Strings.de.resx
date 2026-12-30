@@ -2607,4 +2607,31 @@
   <data name="DevMgrEmbeddedStopRecordTip" xml:space="preserve">
     <value>Aktive .mp4/.mkv-Spiegelaufnahme abschließen und schließen</value>
   </data>
+  <data name="DevMgrCompanionBridgeTitle" xml:space="preserve">
+    <value>DFCP/1 Companion-Brücke — Zwischenablage &amp; Live-Telemetrie</value>
+  </data>
+  <data name="DevMgrCompanionTelemetryAuto" xml:space="preserve">
+    <value>Live-Telemetrie (5s)</value>
+  </data>
+  <data name="DevMgrCompanionTelemetryRefresh" xml:space="preserve">
+    <value>Telemetrie aktualisieren</value>
+  </data>
+  <data name="DevMgrCompanionClipboardPull" xml:space="preserve">
+    <value>Telefon-Zwischenablage -&gt; PC</value>
+  </data>
+  <data name="DevMgrCompanionClipboardPush" xml:space="preserve">
+    <value>PC-Zwischenablage -&gt; Telefon</value>
+  </data>
+  <data name="DevMgrCompanionBatteryLabel" xml:space="preserve">
+    <value>Akku:</value>
+  </data>
+  <data name="DevMgrCompanionThermalLabel" xml:space="preserve">
+    <value>Temperatur:</value>
+  </data>
+  <data name="DevMgrCompanionStorageLabel" xml:space="preserve">
+    <value>Speicher:</value>
+  </data>
+  <data name="DevMgrCompanionClipboardLabel" xml:space="preserve">
+    <value>Synchronisierte Ablage:</value>
+  </data>
 </root>

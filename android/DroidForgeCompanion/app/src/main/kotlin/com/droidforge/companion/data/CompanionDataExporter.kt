@@ -1,17 +1,28 @@
 package com.droidforge.companion.data
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.media.MediaCodecList
 import android.net.Uri
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
 import android.os.StatFs
 import android.provider.CallLog
 import android.provider.ContactsContract
 import android.provider.DocumentsContract
 import android.provider.Telephony
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import androidx.core.content.ContextCompat
 import androidx.core.content.pm.PackageInfoCompat
 import com.droidforge.companion.protocol.CompanionProtocol
@@ -51,8 +62,8 @@ class CompanionDataExporter(context: Context) {
 
     @Throws(JSONException::class)
     fun buildCapabilities(): JSONObject {
-        var versionName = "7.8.0"
-        var versionCode = 70800L
+        var versionName = "7.9.0"
+        var versionCode = 70900L
         try {
             val pkg = appContext.packageManager.getPackageInfo(appContext.packageName, 0)
             pkg.versionName?.let { versionName = it }
@@ -306,6 +317,137 @@ class CompanionDataExporter(context: Context) {
         }
     }
 
+    @Throws(JSONException::class)
+    fun buildTelemetry(): JSONObject {
+        val battIntent = appContext.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val level = battIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val scale = battIntent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
+        val pct = if (level >= 0 && scale > 0) ((level * 100) / scale).coerceIn(0, 100) else -1
+        val tempTenths = battIntent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE) ?: Int.MIN_VALUE
+        val voltageMv = battIntent?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, Int.MIN_VALUE) ?: Int.MIN_VALUE
+        val statusCode = battIntent?.getIntExtra(BatteryManager.EXTRA_STATUS, BatteryManager.BATTERY_STATUS_UNKNOWN)
+            ?: BatteryManager.BATTERY_STATUS_UNKNOWN
+        val pluggedCode = battIntent?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0
+
+        val powerMgr = appContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val thermalCode: Int? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && powerMgr != null) {
+            runCatching { powerMgr.currentThermalStatus }.getOrNull()
+        } else {
+            null
+        }
+        val interactive = powerMgr?.isInteractive ?: true
+        val batteryExempt = runCatching { powerMgr?.isIgnoringBatteryOptimizations(appContext.packageName) ?: false }
+            .getOrDefault(false)
+
+        val storageTarget = Environment.getExternalStorageDirectory() ?: Environment.getDataDirectory()
+        val stats = runCatching { StatFs(storageTarget.absolutePath) }.getOrNull()
+
+        return JSONObject().apply {
+            put("batteryLevelPercent", pct)
+            if (tempTenths != Int.MIN_VALUE) put("batteryTemperatureCelsius", tempTenths / 10.0) else put("batteryTemperatureCelsius", JSONObject.NULL)
+            if (voltageMv > 0) put("batteryVoltageMillivolts", voltageMv) else put("batteryVoltageMillivolts", JSONObject.NULL)
+            put("batteryStatus", mapBatteryStatus(statusCode))
+            put("pluggedSource", mapPluggedSource(pluggedCode))
+            if (thermalCode != null) put("thermalStatusCode", thermalCode) else put("thermalStatusCode", JSONObject.NULL)
+            put("thermalStatusLabel", mapThermalStatus(thermalCode))
+            put("storageAvailableBytes", stats?.availableBytes ?: 0L)
+            put("storageTotalBytes", stats?.totalBytes ?: 0L)
+            put("screenInteractive", interactive)
+            put("batteryOptimizationExempt", batteryExempt)
+            put("timestampUtcMs", System.currentTimeMillis())
+        }
+    }
+
+    @Throws(JSONException::class)
+    fun readClipboard(): JSONObject {
+        val resultRef = AtomicReference<JSONObject>()
+        val errorRef = AtomicReference<Throwable>()
+        val latch = CountDownLatch(1)
+
+        val action = Runnable {
+            try {
+                val cm = appContext.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                val clip = cm?.primaryClip
+                val text = if (clip != null && clip.itemCount > 0) {
+                    clip.getItemAt(0).coerceToText(appContext)?.toString().orEmpty()
+                } else {
+                    ""
+                }
+                val hasText = text.isNotEmpty()
+                val note = if (!hasText && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    "Clipboard empty or gated by Android 10+ background clipboard policy; bring Companion or mirrored IME focus forward if needed."
+                } else {
+                    null
+                }
+                resultRef.set(JSONObject().apply {
+                    put("text", text)
+                    put("hasText", hasText)
+                    put("capturedAtUtcMs", System.currentTimeMillis())
+                    if (note != null) put("note", note) else put("note", JSONObject.NULL)
+                })
+            } catch (t: Throwable) {
+                errorRef.set(t)
+            } finally {
+                latch.countDown()
+            }
+        }
+
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            action.run()
+        } else {
+            Handler(Looper.getMainLooper()).post(action)
+            if (!latch.await(2500, TimeUnit.MILLISECONDS)) {
+                throw IllegalStateException("Timed out reading Android clipboard on main looper.")
+            }
+        }
+
+        errorRef.get()?.let { err ->
+            if (err is SecurityException) throw err
+            throw IllegalStateException(err.message ?: "Failed reading clipboard.", err)
+        }
+        return resultRef.get()
+    }
+
+    @Throws(JSONException::class)
+    fun writeClipboard(text: String): JSONObject {
+        val bytes = text.toByteArray(Charsets.UTF_8)
+        if (bytes.size > CompanionProtocol.MAX_CONTROL_TEXT_BYTES) {
+            throw IllegalArgumentException("Clipboard payload exceeds ${CompanionProtocol.MAX_CONTROL_TEXT_BYTES} UTF-8 bytes.")
+        }
+
+        val errorRef = AtomicReference<Throwable>()
+        val latch = CountDownLatch(1)
+        val action = Runnable {
+            try {
+                val cm = appContext.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    ?: throw IllegalStateException("ClipboardManager service is unavailable.")
+                cm.setPrimaryClip(ClipData.newPlainText("DroidForge", text))
+            } catch (t: Throwable) {
+                errorRef.set(t)
+            } finally {
+                latch.countDown()
+            }
+        }
+
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            action.run()
+        } else {
+            Handler(Looper.getMainLooper()).post(action)
+            if (!latch.await(2500, TimeUnit.MILLISECONDS)) {
+                throw IllegalStateException("Timed out writing Android clipboard on main looper.")
+            }
+        }
+
+        errorRef.get()?.let { err ->
+            if (err is SecurityException) throw err
+            throw IllegalStateException(err.message ?: "Failed setting clipboard.", err)
+        }
+        return JSONObject().apply {
+            put("writtenBytes", bytes.size)
+            put("timestampUtcMs", System.currentTimeMillis())
+        }
+    }
+
     private fun ensurePermission(permission: String, message: String) {
         if (!hasPermission(permission)) {
             throw SecurityException(message)
@@ -364,6 +506,33 @@ class CompanionDataExporter(context: Context) {
             Telephony.Sms.MESSAGE_TYPE_SENT -> "Sent"
             Telephony.Sms.MESSAGE_TYPE_DRAFT -> "Draft"
             else -> "Other"
+        }
+
+        internal fun mapBatteryStatus(status: Int): String = when (status) {
+            BatteryManager.BATTERY_STATUS_CHARGING -> "Charging"
+            BatteryManager.BATTERY_STATUS_DISCHARGING -> "Discharging"
+            BatteryManager.BATTERY_STATUS_FULL -> "Full"
+            BatteryManager.BATTERY_STATUS_NOT_CHARGING -> "Not Charging"
+            else -> "Unknown"
+        }
+
+        internal fun mapPluggedSource(plugged: Int): String = when {
+            (plugged and BatteryManager.BATTERY_PLUGGED_USB) != 0 -> "USB"
+            (plugged and BatteryManager.BATTERY_PLUGGED_AC) != 0 -> "AC"
+            (plugged and BatteryManager.BATTERY_PLUGGED_WIRELESS) != 0 -> "Wireless"
+            else -> "None"
+        }
+
+        internal fun mapThermalStatus(status: Int?): String = when (status) {
+            null -> "Unavailable"
+            0 -> "Nominal"
+            1 -> "Light"
+            2 -> "Moderate"
+            3 -> "Severe"
+            4 -> "Critical"
+            5 -> "Emergency"
+            6 -> "Shutdown"
+            else -> "Status($status)"
         }
     }
 }

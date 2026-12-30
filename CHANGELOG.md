@@ -2,6 +2,13 @@
 
 All notable changes to **DroidForge** are documented in this file.
 
+## [7.9.0] — 2026-12-30 (Bi-Directional `DFCP/1` Companion Clipboard Sync & Live Battery/Thermal/Storage Telemetry)
+
+- **`DFCP/1` Telemetry & Clipboard Protocol Extensions (`CompanionProtocol`, `ICompanionRpcClient`, `AdbCompanionRpcClient`, `DroidForgeCompanion`)**:
+  - Added allowlisted `companion.telemetry` (`DeviceLockMode.Shared`), `clipboard.get` (`DeviceLockMode.Shared`), and `clipboard.set` (`DeviceLockMode.Exclusive`, 64 KiB cap) RPC verbs in both C# Core/Infrastructure and Kotlin `CompanionProtocol` / `CompanionDataExporter` / `CompanionForegroundService`, exposing battery percentage/temperature/voltage/plugged source, Android 10+ `PowerManager` thermal status, screen interactivity, battery-optimization readiness, storage free/total bytes, and main-looper `ClipboardManager` sync.
+- **Desktop Companion Bridge UI (`DeviceManagerViewModel.CompanionTelemetry.cs`, `DeviceManagerView`, `ClipboardService`)**:
+  - Extended `IClipboardService` with `GetTextAsync()`, added one-click **Refresh Telemetry**, **Pull Phone Clipboard -> PC**, **Push PC Clipboard -> Phone**, and optional **Live Telemetry (5s)** auto-polling inside Device Manager with full 5-culture localization (`Strings.*.resx`) alongside version promotion (`versionCode = 70900`, `versionName = "7.9.0"`).
+
 ## [7.8.0] — 2026-12-30 (Embedded Clean-Room Mirror Recording `.mp4`/`.mkv` & Instant PNG Snapshot Capture)
 
 - **Embedded Clean-Room Mirror Recording (`IMirrorVideoRecorder`, `FfmpegMirrorRecorder`, `CleanMirrorService`)**:
