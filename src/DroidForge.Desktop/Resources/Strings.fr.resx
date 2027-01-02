@@ -2745,4 +2745,13 @@
   <data name="RepairUiTreeClickableOnly" xml:space="preserve">
     <value>Nœuds Cliquables Uniquement</value>
   </data>
+  <data name="FirmwareInspectAvbBtn" xml:space="preserve">
+    <value>Inspecter AVB0 (.img)</value>
+  </data>
+  <data name="FirmwareBaseImagesWatermark" xml:space="preserve">
+    <value>Dossier .img de base optionnel (OTA incrémentiel)...</value>
+  </data>
+  <data name="FirmwareBaseImagesTip" xml:space="preserve">
+    <value>Dossier optionnel d'images .img de base pour résoudre les opérations SOURCE_COPY.</value>
+  </data>
 </root>

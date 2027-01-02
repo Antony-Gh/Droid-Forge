@@ -764,6 +764,22 @@ public sealed class CliCommandDispatcherTests : IDisposable
         var (dDeep, outDeep, _) = CreateDispatcher(adbAvailable: true, devices: []);
         Assert.Equal(0, await dDeep.ExecuteAsync(["deep-link", "--serial", "PIX9CLI", "--uri", "https://example.org/app", "--yes", "--json"]));
         Assert.Contains("Starting: Intent", outDeep.ToString());
+
+        // firmware-avb
+        var vbFile = Path.Combine(_tempDir, "vbmeta.img");
+        var vb = new byte[256];
+        System.Text.Encoding.ASCII.GetBytes("AVB0").CopyTo(vb, 0);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(vb.AsSpan(4, 4), 1);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(vb.AsSpan(28, 4), 2);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt64BigEndian(vb.AsSpan(112, 8), 9);
+        await File.WriteAllBytesAsync(vbFile, vb);
+        var (dAvb, outAvb, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(0, await dAvb.ExecuteAsync(["firmware-avb", "--file", vbFile, "--json"]));
+        using (var doc = JsonDocument.Parse(outAvb.ToString()))
+        {
+            Assert.Equal("SHA256RSA4096", doc.RootElement.GetProperty("algorithmName").GetString());
+            Assert.Equal(9UL, doc.RootElement.GetProperty("rollbackIndex").GetUInt64());
+        }
     }
 
     private static (CliCommandDispatcher Dispatcher, StringWriter Stdout, StringWriter Stderr) CreateDispatcher(

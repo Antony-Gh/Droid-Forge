@@ -522,6 +522,16 @@ public sealed partial class FirmwareCenterViewModel : FeedbackViewModelBase, IDi
     private string _importExpectedSha256 = string.Empty;
 
     [ObservableProperty]
+    private string _payloadBaseImagesDirectory = string.Empty;
+
+    [ObservableProperty]
+    private string _avbInspectionSummary = string.Empty;
+
+    partial void OnAvbInspectionSummaryChanged(string value) => OnPropertyChanged(nameof(HasAvbInspection));
+
+    public bool HasAvbInspection => !string.IsNullOrWhiteSpace(AvbInspectionSummary);
+
+    [ObservableProperty]
     private FirmwarePackageRecord? _selectedPackage;
 
     [ObservableProperty]
@@ -649,6 +659,65 @@ public sealed partial class FirmwareCenterViewModel : FeedbackViewModelBase, IDi
         catch (Exception ex)
         {
             await DispatchAsync(() => SetFeedback($"Checksum verification failed: {ex.Message}", NotificationTone.Error)).ConfigureAwait(false);
+        }
+        finally
+        {
+            _dispatcher.Post(() => IsBusy = false);
+        }
+    }
+
+    [RelayCommand]
+    public async Task BrowsePayloadBaseDirectoryAsync()
+    {
+        var dir = await _filePicker.PickDestinationFolderAsync("Select extracted base .img folder (for incremental SOURCE_COPY OTAs)").ConfigureAwait(true);
+        if (!string.IsNullOrWhiteSpace(dir))
+        {
+            PayloadBaseImagesDirectory = dir;
+            SetFeedback($"Incremental payload base directory set: {dir}", NotificationTone.Info);
+        }
+    }
+
+    [RelayCommand]
+    public void ClearPayloadBaseDirectory()
+    {
+        PayloadBaseImagesDirectory = string.Empty;
+    }
+
+    [RelayCommand]
+    public async Task InspectLocalImageAvbAsync()
+    {
+        var path = !string.IsNullOrWhiteSpace(ImportArchivePath)
+            && File.Exists(ImportArchivePath)
+            && ImportArchivePath.EndsWith(".img", StringComparison.OrdinalIgnoreCase)
+                ? ImportArchivePath
+                : await _filePicker.PickFileForUploadAsync("Select vbmeta.img / boot.img / init_boot.img to inspect AVB0").ConfigureAwait(true);
+
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return;
+        }
+
+        IsBusy = true;
+        try
+        {
+            var report = await AvbVBMetaInspector.InspectFileAsync(path).ConfigureAwait(false);
+            await DispatchAsync(() =>
+            {
+                AvbInspectionSummary = report.SecurityWarnings.Count > 0
+                    ? $"{report.Summary}\n{string.Join(" | ", report.SecurityWarnings)}"
+                    : report.Summary;
+                var tone = report.SecurityWarnings.Count > 0 ? NotificationTone.Warning : NotificationTone.Success;
+                SetFeedback(report.Summary, tone);
+                _workspace.Notify(report.Summary, tone);
+            }).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            await DispatchAsync(() =>
+            {
+                AvbInspectionSummary = string.Empty;
+                SetFeedback($"AVB inspection failed: {ex.Message}", NotificationTone.Error);
+            }).ConfigureAwait(false);
         }
         finally
         {
@@ -813,7 +882,8 @@ public sealed partial class FirmwareCenterViewModel : FeedbackViewModelBase, IDi
                 string.Format(Localization.Strings.BusyExtractingPayloadDetailFormat, Path.GetFileName(SelectedPackage.ArchivePath)));
             var progress = new Progress<double>(pct =>
                 _dispatcher.Post(() => busy.ReportProgress($"Extracting {string.Join(", ", targets)} ({pct * 100.0:0}%)...", pct * 100.0)));
-            var res = await _firmwareService.ExtractPayloadPartitionsAsync(SelectedPackage.Id, targets, folder, progress).ConfigureAwait(false);
+            var baseDir = string.IsNullOrWhiteSpace(PayloadBaseImagesDirectory) ? null : PayloadBaseImagesDirectory.Trim();
+            var res = await _firmwareService.ExtractPayloadPartitionsAsync(SelectedPackage.Id, targets, folder, baseDir, progress).ConfigureAwait(false);
             await DispatchAsync(() =>
             {
                 if (res.IsSuccess)

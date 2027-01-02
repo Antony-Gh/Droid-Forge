@@ -54,7 +54,10 @@ public sealed partial class CliCommandDispatcher
                 var summary = new
                 {
                     manifest.FormatVersion,
+                    manifest.MinorVersion,
                     manifest.BlockSize,
+                    UsesZstd = manifest.Partitions.SelectMany(p => p.Operations).Any(o => o.RawType == (int)Core.Models.PayloadInstallOpType.Zstd),
+                    UsesDeltaOps = manifest.Partitions.SelectMany(p => p.Operations).Any(o => o.RawType is (int)Core.Models.PayloadInstallOpType.SourceCopy or (int)Core.Models.PayloadInstallOpType.SourceBsdiff or (int)Core.Models.PayloadInstallOpType.Puffdiff or (int)Core.Models.PayloadInstallOpType.BrotliBsdiff),
                     Partitions = manifest.Partitions.Select(p => new
                     {
                         p.PartitionName,
@@ -67,7 +70,7 @@ public sealed partial class CliCommandDispatcher
             }
             else
             {
-                await stdout.WriteLineAsync($"CrAU v{manifest.FormatVersion}, blockSize={manifest.BlockSize}, {manifest.Partitions.Count} partition(s):").ConfigureAwait(false);
+                await stdout.WriteLineAsync($"CrAU v{manifest.FormatVersion} (minor={manifest.MinorVersion}), blockSize={manifest.BlockSize}, {manifest.Partitions.Count} partition(s):").ConfigureAwait(false);
                 foreach (var p in manifest.Partitions)
                 {
                     await stdout.WriteLineAsync($"  {p.PartitionName,-16} {p.NewSizeBytes,12:N0} B  ({p.Operations.Count} ops)").ConfigureAwait(false);
@@ -102,7 +105,8 @@ public sealed partial class CliCommandDispatcher
             return await EmitCommandErrorAsync(jsonMode, "payload extract", nameof(ErrorCode.ValidationFailed), dirErr ?? "Invalid destination directory.", 2, dirErr ?? "Invalid destination directory.").ConfigureAwait(false);
         }
 
-        var res = await PayloadBinExtractor.ExtractPartitionsAsync(Path.GetFullPath(file), partitions, safeOutDir, progress: null, cancellationToken).ConfigureAwait(false);
+        var baseDir = GetOptionValue(args, "--base-dir");
+        var res = await PayloadBinExtractor.ExtractPartitionsAsync(Path.GetFullPath(file), partitions, safeOutDir, baseDir, progress: null, cancellationToken).ConfigureAwait(false);
         if (!res.IsSuccess)
         {
             return await EmitCommandErrorAsync(jsonMode, "payload extract", res.Error.Code.ToString(), res.Error.Message, MapResultExitCode(res.Error.Code), $"Error: {res.Error.Message}").ConfigureAwait(false);

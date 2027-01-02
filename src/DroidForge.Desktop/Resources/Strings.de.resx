@@ -2745,4 +2745,13 @@
   <data name="RepairUiTreeClickableOnly" xml:space="preserve">
     <value>Nur klickbare Elemente</value>
   </data>
+  <data name="FirmwareInspectAvbBtn" xml:space="preserve">
+    <value>AVB0 prüfen (.img)</value>
+  </data>
+  <data name="FirmwareBaseImagesWatermark" xml:space="preserve">
+    <value>Optionaler Basis-.img-Ordner (Inkrementelles OTA)...</value>
+  </data>
+  <data name="FirmwareBaseImagesTip" xml:space="preserve">
+    <value>Optionaler Ordner mit Basis-.img-Partitionen für inkrementelle SOURCE_COPY-Operationen.</value>
+  </data>
 </root>

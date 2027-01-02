@@ -74,6 +74,7 @@ public sealed partial class CliCommandDispatcher(
             "companion" => await RunCompanionAsync(rest, yes, cancellationToken).ConfigureAwait(false),
             "fastboot-layout" => await RunFastbootLayoutAsync(rest, HasFlag(rest, "--json"), cancellationToken).ConfigureAwait(false),
             "firmware-hash" => await RunFirmwareHashAsync(rest, HasFlag(rest, "--json"), cancellationToken).ConfigureAwait(false),
+            "firmware-avb" => await RunFirmwareAvbAsync(rest, HasFlag(rest, "--json"), cancellationToken).ConfigureAwait(false),
             "profile" => await RunProfileAppAsync(rest, HasFlag(rest, "--json"), cancellationToken).ConfigureAwait(false),
             "ui-dump" => await RunUiDumpAsync(rest, HasFlag(rest, "--json"), cancellationToken).ConfigureAwait(false),
             "deep-link" => await RunDeepLinkAsync(rest, yes, HasFlag(rest, "--json"), cancellationToken).ConfigureAwait(false),
@@ -950,10 +951,11 @@ public sealed partial class CliCommandDispatcher(
         stdout.WriteLine("  fleet-run --profile <JSON> [--out <JSON>] [--json] --yes   Apply validated DeviceProfile across connected fleet");
         stdout.WriteLine("  files <roots|ls|mkdir|get|put> [options]          Browse Android storage & transfer files (SHA-256 verified)");
         stdout.WriteLine("  backup <list|presets|create|verify|preview|restore> [options]  Manage SHA-256 verified device backups");
-        stdout.WriteLine("  payload <inspect|extract> [options]               Inspect & extract pure-.NET AOSP payload.bin partitions");
+        stdout.WriteLine("  payload <inspect|extract> [options]               Inspect & extract pure-.NET AOSP payload.bin partitions (--base-dir for incremental)");
         stdout.WriteLine("  companion <telemetry|clipboard-get|clipboard-set> [options]    Query DFCP/1 telemetry & sync clipboard");
         stdout.WriteLine("  fastboot-layout --serial <SERIAL> [--json]                     Inspect Fastboot dynamic super & A/B slot layout");
         stdout.WriteLine("  firmware-hash --file <ARCHIVE> --checksum <HEX|FILE> [--json]  Verify firmware image against SHA-256/SHA-512");
+        stdout.WriteLine("  firmware-avb --file <IMG> [--json]                             Inspect AVB0/AVBf vbmeta & rollback safety metadata");
         stdout.WriteLine("  profile --serial <SERIAL> --package <PKG> [--json]             Profile app Java/Native heap, PSS, CPU & Net stats");
         stdout.WriteLine("  ui-dump --serial <SERIAL> [--clickable-only] [--json]          Dump foreground Android UI Automator view hierarchy");
         stdout.WriteLine("  deep-link --serial <SERIAL> --uri <URI> [--package <PKG>] --yes [--json]  Launch validated ACTION_VIEW deep link");

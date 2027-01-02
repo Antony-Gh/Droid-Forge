@@ -42,6 +42,17 @@ public interface IFirmwareCenterService
         IProgress<double>? progress = null,
         CancellationToken cancellationToken = default) =>
         Task.FromResult(Result<PayloadExtractionResult>.Failure(ErrorCode.ValidationFailed, "payload.bin partition extraction is not implemented by this provider."));
+
+    Task<Result<PayloadExtractionResult>> ExtractPayloadPartitionsAsync(
+        string packageId,
+        IReadOnlyCollection<string> partitionNames,
+        string outputDirectory,
+        string? baseImagesDirectory,
+        IProgress<double>? progress = null,
+        CancellationToken cancellationToken = default) =>
+        string.IsNullOrWhiteSpace(baseImagesDirectory)
+            ? ExtractPayloadPartitionsAsync(packageId, partitionNames, outputDirectory, progress, cancellationToken)
+            : Task.FromResult(Result<PayloadExtractionResult>.Failure(ErrorCode.ValidationFailed, "Incremental base-image extraction is not implemented by this provider."));
 }
 
 public sealed class FirmwareCenterService(
@@ -656,10 +667,19 @@ public sealed class FirmwareCenterService(
         }
     }
 
+    public Task<Result<PayloadExtractionResult>> ExtractPayloadPartitionsAsync(
+        string packageId,
+        IReadOnlyCollection<string> partitionNames,
+        string outputDirectory,
+        IProgress<double>? progress = null,
+        CancellationToken cancellationToken = default) =>
+        ExtractPayloadPartitionsAsync(packageId, partitionNames, outputDirectory, baseImagesDirectory: null, progress, cancellationToken);
+
     public async Task<Result<PayloadExtractionResult>> ExtractPayloadPartitionsAsync(
         string packageId,
         IReadOnlyCollection<string> partitionNames,
         string outputDirectory,
+        string? baseImagesDirectory,
         IProgress<double>? progress = null,
         CancellationToken cancellationToken = default)
     {
@@ -684,6 +704,7 @@ public sealed class FirmwareCenterService(
                 pkg.ArchivePath,
                 partitionNames,
                 outputDirectory,
+                baseImagesDirectory,
                 new Progress<double>(pct =>
                 {
                     ctx.ReportProgress(pct, $"Extracting payload.bin ({pct * 100.0:0}%)...");

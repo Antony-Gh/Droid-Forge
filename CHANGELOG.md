@@ -2,6 +2,15 @@
 
 All notable changes to **DroidForge** are documented in this file.
 
+## [8.2.0] — 2027-01-02 (Pure-.NET OTA `payload.bin` `REPLACE_ZSTD`, Incremental `SOURCE_COPY` & AVB `vbmeta` Inspector)
+
+- **Pure-.NET RFC 8878 Zstandard Decoder & Incremental `SOURCE_COPY` Support (`PureZstdDecoder`, `PayloadBinExtractor`, `FirmwareModels`, `FirmwareCenterService`)**:
+  - Implemented zero-dependency `PureZstdDecoder` (raw/RLE/compressed blocks, 1-stream & 4-stream Huffman literals, predefined/custom/RLE/repeat FSE sequence tables, repeat offsets, and XXH64 content checksum verification) unlocking modern Android 14–16 `ZSTD` (`opType = 14`) OTA extraction in both seekable `payload.bin` and streaming `.zip` paths.
+  - Added optional base-images directory support (`PayloadBaseImagesDirectory` / `--base-dir`) decoding `src_extents` and `src_sha256_hash` for incremental `SOURCE_COPY` (`opType = 4`) OTA extraction cleanly in Firmware Center and `droidforge-cli payload extract`.
+- **Android Verified Boot (`AVB0` / `AVBf`) Header & Rollback Inspector (`AvbVBMetaInspector`, `AvbModels`, `FirmwareCenterViewModel`, `FirmwareCenterView`, `CliCommandDispatcher.DiagnosticsV2`)**:
+  - Added pure-.NET `AvbVBMetaInspector` inspecting standalone `vbmeta.img` (`AVB0`) and trailing 64-byte `AVBf` footers (`boot.img`, `init_boot.img`, `vendor_boot.img`, `recovery.img`) for algorithm type, `rollback_index`, `HASHTREE_DISABLED` / `VERIFICATION_DISABLED` flags, descriptors, and security warnings.
+  - Wired **Inspect AVB0 (.img)** (`InspectLocalImageAvbCommand`) + incremental Base `.img` directory controls into Firmware Center with 5-culture localization (`Strings.*.resx`), added `droidforge-cli firmware-avb`, and promoted version metadata (`versionCode = 80200`, `versionName = "8.2.0"`).
+
 ## [8.1.0] — 2027-01-02 (CI/CD Node 24 Modernization, ARM64 Multi-Arch Release Matrix & Zero-Warning Kotlin Mirror Server)
 
 - **GitHub Actions Node.js 24 Upgrade & Windows/Linux ARM64 Packaging (`.github/workflows/release.yml`, `ci.yml`, `test.yml`, `build-*.yml`)**:

@@ -2791,4 +2791,13 @@
   <data name="RepairUiTreeClickableOnly" xml:space="preserve">
     <value>Show Clickable Nodes Only</value>
   </data>
+  <data name="FirmwareInspectAvbBtn" xml:space="preserve">
+    <value>Inspect AVB0 (.img)</value>
+  </data>
+  <data name="FirmwareBaseImagesWatermark" xml:space="preserve">
+    <value>Optional base .img dir (incremental OTA)...</value>
+  </data>
+  <data name="FirmwareBaseImagesTip" xml:space="preserve">
+    <value>Optional folder of extracted base partition .img files used to satisfy SOURCE_COPY incremental OTA operations.</value>
+  </data>
 </root>

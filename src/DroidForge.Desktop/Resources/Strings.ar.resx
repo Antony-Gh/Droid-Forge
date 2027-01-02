@@ -2745,4 +2745,13 @@
   <data name="RepairUiTreeClickableOnly" xml:space="preserve">
     <value>العناصر القابلة للنقر فقط</value>
   </data>
+  <data name="FirmwareInspectAvbBtn" xml:space="preserve">
+    <value>فحص AVB0 (.img)</value>
+  </data>
+  <data name="FirmwareBaseImagesWatermark" xml:space="preserve">
+    <value>مجلد .img الأساسي اختياري (تحديث تزايدي)...</value>
+  </data>
+  <data name="FirmwareBaseImagesTip" xml:space="preserve">
+    <value>مجلد اختياري لصور الأقسام الأساسية .img لدعم عمليات SOURCE_COPY التزايدية.</value>
+  </data>
 </root>

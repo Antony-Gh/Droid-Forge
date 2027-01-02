@@ -12,8 +12,8 @@ namespace DroidForge.Application.Services;
 /// <summary>
 /// Pure-.NET AOSP <c>payload.bin</c> (<c>CrAU</c> / <c>DeltaArchiveManifest</c>) reader and
 /// partition extractor supporting <c>REPLACE</c>, <c>REPLACE_XZ</c>, <c>REPLACE_BZ</c>,
-/// <c>ZERO</c>, and <c>DISCARD</c> operations with SHA-256 verification and strict
-/// destination containment.
+/// <c>ZSTD</c>, <c>ZERO</c>, <c>DISCARD</c>, and base-image incremental <c>SOURCE_COPY</c>
+/// operations with SHA-256 verification and strict destination containment.
 /// </summary>
 public static class PayloadBinExtractor
 {
@@ -97,10 +97,19 @@ public static class PayloadBinExtractor
         return await ParseManifestAsync(fs, cancellationToken).ConfigureAwait(false);
     }
 
+    public static Task<Result<PayloadExtractionResult>> ExtractPartitionsAsync(
+        string archiveOrPayloadPath,
+        IReadOnlyCollection<string> partitionNames,
+        string outputDirectory,
+        IProgress<double>? progress = null,
+        CancellationToken cancellationToken = default) =>
+        ExtractPartitionsAsync(archiveOrPayloadPath, partitionNames, outputDirectory, baseImagesDirectory: null, progress, cancellationToken);
+
     public static async Task<Result<PayloadExtractionResult>> ExtractPartitionsAsync(
         string archiveOrPayloadPath,
         IReadOnlyCollection<string> partitionNames,
         string outputDirectory,
+        string? baseImagesDirectory,
         IProgress<double>? progress = null,
         CancellationToken cancellationToken = default)
     {
@@ -119,6 +128,22 @@ public static class PayloadBinExtractor
             return Result<PayloadExtractionResult>.Failure(ErrorCode.ValidationFailed, dirErr ?? "Invalid destination folder.");
         }
 
+        string? safeBaseDir = null;
+        if (!string.IsNullOrWhiteSpace(baseImagesDirectory))
+        {
+            if (!LocalDestinationGuard.TryValidateRootDirectory(baseImagesDirectory, out var validatedBaseDir, out var baseErr))
+            {
+                return Result<PayloadExtractionResult>.Failure(ErrorCode.ValidationFailed, baseErr ?? "Invalid base images folder.");
+            }
+
+            if (!Directory.Exists(validatedBaseDir))
+            {
+                return Result<PayloadExtractionResult>.Failure(ErrorCode.ValidationFailed, $"Base images folder does not exist: '{validatedBaseDir}'.");
+            }
+
+            safeBaseDir = validatedBaseDir;
+        }
+
         Directory.CreateDirectory(safeOutDir);
         var wanted = new HashSet<string>(partitionNames.Select(n => n.Trim()), StringComparer.OrdinalIgnoreCase);
 
@@ -134,12 +159,12 @@ public static class PayloadBinExtractor
                 }
 
                 await using var entryStream = payloadEntry.Open();
-                return await ExtractFromZipEntryStreamAsync(archiveOrPayloadPath, entryStream, wanted, safeOutDir, progress, cancellationToken)
+                return await ExtractFromZipEntryStreamAsync(archiveOrPayloadPath, entryStream, wanted, safeOutDir, safeBaseDir, progress, cancellationToken)
                     .ConfigureAwait(false);
             }
 
             await using var fs = new FileStream(archiveOrPayloadPath, FileMode.Open, FileAccess.Read, FileShare.Read, 256 * 1024, useAsync: true);
-            return await ExtractFromSeekableStreamAsync(archiveOrPayloadPath, fs, wanted, safeOutDir, progress, cancellationToken)
+            return await ExtractFromSeekableStreamAsync(archiveOrPayloadPath, fs, wanted, safeOutDir, safeBaseDir, progress, cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (OperationCanceledException)
@@ -157,6 +182,7 @@ public static class PayloadBinExtractor
         Stream payloadStream,
         HashSet<string> wanted,
         string safeOutDir,
+        string? safeBaseDir,
         IProgress<double>? progress,
         CancellationToken cancellationToken)
     {
@@ -169,15 +195,10 @@ public static class PayloadBinExtractor
                 $"None of the requested partition(s) ({string.Join(", ", wanted)}) were present in payload.bin.");
         }
 
-        if (manifest.MinorVersion > 0)
+        var precheck = ValidateSupportedOperations(targets, manifest.MinorVersion, safeBaseDir);
+        if (!precheck.IsSuccess)
         {
-            var hasDelta = targets.SelectMany(t => t.Operations).Any(op => !IsFullOtaOperation((PayloadInstallOpType)op.RawType));
-            if (hasDelta)
-            {
-                return Result<PayloadExtractionResult>.Failure(
-                    ErrorCode.ValidationFailed,
-                    $"Selected OTA payload uses incremental delta operations (minor_version={manifest.MinorVersion}); provide a Full OTA payload.bin.");
-            }
+            return Result<PayloadExtractionResult>.Failure(precheck.Error);
         }
 
         var outputs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -192,6 +213,7 @@ public static class PayloadBinExtractor
                 manifest,
                 part,
                 safeOutDir,
+                safeBaseDir,
                 () =>
                 {
                     doneOps++;
@@ -276,6 +298,7 @@ public static class PayloadBinExtractor
         PayloadManifest manifest,
         PayloadPartitionManifest part,
         string safeOutDir,
+        string? safeBaseDir,
         Action onOpCompleted,
         CancellationToken cancellationToken)
     {
@@ -293,8 +316,10 @@ public static class PayloadBinExtractor
         }
 
         var blockSize = manifest.BlockSize == 0 ? 4096L : manifest.BlockSize;
-        await using (var outFs = new FileStream(outPath, FileMode.Create, FileAccess.ReadWrite, FileShare.None, 256 * 1024, useAsync: true))
+        FileStream? baseFs = null;
+        try
         {
+            await using var outFs = new FileStream(outPath, FileMode.Create, FileAccess.ReadWrite, FileShare.None, 256 * 1024, useAsync: true);
             if (part.NewSizeBytes > 0)
             {
                 outFs.SetLength((long)part.NewSizeBytes);
@@ -304,15 +329,27 @@ public static class PayloadBinExtractor
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var opType = (PayloadInstallOpType)op.RawType;
-                if (!IsFullOtaOperation(opType))
-                {
-                    return Result<(string, bool)>.Failure(
-                        ErrorCode.ValidationFailed,
-                        $"Partition '{part.PartitionName}' contains delta operation {(PayloadInstallOpType)op.RawType}; only Full OTA partitions can be extracted standalone.");
-                }
-
                 byte[]? opData = null;
-                if (opType is PayloadInstallOpType.Replace or PayloadInstallOpType.ReplaceXz or PayloadInstallOpType.ReplaceBz)
+
+                if (opType == PayloadInstallOpType.SourceCopy)
+                {
+                    baseFs ??= await OpenBasePartitionStreamAsync(part.PartitionName, safeBaseDir, cancellationToken).ConfigureAwait(false);
+                    if (baseFs is null)
+                    {
+                        return Result<(string, bool)>.Failure(
+                            ErrorCode.ValidationFailed,
+                            $"Incremental SOURCE_COPY operation in '{part.PartitionName}' requires a base '{part.PartitionName}.img' file inside Base Images directory.");
+                    }
+
+                    var srcRes = await ReadSourceExtentsAsync(baseFs, blockSize, part.PartitionName, op, cancellationToken).ConfigureAwait(false);
+                    if (!srcRes.IsSuccess)
+                    {
+                        return Result<(string, bool)>.Failure(srcRes.Error);
+                    }
+
+                    opData = srcRes.Value;
+                }
+                else if (IsDataBlobOperation(opType))
                 {
                     if (op.DataLength > 128L * 1024 * 1024)
                     {
@@ -337,13 +374,13 @@ public static class PayloadBinExtractor
                         }
                     }
 
-                    opData = opType switch
-                    {
-                        PayloadInstallOpType.Replace => rawBlob,
-                        PayloadInstallOpType.ReplaceXz => PureXzDecoder.Decompress(rawBlob),
-                        PayloadInstallOpType.ReplaceBz => PureBzip2Decoder.Decompress(rawBlob),
-                        _ => rawBlob,
-                    };
+                    opData = DecodeOperationBlob(opType, rawBlob);
+                }
+                else if (opType is not PayloadInstallOpType.Zero and not PayloadInstallOpType.Discard)
+                {
+                    return Result<(string, bool)>.Failure(
+                        ErrorCode.ValidationFailed,
+                        $"Partition '{part.PartitionName}' contains unsupported operation {opType}.");
                 }
 
                 await WriteOperationExtentsAsync(outFs, blockSize, opType, op.DstExtents, opData, cancellationToken).ConfigureAwait(false);
@@ -356,6 +393,13 @@ public static class PayloadBinExtractor
             }
 
             await outFs.FlushAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (baseFs is not null)
+            {
+                await baseFs.DisposeAsync().ConfigureAwait(false);
+            }
         }
 
         var verified = false;
@@ -427,6 +471,7 @@ public static class PayloadBinExtractor
         Stream zipEntryStream,
         HashSet<string> wanted,
         string safeOutDir,
+        string? safeBaseDir,
         IProgress<double>? progress,
         CancellationToken cancellationToken)
     {
@@ -444,10 +489,17 @@ public static class PayloadBinExtractor
                 $"None of the requested partition(s) ({string.Join(", ", wanted)}) were present in payload.bin.");
         }
 
+        var precheck = ValidateSupportedOperations(targets, manifest.MinorVersion, safeBaseDir);
+        if (!precheck.IsSuccess)
+        {
+            return Result<PayloadExtractionResult>.Failure(precheck.Error);
+        }
+
         var blockSize = manifest.BlockSize == 0 ? 4096L : manifest.BlockSize;
         var outputs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var verified = new List<string>();
         var openStreams = new Dictionary<string, FileStream>(StringComparer.OrdinalIgnoreCase);
+        var baseStreams = new Dictionary<string, FileStream>(StringComparer.OrdinalIgnoreCase);
 
         try
         {
@@ -476,28 +528,48 @@ public static class PayloadBinExtractor
 
                 foreach (var op in part.Operations)
                 {
-                    var opType = (PayloadInstallOpType)op.RawType;
-                    if (!IsFullOtaOperation(opType))
-                    {
-                        return Result<PayloadExtractionResult>.Failure(
-                            ErrorCode.ValidationFailed,
-                            $"Partition '{part.PartitionName}' uses delta operation {opType}; provide a Full OTA payload.bin.");
-                    }
-
                     opsPlan.Add((part, op));
                 }
             }
 
-            // Process data-bearing operations strictly in ascending data_offset order so forward-only Zip Deflate stream needs zero multi-GB temp copy!
-            var zeroOps = opsPlan.Where(x => (PayloadInstallOpType)x.Op.RawType is PayloadInstallOpType.Zero or PayloadInstallOpType.Discard).ToList();
-            foreach (var (part, op) in zeroOps)
+            // Apply non-data operations (Zero/Discard + base-image SourceCopy) first.
+            foreach (var (part, op) in opsPlan)
             {
-                await WriteOperationExtentsAsync(openStreams[part.PartitionName], blockSize, (PayloadInstallOpType)op.RawType, op.DstExtents, null, cancellationToken)
-                    .ConfigureAwait(false);
+                var opType = (PayloadInstallOpType)op.RawType;
+                if (opType is PayloadInstallOpType.Zero or PayloadInstallOpType.Discard)
+                {
+                    await WriteOperationExtentsAsync(openStreams[part.PartitionName], blockSize, opType, op.DstExtents, null, cancellationToken)
+                        .ConfigureAwait(false);
+                }
+                else if (opType == PayloadInstallOpType.SourceCopy)
+                {
+                    if (!baseStreams.TryGetValue(part.PartitionName, out var baseFs))
+                    {
+                        baseFs = await OpenBasePartitionStreamAsync(part.PartitionName, safeBaseDir, cancellationToken).ConfigureAwait(false);
+                        if (baseFs is null)
+                        {
+                            return Result<PayloadExtractionResult>.Failure(
+                                ErrorCode.ValidationFailed,
+                                $"Incremental SOURCE_COPY operation in '{part.PartitionName}' requires a base '{part.PartitionName}.img' file inside Base Images directory.");
+                        }
+
+                        baseStreams[part.PartitionName] = baseFs;
+                    }
+
+                    var srcRes = await ReadSourceExtentsAsync(baseFs, blockSize, part.PartitionName, op, cancellationToken).ConfigureAwait(false);
+                    if (!srcRes.IsSuccess)
+                    {
+                        return Result<PayloadExtractionResult>.Failure(srcRes.Error);
+                    }
+
+                    await WriteOperationExtentsAsync(openStreams[part.PartitionName], blockSize, opType, op.DstExtents, srcRes.Value, cancellationToken)
+                        .ConfigureAwait(false);
+                }
             }
 
+            // Process data-bearing operations strictly in ascending data_offset order so forward-only Zip Deflate stream needs zero multi-GB temp copy!
             var dataOps = opsPlan
-                .Where(x => (PayloadInstallOpType)x.Op.RawType is not PayloadInstallOpType.Zero and not PayloadInstallOpType.Discard)
+                .Where(x => IsDataBlobOperation((PayloadInstallOpType)x.Op.RawType))
                 .OrderBy(x => x.Op.DataOffset)
                 .ToList();
 
@@ -539,14 +611,7 @@ public static class PayloadBinExtractor
                     return Result<PayloadExtractionResult>.Failure(ErrorCode.VerificationFailed, $"SHA-256 mismatch on operation blob in '{part.PartitionName}'.");
                 }
 
-                var decoded = opType switch
-                {
-                    PayloadInstallOpType.Replace => rawBlob,
-                    PayloadInstallOpType.ReplaceXz => PureXzDecoder.Decompress(rawBlob),
-                    PayloadInstallOpType.ReplaceBz => PureBzip2Decoder.Decompress(rawBlob),
-                    _ => rawBlob,
-                };
-
+                var decoded = DecodeOperationBlob(opType, rawBlob);
                 await WriteOperationExtentsAsync(openStreams[part.PartitionName], blockSize, opType, op.DstExtents, decoded, cancellationToken).ConfigureAwait(false);
                 progress?.Report(Math.Clamp((double)(i + 1) / totalOps, 0.0, 1.0));
             }
@@ -588,6 +653,11 @@ public static class PayloadBinExtractor
             foreach (var fs in openStreams.Values)
             {
                 await fs.DisposeAsync().ConfigureAwait(false);
+            }
+
+            foreach (var bfs in baseStreams.Values)
+            {
+                await bfs.DisposeAsync().ConfigureAwait(false);
             }
         }
     }
@@ -706,6 +776,8 @@ public static class PayloadBinExtractor
         ulong dataOffset = 0;
         ulong dataLength = 0;
         byte[]? dataHash = null;
+        byte[]? srcHash = null;
+        var srcExtents = new List<PayloadExtent>();
         var extents = new List<PayloadExtent>();
 
         var r = new ProtobufWireReader(span);
@@ -722,11 +794,17 @@ public static class PayloadBinExtractor
                 case 3 when wire == 0:
                     dataLength = r.ReadVarint();
                     break;
+                case 4 when wire == 2:
+                    srcExtents.Add(DecodeExtent(r.ReadLengthDelimited()));
+                    break;
                 case 5 when wire == 2:
                     extents.Add(DecodeExtent(r.ReadLengthDelimited()));
                     break;
                 case 6 when wire == 2:
                     dataHash = r.ReadLengthDelimited().ToArray();
+                    break;
+                case 9 when wire == 2:
+                    srcHash = r.ReadLengthDelimited().ToArray();
                     break;
                 default:
                     r.SkipField(wire);
@@ -734,7 +812,14 @@ public static class PayloadBinExtractor
             }
         }
 
-        return new PayloadInstallOperation(rawType, dataOffset, dataLength, extents, dataHash);
+        return new PayloadInstallOperation(
+            rawType,
+            dataOffset,
+            dataLength,
+            extents,
+            dataHash,
+            srcExtents.Count > 0 ? srcExtents : null,
+            srcHash);
     }
 
     private static PayloadExtent DecodeExtent(ReadOnlySpan<byte> span)
@@ -761,10 +846,139 @@ public static class PayloadBinExtractor
         return new PayloadExtent(startBlock, numBlocks);
     }
 
+    private static Result ValidateSupportedOperations(
+        List<PayloadPartitionManifest> targets,
+        uint minorVersion,
+        string? safeBaseDir)
+    {
+        foreach (var part in targets)
+        {
+            foreach (var op in part.Operations)
+            {
+                var opType = (PayloadInstallOpType)op.RawType;
+                if (IsFullOtaOperation(opType))
+                {
+                    continue;
+                }
+
+                if (opType == PayloadInstallOpType.SourceCopy && !string.IsNullOrWhiteSpace(safeBaseDir))
+                {
+                    continue;
+                }
+
+                var hint = opType == PayloadInstallOpType.SourceCopy
+                    ? $"Partition '{part.PartitionName}' uses incremental SOURCE_COPY (minor_version={minorVersion}); provide a Base Images folder containing '{part.PartitionName}.img' or a Full OTA payload.bin."
+                    : $"Partition '{part.PartitionName}' uses unsupported delta operation {opType} (minor_version={minorVersion}); provide a Full OTA payload.bin.";
+                return Result.Failure(ErrorCode.ValidationFailed, hint);
+            }
+        }
+
+        return Result.Success();
+    }
+
+    private static bool IsDataBlobOperation(PayloadInstallOpType type) =>
+        type is PayloadInstallOpType.Replace
+            or PayloadInstallOpType.ReplaceBz
+            or PayloadInstallOpType.ReplaceXz
+            or PayloadInstallOpType.Zstd;
+
+    private static byte[] DecodeOperationBlob(PayloadInstallOpType opType, byte[] rawBlob) =>
+        opType switch
+        {
+            PayloadInstallOpType.Replace => rawBlob,
+            PayloadInstallOpType.ReplaceXz => PureXzDecoder.Decompress(rawBlob),
+            PayloadInstallOpType.ReplaceBz => PureBzip2Decoder.Decompress(rawBlob),
+            PayloadInstallOpType.Zstd => PureZstdDecoder.Decompress(rawBlob),
+            _ => rawBlob,
+        };
+
+    private static Task<FileStream?> OpenBasePartitionStreamAsync(
+        string partitionName,
+        string? safeBaseDir,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (string.IsNullOrWhiteSpace(safeBaseDir))
+        {
+            return Task.FromResult<FileStream?>(null);
+        }
+
+        var fileName = $"{SanitizePartitionToken(partitionName)}.img";
+        if (!LocalDestinationGuard.TryResolveContainedPath(safeBaseDir, [fileName], out var fullPath, out _) || !File.Exists(fullPath))
+        {
+            return Task.FromResult<FileStream?>(null);
+        }
+
+        return Task.FromResult<FileStream?>(new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read, 256 * 1024, useAsync: true));
+    }
+
+    private static async Task<Result<byte[]>> ReadSourceExtentsAsync(
+        FileStream baseFs,
+        long blockSize,
+        string partitionName,
+        PayloadInstallOperation op,
+        CancellationToken cancellationToken)
+    {
+        var extents = op.SrcExtents;
+        if (extents is null || extents.Count == 0)
+        {
+            return Result<byte[]>.Failure(ErrorCode.ValidationFailed, $"SOURCE_COPY operation in '{partitionName}' is missing src_extents.");
+        }
+
+        ulong totalBlocks = 0;
+        foreach (var ext in extents)
+        {
+            totalBlocks += ext.NumBlocks;
+        }
+
+        var totalBytesLong = checked((long)totalBlocks * blockSize);
+        if (totalBytesLong <= 0 || totalBytesLong > 128L * 1024 * 1024)
+        {
+            return Result<byte[]>.Failure(ErrorCode.ValidationFailed, $"SOURCE_COPY buffer size ({totalBytesLong:N0} B) exceeds safety cap.");
+        }
+
+        var buffer = new byte[(int)totalBytesLong];
+        var cursor = 0;
+        foreach (var ext in extents)
+        {
+            var offset = checked((long)ext.StartBlock * blockSize);
+            var len = checked((int)((long)ext.NumBlocks * blockSize));
+            if (offset + len > baseFs.Length)
+            {
+                return Result<byte[]>.Failure(
+                    ErrorCode.VerificationFailed,
+                    $"Base image '{Path.GetFileName(baseFs.Name)}' ({baseFs.Length:N0} B) is smaller than SOURCE_COPY extent end ({offset + len:N0} B).");
+            }
+
+            baseFs.Position = offset;
+            var got = await ReadAtMostAsync(baseFs, buffer.AsMemory(cursor, len), len, cancellationToken).ConfigureAwait(false);
+            if (got < len)
+            {
+                return Result<byte[]>.Failure(ErrorCode.VerificationFailed, $"Unexpected EOF reading base image '{Path.GetFileName(baseFs.Name)}'.");
+            }
+
+            cursor += len;
+        }
+
+        if (op.SrcSha256Hash is { Length: 32 })
+        {
+            var actual = SHA256.HashData(buffer);
+            if (!actual.AsSpan().SequenceEqual(op.SrcSha256Hash))
+            {
+                return Result<byte[]>.Failure(
+                    ErrorCode.VerificationFailed,
+                    $"Base image '{Path.GetFileName(baseFs.Name)}' failed src_sha256_hash verification for incremental SOURCE_COPY.");
+            }
+        }
+
+        return Result<byte[]>.Success(buffer);
+    }
+
     private static bool IsFullOtaOperation(PayloadInstallOpType type) =>
         type is PayloadInstallOpType.Replace
             or PayloadInstallOpType.ReplaceBz
             or PayloadInstallOpType.ReplaceXz
+            or PayloadInstallOpType.Zstd
             or PayloadInstallOpType.Zero
             or PayloadInstallOpType.Discard;
 

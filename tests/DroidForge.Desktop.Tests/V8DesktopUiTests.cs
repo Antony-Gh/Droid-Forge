@@ -163,6 +163,22 @@ public sealed class V8DesktopUiTests : IDisposable
         Assert.True(fwVm.HasDynamicPartitions);
         Assert.Contains(fwVm.DynamicPartitions, p => p.PartitionName == "system_b" && p.IsLogical);
 
+        var vbFile = Path.Combine(_tempDir, "vbmeta.img");
+        var vb = new byte[256];
+        System.Text.Encoding.ASCII.GetBytes("AVB0").CopyTo(vb, 0);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(vb.AsSpan(4, 4), 1);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(vb.AsSpan(28, 4), 1); // SHA256_RSA2048
+        await File.WriteAllBytesAsync(vbFile, vb);
+        fwVm.ImportArchivePath = vbFile;
+        await fwVm.InspectLocalImageAvbAsync();
+        Assert.True(fwVm.HasAvbInspection);
+        Assert.Contains("SHA256RSA2048", fwVm.AvbInspectionSummary, StringComparison.Ordinal);
+
+        await fwVm.BrowsePayloadBaseDirectoryAsync();
+        Assert.Equal(_tempDir, fwVm.PayloadBaseImagesDirectory);
+        fwVm.ClearPayloadBaseDirectory();
+        Assert.Equal(string.Empty, fwVm.PayloadBaseImagesDirectory);
+
         // 4. RepairCenterViewModel Profiler, Deep-Link & UI Hierarchy v2
         registry.ReplaceDevices([adbDev]);
         using var repairVm = new RepairCenterViewModel(new FakeRepairServiceV8(), registry, workspace, picker, new FakeClipboard(), dispatcher);

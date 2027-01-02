@@ -113,7 +113,9 @@ public sealed record PayloadInstallOperation(
     ulong DataOffset,
     ulong DataLength,
     IReadOnlyList<PayloadExtent> DstExtents,
-    byte[]? DataSha256Hash);
+    byte[]? DataSha256Hash,
+    IReadOnlyList<PayloadExtent>? SrcExtents = null,
+    byte[]? SrcSha256Hash = null);
 
 public sealed record PayloadPartitionManifest(
     string PartitionName,

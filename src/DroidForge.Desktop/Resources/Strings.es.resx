@@ -2745,4 +2745,13 @@
   <data name="RepairUiTreeClickableOnly" xml:space="preserve">
     <value>Solo Nodos Pulsables</value>
   </data>
+  <data name="FirmwareInspectAvbBtn" xml:space="preserve">
+    <value>Inspeccionar AVB0 (.img)</value>
+  </data>
+  <data name="FirmwareBaseImagesWatermark" xml:space="preserve">
+    <value>Carpeta .img base opcional (OTA incremental)...</value>
+  </data>
+  <data name="FirmwareBaseImagesTip" xml:space="preserve">
+    <value>Carpeta opcional con imágenes base .img para operaciones incrementales SOURCE_COPY.</value>
+  </data>
 </root>

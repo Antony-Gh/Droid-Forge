@@ -194,4 +194,45 @@ public sealed partial class CliCommandDispatcher
 
         return 0;
     }
+
+    private async Task<int> RunFirmwareAvbAsync(string[] args, bool jsonMode, CancellationToken cancellationToken)
+    {
+        var file = GetOptionValue(args, "--file", "-f");
+        if (string.IsNullOrWhiteSpace(file))
+        {
+            return await EmitCommandErrorAsync(jsonMode, "firmware-avb", "InvalidUsage", "--file <IMG> is required.", 2, "Usage: droidforge-cli firmware-avb --file <vbmeta.img|boot.img> [--json]").ConfigureAwait(false);
+        }
+
+        if (!File.Exists(file))
+        {
+            return await EmitCommandErrorAsync(jsonMode, "firmware-avb", nameof(ErrorCode.ValidationFailed), $"Image file not found: '{file}'.", 2, $"Image file not found: '{file}'.").ConfigureAwait(false);
+        }
+
+        try
+        {
+            var report = await AvbVBMetaInspector.InspectFileAsync(Path.GetFullPath(file), cancellationToken).ConfigureAwait(false);
+            if (jsonMode)
+            {
+                await stdout.WriteLineAsync(JsonSerializer.Serialize(report, JsonOptions)).ConfigureAwait(false);
+            }
+            else
+            {
+                await stdout.WriteLineAsync(report.Summary).ConfigureAwait(false);
+                foreach (var d in report.Descriptors)
+                {
+                    await stdout.WriteLineAsync($"  [{d.Kind}] {d.Detail}").ConfigureAwait(false);
+                }
+                foreach (var w in report.SecurityWarnings)
+                {
+                    await stdout.WriteLineAsync($"  WARNING: {w}").ConfigureAwait(false);
+                }
+            }
+
+            return 0;
+        }
+        catch (Exception ex) when (ex is InvalidDataException or EndOfStreamException)
+        {
+            return await EmitCommandErrorAsync(jsonMode, "firmware-avb", nameof(ErrorCode.MalformedOutput), ex.Message, 4, $"Error: {ex.Message}").ConfigureAwait(false);
+        }
+    }
 }
