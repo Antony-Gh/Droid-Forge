@@ -15,24 +15,26 @@ public sealed class SqliteDeviceRepository(ISqliteConnectionFactory connectionFa
 
         await using var connection = await connectionFactory.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await connection.ExecuteAsync(
-            """
-            INSERT INTO devices (serial, model, manufacturer, android_version, first_seen, last_seen)
-            VALUES (@Serial, @Model, @Manufacturer, @AndroidVersion, @FirstSeen, @LastSeen)
-            ON CONFLICT(serial) DO UPDATE SET
-                model           = COALESCE(excluded.model, devices.model),
-                manufacturer    = COALESCE(excluded.manufacturer, devices.manufacturer),
-                android_version = COALESCE(excluded.android_version, devices.android_version),
-                last_seen       = excluded.last_seen;
-            """,
-            new
-            {
-                device.Serial,
-                device.Model,
-                device.Manufacturer,
-                device.AndroidVersion,
-                FirstSeen = device.FirstSeen.UtcDateTime.ToString("O", CultureInfo.InvariantCulture),
-                LastSeen = device.LastSeen.UtcDateTime.ToString("O", CultureInfo.InvariantCulture),
-            }).ConfigureAwait(false);
+            new CommandDefinition(
+                """
+                INSERT INTO devices (serial, model, manufacturer, android_version, first_seen, last_seen)
+                VALUES (@Serial, @Model, @Manufacturer, @AndroidVersion, @FirstSeen, @LastSeen)
+                ON CONFLICT(serial) DO UPDATE SET
+                    model           = COALESCE(excluded.model, devices.model),
+                    manufacturer    = COALESCE(excluded.manufacturer, devices.manufacturer),
+                    android_version = COALESCE(excluded.android_version, devices.android_version),
+                    last_seen       = excluded.last_seen;
+                """,
+                new
+                {
+                    device.Serial,
+                    device.Model,
+                    device.Manufacturer,
+                    device.AndroidVersion,
+                    FirstSeen = device.FirstSeen.UtcDateTime.ToString("O", CultureInfo.InvariantCulture),
+                    LastSeen = device.LastSeen.UtcDateTime.ToString("O", CultureInfo.InvariantCulture),
+                },
+                cancellationToken: cancellationToken)).ConfigureAwait(false);
     }
 
     public async Task<KnownDevice?> GetAsync(string serial, CancellationToken cancellationToken = default)
@@ -41,17 +43,19 @@ public sealed class SqliteDeviceRepository(ISqliteConnectionFactory connectionFa
 
         await using var connection = await connectionFactory.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         var row = await connection.QuerySingleOrDefaultAsync<DeviceRow>(
-            """
-            SELECT serial AS Serial,
-                   model AS Model,
-                   manufacturer AS Manufacturer,
-                   android_version AS AndroidVersion,
-                   first_seen AS FirstSeen,
-                   last_seen AS LastSeen
-            FROM devices
-            WHERE serial = @Serial;
-            """,
-            new { Serial = serial }).ConfigureAwait(false);
+            new CommandDefinition(
+                """
+                SELECT serial AS Serial,
+                       model AS Model,
+                       manufacturer AS Manufacturer,
+                       android_version AS AndroidVersion,
+                       first_seen AS FirstSeen,
+                       last_seen AS LastSeen
+                FROM devices
+                WHERE serial = @Serial;
+                """,
+                new { Serial = serial },
+                cancellationToken: cancellationToken)).ConfigureAwait(false);
 
         return row is null ? null : Map(row);
     }
@@ -60,16 +64,18 @@ public sealed class SqliteDeviceRepository(ISqliteConnectionFactory connectionFa
     {
         await using var connection = await connectionFactory.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         var rows = await connection.QueryAsync<DeviceRow>(
-            """
-            SELECT serial AS Serial,
-                   model AS Model,
-                   manufacturer AS Manufacturer,
-                   android_version AS AndroidVersion,
-                   first_seen AS FirstSeen,
-                   last_seen AS LastSeen
-            FROM devices
-            ORDER BY last_seen DESC;
-            """).ConfigureAwait(false);
+            new CommandDefinition(
+                """
+                SELECT serial AS Serial,
+                       model AS Model,
+                       manufacturer AS Manufacturer,
+                       android_version AS AndroidVersion,
+                       first_seen AS FirstSeen,
+                       last_seen AS LastSeen
+                FROM devices
+                ORDER BY last_seen DESC;
+                """,
+                cancellationToken: cancellationToken)).ConfigureAwait(false);
 
         return rows.Select(Map).ToArray();
     }
@@ -82,28 +88,30 @@ public sealed class SqliteDeviceRepository(ISqliteConnectionFactory connectionFa
         var connectedIso = session.ConnectedAt.UtcDateTime.ToString("O", CultureInfo.InvariantCulture);
 
         await connection.ExecuteAsync(
-            """
-            INSERT OR IGNORE INTO devices (serial, first_seen, last_seen)
-            VALUES (@Serial, @ConnectedAt, @ConnectedAt);
+            new CommandDefinition(
+                """
+                INSERT OR IGNORE INTO devices (serial, first_seen, last_seen)
+                VALUES (@Serial, @ConnectedAt, @ConnectedAt);
 
-            INSERT INTO device_sessions (id, serial, connected_at, disconnected_at, last_status, last_mode, connection_type)
-            VALUES (@Id, @Serial, @ConnectedAt, @DisconnectedAt, @LastStatus, @LastMode, @ConnectionType)
-            ON CONFLICT(id) DO UPDATE SET
-                disconnected_at = excluded.disconnected_at,
-                last_status     = excluded.last_status,
-                last_mode       = excluded.last_mode,
-                connection_type = excluded.connection_type;
-            """,
-            new
-            {
-                Id = session.Id.ToString("D"),
-                session.Serial,
-                ConnectedAt = connectedIso,
-                DisconnectedAt = session.DisconnectedAt?.UtcDateTime.ToString("O", CultureInfo.InvariantCulture),
-                LastStatus = session.LastStatus.ToString(),
-                LastMode = session.LastMode.ToString(),
-                ConnectionType = session.ConnectionType.ToString(),
-            }).ConfigureAwait(false);
+                INSERT INTO device_sessions (id, serial, connected_at, disconnected_at, last_status, last_mode, connection_type)
+                VALUES (@Id, @Serial, @ConnectedAt, @DisconnectedAt, @LastStatus, @LastMode, @ConnectionType)
+                ON CONFLICT(id) DO UPDATE SET
+                    disconnected_at = excluded.disconnected_at,
+                    last_status     = excluded.last_status,
+                    last_mode       = excluded.last_mode,
+                    connection_type = excluded.connection_type;
+                """,
+                new
+                {
+                    Id = session.Id.ToString("D"),
+                    session.Serial,
+                    ConnectedAt = connectedIso,
+                    DisconnectedAt = session.DisconnectedAt?.UtcDateTime.ToString("O", CultureInfo.InvariantCulture),
+                    LastStatus = session.LastStatus.ToString(),
+                    LastMode = session.LastMode.ToString(),
+                    ConnectionType = session.ConnectionType.ToString(),
+                },
+                cancellationToken: cancellationToken)).ConfigureAwait(false);
     }
 
     public async Task UpdateSessionStateAsync(DeviceSession session, CancellationToken cancellationToken = default)
@@ -112,20 +120,22 @@ public sealed class SqliteDeviceRepository(ISqliteConnectionFactory connectionFa
 
         await using var connection = await connectionFactory.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await connection.ExecuteAsync(
-            """
-            UPDATE device_sessions
-            SET last_status = @LastStatus,
-                last_mode = @LastMode,
-                connection_type = @ConnectionType
-            WHERE id = @Id;
-            """,
-            new
-            {
-                Id = session.Id.ToString("D"),
-                LastStatus = session.LastStatus.ToString(),
-                LastMode = session.LastMode.ToString(),
-                ConnectionType = session.ConnectionType.ToString(),
-            }).ConfigureAwait(false);
+            new CommandDefinition(
+                """
+                UPDATE device_sessions
+                SET last_status = @LastStatus,
+                    last_mode = @LastMode,
+                    connection_type = @ConnectionType
+                WHERE id = @Id;
+                """,
+                new
+                {
+                    Id = session.Id.ToString("D"),
+                    LastStatus = session.LastStatus.ToString(),
+                    LastMode = session.LastMode.ToString(),
+                    ConnectionType = session.ConnectionType.ToString(),
+                },
+                cancellationToken: cancellationToken)).ConfigureAwait(false);
     }
 
     public async Task RecordSessionEndAsync(
@@ -136,18 +146,20 @@ public sealed class SqliteDeviceRepository(ISqliteConnectionFactory connectionFa
     {
         await using var connection = await connectionFactory.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await connection.ExecuteAsync(
-            """
-            UPDATE device_sessions
-            SET disconnected_at = @DisconnectedAt,
-                last_status = @LastStatus
-            WHERE id = @Id;
-            """,
-            new
-            {
-                Id = sessionId.ToString("D"),
-                DisconnectedAt = disconnectedAt.UtcDateTime.ToString("O", CultureInfo.InvariantCulture),
-                LastStatus = lastStatus.ToString(),
-            }).ConfigureAwait(false);
+            new CommandDefinition(
+                """
+                UPDATE device_sessions
+                SET disconnected_at = @DisconnectedAt,
+                    last_status = @LastStatus
+                WHERE id = @Id;
+                """,
+                new
+                {
+                    Id = sessionId.ToString("D"),
+                    DisconnectedAt = disconnectedAt.UtcDateTime.ToString("O", CultureInfo.InvariantCulture),
+                    LastStatus = lastStatus.ToString(),
+                },
+                cancellationToken: cancellationToken)).ConfigureAwait(false);
     }
 
     public async Task<IReadOnlyList<DeviceSession>> GetRecentSessionsAsync(int limit = 50, CancellationToken cancellationToken = default)
@@ -155,19 +167,21 @@ public sealed class SqliteDeviceRepository(ISqliteConnectionFactory connectionFa
         var boundedLimit = Math.Clamp(limit, 1, 500);
         await using var connection = await connectionFactory.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         var rows = await connection.QueryAsync<SessionRow>(
-            """
-            SELECT id AS Id,
-                   serial AS Serial,
-                   connected_at AS ConnectedAt,
-                   disconnected_at AS DisconnectedAt,
-                   last_status AS LastStatus,
-                   last_mode AS LastMode,
-                   connection_type AS ConnectionType
-            FROM device_sessions
-            ORDER BY connected_at DESC
-            LIMIT @Limit;
-            """,
-            new { Limit = boundedLimit }).ConfigureAwait(false);
+            new CommandDefinition(
+                """
+                SELECT id AS Id,
+                       serial AS Serial,
+                       connected_at AS ConnectedAt,
+                       disconnected_at AS DisconnectedAt,
+                       last_status AS LastStatus,
+                       last_mode AS LastMode,
+                       connection_type AS ConnectionType
+                FROM device_sessions
+                ORDER BY connected_at DESC
+                LIMIT @Limit;
+                """,
+                new { Limit = boundedLimit },
+                cancellationToken: cancellationToken)).ConfigureAwait(false);
 
         return rows.Select(MapSession).ToArray();
     }

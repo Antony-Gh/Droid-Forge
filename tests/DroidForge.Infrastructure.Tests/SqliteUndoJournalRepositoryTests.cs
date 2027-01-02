@@ -39,7 +39,7 @@ public sealed class SqliteUndoJournalRepositoryTests : IDisposable
         var factory = new SqliteConnectionFactory(dbPath);
         var migrator = new DatabaseMigrator(factory, NullLogger<DatabaseMigrator>.Instance);
         await migrator.MigrateAsync();
-        Assert.Equal(3, await migrator.GetCurrentVersionAsync());
+        Assert.Equal(DatabaseMigrator.LatestVersion, await migrator.GetCurrentVersionAsync());
 
         var repo = new SqliteUndoJournalRepository(factory);
         var id = Guid.NewGuid();

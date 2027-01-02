@@ -403,4 +403,67 @@ public sealed class TransferJobRepositoryTests : IDisposable
         Assert.Equal(expectedUtc, opStartedAt);
         Assert.Equal(expectedUtc, bkCreatedAt);
     }
+
+    [Fact]
+    public async Task Migration004AndBatchedOperationLogs_CreateIndexesAndRespectCancellation()
+    {
+        var dbPath = Path.Combine(_tempDir, "perf-indexes.db");
+        var factory = new SqliteConnectionFactory(dbPath);
+        var migrator = new DatabaseMigrator(factory, NullLogger<DatabaseMigrator>.Instance);
+        await migrator.MigrateAsync();
+
+        await using var conn = await factory.OpenConnectionAsync();
+        var indexNames = (await conn.QueryAsync<string>(
+            "SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'idx_%';")).ToHashSet(StringComparer.Ordinal);
+
+        Assert.Contains("idx_device_sessions_connected_at", indexNames);
+        Assert.Contains("idx_transfer_jobs_created_at", indexNames);
+        Assert.Contains("idx_backups_created_at", indexNames);
+        Assert.Contains("idx_diagnostic_reports_created_at", indexNames);
+        Assert.Contains("idx_firmware_packages_imported_at", indexNames);
+        Assert.Contains("idx_firmware_history_pkg_recorded_at", indexNames);
+
+        // Batched operation log insert across incremental updates preserves seq ordering
+        var opRepo = new SqliteOperationRepository(factory);
+        var opId = Guid.NewGuid();
+        var t0 = DateTimeOffset.UtcNow;
+        var logEntries = Enumerable.Range(0, 12)
+            .Select(i => new OperationLogEntry(t0.AddMilliseconds(i), OperationLogLevel.Information, $"Line {i}"))
+            .ToArray();
+
+        await opRepo.SaveAsync(new OperationRecord
+        {
+            Id = opId,
+            Name = "Batch Logs Test",
+            Category = OperationCategory.Maintenance,
+            Risk = RiskLevel.Low,
+            State = OperationState.Running,
+            CreatedAt = t0,
+            Log = logEntries[..5],
+        });
+
+        await opRepo.SaveAsync(new OperationRecord
+        {
+            Id = opId,
+            Name = "Batch Logs Test",
+            Category = OperationCategory.Maintenance,
+            Risk = RiskLevel.Low,
+            State = OperationState.Completed,
+            CreatedAt = t0,
+            Log = logEntries,
+        });
+
+        var reloaded = await opRepo.GetAsync(opId);
+        Assert.NotNull(reloaded);
+        Assert.Equal(12, reloaded!.Log.Count);
+        Assert.Equal("Line 11", reloaded.Log[^1].Message);
+
+        // CancellationToken is respected across repositories
+        using var cancelledCts = new CancellationTokenSource();
+        cancelledCts.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => opRepo.GetRecentAsync(10, cancelledCts.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => new SqliteDeviceRepository(factory).GetAllAsync(cancelledCts.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => new SqliteTransferJobRepository(factory).GetRecentAsync(10, cancelledCts.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => new SqliteUndoJournalRepository(factory).GetRecentAsync(null, 10, cancelledCts.Token));
+    }
 }

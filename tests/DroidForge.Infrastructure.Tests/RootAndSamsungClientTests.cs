@@ -800,6 +800,33 @@ public sealed class RootAndSamsungClientTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task RootMaintenanceClient_ListRootDirectory_ParsesDeviceNodesAndBusyBoxDates()
+    {
+        var runner = new CapturingProcessRunner
+        {
+            StdOutOverride = string.Join('\n',
+                "total 4",
+                "crw-rw-rw- 1 root root 1, 3 2026-12-01 10:15 null",
+                "-rw-r--r-- 1 root root 512 Dec  1 14:30 busybox.conf",
+                "drwxr-xr-x 2 root shell 4096 2026-12-01 10:15 subdir"),
+        };
+        var client = new RootMaintenanceClient(
+            new ReadyAdbRegistry(),
+            runner,
+            new StubSettingsService(),
+            new NoOpSyncClient(),
+            new NoOpPackageClient(),
+            TimeProvider.System);
+
+        var res = await client.ListRootDirectoryAsync(DeviceSerial.Create("ROOT01"), RemotePath.Create("/dev"), "/system/bin/su");
+        Assert.True(res.IsSuccess);
+        Assert.Equal(3, res.Value.Count);
+        Assert.Contains(res.Value, e => e.Name == "null" && e.Size == 0);
+        Assert.Contains(res.Value, e => e.Name == "busybox.conf" && e.Size == 512 && e.ModifiedAt.HasValue);
+        Assert.Contains(res.Value, e => e.Name == "subdir" && e.IsDirectory);
+    }
+
     private static async Task WriteTestTarAsync(string tarPath, Action<TarWriter> populate)
     {
         await using var fs = new FileStream(tarPath, FileMode.Create, FileAccess.Write, FileShare.None);

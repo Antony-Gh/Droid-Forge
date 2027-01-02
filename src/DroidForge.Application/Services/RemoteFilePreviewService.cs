@@ -53,7 +53,8 @@ public sealed class RemoteFilePreviewService(
     IAdbSyncClient syncClient,
     IDeviceRegistry deviceRegistry,
     ILogger<RemoteFilePreviewService> logger,
-    string? cacheRootOverride = null) : IRemoteFilePreviewService
+    string? cacheRootOverride = null,
+    long? maxDiskCacheBytes = null) : IRemoteFilePreviewService
 {
     /// <summary>Maximum remote file size allowed for one-click preview/open staging (256 MiB).</summary>
     public const long MaxOpenFileBytes = 256L * 1024 * 1024;
@@ -67,9 +68,14 @@ public sealed class RemoteFilePreviewService(
     /// <summary>Maximum cached thumbnail payloads retained in memory.</summary>
     public const int MaxCachedThumbnails = 180;
 
+    /// <summary>Default maximum total disk bytes across open &amp; video-thumb preview caches (100 MiB).</summary>
+    public const long DefaultMaxDiskCacheBytes = 100L * 1024 * 1024;
+
     private readonly string _cacheRoot = string.IsNullOrWhiteSpace(cacheRootOverride)
         ? Path.Combine(Path.GetTempPath(), "DroidForge", "preview-cache")
         : cacheRootOverride;
+
+    private readonly long _maxDiskCacheBytes = maxDiskCacheBytes ?? DefaultMaxDiskCacheBytes;
 
     private readonly SemaphoreSlim _thumbnailGate = new(2, 2);
     private readonly ConcurrentDictionary<string, byte[]> _thumbnailCache = new(StringComparer.Ordinal);
@@ -127,6 +133,7 @@ public sealed class RemoteFilePreviewService(
                     || info.LastWriteTimeUtc >= entry.ModifiedAt.Value.UtcDateTime.AddSeconds(-2);
                 if (info.Length == entry.Size && freshEnough)
                 {
+                    DiskCacheEvictor.TouchLastAccessQuietly(targetPath);
                     return Result<string>.Success(targetPath);
                 }
             }
@@ -176,6 +183,8 @@ public sealed class RemoteFilePreviewService(
                 }
             }
 
+            DiskCacheEvictor.TouchLastAccessQuietly(targetPath);
+            DiskCacheEvictor.EnforceMaxSize(_cacheRoot, _maxDiskCacheBytes, keepFilePath: targetPath);
             return Result<string>.Success(targetPath);
         }
         catch (OperationCanceledException)
@@ -354,6 +363,8 @@ public sealed class RemoteFilePreviewService(
                 try { File.SetLastWriteTimeUtc(targetPath, mtime.UtcDateTime); } catch { }
             }
 
+            DiskCacheEvictor.TouchLastAccessQuietly(targetPath);
+            DiskCacheEvictor.EnforceMaxSize(_cacheRoot, _maxDiskCacheBytes, keepFilePath: targetPath);
             return Result<string>.Success(targetPath);
         }
         catch (OperationCanceledException)

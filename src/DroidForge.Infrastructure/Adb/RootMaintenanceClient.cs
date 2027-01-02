@@ -1015,7 +1015,12 @@ public sealed partial class RootMaintenanceClient(
                 continue;
             }
 
-            _ = long.TryParse(sizeStr, NumberStyles.Integer, CultureInfo.InvariantCulture, out var sizeBytes);
+            long sizeBytes = 0;
+            if (typeChar is not ('c' or 'b'))
+            {
+                _ = long.TryParse(sizeStr, NumberStyles.Integer, CultureInfo.InvariantCulture, out sizeBytes);
+            }
+
             DateTimeOffset? mtime = DateTimeOffset.TryParse($"{dateStr} {timeStr}", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var parsedDate)
                 ? parsedDate
                 : null;
@@ -1366,7 +1371,7 @@ public sealed partial class RootMaintenanceClient(
     [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$", RegexOptions.CultureInvariant)]
     private static partial Regex ModuleIdPattern();
 
-    [GeneratedRegex(@"^(?<mode>[dlcbps-][rwxstST-]{9}[+@.]?)\s+\d+\s+\S+\s+\S+\s+(?<size>\d+)\s+(?<date>\d{4}-\d{2}-\d{2})\s+(?<time>\d{2}:\d{2})\s+(?<name>.+)$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^(?<mode>[dlcbps-][rwxstST-]{9}[+@.]?)\s+\d+\s+\S+\s+\S+\s+(?<size>\d+(?:,\s*\d+)?)\s+(?<date>\d{4}-\d{2}-\d{2}|[A-Za-z]{3}\s+\d{1,2})\s+(?<time>\d{2}:\d{2}|\d{4})\s+(?<name>.+)$", RegexOptions.CultureInvariant)]
     private static partial Regex LsLinePattern();
 }
 

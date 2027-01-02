@@ -13,64 +13,70 @@ public sealed class SqliteUndoJournalRepository(ISqliteConnectionFactory connect
 
         await using var connection = await connectionFactory.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await connection.ExecuteAsync(
-            """
-            INSERT INTO undo_records
-                (id, batch_id, device_identity, device_serial, action_kind, target, previous_state, applied_state, notes, recorded_at, rolled_back_at)
-            VALUES
-                (@Id, @BatchId, @DeviceIdentity, @DeviceSerial, @ActionKind, @Target, @PreviousState, @AppliedState, @Notes, @RecordedAt, @RolledBackAt);
-            """,
-            new
-            {
-                Id = record.Id.ToString("D"),
-                BatchId = record.BatchId?.ToString("D"),
-                record.DeviceIdentity,
-                record.DeviceSerial,
-                ActionKind = record.ActionKind.ToString(),
-                record.Target,
-                record.PreviousState,
-                record.AppliedState,
-                record.Notes,
-                RecordedAt = record.RecordedAt.UtcDateTime.ToString("O", CultureInfo.InvariantCulture),
-                RolledBackAt = record.RolledBackAt?.UtcDateTime.ToString("O", CultureInfo.InvariantCulture),
-            }).ConfigureAwait(false);
+            new CommandDefinition(
+                """
+                INSERT INTO undo_records
+                    (id, batch_id, device_identity, device_serial, action_kind, target, previous_state, applied_state, notes, recorded_at, rolled_back_at)
+                VALUES
+                    (@Id, @BatchId, @DeviceIdentity, @DeviceSerial, @ActionKind, @Target, @PreviousState, @AppliedState, @Notes, @RecordedAt, @RolledBackAt);
+                """,
+                new
+                {
+                    Id = record.Id.ToString("D"),
+                    BatchId = record.BatchId?.ToString("D"),
+                    record.DeviceIdentity,
+                    record.DeviceSerial,
+                    ActionKind = record.ActionKind.ToString(),
+                    record.Target,
+                    record.PreviousState,
+                    record.AppliedState,
+                    record.Notes,
+                    RecordedAt = record.RecordedAt.UtcDateTime.ToString("O", CultureInfo.InvariantCulture),
+                    RolledBackAt = record.RolledBackAt?.UtcDateTime.ToString("O", CultureInfo.InvariantCulture),
+                },
+                cancellationToken: cancellationToken)).ConfigureAwait(false);
     }
 
     public async Task MarkRolledBackAsync(Guid id, DateTimeOffset rolledBackAt, CancellationToken cancellationToken = default)
     {
         await using var connection = await connectionFactory.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await connection.ExecuteAsync(
-            """
-            UPDATE undo_records
-            SET rolled_back_at = @RolledBackAt
-            WHERE id = @Id;
-            """,
-            new
-            {
-                Id = id.ToString("D"),
-                RolledBackAt = rolledBackAt.UtcDateTime.ToString("O", CultureInfo.InvariantCulture),
-            }).ConfigureAwait(false);
+            new CommandDefinition(
+                """
+                UPDATE undo_records
+                SET rolled_back_at = @RolledBackAt
+                WHERE id = @Id;
+                """,
+                new
+                {
+                    Id = id.ToString("D"),
+                    RolledBackAt = rolledBackAt.UtcDateTime.ToString("O", CultureInfo.InvariantCulture),
+                },
+                cancellationToken: cancellationToken)).ConfigureAwait(false);
     }
 
     public async Task<UndoRecord?> GetAsync(Guid id, CancellationToken cancellationToken = default)
     {
         await using var connection = await connectionFactory.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         var row = await connection.QuerySingleOrDefaultAsync<UndoRow>(
-            """
-            SELECT id AS Id,
-                   batch_id AS BatchId,
-                   device_identity AS DeviceIdentity,
-                   device_serial AS DeviceSerial,
-                   action_kind AS ActionKind,
-                   target AS Target,
-                   previous_state AS PreviousState,
-                   applied_state AS AppliedState,
-                   notes AS Notes,
-                   recorded_at AS RecordedAt,
-                   rolled_back_at AS RolledBackAt
-            FROM undo_records
-            WHERE id = @Id;
-            """,
-            new { Id = id.ToString("D") }).ConfigureAwait(false);
+            new CommandDefinition(
+                """
+                SELECT id AS Id,
+                       batch_id AS BatchId,
+                       device_identity AS DeviceIdentity,
+                       device_serial AS DeviceSerial,
+                       action_kind AS ActionKind,
+                       target AS Target,
+                       previous_state AS PreviousState,
+                       applied_state AS AppliedState,
+                       notes AS Notes,
+                       recorded_at AS RecordedAt,
+                       rolled_back_at AS RolledBackAt
+                FROM undo_records
+                WHERE id = @Id;
+                """,
+                new { Id = id.ToString("D") },
+                cancellationToken: cancellationToken)).ConfigureAwait(false);
 
         return row is null ? null : Map(row);
     }
@@ -83,24 +89,26 @@ public sealed class SqliteUndoJournalRepository(ISqliteConnectionFactory connect
         var boundedLimit = Math.Clamp(limit, 1, 500);
         await using var connection = await connectionFactory.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         var rows = await connection.QueryAsync<UndoRow>(
-            """
-            SELECT id AS Id,
-                   batch_id AS BatchId,
-                   device_identity AS DeviceIdentity,
-                   device_serial AS DeviceSerial,
-                   action_kind AS ActionKind,
-                   target AS Target,
-                   previous_state AS PreviousState,
-                   applied_state AS AppliedState,
-                   notes AS Notes,
-                   recorded_at AS RecordedAt,
-                   rolled_back_at AS RolledBackAt
-            FROM undo_records
-            WHERE (@DeviceIdentity IS NULL OR device_identity = @DeviceIdentity)
-            ORDER BY recorded_at DESC
-            LIMIT @Limit;
-            """,
-            new { DeviceIdentity = deviceIdentity, Limit = boundedLimit }).ConfigureAwait(false);
+            new CommandDefinition(
+                """
+                SELECT id AS Id,
+                       batch_id AS BatchId,
+                       device_identity AS DeviceIdentity,
+                       device_serial AS DeviceSerial,
+                       action_kind AS ActionKind,
+                       target AS Target,
+                       previous_state AS PreviousState,
+                       applied_state AS AppliedState,
+                       notes AS Notes,
+                       recorded_at AS RecordedAt,
+                       rolled_back_at AS RolledBackAt
+                FROM undo_records
+                WHERE (@DeviceIdentity IS NULL OR device_identity = @DeviceIdentity)
+                ORDER BY recorded_at DESC
+                LIMIT @Limit;
+                """,
+                new { DeviceIdentity = deviceIdentity, Limit = boundedLimit },
+                cancellationToken: cancellationToken)).ConfigureAwait(false);
 
         return rows.Select(Map).ToArray();
     }

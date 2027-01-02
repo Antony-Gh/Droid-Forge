@@ -141,6 +141,31 @@ public sealed class RemoteFilePreviewServiceTests : IDisposable
         Assert.Equal(1, sync.ReceiveCalls);
     }
 
+    [Fact]
+    public async Task PreviewDiskCache_EnforcesMaxSizeWithLruEviction()
+    {
+        var sync = new StubPreviewSyncClient();
+        var registry = new StubPreviewDeviceRegistry("DEV001");
+        // Cap disk budget at 400 bytes so staging two 300-byte files evicts the oldest one.
+        var service = new RemoteFilePreviewService(sync, registry, NullLogger<RemoteFilePreviewService>.Instance, _cacheRoot, maxDiskCacheBytes: 400);
+
+        var p1 = RemotePath.Create("/storage/emulated/0/Download/old.bin");
+        var p2 = RemotePath.Create("/storage/emulated/0/Download/new.bin");
+        var mtime = new DateTimeOffset(2026, 6, 15, 12, 0, 0, TimeSpan.Zero);
+        sync.Files[p1.Value] = (new byte[300], mtime);
+        sync.Files[p2.Value] = (new byte[300], mtime);
+
+        var res1 = await service.StageFileForOpenAsync("DEV001", p1);
+        Assert.True(res1.IsSuccess);
+        File.SetLastAccessTimeUtc(res1.Value, DateTime.UtcNow.AddMinutes(-10));
+
+        var res2 = await service.StageFileForOpenAsync("DEV001", p2);
+        Assert.True(res2.IsSuccess);
+
+        Assert.False(File.Exists(res1.Value));
+        Assert.True(File.Exists(res2.Value));
+    }
+
     private sealed class StubPreviewSyncClient : IAdbSyncClient
     {
         public Dictionary<string, (byte[] Data, DateTimeOffset ModifiedAt)> Files { get; } = new(StringComparer.Ordinal);

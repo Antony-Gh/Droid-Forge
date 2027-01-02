@@ -39,49 +39,61 @@ public sealed class SqliteOperationRepository(ISqliteConnectionFactory connectio
 
         var opId = operation.Id.ToString("D");
         await connection.ExecuteAsync(
-            upsertOperationSql,
-            new
-            {
-                Id = opId,
-                operation.Name,
-                Category = operation.Category.ToString(),
-                Risk = operation.Risk.ToString(),
-                operation.DeviceSerial,
-                State = operation.State.ToString(),
-                operation.Progress,
-                operation.StatusMessage,
-                CreatedAt = operation.CreatedAt.UtcDateTime.ToString("O", CultureInfo.InvariantCulture),
-                StartedAt = operation.StartedAt?.UtcDateTime.ToString("O", CultureInfo.InvariantCulture),
-                EndedAt = operation.EndedAt?.UtcDateTime.ToString("O", CultureInfo.InvariantCulture),
-                ErrorCode = operation.Error?.Code.ToString(),
-                ErrorMessage = operation.Error?.Message,
-                ErrorDetails = operation.Error?.TechnicalDetails,
-                CancellationRequested = operation.CancellationRequested ? 1 : 0,
-            },
-            transaction: transaction).ConfigureAwait(false);
+            new CommandDefinition(
+                upsertOperationSql,
+                new
+                {
+                    Id = opId,
+                    operation.Name,
+                    Category = operation.Category.ToString(),
+                    Risk = operation.Risk.ToString(),
+                    operation.DeviceSerial,
+                    State = operation.State.ToString(),
+                    operation.Progress,
+                    operation.StatusMessage,
+                    CreatedAt = operation.CreatedAt.UtcDateTime.ToString("O", CultureInfo.InvariantCulture),
+                    StartedAt = operation.StartedAt?.UtcDateTime.ToString("O", CultureInfo.InvariantCulture),
+                    EndedAt = operation.EndedAt?.UtcDateTime.ToString("O", CultureInfo.InvariantCulture),
+                    ErrorCode = operation.Error?.Code.ToString(),
+                    ErrorMessage = operation.Error?.Message,
+                    ErrorDetails = operation.Error?.TechnicalDetails,
+                    CancellationRequested = operation.CancellationRequested ? 1 : 0,
+                },
+                transaction: transaction,
+                cancellationToken: cancellationToken)).ConfigureAwait(false);
 
         var existingCount = await connection.ExecuteScalarAsync<int>(
-            "SELECT COUNT(1) FROM operation_logs WHERE operation_id = @OpId;",
-            new { OpId = opId },
-            transaction: transaction).ConfigureAwait(false);
+            new CommandDefinition(
+                "SELECT COUNT(1) FROM operation_logs WHERE operation_id = @OpId;",
+                new { OpId = opId },
+                transaction: transaction,
+                cancellationToken: cancellationToken)).ConfigureAwait(false);
 
-        for (var i = existingCount; i < operation.Log.Count; i++)
+        if (existingCount < operation.Log.Count)
         {
-            var entry = operation.Log[i];
-            await connection.ExecuteAsync(
-                """
-                INSERT INTO operation_logs (operation_id, seq, timestamp, level, message)
-                VALUES (@OpId, @Seq, @Timestamp, @Level, @Message);
-                """,
-                new
+            var newEntries = new List<object>(operation.Log.Count - existingCount);
+            for (var i = existingCount; i < operation.Log.Count; i++)
+            {
+                var entry = operation.Log[i];
+                newEntries.Add(new
                 {
                     OpId = opId,
                     Seq = i,
                     Timestamp = entry.Timestamp.UtcDateTime.ToString("O", CultureInfo.InvariantCulture),
                     Level = entry.Level.ToString(),
                     entry.Message,
-                },
-                transaction: transaction).ConfigureAwait(false);
+                });
+            }
+
+            await connection.ExecuteAsync(
+                new CommandDefinition(
+                    """
+                    INSERT INTO operation_logs (operation_id, seq, timestamp, level, message)
+                    VALUES (@OpId, @Seq, @Timestamp, @Level, @Message);
+                    """,
+                    newEntries,
+                    transaction: transaction,
+                    cancellationToken: cancellationToken)).ConfigureAwait(false);
         }
 
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
@@ -93,27 +105,29 @@ public sealed class SqliteOperationRepository(ISqliteConnectionFactory connectio
         await using var connection = await connectionFactory.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
 
         var rows = (await connection.QueryAsync<OperationRow>(
-            """
-            SELECT id AS Id,
-                   name AS Name,
-                   category AS Category,
-                   risk AS Risk,
-                   device_serial AS DeviceSerial,
-                   state AS State,
-                   progress AS Progress,
-                   status_message AS StatusMessage,
-                   created_at AS CreatedAt,
-                   started_at AS StartedAt,
-                   ended_at AS EndedAt,
-                   error_code AS ErrorCode,
-                   error_message AS ErrorMessage,
-                   error_details AS ErrorDetails,
-                   cancellation_requested AS CancellationRequested
-            FROM operations
-            ORDER BY created_at DESC
-            LIMIT @Limit;
-            """,
-            new { Limit = safeLimit }).ConfigureAwait(false)).ToArray();
+            new CommandDefinition(
+                """
+                SELECT id AS Id,
+                       name AS Name,
+                       category AS Category,
+                       risk AS Risk,
+                       device_serial AS DeviceSerial,
+                       state AS State,
+                       progress AS Progress,
+                       status_message AS StatusMessage,
+                       created_at AS CreatedAt,
+                       started_at AS StartedAt,
+                       ended_at AS EndedAt,
+                       error_code AS ErrorCode,
+                       error_message AS ErrorMessage,
+                       error_details AS ErrorDetails,
+                       cancellation_requested AS CancellationRequested
+                FROM operations
+                ORDER BY created_at DESC
+                LIMIT @Limit;
+                """,
+                new { Limit = safeLimit },
+                cancellationToken: cancellationToken)).ConfigureAwait(false)).ToArray();
 
         if (rows.Length == 0)
         {
@@ -122,17 +136,19 @@ public sealed class SqliteOperationRepository(ISqliteConnectionFactory connectio
 
         var ids = rows.Select(r => r.Id).ToArray();
         var logRows = await connection.QueryAsync<LogRow>(
-            """
-            SELECT operation_id AS OperationId,
-                   seq AS Seq,
-                   timestamp AS Timestamp,
-                   level AS Level,
-                   message AS Message
-            FROM operation_logs
-            WHERE operation_id IN @Ids
-            ORDER BY operation_id, seq;
-            """,
-            new { Ids = ids }).ConfigureAwait(false);
+            new CommandDefinition(
+                """
+                SELECT operation_id AS OperationId,
+                       seq AS Seq,
+                       timestamp AS Timestamp,
+                       level AS Level,
+                       message AS Message
+                FROM operation_logs
+                WHERE operation_id IN @Ids
+                ORDER BY operation_id, seq;
+                """,
+                new { Ids = ids },
+                cancellationToken: cancellationToken)).ConfigureAwait(false);
 
         var logsByOp = logRows
             .GroupBy(l => l.OperationId, StringComparer.Ordinal)
@@ -147,26 +163,28 @@ public sealed class SqliteOperationRepository(ISqliteConnectionFactory connectio
         await using var connection = await connectionFactory.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
 
         var row = await connection.QuerySingleOrDefaultAsync<OperationRow>(
-            """
-            SELECT id AS Id,
-                   name AS Name,
-                   category AS Category,
-                   risk AS Risk,
-                   device_serial AS DeviceSerial,
-                   state AS State,
-                   progress AS Progress,
-                   status_message AS StatusMessage,
-                   created_at AS CreatedAt,
-                   started_at AS StartedAt,
-                   ended_at AS EndedAt,
-                   error_code AS ErrorCode,
-                   error_message AS ErrorMessage,
-                   error_details AS ErrorDetails,
-                   cancellation_requested AS CancellationRequested
-            FROM operations
-            WHERE id = @Id;
-            """,
-            new { Id = opId }).ConfigureAwait(false);
+            new CommandDefinition(
+                """
+                SELECT id AS Id,
+                       name AS Name,
+                       category AS Category,
+                       risk AS Risk,
+                       device_serial AS DeviceSerial,
+                       state AS State,
+                       progress AS Progress,
+                       status_message AS StatusMessage,
+                       created_at AS CreatedAt,
+                       started_at AS StartedAt,
+                       ended_at AS EndedAt,
+                       error_code AS ErrorCode,
+                       error_message AS ErrorMessage,
+                       error_details AS ErrorDetails,
+                       cancellation_requested AS CancellationRequested
+                FROM operations
+                WHERE id = @Id;
+                """,
+                new { Id = opId },
+                cancellationToken: cancellationToken)).ConfigureAwait(false);
 
         if (row is null)
         {
@@ -174,13 +192,15 @@ public sealed class SqliteOperationRepository(ISqliteConnectionFactory connectio
         }
 
         var logRows = await connection.QueryAsync<LogRow>(
-            """
-            SELECT operation_id AS OperationId, seq AS Seq, timestamp AS Timestamp, level AS Level, message AS Message
-            FROM operation_logs
-            WHERE operation_id = @Id
-            ORDER BY seq;
-            """,
-            new { Id = opId }).ConfigureAwait(false);
+            new CommandDefinition(
+                """
+                SELECT operation_id AS OperationId, seq AS Seq, timestamp AS Timestamp, level AS Level, message AS Message
+                FROM operation_logs
+                WHERE operation_id = @Id
+                ORDER BY seq;
+                """,
+                new { Id = opId },
+                cancellationToken: cancellationToken)).ConfigureAwait(false);
 
         return MapOperation(row, logRows.Select(MapLog).ToArray());
     }
@@ -189,31 +209,37 @@ public sealed class SqliteOperationRepository(ISqliteConnectionFactory connectio
     {
         await using var connection = await connectionFactory.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         return await connection.ExecuteAsync(
-            """
-            UPDATE operations
-            SET state = 'Failed',
-                ended_at = @EndedAt,
-                status_message = 'Interrupted by unexpected application exit.',
-                error_code = 'Unexpected',
-                error_message = 'Operation was interrupted before completion.'
-            WHERE state NOT IN ('Completed', 'Failed', 'Cancelled');
-            """,
-            new { EndedAt = now.UtcDateTime.ToString("O", CultureInfo.InvariantCulture) }).ConfigureAwait(false);
+            new CommandDefinition(
+                """
+                UPDATE operations
+                SET state = 'Failed',
+                    ended_at = @EndedAt,
+                    status_message = 'Interrupted by unexpected application exit.',
+                    error_code = 'Unexpected',
+                    error_message = 'Operation was interrupted before completion.'
+                WHERE state NOT IN ('Completed', 'Failed', 'Cancelled');
+                """,
+                new { EndedAt = now.UtcDateTime.ToString("O", CultureInfo.InvariantCulture) },
+                cancellationToken: cancellationToken)).ConfigureAwait(false);
     }
 
     public async Task<int> DeleteOlderThanAsync(DateTimeOffset cutoff, CancellationToken cancellationToken = default)
     {
         await using var connection = await connectionFactory.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         return await connection.ExecuteAsync(
-            "DELETE FROM operations WHERE created_at < @Cutoff AND state IN ('Completed', 'Failed', 'Cancelled');",
-            new { Cutoff = cutoff.UtcDateTime.ToString("O", CultureInfo.InvariantCulture) }).ConfigureAwait(false);
+            new CommandDefinition(
+                "DELETE FROM operations WHERE created_at < @Cutoff AND state IN ('Completed', 'Failed', 'Cancelled');",
+                new { Cutoff = cutoff.UtcDateTime.ToString("O", CultureInfo.InvariantCulture) },
+                cancellationToken: cancellationToken)).ConfigureAwait(false);
     }
 
     public async Task<int> DeleteAllAsync(CancellationToken cancellationToken = default)
     {
         await using var connection = await connectionFactory.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         return await connection.ExecuteAsync(
-            "DELETE FROM operations WHERE state IN ('Completed', 'Failed', 'Cancelled');").ConfigureAwait(false);
+            new CommandDefinition(
+                "DELETE FROM operations WHERE state IN ('Completed', 'Failed', 'Cancelled');",
+                cancellationToken: cancellationToken)).ConfigureAwait(false);
     }
 
     private static OperationRecord MapOperation(OperationRow row, IReadOnlyList<OperationLogEntry> logs)

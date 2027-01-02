@@ -8,7 +8,7 @@ public sealed record SqlMigration(int Version, string Name, string Sql);
 /// <summary>Applies versioned, transactional SQLite schema migrations.</summary>
 public sealed class DatabaseMigrator(ISqliteConnectionFactory connectionFactory, ILogger<DatabaseMigrator> logger)
 {
-    public const int LatestVersion = 3;
+    public const int LatestVersion = 4;
 
     private static readonly IReadOnlyList<SqlMigration> Migrations =
     [
@@ -175,6 +175,17 @@ public sealed class DatabaseMigrator(ISqliteConnectionFactory connectionFactory,
             CREATE INDEX IF NOT EXISTS idx_undo_records_identity ON undo_records(device_identity, recorded_at);
             CREATE INDEX IF NOT EXISTS idx_undo_records_batch ON undo_records(batch_id);
             """),
+        new(
+            4,
+            "004_PerformanceIndexes",
+            """
+            CREATE INDEX IF NOT EXISTS idx_device_sessions_connected_at ON device_sessions(connected_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_transfer_jobs_created_at ON transfer_jobs(created_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_backups_created_at ON backups(created_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_diagnostic_reports_created_at ON diagnostic_reports(created_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_firmware_packages_imported_at ON firmware_packages(imported_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_firmware_history_pkg_recorded_at ON firmware_history(package_id, recorded_at DESC);
+            """),
     ];
 
     private static readonly string[] RequiredTransferJobsV1Columns =
@@ -196,16 +207,19 @@ public sealed class DatabaseMigrator(ISqliteConnectionFactory connectionFactory,
         await using var connection = await connectionFactory.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
 
         await connection.ExecuteAsync(
-            """
-            PRAGMA journal_mode = WAL;
-            CREATE TABLE IF NOT EXISTS schema_migrations (
-                version    INTEGER PRIMARY KEY NOT NULL,
-                name       TEXT NOT NULL,
-                applied_at TEXT NOT NULL
-            );
-            """).ConfigureAwait(false);
+            new CommandDefinition(
+                """
+                PRAGMA journal_mode = WAL;
+                CREATE TABLE IF NOT EXISTS schema_migrations (
+                    version    INTEGER PRIMARY KEY NOT NULL,
+                    name       TEXT NOT NULL,
+                    applied_at TEXT NOT NULL
+                );
+                """,
+                cancellationToken: cancellationToken)).ConfigureAwait(false);
 
-        var applied = (await connection.QueryAsync<int>("SELECT version FROM schema_migrations ORDER BY version;").ConfigureAwait(false))
+        var applied = (await connection.QueryAsync<int>(
+            new CommandDefinition("SELECT version FROM schema_migrations ORDER BY version;", cancellationToken: cancellationToken)).ConfigureAwait(false))
             .ToHashSet();
 
         if (applied.Count > 0)
@@ -220,6 +234,7 @@ public sealed class DatabaseMigrator(ISqliteConnectionFactory connectionFactory,
 
         foreach (var migration in Migrations.OrderBy(m => m.Version))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (applied.Contains(migration.Version))
             {
                 continue;
@@ -230,27 +245,37 @@ public sealed class DatabaseMigrator(ISqliteConnectionFactory connectionFactory,
             {
                 if (migration.Version == 2)
                 {
-                    await AssertTableHasColumnsAsync(connection, transaction, "transfer_jobs", RequiredTransferJobsV1Columns)
+                    await AssertTableHasColumnsAsync(connection, transaction, "transfer_jobs", RequiredTransferJobsV1Columns, cancellationToken)
                         .ConfigureAwait(false);
                 }
 
-                await connection.ExecuteAsync(migration.Sql, transaction: transaction).ConfigureAwait(false);
+                if (migration.Version == 4)
+                {
+                    await ApplyPerformanceIndexesAsync(connection, transaction, cancellationToken).ConfigureAwait(false);
+                }
+                else
+                {
+                    await connection.ExecuteAsync(
+                        new CommandDefinition(migration.Sql, transaction: transaction, cancellationToken: cancellationToken)).ConfigureAwait(false);
+                }
 
                 if (migration.Version == 2)
                 {
-                    await AssertTableHasColumnsAsync(connection, transaction, "transfer_jobs", RequiredTransferJobsV2Columns)
+                    await AssertTableHasColumnsAsync(connection, transaction, "transfer_jobs", RequiredTransferJobsV2Columns, cancellationToken)
                         .ConfigureAwait(false);
                 }
 
                 await connection.ExecuteAsync(
-                    "INSERT INTO schema_migrations (version, name, applied_at) VALUES (@Version, @Name, @AppliedAt);",
-                    new
-                    {
-                        migration.Version,
-                        migration.Name,
-                        AppliedAt = DateTimeOffset.UtcNow.ToString("O"),
-                    },
-                    transaction: transaction).ConfigureAwait(false);
+                    new CommandDefinition(
+                        "INSERT INTO schema_migrations (version, name, applied_at) VALUES (@Version, @Name, @AppliedAt);",
+                        new
+                        {
+                            migration.Version,
+                            migration.Name,
+                            AppliedAt = DateTimeOffset.UtcNow.ToString("O"),
+                        },
+                        transaction: transaction,
+                        cancellationToken: cancellationToken)).ConfigureAwait(false);
 
                 await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
                 logger.LogInformation("Applied SQLite migration v{Version} ({Name}).", migration.Version, migration.Name);
@@ -262,7 +287,7 @@ public sealed class DatabaseMigrator(ISqliteConnectionFactory connectionFactory,
             }
         }
 
-        await AssertTableHasColumnsAsync(connection, transaction: null, "transfer_jobs", RequiredTransferJobsV2Columns)
+        await AssertTableHasColumnsAsync(connection, transaction: null, "transfer_jobs", RequiredTransferJobsV2Columns, cancellationToken)
             .ConfigureAwait(false);
     }
 
@@ -270,11 +295,14 @@ public sealed class DatabaseMigrator(ISqliteConnectionFactory connectionFactory,
         Microsoft.Data.Sqlite.SqliteConnection connection,
         System.Data.Common.DbTransaction? transaction,
         string tableName,
-        IReadOnlyList<string> requiredColumns)
+        IReadOnlyList<string> requiredColumns,
+        CancellationToken cancellationToken)
     {
         var actual = (await connection.QueryAsync<string>(
-            $"SELECT name FROM pragma_table_info('{tableName}');",
-            transaction: transaction).ConfigureAwait(false))
+            new CommandDefinition(
+                $"SELECT name FROM pragma_table_info('{tableName}');",
+                transaction: transaction,
+                cancellationToken: cancellationToken)).ConfigureAwait(false))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         if (actual.Count == 0)
@@ -290,16 +318,51 @@ public sealed class DatabaseMigrator(ISqliteConnectionFactory connectionFactory,
         }
     }
 
+    private static async Task ApplyPerformanceIndexesAsync(
+        Microsoft.Data.Sqlite.SqliteConnection connection,
+        System.Data.Common.DbTransaction transaction,
+        CancellationToken cancellationToken)
+    {
+        var tables = (await connection.QueryAsync<string>(
+            new CommandDefinition(
+                "SELECT name FROM sqlite_master WHERE type = 'table';",
+                transaction: transaction,
+                cancellationToken: cancellationToken)).ConfigureAwait(false))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        (string Table, string Sql)[] indexStatements =
+        [
+            ("device_sessions", "CREATE INDEX IF NOT EXISTS idx_device_sessions_connected_at ON device_sessions(connected_at DESC);"),
+            ("transfer_jobs", "CREATE INDEX IF NOT EXISTS idx_transfer_jobs_created_at ON transfer_jobs(created_at DESC);"),
+            ("backups", "CREATE INDEX IF NOT EXISTS idx_backups_created_at ON backups(created_at DESC);"),
+            ("diagnostic_reports", "CREATE INDEX IF NOT EXISTS idx_diagnostic_reports_created_at ON diagnostic_reports(created_at DESC);"),
+            ("firmware_packages", "CREATE INDEX IF NOT EXISTS idx_firmware_packages_imported_at ON firmware_packages(imported_at DESC);"),
+            ("firmware_history", "CREATE INDEX IF NOT EXISTS idx_firmware_history_pkg_recorded_at ON firmware_history(package_id, recorded_at DESC);"),
+        ];
+
+        foreach (var (table, sql) in indexStatements)
+        {
+            if (tables.Contains(table))
+            {
+                await connection.ExecuteAsync(
+                    new CommandDefinition(sql, transaction: transaction, cancellationToken: cancellationToken)).ConfigureAwait(false);
+            }
+        }
+    }
+
     public async Task<int> GetCurrentVersionAsync(CancellationToken cancellationToken = default)
     {
         await using var connection = await connectionFactory.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         var exists = await connection.ExecuteScalarAsync<int>(
-            "SELECT COUNT(1) FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations';").ConfigureAwait(false);
+            new CommandDefinition(
+                "SELECT COUNT(1) FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations';",
+                cancellationToken: cancellationToken)).ConfigureAwait(false);
         if (exists == 0)
         {
             return 0;
         }
 
-        return await connection.ExecuteScalarAsync<int>("SELECT COALESCE(MAX(version), 0) FROM schema_migrations;").ConfigureAwait(false);
+        return await connection.ExecuteScalarAsync<int>(
+            new CommandDefinition("SELECT COALESCE(MAX(version), 0) FROM schema_migrations;", cancellationToken: cancellationToken)).ConfigureAwait(false);
     }
 }

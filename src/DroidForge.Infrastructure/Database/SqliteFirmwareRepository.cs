@@ -108,7 +108,7 @@ public sealed class SqliteFirmwareRepository(ISqliteConnectionFactory connection
             r.device_serial,
             r.action,
             r.outcome,
-            DateTimeOffset.TryParse(r.recorded_at, out var dt) ? dt : DateTimeOffset.UtcNow)).ToList();
+            DateTimeOffset.TryParse(r.recorded_at, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var dt) ? dt : DateTimeOffset.UtcNow)).ToList();
     }
 
     public async Task RecordHistoryAsync(FirmwareHistoryEntry entry, CancellationToken cancellationToken = default)
@@ -143,7 +143,7 @@ public sealed class SqliteFirmwareRepository(ISqliteConnectionFactory connection
         r.archive_path,
         r.size_bytes,
         r.sha256,
-        DateTimeOffset.TryParse(r.imported_at, out var dt) ? dt : DateTimeOffset.UtcNow);
+        DateTimeOffset.TryParse(r.imported_at, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var dt) ? dt : DateTimeOffset.UtcNow);
 
     private sealed class PackageRow
     {

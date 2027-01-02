@@ -43,13 +43,17 @@ public sealed class AppIconService(
     IAdbSyncClient syncClient,
     IDeviceRegistry deviceRegistry,
     ILogger<AppIconService> logger,
-    string? cacheRootOverride = null) : IAppIconService
+    string? cacheRootOverride = null,
+    long? maxDiskCacheBytes = null) : IAppIconService
 {
     /// <summary>Maximum APK size pulled automatically during background list scanning (240 MiB).</summary>
     public const long MaxApkBytesForIconExtraction = 240L * 1024 * 1024;
     /// <summary>Maximum APK size pulled on demand when an app is explicitly selected (600 MiB).</summary>
     public const long MaxSelectedApkBytesForIconExtraction = 600L * 1024 * 1024;
     public const int MaxInMemoryIcons = 400;
+    public const long DefaultMaxDiskCacheBytes = 48L * 1024 * 1024;
+
+    private readonly long _maxDiskCacheBytes = maxDiskCacheBytes ?? DefaultMaxDiskCacheBytes;
 
     private static readonly string[] SplitDensityCandidates =
     [
@@ -142,6 +146,7 @@ public sealed class AppIconService(
                     }
 
                     var cachedMeta = new PackageVisualMetadata(diskBytes, cachedLabel);
+                    DiskCacheEvictor.TouchLastAccessQuietly(diskCachePath);
                     CacheInMemory(cacheKey, cachedMeta);
                     return Result<PackageVisualMetadata>.Success(cachedMeta);
                 }
@@ -232,6 +237,8 @@ public sealed class AppIconService(
                     {
                         await File.WriteAllTextAsync(labelCachePath, resolved.AppLabel!, cancellationToken).ConfigureAwait(false);
                     }
+
+                    DiskCacheEvictor.EnforceMaxSize(_iconCacheDir, _maxDiskCacheBytes, keepFilePath: hasIcon ? diskCachePath : labelCachePath);
                 }
                 catch
                 {

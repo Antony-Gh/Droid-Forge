@@ -155,7 +155,7 @@ public sealed class SqliteBackupRepository(ISqliteConnectionFactory connectionFa
         FileCount: r.file_count,
         TotalBytes: r.total_bytes,
         ManifestSha256: r.manifest_sha256,
-        CreatedAt: DateTimeOffset.TryParse(r.created_at, out var dt) ? dt : DateTimeOffset.UtcNow);
+        CreatedAt: DateTimeOffset.TryParse(r.created_at, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var dt) ? dt : DateTimeOffset.UtcNow);
 
     private sealed class BackupRow
     {
