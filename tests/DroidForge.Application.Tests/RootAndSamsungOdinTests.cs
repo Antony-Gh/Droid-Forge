@@ -602,6 +602,102 @@ public sealed class RootAndSamsungOdinTests : IDisposable
         Assert.Equal(2, okReport.Value.PitEntryCount);
     }
 
+    [Fact]
+    public async Task SamsungOdinService_BlocksSmLessModelMismatchParsesCarrierSwRevAndEnforcesPitOnFlash()
+    {
+        // Carrier/Multi-CSC build IDs (CSC OXM, US carrier OYN/SQU) extract SW REV bit accurately
+        Assert.True(SamsungFirmwareSafetyParser.TryParseSwRevBinaryBit("CSC_OXM_S928BOXM3AXE1_MQB.tar.md5", out var oxmBit));
+        Assert.Equal(3, oxmBit);
+        Assert.True(SamsungFirmwareSafetyParser.TryParseSwRevBinaryBit("HOME_CSC_OYN_S928UOYN4BXK2_CL.tar.md5", out var oynBit));
+        Assert.Equal(4, oynBit);
+        Assert.True(SamsungFirmwareSafetyParser.TryParseSwRevBinaryBit("CP_G998USQS6HVK1_CL.tar", out var sqsBit));
+        Assert.Equal(6, sqsBit);
+
+        // SM-less filename for wrong model (A546E on SM-S928B) MUST block Check #5
+        var wrongModelApPath = Path.Combine(_tempDir, "AP_A546EXXU2AXE1_TEST.tar");
+        await File.WriteAllBytesAsync(wrongModelApPath, BuildUstarTar(("boot.img", Encoding.ASCII.GetBytes("BOOT-A54"))));
+
+        var dlClient = new FakeSamsungDownloadClient { OverrideBootloaderVersion = "S928BXXU3AXE1" };
+        var fwRepo = new InMemoryFirmwareRepository();
+        var confirm = new RecordingConfirmationService(approve: true);
+        var engine = new OperationEngine(new NoOpOperationRepository(), confirm, new DeviceLockManager(), NullLogger<OperationEngine>.Instance);
+        var registry = new StubDeviceRegistry(MakeOnlineAdbDevice("SAM928MODEL"));
+        var odinService = new SamsungOdinService(dlClient, fwRepo, registry, engine, TimeProvider.System);
+
+        var diag = (await odinService.ReadSamsungDiagnosticsAsync("SAM928MODEL")).Value;
+        var dlInfo = (await odinService.DetectDownloadModeDeviceAsync()).Value;
+        var wrongModelPkg = (await odinService.InspectSlotPackageAsync(SamsungOdinSlot.AP, wrongModelApPath)).Value;
+
+        var mismatchReport = await odinService.ValidateOdinPlanAsync([wrongModelPkg], diag, dlInfo);
+        Assert.True(mismatchReport.IsSuccess);
+        Assert.False(mismatchReport.Value.CanFlash);
+        Assert.Contains(mismatchReport.Value.Checks, c => c.Index == 5 && c.Status == FirmwareCheckStatus.Block && c.Detail.Contains("A546E", StringComparison.OrdinalIgnoreCase));
+
+        // FlashOdinPackagesAsync with matching model + live mismatched PIT must block via carried-through OR live PIT
+        var rightModelApPath = Path.Combine(_tempDir, "AP_S928BXXU4BXK2_TEST.tar");
+        await File.WriteAllBytesAsync(rightModelApPath, BuildUstarTar(("boot.img", Encoding.ASCII.GetBytes("BOOT-S24"))));
+        var rightPkg = (await odinService.InspectSlotPackageAsync(SamsungOdinSlot.AP, rightModelApPath)).Value;
+
+        const string mismatchedPit = """
+            --- Entry #0 ---
+            Identifier: 99
+            Partition Name: VENDOR_OTHER
+            Flash Filename: vendor_other.img
+            """;
+
+        var blockedByCapturedPit = await odinService.FlashOdinPackagesAsync(
+            [rightPkg],
+            diag,
+            noReboot: true,
+            isAdvancedMode: true,
+            SamsungOdinTransportMode.Auto,
+            mismatchedPit,
+            progress: null);
+        Assert.False(blockedByCapturedPit.IsSuccess);
+        Assert.Equal(ErrorCode.ValidationFailed, blockedByCapturedPit.Error.Code);
+
+        // Even with capturedPitOutput: null, FlashOdinPackagesAsync queries live PIT when download device is connected
+        dlClient.OverridePitOutput = mismatchedPit;
+        var blockedByLivePit = await odinService.FlashOdinPackagesAsync(
+            [rightPkg],
+            diag,
+            noReboot: true,
+            isAdvancedMode: true,
+            SamsungOdinTransportMode.Auto,
+            progress: null);
+        Assert.False(blockedByLivePit.IsSuccess);
+        Assert.Equal(ErrorCode.ValidationFailed, blockedByLivePit.Error.Code);
+        Assert.Empty(dlClient.LastFlashedPartitions);
+    }
+
+    [Fact]
+    public void Lz4FrameDecoder_VerifiesHeaderBlockAndContentXxHash32Checksums()
+    {
+        var payload = Encoding.ASCII.GetBytes("SAMSUNG-ODIN-LZ4-CHECKSUMS-VERIFY");
+        var validWithAllChecksums = BuildUncompressedOrSimpleLz4Frame(
+            payload,
+            includeSkippableFrame: false,
+            includeBlockChecksum: true,
+            includeContentChecksum: true);
+
+        using (var src = new MemoryStream(validWithAllChecksums))
+        using (var dst = new MemoryStream())
+        {
+            Lz4FrameDecoder.DecompressStream(src, dst, maxOutputBytes: 1024 * 1024);
+            Assert.Equal(payload, dst.ToArray());
+        }
+
+        // Corrupt Header Checksum byte (index 6) -> rejected
+        var badHc = (byte[])validWithAllChecksums.Clone();
+        badHc[6] ^= 0xFF;
+        Assert.Throws<InvalidDataException>(() => Lz4FrameDecoder.DecompressStream(new MemoryStream(badHc), new MemoryStream(), 1024 * 1024));
+
+        // Corrupt Content Checksum (last 4 bytes) -> rejected
+        var badContent = (byte[])validWithAllChecksums.Clone();
+        badContent[^1] ^= 0xFF;
+        Assert.Throws<InvalidDataException>(() => Lz4FrameDecoder.DecompressStream(new MemoryStream(badContent), new MemoryStream(), 1024 * 1024));
+    }
+
     private static AndroidDevice MakeOnlineAdbDevice(string serial) => new()
     {
         Serial = serial,
@@ -612,7 +708,11 @@ public sealed class RootAndSamsungOdinTests : IDisposable
         RawState = "device",
     };
 
-    private static byte[] BuildUncompressedOrSimpleLz4Frame(byte[] payload, bool includeSkippableFrame)
+    private static byte[] BuildUncompressedOrSimpleLz4Frame(
+        byte[] payload,
+        bool includeSkippableFrame,
+        bool includeBlockChecksum = false,
+        bool includeContentChecksum = false)
     {
         using var ms = new MemoryStream();
         Span<byte> buf4 = stackalloc byte[4];
@@ -626,21 +726,38 @@ public sealed class RootAndSamsungOdinTests : IDisposable
             ms.Write([0xAA, 0xBB]);
         }
 
-        // Standard LZ4 Frame: magic + FLG(0x60: ver=01, B.Indep=1) + BD(0x40: 64KB) + HC
+        byte flg = 0x60; // ver=01, B.Indep=1
+        if (includeBlockChecksum) flg |= 0x10;
+        if (includeContentChecksum) flg |= 0x04;
+        const byte bd = 0x40; // 64KB
+        var hc = (byte)((Lz4FrameDecoder.ComputeXxHash32([flg, bd]) >> 8) & 0xFF);
+
         BinaryPrimitives.WriteUInt32LittleEndian(buf4, 0x184D2204u);
         ms.Write(buf4);
-        ms.WriteByte(0x60);
-        ms.WriteByte(0x40);
-        ms.WriteByte(0x00); // HC placeholder (decoder ignores HC bytes beyond framing)
+        ms.WriteByte(flg);
+        ms.WriteByte(bd);
+        ms.WriteByte(hc);
 
         // Uncompressed block (bit 31 set)
         BinaryPrimitives.WriteUInt32LittleEndian(buf4, 0x8000_0000u | (uint)payload.Length);
         ms.Write(buf4);
         ms.Write(payload);
+        if (includeBlockChecksum)
+        {
+            BinaryPrimitives.WriteUInt32LittleEndian(buf4, Lz4FrameDecoder.ComputeXxHash32(payload));
+            ms.Write(buf4);
+        }
 
         // EndMark
         BinaryPrimitives.WriteUInt32LittleEndian(buf4, 0u);
         ms.Write(buf4);
+
+        if (includeContentChecksum)
+        {
+            BinaryPrimitives.WriteUInt32LittleEndian(buf4, Lz4FrameDecoder.ComputeXxHash32(payload));
+            ms.Write(buf4);
+        }
+
         return ms.ToArray();
     }
 
@@ -816,6 +933,7 @@ public sealed class RootAndSamsungOdinTests : IDisposable
     private sealed class FakeSamsungDownloadClient : ISamsungDownloadFlashClient
     {
         public string OverrideBootloaderVersion { get; set; } = "S928BXXU1";
+        public string OverridePitOutput { get; set; } = "PIT Entries: BOOT, RECOVERY, SUPER";
         public Dictionary<string, string> LastFlashedPartitions { get; private set; } = [];
         public bool LastNoReboot { get; private set; }
 
@@ -829,7 +947,7 @@ public sealed class RootAndSamsungOdinTests : IDisposable
             Task.FromResult(Result<SamsungDownloadDeviceInfo>.Success(new SamsungDownloadDeviceInfo(true, "Heimdall Detect", "VID_04E8", "Samsung Download Mode detected", true, "2.1.0", "/usr/bin/heimdall", DateTimeOffset.UtcNow)));
 
         public Task<Result<string>> ReadPitAsync(string? outputPitPath = null, CancellationToken cancellationToken = default) =>
-            Task.FromResult(Result<string>.Success("PIT Entries: BOOT, RECOVERY, SUPER"));
+            Task.FromResult(Result<string>.Success(OverridePitOutput));
 
         public Task<Result<string>> FlashOdinPartitionsAsync(IReadOnlyDictionary<string, string> partitionImagePaths, string? pitPath = null, bool noReboot = false, CancellationToken cancellationToken = default) =>
             FlashOdinPartitionsAsync(partitionImagePaths, pitPath, noReboot, SamsungOdinTransportMode.Auto, progress: null, cancellationToken);

@@ -266,6 +266,86 @@ public sealed class PayloadZstdAndAvbTests : IDisposable
         Assert.Equal(4096L, repBoot.OriginalImageSize);
     }
 
+    [Fact]
+    public void PureXzDecoder_AndPureBzip2Decoder_VerifyCrc64Sha256AndBzip2BlockCombinedCrcs()
+    {
+        var raw = Encoding.UTF8.GetBytes("XZ integrity check payload for DroidForge v8.6!");
+        foreach (byte checkType in new byte[] { 0x04, 0x0A })
+        {
+            var xzStream = BuildUncompressedXzStream(raw, checkType);
+            Assert.Equal(raw, PureXzDecoder.Decompress(xzStream));
+
+            // Flip last byte of checksum -> throws InvalidDataException
+            var corrupted = (byte[])xzStream.Clone();
+            corrupted[^1] ^= 0xFF;
+            Assert.Throws<InvalidDataException>(() => PureXzDecoder.Decompress(corrupted));
+        }
+
+        // Canonical libbz2 stream for "DroidForge BZip2 CRC32 verification vector!"
+        var bz2Valid = Convert.FromBase64String(
+            "QlpoMTFBWSZTWWDPyMsAAAWfgGAAGAAdABAQL6HVACAAIiYUyeo2gmxQoAMRppo0Y9i72W1xXSe64w8kCZ4KYM+kgkBYm+w/F3JFOFCQYM/Iyw==");
+        Assert.Equal(
+            Encoding.ASCII.GetBytes("DroidForge BZip2 CRC32 verification vector!"),
+            PureBzip2Decoder.Decompress(bz2Valid));
+
+        // Corrupt end-of-stream Combined CRC32 (last byte) -> throws InvalidDataException
+        var bz2BadCombined = (byte[])bz2Valid.Clone();
+        bz2BadCombined[^1] ^= 0xFF;
+        Assert.Throws<InvalidDataException>(() => PureBzip2Decoder.Decompress(bz2BadCombined));
+
+        // Corrupt per-block CRC32 (byte 12 inside 32-bit block CRC field at bit offset 80..112) -> throws InvalidDataException
+        var bz2BadBlock = (byte[])bz2Valid.Clone();
+        bz2BadBlock[12] ^= 0x01;
+        Assert.Throws<InvalidDataException>(() => PureBzip2Decoder.Decompress(bz2BadBlock));
+    }
+
+    private static byte[] BuildUncompressedXzStream(byte[] payload, byte checkType)
+    {
+        using var ms = new MemoryStream();
+        ms.Write([0xFD, 0x37, 0x7A, 0x58, 0x5A, 0x00]); // XZ magic
+        byte[] flags = [0x00, checkType];
+        ms.Write(flags);
+        var hdrCrc = new byte[4];
+        BinaryPrimitives.WriteUInt32LittleEndian(hdrCrc, PureXzDecoder.Crc32Compute(flags));
+        ms.Write(hdrCrc);
+
+        // Block header: sizeByte=2 -> 12 bytes total (sizeByte + flags(0) + filterId(0x21) + propsLen(1) + dictProp(0x00) + pad(3) + crc32(4))
+        byte[] blkHdrBody = [0x02, 0x00, 0x21, 0x01, 0x00, 0x00, 0x00, 0x00];
+        ms.Write(blkHdrBody);
+        var blkHdrCrc = new byte[4];
+        BinaryPrimitives.WriteUInt32LittleEndian(blkHdrCrc, PureXzDecoder.Crc32Compute(blkHdrBody));
+        ms.Write(blkHdrCrc);
+
+        // LZMA2 uncompressed chunk (0x01) + end marker (0x00)
+        using var lzma2 = new MemoryStream();
+        lzma2.WriteByte(0x01);
+        var u16 = new byte[2];
+        BinaryPrimitives.WriteUInt16BigEndian(u16, (ushort)(payload.Length - 1));
+        lzma2.Write(u16);
+        lzma2.Write(payload);
+        lzma2.WriteByte(0x00);
+        var lzma2Bytes = lzma2.ToArray();
+        ms.Write(lzma2Bytes);
+
+        var pad = (4 - (lzma2Bytes.Length & 3)) & 3;
+        if (pad > 0) ms.Write(new byte[pad]);
+
+        if (checkType == 0x04)
+        {
+            var c64 = new byte[8];
+            BinaryPrimitives.WriteUInt64LittleEndian(c64, PureXzDecoder.Crc64EcmaCompute(payload));
+            ms.Write(c64);
+        }
+        else
+        {
+            ms.Write(SHA256.HashData(payload));
+        }
+
+        ms.WriteByte(0x00); // Index indicator
+        ms.Write([0x59, 0x5A]); // Footer magic
+        return ms.ToArray();
+    }
+
     private static byte[] BuildSingleRawZstdFrame(byte[] payload)
     {
         using var ms = new MemoryStream();

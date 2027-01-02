@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Security.Cryptography;
 
 namespace DroidForge.Application.Services;
 
@@ -141,6 +142,7 @@ internal static class PureXzDecoder
             _ => throw new NotSupportedException($"Unsupported XZ integrity check type 0x{checkType:X2}."),
         };
 
+        Span<byte> actualSha = stackalloc byte[32];
         using var output = new MemoryStream();
         while (pos < compressed.Length)
         {
@@ -213,6 +215,22 @@ internal static class PureXzDecoder
                 if (Crc32Compute(decodedBlock) != expectedCrc)
                 {
                     throw new InvalidDataException("XZ block CRC32 verification failed.");
+                }
+            }
+            else if (checkType == 0x04)
+            {
+                var expectedCrc64 = BinaryPrimitives.ReadUInt64LittleEndian(compressed.Slice(pos, 8));
+                if (Crc64EcmaCompute(decodedBlock) != expectedCrc64)
+                {
+                    throw new InvalidDataException("XZ block CRC64 verification failed.");
+                }
+            }
+            else if (checkType == 0x0A)
+            {
+                SHA256.HashData(decodedBlock, actualSha);
+                if (!actualSha.SequenceEqual(compressed.Slice(pos, 32)))
+                {
+                    throw new InvalidDataException("XZ block SHA-256 verification failed.");
                 }
             }
 
@@ -363,6 +381,21 @@ internal static class PureXzDecoder
             for (var bit = 0; bit < 8; bit++)
             {
                 crc = (crc & 1) != 0 ? (crc >> 1) ^ 0xEDB8_8320u : (crc >> 1);
+            }
+        }
+
+        return ~crc;
+    }
+
+    internal static ulong Crc64EcmaCompute(ReadOnlySpan<byte> data)
+    {
+        ulong crc = 0xFFFF_FFFF_FFFF_FFFFUL;
+        foreach (var b in data)
+        {
+            crc ^= b;
+            for (var bit = 0; bit < 8; bit++)
+            {
+                crc = (crc & 1) != 0 ? (crc >> 1) ^ 0xC96C_5795_D787_0F42UL : (crc >> 1);
             }
         }
 
@@ -817,6 +850,7 @@ internal static class PureBzip2Decoder
         var maxBlockSize = level * 100_000;
         var br = new MsbBitReader(compressed[4..]);
         using var outMs = new MemoryStream();
+        uint combinedCrc = 0;
 
         while (true)
         {
@@ -826,7 +860,12 @@ internal static class PureBzip2Decoder
 
             if (magic48 == 0x1772_4538_5090UL)
             {
-                _ = br.ReadBits(32); // Combined CRC
+                var expectedCombinedCrc = br.ReadBits(32);
+                if (combinedCrc != expectedCombinedCrc)
+                {
+                    throw new InvalidDataException(
+                        $"BZip2 combined CRC32 mismatch (expected 0x{expectedCombinedCrc:X8}, actual 0x{combinedCrc:X8}).");
+                }
                 break;
             }
 
@@ -835,7 +874,7 @@ internal static class PureBzip2Decoder
                 throw new InvalidDataException($"Invalid BZip2 block magic 0x{magic48:X12}.");
             }
 
-            _ = br.ReadBits(32); // Block CRC
+            var expectedBlockCrc = br.ReadBits(32);
             if (br.ReadBits(1) != 0)
             {
                 throw new NotSupportedException("Deprecated randomized BZip2 blocks are not supported.");
@@ -1023,6 +1062,7 @@ internal static class PureBzip2Decoder
             }
 
             // Inverse BWT + RLE4 expansion
+            var blockCrc = 0xFFFF_FFFFu;
             var tPos = next[origPtr];
             var lastByte = -1;
             var runLen = 0;
@@ -1039,7 +1079,11 @@ internal static class PureBzip2Decoder
                         throw new InvalidDataException("BZip2 expanded output exceeds safety limit.");
                     }
 
-                    for (var r = 0; r < extra; r++) outMs.WriteByte((byte)lastByte);
+                    for (var r = 0; r < extra; r++)
+                    {
+                        outMs.WriteByte((byte)lastByte);
+                        blockCrc = UpdateBzip2Crc32(blockCrc, (byte)lastByte);
+                    }
                     runLen = 0;
                     lastByte = -1;
                     continue;
@@ -1051,6 +1095,7 @@ internal static class PureBzip2Decoder
                 }
 
                 outMs.WriteByte(b);
+                blockCrc = UpdateBzip2Crc32(blockCrc, b);
                 if (b == lastByte)
                 {
                     runLen++;
@@ -1061,9 +1106,29 @@ internal static class PureBzip2Decoder
                     runLen = 1;
                 }
             }
+
+            var finalizedBlockCrc = ~blockCrc;
+            if (finalizedBlockCrc != expectedBlockCrc)
+            {
+                throw new InvalidDataException(
+                    $"BZip2 block CRC32 mismatch (expected 0x{expectedBlockCrc:X8}, actual 0x{finalizedBlockCrc:X8}).");
+            }
+
+            combinedCrc = ((combinedCrc << 1) | (combinedCrc >> 31)) ^ finalizedBlockCrc;
         }
 
         return outMs.ToArray();
+    }
+
+    internal static uint UpdateBzip2Crc32(uint crc, byte value)
+    {
+        crc ^= (uint)value << 24;
+        for (var bit = 0; bit < 8; bit++)
+        {
+            crc = (crc & 0x8000_0000u) != 0 ? (crc << 1) ^ 0x04C1_1DB7u : (crc << 1);
+        }
+
+        return crc;
     }
 
     private static byte[] ReadSymbolMap(ref MsbBitReader br, out int nInUse)
@@ -1142,7 +1207,7 @@ internal static class PureBzip2Decoder
     {
         private readonly ReadOnlySpan<byte> _data = data;
         private int _pos = 0;
-        private uint _buff = 0;
+        private ulong _buff = 0;
         private int _live = 0;
 
         public uint ReadBits(int n)
@@ -1159,7 +1224,8 @@ internal static class PureBzip2Decoder
             }
 
             _live -= n;
-            return (_buff >> _live) & ((1u << n) - 1u);
+            var mask = n == 32 ? uint.MaxValue : (1u << n) - 1u;
+            return (uint)((_buff >> _live) & mask);
         }
     }
 }

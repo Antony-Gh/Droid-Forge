@@ -10,9 +10,13 @@ namespace DroidForge.Application.Services;
 /// </summary>
 public static partial class SamsungFirmwareSafetyParser
 {
-    // Matches official Samsung AP/BL/CP build IDs (e.g. S928BXXU3AXE1, G998BXXSAHVK1, BL_S928BXXS4BX12_..., S928BXXU1)
-    [GeneratedRegex(@"(?:^|[_\-\s/\\])(?=[A-Z0-9]{4,}[A-Z]{2}[US][0-9A-Z])[A-Z0-9]{4,}[A-Z]{2}[US]([0-9A-Z])(?:[A-Z0-9]{2,4})?(?=$|[_\-\.\s])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    // Matches official Samsung AP/BL/CP/CSC build IDs (e.g. S928BXXU3AXE1, G998BXXSAHVK1, CSC multi-CSC S928BOXM3AXE1, US carrier S928UOYN4BXK2)
+    [GeneratedRegex(@"(?:^|[_\-\s/\\])(?=[A-Z0-9]{4,}(?:[A-Z]{2}[US]|O[A-Z]{2}|VF[A-Z])[0-9A-Z])[A-Z0-9]{4,}?(?:[A-Z]{2}[US]|O[A-Z]{2}|VF[A-Z])([0-9A-Z])(?:[A-Z0-9]{2,4})?(?=$|[_\-\.\s])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex SwRevBuildRegex();
+
+    // Matches either explicit SM-<MODEL> (with optional /DS) or Samsung build prefix (e.g. S928B in S928BXXU3AXE1 / S928BOXM3AXE1)
+    [GeneratedRegex(@"(?:^|[_\-\s/\\])(?:SM-([A-Z0-9]{4,10})(?:/[A-Z0-9]+)?|([A-Z][0-9]{3}[A-Z0-9]{1,3})(?:[A-Z]{2}[US]|O[A-Z]{2}|VF[A-Z])[0-9A-Z](?:[A-Z0-9]{2,4})?)(?=$|[_\-\.\s/\\])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex OdinFilenameModelRegex();
 
     [GeneratedRegex(@"^Partition\s+Name:\s*(.+)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex PitNameRegex();
@@ -58,6 +62,73 @@ public static partial class SamsungFirmwareSafetyParser
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Extracts a normalized Samsung hardware model code (e.g. <c>S928B</c> from <c>SM-S928B</c>,
+    /// <c>AP_S928BXXU4BXK2_...</c>, or <c>CSC_OXM_S928BOXM3AXE1_...</c>) for cross-device mismatch validation.
+    /// </summary>
+    public static bool TryExtractModelCode(string? rawText, out string normalizedModel)
+    {
+        normalizedModel = string.Empty;
+        if (string.IsNullOrWhiteSpace(rawText))
+        {
+            return false;
+        }
+
+        var match = OdinFilenameModelRegex().Match(rawText.Trim());
+        if (!match.Success)
+        {
+            return false;
+        }
+
+        var extracted = !string.IsNullOrWhiteSpace(match.Groups[1].Value)
+            ? match.Groups[1].Value
+            : match.Groups[2].Value;
+        if (string.IsNullOrWhiteSpace(extracted))
+        {
+            return false;
+        }
+
+        normalizedModel = extracted.Trim().ToUpperInvariant();
+        return true;
+    }
+
+    /// <summary>
+    /// Checks whether a Samsung Odin archive filename is compatible with an authoritative device model
+    /// (e.g. <c>SM-S928B</c>), blocking cross-device mismatches even when <c>SM-</c> is omitted.
+    /// Returns <see langword="false"/> if the filename embeds a different Samsung model code.
+    /// </summary>
+    public static bool IsFilenameCompatibleWithModel(string? archivePathOrName, string? deviceModel, out string? detectedArchiveModel)
+    {
+        detectedArchiveModel = null;
+        if (string.IsNullOrWhiteSpace(deviceModel) || string.IsNullOrWhiteSpace(archivePathOrName))
+        {
+            return true;
+        }
+
+        var cleanDevice = deviceModel.Trim();
+        var slashIdx = cleanDevice.IndexOf('/');
+        if (slashIdx > 0)
+        {
+            cleanDevice = cleanDevice[..slashIdx];
+        }
+
+        var bareDevice = cleanDevice.StartsWith("SM-", StringComparison.OrdinalIgnoreCase)
+            ? cleanDevice[3..]
+            : cleanDevice;
+
+        var fname = Path.GetFileName(archivePathOrName.Trim());
+        if (!TryExtractModelCode(fname, out var parsedModel))
+        {
+            // Fallback: explicit raw device substring without SM-/build pattern
+            return !fname.Contains("SM-", StringComparison.OrdinalIgnoreCase)
+                || fname.Contains(cleanDevice, StringComparison.OrdinalIgnoreCase);
+        }
+
+        detectedArchiveModel = parsedModel;
+        return string.Equals(parsedModel, bareDevice, StringComparison.OrdinalIgnoreCase)
+            || fname.Contains(cleanDevice, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>Formats an integer Samsung SW REV binary bit back to Samsung's canonical single character (<c>0..9</c>, <c>A..Z</c>).</summary>
