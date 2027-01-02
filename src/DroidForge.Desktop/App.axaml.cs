@@ -40,14 +40,28 @@ public partial class App : Avalonia.Application
         {
             _serviceProvider = TestServiceProviderOverride ?? BuildProductionServices();
 
+            var settingsService = _serviceProvider.GetService<ISettingsService>();
+            if (TestServiceProviderOverride is null)
+            {
+                settingsService?.InitializeSynchronously();
+            }
+
             _workspaceContext = _serviceProvider.GetRequiredService<IWorkspaceContext>();
+            if (settingsService is not null && TestServiceProviderOverride is null)
+            {
+                var bootSettings = settingsService.Current;
+                _workspaceContext.MaskSerialNumbers = bootSettings.MaskSerialNumbers;
+                _workspaceContext.IsAdvancedMode = bootSettings.StartInAdvancedMode;
+                _workspaceContext.ThemeMode = bootSettings.ThemeMode;
+                _workspaceContext.UiLanguageCode = bootSettings.UiLanguageCode;
+            }
+
             _workspaceContext.ThemeChanged += OnWorkspaceThemeChanged;
             ApplyThemeVariant(_workspaceContext.ThemeMode);
 
-            var existingLanguage = _serviceProvider.GetService<ISettingsService>()?.Current.UiLanguageCode;
+            var existingLanguage = _workspaceContext.UiLanguageCode;
             if (!string.IsNullOrWhiteSpace(existingLanguage))
             {
-                _workspaceContext.UiLanguageCode = existingLanguage;
                 Strings.ApplyLanguage(existingLanguage);
             }
 

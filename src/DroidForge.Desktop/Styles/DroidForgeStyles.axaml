@@ -813,4 +813,9 @@
       </Animation>
     </Style.Animations>
   </Style>
+
+  <Style Selector="PathIcon.rtl-mirror">
+    <Setter Property="RenderTransformOrigin" Value="0.5,0.5" />
+    <Setter Property="RenderTransform" Value="scaleX(-1)" />
+  </Style>
 </Styles>

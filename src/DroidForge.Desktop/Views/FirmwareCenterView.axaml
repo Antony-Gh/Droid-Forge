@@ -46,7 +46,8 @@
       </Border>
     </StackPanel>
 
-    <Panel Grid.Row="2">
+    <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+    <Panel>
     <Grid IsVisible="{Binding IsStandardFirmwareMode}" ColumnDefinitions="1*,1.35*" ColumnSpacing="10">
 
       <!-- Left Column: Import Local Firmware + Library -->
@@ -97,9 +98,9 @@
                        ToolTip.Tip="{loc:Localize FirmwareBaseImagesTip}"
                        AutomationProperties.Name="{loc:Localize FirmwareBaseImagesWatermark}" />
               <Button Grid.Column="1" Classes="secondary" Padding="8,5" Command="{Binding BrowsePayloadBaseDirectoryCommand}"
-                      Content="{loc:Localize ActionBrowse}" />
+                      Content="{loc:Localize ActionBrowse}" AutomationProperties.Name="{loc:Localize ActionBrowse}" />
               <Button Grid.Column="2" Classes="secondary" Padding="8,5" Command="{Binding ClearPayloadBaseDirectoryCommand}"
-                      Content="{loc:Localize ActionClear}" />
+                      Content="{loc:Localize ActionClear}" AutomationProperties.Name="{loc:Localize ActionClear}" />
             </Grid>
             <Button Classes="primary" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="10,7"
                     Command="{Binding ImportPackageCommand}" IsEnabled="{Binding CanImport}"
@@ -428,6 +429,11 @@
               <Button Grid.Column="1" Classes="secondary" Padding="10,5" Command="{Binding BrowseBatchDirectoryCommand}"
                       Content="{loc:Localize ActionBrowse}" AutomationProperties.Name="{loc:Localize ActionBrowse}" />
             </Grid>
+            <CheckBox IsVisible="{Binding IsAdvancedMode}"
+                      IsChecked="{Binding PreserveUserdataOnBatchScript, Mode=TwoWay}"
+                      Content="{loc:Localize BatchPreserveUserdata}"
+                      AutomationProperties.Name="{loc:Localize BatchPreserveUserdata}"
+                      FontSize="11.5" />
             <WrapPanel Orientation="Horizontal">
               <Button Classes="primary" Margin="0,2,6,2" Padding="10,5" Command="{Binding InspectBatchDirectoryCommand}" IsEnabled="{Binding CanInspectBatchDirectory}"
                       Content="{loc:Localize BatchInspectBtn}" AutomationProperties.Name="{loc:Localize BatchInspectBtn}" />
@@ -511,5 +517,6 @@
       </Border>
     </Grid>
     </Panel>
+    </ScrollViewer>
   </Grid>
 </UserControl>

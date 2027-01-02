@@ -2944,4 +2944,7 @@
   <data name="FileMgrShowHiddenFiles" xml:space="preserve">
     <value>Show Hidden Files</value>
   </data>
+  <data name="BatchPreserveUserdata" xml:space="preserve">
+    <value>Preserve Userdata (skip -w / --wipe-userdata in flash-all scripts)</value>
+  </data>
 </root>

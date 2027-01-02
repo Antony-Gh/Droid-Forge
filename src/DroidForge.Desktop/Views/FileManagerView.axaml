@@ -23,7 +23,7 @@
                       IsEnabled="{Binding CanNavigateBack}"
                       AutomationProperties.Name="{loc:Localize FileMgrNavBackTip}"
                       ToolTip.Tip="{loc:Localize FileMgrNavBackTip}">
-                <PathIcon Data="{StaticResource IconArrowLeft}" Width="13" Height="13" />
+                <PathIcon Classes.rtl-mirror="{Binding IsRtl}" Data="{StaticResource IconArrowLeft}" Width="13" Height="13" />
               </Button>
               <Button Classes="secondary"
                       Padding="7,5"
@@ -31,7 +31,7 @@
                       IsEnabled="{Binding CanNavigateForward}"
                       AutomationProperties.Name="{loc:Localize FileMgrNavForwardTip}"
                       ToolTip.Tip="{loc:Localize FileMgrNavForwardTip}">
-                <PathIcon Data="{StaticResource IconArrowRight}" Width="13" Height="13" />
+                <PathIcon Classes.rtl-mirror="{Binding IsRtl}" Data="{StaticResource IconArrowRight}" Width="13" Height="13" />
               </Button>
               <Button Classes="secondary"
                       Padding="7,5"
@@ -86,7 +86,8 @@
                                              IsVisible="{Binding IsLast}" />
                                 </Panel>
                               </Button>
-                              <PathIcon Data="{StaticResource IconChevronRight}"
+                              <PathIcon Classes.rtl-mirror="{Binding $parent[UserControl].((vm:FileManagerViewModel)DataContext).IsRtl}"
+                                        Data="{StaticResource IconChevronRight}"
                                         Width="9"
                                         Height="9"
                                         Foreground="{DynamicResource TextMutedBrush}"
@@ -647,8 +648,8 @@
                         AutomationProperties.Name="{loc:Localize FileMgrStorageRootsHeader}"
                         ToolTip.Tip="{Binding RootsPaneToggleToolTip}">
                   <Panel>
-                    <PathIcon Data="{StaticResource IconChevronRight}" Width="13" Height="13" IsVisible="{Binding !IsRootsPaneExpanded}" />
-                    <PathIcon Data="{StaticResource IconChevronLeft}" Width="13" Height="13" IsVisible="{Binding IsRootsPaneExpanded}" />
+                    <PathIcon Classes.rtl-mirror="{Binding IsRtl}" Data="{StaticResource IconChevronRight}" Width="13" Height="13" IsVisible="{Binding !IsRootsPaneExpanded}" />
+                    <PathIcon Classes.rtl-mirror="{Binding IsRtl}" Data="{StaticResource IconChevronLeft}" Width="13" Height="13" IsVisible="{Binding IsRootsPaneExpanded}" />
                   </Panel>
                 </Button>
               </StackPanel>

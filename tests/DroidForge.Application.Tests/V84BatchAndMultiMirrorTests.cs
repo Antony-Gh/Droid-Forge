@@ -229,6 +229,17 @@ public sealed class V84BatchAndMultiMirrorTests : IDisposable
         var unsafeRun = await service.ExecuteBatchAsync("FB_V84_01", unsafeInspect.Value, isAdvancedMode: true);
         Assert.False(unsafeRun.IsSuccess);
         Assert.Equal(ErrorCode.ValidationFailed, unsafeRun.Error.Code);
+
+        // When Preserve Userdata (stripUserdataWipeFlag: true) is explicitly opted-in, -w downgrades to non-blocking UserdataWipeStripped
+        var dirWipeOnly = Path.Combine(_tempDir, "wipe-strip-stock");
+        Directory.CreateDirectory(dirWipeOnly);
+        await File.WriteAllBytesAsync(Path.Combine(dirWipeOnly, "boot.img"), bootBytes);
+        await File.WriteAllTextAsync(Path.Combine(dirWipeOnly, "flash-all.bat"), "fastboot -w flash boot boot.img\n");
+
+        var strippedInspect = await service.InspectDirectoryAsync(dirWipeOnly, stripUserdataWipeFlag: true);
+        Assert.True(strippedInspect.IsSuccess);
+        Assert.DoesNotContain(strippedInspect.Value.Issues, i => i.IsBlocking);
+        Assert.Contains(strippedInspect.Value.Issues, i => !i.IsBlocking && i.Code == "UserdataWipeStripped");
     }
 
     [Fact]

@@ -2288,6 +2288,8 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
         new(TransferConflictPolicy.OverwriteWithConfirmation, Strings.FileMgrConflictOverwriteTitle, Strings.FileMgrConflictOverwriteDesc),
     ];
 
+    public bool IsRtl => _workspace.UiFlowDirection == Avalonia.Media.FlowDirection.RightToLeft;
+
     private void OnLanguageChanged(object? sender, EventArgs e)
     {
         if (_disposed)
@@ -2302,6 +2304,7 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
                 return;
             }
 
+            OnPropertyChanged(nameof(IsRtl));
             var currentPolicy = SelectedConflictPolicy;
             ConflictPolicies = BuildConflictPolicies();
             OnPropertyChanged(nameof(ConflictPolicies));

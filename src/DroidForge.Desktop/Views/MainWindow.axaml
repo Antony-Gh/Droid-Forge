@@ -360,6 +360,14 @@
                        Classes="fm-smooth"
                        Height="6"
                        CornerRadius="3" />
+
+          <Button Classes="secondary"
+                  HorizontalAlignment="Right"
+                  Padding="12,5"
+                  Command="{Binding CancelBusyOperationCommand}"
+                  IsVisible="{Binding CanCancelBusyOperation}"
+                  Content="{loc:Localize ActionCancel}"
+                  AutomationProperties.Name="{loc:Localize ActionCancel}" />
         </StackPanel>
       </Border>
     </Border>

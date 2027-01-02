@@ -576,6 +576,7 @@ public sealed partial class FirmwareCenterViewModel : FeedbackViewModelBase, IDi
 
     partial void OnSelectedPackageChanged(FirmwarePackageRecord? value)
     {
+        AuditHistory.Clear();
         InspectedPartitions.Clear();
         CompatibilityChecks.Clear();
         SelectedInspection = null;

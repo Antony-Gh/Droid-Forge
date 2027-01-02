@@ -18,7 +18,8 @@ public sealed record BusyOperationSnapshot(
     Guid OperationId,
     string Title,
     string Detail,
-    double? ProgressPercent);
+    double? ProgressPercent,
+    bool CanCancel = false);
 
 public interface IBusyOperationScope : IDisposable
 {
@@ -74,6 +75,11 @@ public interface IWorkspaceContext
     void DismissNotification();
 
     IBusyOperationScope BeginBusyOperation(string title, string? detail = null, double? progressPercent = null);
+
+    IBusyOperationScope BeginBusyOperation(string title, string? detail, double? progressPercent, Action? onCancel) =>
+        BeginBusyOperation(title, detail, progressPercent);
+
+    bool CancelActiveBusyOperation() => false;
 }
 
 public sealed partial class WorkspaceContext : ObservableObject, IWorkspaceContext
@@ -209,13 +215,19 @@ public sealed partial class WorkspaceContext : ObservableObject, IWorkspaceConte
         NotificationChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    public IBusyOperationScope BeginBusyOperation(string title, string? detail = null, double? progressPercent = null)
+    public IBusyOperationScope BeginBusyOperation(string title, string? detail = null, double? progressPercent = null) =>
+        BeginBusyOperation(title, detail, progressPercent, onCancel: null);
+
+    public IBusyOperationScope BeginBusyOperation(string title, string? detail, double? progressPercent, Action? onCancel)
     {
-        var entry = new BusyOperationEntry(new BusyOperationSnapshot(
-            Guid.NewGuid(),
-            string.IsNullOrWhiteSpace(title) ? "Working..." : title.Trim(),
-            detail?.Trim() ?? string.Empty,
-            progressPercent is { } p && !double.IsNaN(p) ? Math.Clamp(p, 0.0, 100.0) : null));
+        var entry = new BusyOperationEntry(
+            new BusyOperationSnapshot(
+                Guid.NewGuid(),
+                string.IsNullOrWhiteSpace(title) ? "Working..." : title.Trim(),
+                detail?.Trim() ?? string.Empty,
+                progressPercent is { } p && !double.IsNaN(p) ? Math.Clamp(p, 0.0, 100.0) : null,
+                CanCancel: onCancel is not null),
+            onCancel);
 
         lock (_busyLock)
         {
@@ -225,6 +237,40 @@ public sealed partial class WorkspaceContext : ObservableObject, IWorkspaceConte
         OnPropertyChanged(nameof(ActiveBusyOperation));
         BusyOperationChanged?.Invoke(this, EventArgs.Empty);
         return new BusyOperationScope(this, entry);
+    }
+
+    public bool CancelActiveBusyOperation()
+    {
+        Action? callback = null;
+        lock (_busyLock)
+        {
+            if (_busyStack.Count > 0)
+            {
+                var top = _busyStack[^1];
+                callback = top.OnCancel;
+                if (callback is not null && top.Snapshot.CanCancel)
+                {
+                    top.OnCancel = null;
+                    top.Snapshot = top.Snapshot with
+                    {
+                        Detail = string.IsNullOrWhiteSpace(top.Snapshot.Detail)
+                            ? "Cancelling..."
+                            : $"{top.Snapshot.Detail} (cancelling...)",
+                        CanCancel = false,
+                    };
+                }
+            }
+        }
+
+        if (callback is null)
+        {
+            return false;
+        }
+
+        OnPropertyChanged(nameof(ActiveBusyOperation));
+        BusyOperationChanged?.Invoke(this, EventArgs.Empty);
+        callback();
+        return true;
     }
 
     public static bool TryExtractProgressPercent(string? message, out double percent)
@@ -302,9 +348,10 @@ public sealed partial class WorkspaceContext : ObservableObject, IWorkspaceConte
         }
     }
 
-    private sealed class BusyOperationEntry(BusyOperationSnapshot snapshot)
+    private sealed class BusyOperationEntry(BusyOperationSnapshot snapshot, Action? onCancel = null)
     {
         public BusyOperationSnapshot Snapshot { get; set; } = snapshot;
+        public Action? OnCancel { get; set; } = onCancel;
     }
 
     private sealed class BusyOperationScope(WorkspaceContext owner, BusyOperationEntry entry) : IBusyOperationScope

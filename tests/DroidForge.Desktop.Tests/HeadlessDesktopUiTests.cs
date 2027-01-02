@@ -365,6 +365,22 @@ public sealed class HeadlessDesktopUiTests : IDisposable
         Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(),
             t => string.Equals(t.Text, "Android Platform Tools", StringComparison.Ordinal));
 
+        // 4. BusyOverlay Cancel callback fires when clicked/invoked & Light ThemeDictionary exposes Color tokens
+        var cancelledBusy = false;
+        using (workspace.BeginBusyOperation("Long Operation", "Testing cancel", 42.0, () => cancelledBusy = true))
+        {
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(mainVm.HasActiveBusyOperation);
+            Assert.True(mainVm.CanCancelBusyOperation);
+            mainVm.CancelBusyOperationCommand.Execute(null);
+            Dispatcher.UIThread.RunJobs();
+        }
+        Assert.True(cancelledBusy);
+        Assert.False(mainVm.HasActiveBusyOperation);
+
+        Assert.True(app.Resources.TryGetResource("MainBgColor", Avalonia.Styling.ThemeVariant.Light, out var lightBgColor));
+        Assert.IsType<Avalonia.Media.Color>(lightBgColor);
+
         window.Close();
     }
 

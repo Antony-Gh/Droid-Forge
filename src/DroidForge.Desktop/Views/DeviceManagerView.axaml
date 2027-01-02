@@ -671,7 +671,7 @@
                                 <TextBlock Grid.Column="1" Classes="mono muted" FontSize="10" Text="{Binding TelemetryText}" />
                               </Grid>
                               <TextBlock Classes="caption"
-                                         Foreground="#EF4444"
+                                         Foreground="{DynamicResource ErrorBrush}"
                                          FontSize="10.5"
                                          IsVisible="{Binding HasError}"
                                          Text="{Binding ErrorText}"

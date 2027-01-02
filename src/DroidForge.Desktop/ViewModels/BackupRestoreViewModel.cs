@@ -799,7 +799,7 @@ public sealed partial class BackupRestoreViewModel : FeedbackViewModelBase, IDis
         BusyPhase = phase;
         BusyDetail = detail;
         ProgressPercent = progressPercent ?? 0;
-        Interlocked.Exchange(ref _busyOverlayScope, _workspace.BeginBusyOperation(phase, detail, progressPercent))?.Dispose();
+        Interlocked.Exchange(ref _busyOverlayScope, _workspace.BeginBusyOperation(phase, detail, progressPercent, CancelActiveOperation))?.Dispose();
     }
 
     private void EndBusy() => _dispatcher.Post(() =>

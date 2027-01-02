@@ -50,27 +50,43 @@
     </ResourceDictionary>
 
     <ResourceDictionary x:Key="Light">
-      <!-- Forward-compatible Light Theme tokens -->
-      <SolidColorBrush x:Key="MainBgBrush" Color="#F4F7FB" />
-      <SolidColorBrush x:Key="SidebarBgBrush" Color="#EAF0F7" />
-      <SolidColorBrush x:Key="CardBgBrush" Color="#FFFFFF" />
-      <SolidColorBrush x:Key="ElevatedBgBrush" Color="#EFF4FA" />
-      <SolidColorBrush x:Key="BorderSubtleBrush" Color="#D2DDEB" />
-      <SolidColorBrush x:Key="PrimaryBlueBrush" Color="#0F74E0" />
-      <SolidColorBrush x:Key="PrimaryBlueHoverBrush" Color="#0B5FBB" />
+      <!-- Forward-compatible Light Theme tokens (matching Color + Brush parity with Dark) -->
+      <Color x:Key="MainBgColor">#F4F7FB</Color>
+      <Color x:Key="SidebarBgColor">#EAF0F7</Color>
+      <Color x:Key="CardBgColor">#FFFFFF</Color>
+      <Color x:Key="ElevatedBgColor">#EFF4FA</Color>
+      <Color x:Key="BorderColor">#D2DDEB</Color>
+      <Color x:Key="PrimaryBlueColor">#0F74E0</Color>
+      <Color x:Key="PrimaryBlueHoverColor">#0B5FBB</Color>
+      <Color x:Key="AccentCyanColor">#0891B2</Color>
+      <Color x:Key="SecondaryPurpleColor">#6546EA</Color>
+      <Color x:Key="SuccessColor">#059669</Color>
+      <Color x:Key="WarningColor">#D97706</Color>
+      <Color x:Key="ErrorColor">#DC2626</Color>
+      <Color x:Key="TextPrimaryColor">#0F172A</Color>
+      <Color x:Key="TextSecondaryColor">#475569</Color>
+      <Color x:Key="TextMutedColor">#64748B</Color>
+
+      <SolidColorBrush x:Key="MainBgBrush" Color="{StaticResource MainBgColor}" />
+      <SolidColorBrush x:Key="SidebarBgBrush" Color="{StaticResource SidebarBgColor}" />
+      <SolidColorBrush x:Key="CardBgBrush" Color="{StaticResource CardBgColor}" />
+      <SolidColorBrush x:Key="ElevatedBgBrush" Color="{StaticResource ElevatedBgColor}" />
+      <SolidColorBrush x:Key="BorderSubtleBrush" Color="{StaticResource BorderColor}" />
+      <SolidColorBrush x:Key="PrimaryBlueBrush" Color="{StaticResource PrimaryBlueColor}" />
+      <SolidColorBrush x:Key="PrimaryBlueHoverBrush" Color="{StaticResource PrimaryBlueHoverColor}" />
       <SolidColorBrush x:Key="PrimaryBlueTintBrush" Color="#1F0F74E0" />
-      <SolidColorBrush x:Key="AccentCyanBrush" Color="#0891B2" />
-      <SolidColorBrush x:Key="SecondaryPurpleBrush" Color="#6546EA" />
+      <SolidColorBrush x:Key="AccentCyanBrush" Color="{StaticResource AccentCyanColor}" />
+      <SolidColorBrush x:Key="SecondaryPurpleBrush" Color="{StaticResource SecondaryPurpleColor}" />
       <SolidColorBrush x:Key="SecondaryPurpleTintBrush" Color="#1F6546EA" />
-      <SolidColorBrush x:Key="SuccessBrush" Color="#059669" />
+      <SolidColorBrush x:Key="SuccessBrush" Color="{StaticResource SuccessColor}" />
       <SolidColorBrush x:Key="SuccessTintBrush" Color="#1F059669" />
-      <SolidColorBrush x:Key="WarningBrush" Color="#D97706" />
+      <SolidColorBrush x:Key="WarningBrush" Color="{StaticResource WarningColor}" />
       <SolidColorBrush x:Key="WarningTintBrush" Color="#1FD97706" />
-      <SolidColorBrush x:Key="ErrorBrush" Color="#DC2626" />
+      <SolidColorBrush x:Key="ErrorBrush" Color="{StaticResource ErrorColor}" />
       <SolidColorBrush x:Key="ErrorTintBrush" Color="#1FDC2626" />
-      <SolidColorBrush x:Key="TextPrimaryBrush" Color="#0F172A" />
-      <SolidColorBrush x:Key="TextSecondaryBrush" Color="#475569" />
-      <SolidColorBrush x:Key="TextMutedBrush" Color="#64748B" />
+      <SolidColorBrush x:Key="TextPrimaryBrush" Color="{StaticResource TextPrimaryColor}" />
+      <SolidColorBrush x:Key="TextSecondaryBrush" Color="{StaticResource TextSecondaryColor}" />
+      <SolidColorBrush x:Key="TextMutedBrush" Color="{StaticResource TextMutedColor}" />
       <SolidColorBrush x:Key="ModalBackdropBrush" Color="#88090D14" />
       <SolidColorBrush x:Key="MirrorViewportBgBrush" Color="#0B1220" />
       <SolidColorBrush x:Key="BrandMedallionBgBrush" Color="#121C2D" />

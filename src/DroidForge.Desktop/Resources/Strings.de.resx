@@ -2898,4 +2898,7 @@
   <data name="FileMgrShowHiddenFiles" xml:space="preserve">
     <value>Versteckte Dateien anzeigen</value>
   </data>
+  <data name="BatchPreserveUserdata" xml:space="preserve">
+    <value>Benutzerdaten behalten (-w / --wipe-userdata im flash-all-Skript überspringen)</value>
+  </data>
 </root>

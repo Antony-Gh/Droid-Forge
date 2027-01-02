@@ -15,6 +15,8 @@ public interface ISettingsService
 
     Task InitializeAsync(CancellationToken cancellationToken = default);
 
+    void InitializeSynchronously() { }
+
     Task<Result> UpdateAsync(AppSettings updated, CancellationToken cancellationToken = default);
 }
 
@@ -25,6 +27,21 @@ public sealed class SettingsService(ISettingsStore store, ILogger<SettingsServic
     public AppSettings Current => Volatile.Read(ref _current);
 
     public event EventHandler<AppSettings>? SettingsChanged;
+
+    public void InitializeSynchronously()
+    {
+        var loaded = store.TryLoadSync();
+        if (loaded is null)
+        {
+            return;
+        }
+
+        var normalized = SettingsValidator.Normalize(loaded);
+        if (SettingsValidator.Validate(normalized).IsSuccess)
+        {
+            Volatile.Write(ref _current, normalized);
+        }
+    }
 
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
     {

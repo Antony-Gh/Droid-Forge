@@ -18,6 +18,12 @@ public interface IFastbootBatchService
         string directoryPath,
         CancellationToken cancellationToken = default);
 
+    Task<Result<FastbootBatchProfile>> InspectDirectoryAsync(
+        string directoryPath,
+        bool stripUserdataWipeFlag,
+        CancellationToken cancellationToken = default) =>
+        InspectDirectoryAsync(directoryPath, cancellationToken);
+
     string SerializeProfileJson(FastbootBatchProfile profile);
 
     Result<FastbootBatchProfile> DeserializeProfileJson(string json);
@@ -57,8 +63,14 @@ public sealed class FastbootBatchProfileService(
         Converters = { new JsonStringEnumConverter() },
     };
 
+    public Task<Result<FastbootBatchProfile>> InspectDirectoryAsync(
+        string directoryPath,
+        CancellationToken cancellationToken = default) =>
+        InspectDirectoryAsync(directoryPath, stripUserdataWipeFlag: false, cancellationToken);
+
     public async Task<Result<FastbootBatchProfile>> InspectDirectoryAsync(
         string directoryPath,
+        bool stripUserdataWipeFlag,
         CancellationToken cancellationToken = default)
     {
         if (!LocalDestinationGuard.TryValidateRootDirectory(directoryPath, out var safeRoot, out var dirError))
@@ -79,7 +91,7 @@ public sealed class FastbootBatchProfileService(
         var scriptPath = FindFlashAllScript(safeRoot);
         if (scriptPath is not null)
         {
-            await ParseFlashAllScriptAsync(scriptPath, safeRoot, sidecarHashes, steps, issues, cancellationToken)
+            await ParseFlashAllScriptAsync(scriptPath, safeRoot, sidecarHashes, steps, issues, stripUserdataWipeFlag, cancellationToken)
                 .ConfigureAwait(false);
         }
         else
@@ -488,6 +500,7 @@ public sealed class FastbootBatchProfileService(
         Dictionary<string, string> sidecarHashes,
         List<FastbootBatchStep> steps,
         List<FastbootBatchIssue> issues,
+        bool stripUserdataWipeFlag,
         CancellationToken ct)
     {
         var lines = await File.ReadAllLinesAsync(scriptPath, ct).ConfigureAwait(false);
@@ -547,11 +560,21 @@ public sealed class FastbootBatchProfileService(
                 if (flag.Equals("-w", StringComparison.OrdinalIgnoreCase)
                     || flag.Equals("--wipe-userdata", StringComparison.OrdinalIgnoreCase))
                 {
-                    issues.Add(new FastbootBatchIssue(
-                        IsBlocking: true,
-                        Code: "DestructiveFlagBlocked",
-                        Message: $"Script line '{trimmed}' passes destructive wipe flag '{flag}'; wipe flags are blocked by DroidForge's fail-closed policy."));
-                    hasBlockedFlag = true;
+                    if (stripUserdataWipeFlag)
+                    {
+                        issues.Add(new FastbootBatchIssue(
+                            IsBlocking: false,
+                            Code: "UserdataWipeStripped",
+                            Message: $"Stripped destructive wipe flag '{flag}' from '{trimmed}' per Preserve Userdata option."));
+                    }
+                    else
+                    {
+                        issues.Add(new FastbootBatchIssue(
+                            IsBlocking: true,
+                            Code: "DestructiveFlagBlocked",
+                            Message: $"Script line '{trimmed}' passes destructive wipe flag '{flag}'; wipe flags are blocked by DroidForge's fail-closed policy."));
+                        hasBlockedFlag = true;
+                    }
                 }
                 else if (flag.Equals("--disable-verity", StringComparison.OrdinalIgnoreCase)
                          || flag.Equals("--disable-verification", StringComparison.OrdinalIgnoreCase)

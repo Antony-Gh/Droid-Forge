@@ -121,10 +121,19 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         nameof(HasDeterminateBusyProgress),
         nameof(BusyProgressValue),
         nameof(BusyProgressPercentText),
+        nameof(CanCancelBusyOperation),
         nameof(IsShellInteractive))]
     private BusyOperationSnapshot? _activeBusyOperation;
 
     public bool HasActiveBusyOperation => ActiveBusyOperation is not null;
+
+    public bool CanCancelBusyOperation => ActiveBusyOperation?.CanCancel == true;
+
+    partial void OnActiveBusyOperationChanged(BusyOperationSnapshot? value) =>
+        CancelBusyOperationCommand.NotifyCanExecuteChanged();
+
+    [RelayCommand(CanExecute = nameof(CanCancelBusyOperation))]
+    public void CancelBusyOperation() => _workspace.CancelActiveBusyOperation();
 
     public bool ShowBusyOverlay => HasActiveBusyOperation && !HasActiveConfirmation && !IsCommandPaletteOpen;
 

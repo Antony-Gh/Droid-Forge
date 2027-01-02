@@ -45,7 +45,7 @@
       </Border>
 
       <!-- Top KPI Strip -->
-      <UniformGrid Columns="4" Rows="1">
+      <UniformGrid x:Name="KpiStripGrid" Columns="4">
         <Border Classes="card" Margin="0,0,8,0">
           <StackPanel Spacing="6">
             <TextBlock Classes="section-header" TextWrapping="Wrap" Text="{loc:Localize DashKpiConnectedDevices}" />

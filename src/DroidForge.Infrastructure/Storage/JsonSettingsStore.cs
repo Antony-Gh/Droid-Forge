@@ -40,6 +40,26 @@ public sealed class JsonSettingsStore : ISettingsStore
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
+    public AppSettings? TryLoadSync()
+    {
+        var path = _settingsPathProvider();
+        if (!File.Exists(path))
+        {
+            return new AppSettings();
+        }
+
+        try
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            return JsonSerializer.Deserialize<AppSettings>(stream, SerializerOptions) ?? new AppSettings();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not parse settings file synchronously at {Path}; returning safe defaults.", path);
+            return new AppSettings();
+        }
+    }
+
     public async Task<AppSettings> LoadAsync(CancellationToken cancellationToken = default)
     {
         var path = _settingsPathProvider();

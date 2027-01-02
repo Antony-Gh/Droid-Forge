@@ -60,6 +60,9 @@ public sealed partial class FirmwareCenterViewModel
     private FastbootBatchProfile? _loadedBatchProfile;
 
     [ObservableProperty]
+    private bool _preserveUserdataOnBatchScript;
+
+    [ObservableProperty]
     private string _batchProfileSummary = "Choose an extracted factory image folder (with flash-all.bat/.sh or .img files) or load a saved JSON profile.";
 
     public bool HasLoadedBatchProfile => LoadedBatchProfile is not null;
@@ -133,7 +136,10 @@ public sealed partial class FirmwareCenterViewModel
             using var busy = _workspace.BeginBusyOperation(
                 Strings.BusyInspectingBatchTitle,
                 string.Format(Strings.BusyInspectingBatchDetailFormat, Path.GetFileName(BatchDirectoryPath)));
-            var res = await _fastbootBatchService.InspectDirectoryAsync(BatchDirectoryPath.Trim()).ConfigureAwait(false);
+            var stripWipe = IsAdvancedMode && PreserveUserdataOnBatchScript;
+            var res = stripWipe
+                ? await _fastbootBatchService.InspectDirectoryAsync(BatchDirectoryPath.Trim(), stripUserdataWipeFlag: true).ConfigureAwait(false)
+                : await _fastbootBatchService.InspectDirectoryAsync(BatchDirectoryPath.Trim()).ConfigureAwait(false);
             await DispatchAsync(() =>
             {
                 if (res.IsSuccess)

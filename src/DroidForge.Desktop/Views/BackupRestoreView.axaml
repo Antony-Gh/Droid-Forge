@@ -62,7 +62,8 @@
     </StackPanel>
 
     <!-- Main Two-Column Workstation -->
-    <Grid Grid.Row="2" ColumnDefinitions="1*,1.35*" ColumnSpacing="10">
+    <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+    <Grid ColumnDefinitions="1*,1.35*" ColumnSpacing="10">
 
       <!-- Left Column: Create Backup + Root Private App Backup + Archive Library -->
       <Grid Grid.Column="0" RowDefinitions="Auto,Auto,*" RowSpacing="10">
@@ -277,5 +278,6 @@
         </Grid>
       </Border>
     </Grid>
+    </ScrollViewer>
   </Grid>
 </UserControl>

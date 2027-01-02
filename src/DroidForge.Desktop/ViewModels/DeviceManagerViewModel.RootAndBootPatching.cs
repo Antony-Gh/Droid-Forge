@@ -483,10 +483,12 @@ public sealed partial class DeviceManagerViewModel
             || sourceFile.EndsWith(".bin", StringComparison.OrdinalIgnoreCase))
         {
             var pickedDir = await _filePicker.PickDestinationFolderAsync("Select Staging Folder for Extracted Boot Image").ConfigureAwait(true);
-            if (!string.IsNullOrWhiteSpace(pickedDir))
+            if (string.IsNullOrWhiteSpace(pickedDir))
             {
-                workDir = pickedDir;
+                return;
             }
+
+            workDir = pickedDir;
         }
 
         if (string.IsNullOrWhiteSpace(workDir)) return;
@@ -588,6 +590,24 @@ public sealed partial class DeviceManagerViewModel
 
         var outDir = Path.GetDirectoryName(PulledPatchedBootImage.FilePath);
         if (string.IsNullOrWhiteSpace(outDir)) return;
+
+        var expectedTarPath = Path.Combine(outDir, $"AP_PATCHED_{Path.GetFileNameWithoutExtension(PulledPatchedBootImage.FilePath)}.tar.md5");
+        if (File.Exists(expectedTarPath) && _confirmationService is not null)
+        {
+            var overwriteConfirmed = await _confirmationService.ConfirmAsync(new ConfirmationRequest
+            {
+                Title = "Overwrite Existing Odin Package?",
+                Message = $"A patched Odin package already exists at '{Path.GetFileName(expectedTarPath)}'. Overwrite it?",
+                Risk = RiskLevel.Medium,
+                DataLossPossible = true,
+                ConfirmButtonText = "Overwrite Package",
+            }).ConfigureAwait(true);
+            if (!overwriteConfirmed)
+            {
+                BootPatchStepSummary = "Packaging cancelled — existing AP_PATCHED package preserved.";
+                return;
+            }
+        }
 
         IsBusyRootAction = true;
         try
