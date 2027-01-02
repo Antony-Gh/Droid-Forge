@@ -32,7 +32,12 @@ public sealed partial class CliCommandDispatcher(
     IFileManagerService? fileManagerService = null,
     ITransferQueueService? transferQueueService = null,
     ICompanionSessionService? companionSessionService = null,
-    IFastbootBatchService? fastbootBatchService = null)
+    IFastbootBatchService? fastbootBatchService = null,
+    IRecoveryCenterService? recoveryCenterService = null,
+    IUnlockCenterService? unlockCenterService = null,
+    ISettingsService? settingsService = null,
+    IPimSyncService? pimSyncService = null,
+    ILiveLogBuffer? liveLogBuffer = null)
 {
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -70,8 +75,13 @@ public sealed partial class CliCommandDispatcher(
             "meminfo" => await RunMeminfoAsync(rest, cancellationToken).ConfigureAwait(false),
             "screenshot" => await RunScreenshotAsync(rest, cancellationToken).ConfigureAwait(false),
             "bugreport" => await RunBugreportAsync(rest, cancellationToken).ConfigureAwait(false),
-            "install" => await RunInstallAsync(rest, cancellationToken).ConfigureAwait(false),
+            "install" => await RunInstallAsync(rest, yes, cancellationToken).ConfigureAwait(false),
             "fleet-run" => await RunFleetAsync(rest, yes, cancellationToken).ConfigureAwait(false),
+            "recovery" => await RunRecoveryAsync(rest, yes, confirmDestructive, cancellationToken).ConfigureAwait(false),
+            "unlock" => await RunUnlockAsync(rest, yes, confirmDestructive, cancellationToken).ConfigureAwait(false),
+            "logs" => await RunLogsAsync(rest, cancellationToken).ConfigureAwait(false),
+            "settings" => await RunSettingsAsync(rest, yes, cancellationToken).ConfigureAwait(false),
+            "pim" => await RunPimAsync(rest, yes, cancellationToken).ConfigureAwait(false),
             "files" => await RunFilesAsync(rest, yes, cancellationToken).ConfigureAwait(false),
             "backup" => await RunBackupAsync(rest, yes, cancellationToken).ConfigureAwait(false),
             "payload" => await RunPayloadAsync(rest, yes, cancellationToken).ConfigureAwait(false),
@@ -671,7 +681,7 @@ public sealed partial class CliCommandDispatcher(
         return 0;
     }
 
-    private async Task<int> RunInstallAsync(string[] args, CancellationToken cancellationToken)
+    private async Task<int> RunInstallAsync(string[] args, bool yes, CancellationToken cancellationToken)
     {
         var serial = GetOptionValue(args, "--serial", "-s");
         var apkPaths = GetAllOptionValues(args, "--apk", "-a");
@@ -688,6 +698,35 @@ public sealed partial class CliCommandDispatcher(
                 serial: serial).ConfigureAwait(false);
         }
 
+        if (!yes)
+        {
+            return await EmitCommandErrorAsync(
+                jsonMode,
+                command: "install",
+                code: "ConfirmationRequired",
+                message: "Installing APKs in CLI mode requires '--yes'.",
+                exitCode: 2,
+                plainTextMessage: "Refused 'install': re-run with '--yes' to authorize APK installation.",
+                serial: serial).ConfigureAwait(false);
+        }
+
+        string[] fullPaths;
+        try
+        {
+            fullPaths = apkPaths.Select(Path.GetFullPath).ToArray();
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return await EmitCommandErrorAsync(
+                jsonMode,
+                command: "install",
+                code: nameof(ErrorCode.ValidationFailed),
+                message: $"Invalid APK file path: {ex.Message}",
+                exitCode: 2,
+                plainTextMessage: $"Error: Invalid APK file path: {ex.Message}",
+                serial: serial).ConfigureAwait(false);
+        }
+
         await toolRegistry.DetectAsync(cancellationToken).ConfigureAwait(false);
         _ = await deviceRegistry.RefreshAsync(cancellationToken).ConfigureAwait(false);
 
@@ -697,7 +736,6 @@ public sealed partial class CliCommandDispatcher(
             GrantRuntimePermissions = HasFlag(args, "--grant", "-g"),
         };
 
-        var fullPaths = apkPaths.Select(Path.GetFullPath).ToArray();
         var (_, outcome) = await appManagerService.InstallApksAsync(serial, fullPaths, options, cancellationToken).ConfigureAwait(false);
         if (!outcome.IsSuccess)
         {
@@ -759,7 +797,22 @@ public sealed partial class CliCommandDispatcher(
                 plainTextMessage: "Refused: 'fleet-run' modifies connected devices. Re-run with '--yes' after reviewing the profile.").ConfigureAwait(false);
         }
 
-        var fullProfilePath = Path.GetFullPath(profilePath);
+        string fullProfilePath;
+        try
+        {
+            fullProfilePath = Path.GetFullPath(profilePath);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return await EmitCommandErrorAsync(
+                jsonMode,
+                command: "fleet-run",
+                code: nameof(ErrorCode.ValidationFailed),
+                message: $"Invalid profile path: {ex.Message}",
+                exitCode: 2,
+                plainTextMessage: $"Error: Invalid profile path: {ex.Message}").ConfigureAwait(false);
+        }
+
         if (!File.Exists(fullProfilePath))
         {
             return await EmitCommandErrorAsync(
@@ -857,7 +910,15 @@ public sealed partial class CliCommandDispatcher(
             }
         }
 
-        await stdout.WriteLineAsync(reportJson).ConfigureAwait(false);
+        if (jsonMode)
+        {
+            await stdout.WriteLineAsync(reportJson).ConfigureAwait(false);
+        }
+        else
+        {
+            await stdout.WriteLineAsync($"{res.Value.ProfileName}: {res.Value.SucceededDevices}/{res.Value.Devices.Count} device(s) succeeded, {res.Value.FailedOrBlockedDevices} failed/blocked.").ConfigureAwait(false);
+        }
+
         return res.Value.FailedOrBlockedDevices == 0 ? 0 : 4;
     }
 
@@ -970,6 +1031,11 @@ public sealed partial class CliCommandDispatcher(
         stdout.WriteLine("  deep-link --serial <SERIAL> --uri <URI> [--package <PKG>] --yes [--json]  Launch validated ACTION_VIEW deep link");
         stdout.WriteLine("  root <probe|verify|security|modules|module-enable|module-disable|dump-boot|backup-app|restore-app|app-inspect|read-pref|sqlite-schema|ls|dmesg> [options] (--yes; restore-app adds --confirm-destructive)");
         stdout.WriteLine("  odin <info|detect|pit|inspect|validate|flash|wrap-boot> [options] (flash requires --yes --confirm-destructive)");
+        stdout.WriteLine("  recovery <guides|validate|log|reboot|sideload> [options] (sideload requires --yes --confirm-destructive)");
+        stdout.WriteLine("  unlock <guides|status|execute> [options] (execute requires --ack-wipe --yes --confirm-destructive)");
+        stdout.WriteLine("  logs <logcat|app> [options]                                    Capture privacy-redacted logcat or inspect app log buffer");
+        stdout.WriteLine("  settings <show|set> [options] (--yes)                          Inspect or persist workstation preferences");
+        stdout.WriteLine("  pim export --serial <SERIAL> --out <PATH.json> --yes [--json]  Export consent-gated Contacts, SMS & Call Logs");
         stdout.WriteLine();
         stdout.WriteLine("Safety Tiers: Ordinary mutations require '--yes'. Critical operations with possible data loss require BOTH '--yes' and '--confirm-destructive'.");
     }

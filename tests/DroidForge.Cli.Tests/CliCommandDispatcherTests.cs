@@ -903,6 +903,51 @@ public sealed class CliCommandDispatcherTests : IDisposable
         Assert.Contains("blocked", stdout.ToString(), StringComparison.OrdinalIgnoreCase);
     }
 
+    [Fact]
+    public async Task ExecuteAsync_ParityCommandsAndSafetyGates_WorkEndToEnd()
+    {
+        var adbDev = new AndroidDevice { Serial = "PIX9", Engine = DeviceEngine.Adb, Status = DeviceStatus.Online, Mode = DeviceMode.System, ConnectionType = ConnectionType.Usb };
+        var (dispatcher, stdout, stderr) = CreateDispatcher(adbAvailable: true, devices: [adbDev]);
+
+        // 1. install enforces --yes and catches malformed paths cleanly
+        Assert.Equal(2, await dispatcher.ExecuteAsync(["install", "--serial", "PIX9", "--apk", "app.apk", "--json"]));
+        stderr.GetStringBuilder().Clear();
+        stdout.GetStringBuilder().Clear();
+
+        // 2. recovery guides + sideload destructive gate
+        Assert.Equal(0, await dispatcher.ExecuteAsync(["recovery", "guides", "--json"]));
+        Assert.Contains("Pixel", stdout.ToString());
+        stdout.GetStringBuilder().Clear();
+        Assert.Equal(2, await dispatcher.ExecuteAsync(["recovery", "sideload", "--serial", "PIX9", "--zip", "ota.zip", "--yes", "--json"]));
+        stdout.GetStringBuilder().Clear();
+        Assert.Equal(0, await dispatcher.ExecuteAsync(["recovery", "sideload", "--serial", "PIX9", "--zip", "ota.zip", "--yes", "--confirm-destructive", "--json"]));
+        stdout.GetStringBuilder().Clear();
+
+        // 3. unlock execute requires --yes, --confirm-destructive, AND --ack-wipe
+        Assert.Equal(2, await dispatcher.ExecuteAsync(["unlock", "execute", "--serial", "PIX9", "--yes", "--confirm-destructive", "--json"]));
+        stdout.GetStringBuilder().Clear();
+        Assert.Equal(0, await dispatcher.ExecuteAsync(["unlock", "execute", "--serial", "PIX9", "--yes", "--confirm-destructive", "--ack-wipe", "--json"]));
+        stdout.GetStringBuilder().Clear();
+
+        // 4. logs app + settings show/set + pim export
+        Assert.Equal(0, await dispatcher.ExecuteAsync(["logs", "app", "--json"]));
+        Assert.Contains("BootReady", stdout.ToString());
+        stdout.GetStringBuilder().Clear();
+
+        Assert.Equal(0, await dispatcher.ExecuteAsync(["settings", "set", "--theme", "light", "--language", "ar", "--yes", "--json"]));
+        using (var settingsDoc = JsonDocument.Parse(stdout.ToString()))
+        {
+            var s = settingsDoc.RootElement.GetProperty("settings");
+            Assert.Equal("ar", s.GetProperty("uiLanguageCode").GetString());
+            Assert.Equal((int)AppThemeMode.Light, s.GetProperty("themeMode").GetInt32());
+        }
+        stdout.GetStringBuilder().Clear();
+
+        var pimOut = Path.Combine(_tempDir, "pim-export.json");
+        Assert.Equal(0, await dispatcher.ExecuteAsync(["pim", "export", "--serial", "PIX9", "--out", pimOut, "--yes", "--json"]));
+        Assert.Contains("12", stdout.ToString());
+    }
+
     private static (CliCommandDispatcher Dispatcher, StringWriter Stdout, StringWriter Stderr) CreateDispatcher(
         bool adbAvailable,
         IReadOnlyList<AndroidDevice> devices,
@@ -916,6 +961,8 @@ public sealed class CliCommandDispatcherTests : IDisposable
         var stderr = new StringWriter();
         var confirmation = new CliConfirmationService(false);
         var registry = new StubRegistry(adbAvailable, devices, refreshFailure);
+        var logBuffer = new LiveLogBuffer(50);
+        logBuffer.Append(new LiveLogEntry(DateTimeOffset.UtcNow, LiveLogSeverity.Information, "CLI", "BootReady"));
         var dispatcher = new CliCommandDispatcher(
             new StubToolRegistry(adbAvailable),
             registry,
@@ -934,7 +981,12 @@ public sealed class CliCommandDispatcherTests : IDisposable
             new StubFileManagerService(),
             new StubTransferQueueService(Path.GetTempPath()),
             new StubCompanionSessionService(),
-            new StubFastbootBatchService());
+            new StubFastbootBatchService(),
+            new StubRecoveryCenter(),
+            new StubUnlockCenter(),
+            new StubCliSettingsService(),
+            new StubPimSyncService(),
+            logBuffer);
         return (dispatcher, stdout, stderr);
     }
 
@@ -1420,5 +1472,45 @@ public sealed class CliCommandDispatcherTests : IDisposable
                 [new FastbootBatchStepResult(1, FastbootBatchStepKind.FlashPartition, "flash boot", true, "OK", TimeSpan.FromMilliseconds(12))],
                 $"Completed 1/1 step(s) for '{profile.Name}'.",
                 DateTimeOffset.UtcNow)));
+    }
+
+    private sealed class StubRecoveryCenter : IRecoveryCenterService
+    {
+        public IReadOnlyList<RecoveryEntryGuide> EntryGuides { get; } = [new("Pixel", "Vol Down + Power", "adb reboot recovery", "Demo")];
+        public Task<Result<OtaPackageValidation>> ValidateOtaPackageAsync(string localZipPath, string? expectedSha256 = null, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<OtaPackageValidation>.Success(new OtaPackageValidation(localZipPath, 1024, new string('a', 64), true, true, false, "husky", "15", "2026-12", [])));
+        public Task<Result<string>> SideloadOtaPackageAsync(string serial, string localZipPath, string? expectedSha256 = null, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<string>.Success("Sideload complete"));
+        public Task<Result<RecoveryLogResult>> ReadRecoveryLogAsync(string serial, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<RecoveryLogResult>.Success(new RecoveryLogResult(serial, "/tmp/recovery.log", DateTimeOffset.UtcNow, "OK")));
+        public Task<Result> RebootToRecoveryModeAsync(string serial, bool sideloadMode, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result.Success());
+    }
+
+    private sealed class StubUnlockCenter : IUnlockCenterService
+    {
+        public IReadOnlyList<OemUnlockGuide> OemGuides { get; } = [new("Google Pixel", true, "https://source.android.com", "OEM Unlocking", "Wipes userdata")];
+        public Task<Result<BootloaderUnlockStatus>> InspectBootloaderStatusAsync(string serial, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<BootloaderUnlockStatus>.Success(new BootloaderUnlockStatus(serial, "tokay", BootloaderLockState.Locked, true, true, true, "Locked", [])));
+        public Task<Result<string>> ExecuteAuditedUnlockAsync(string serial, bool isAdvancedMode, bool acknowledgedDataErasure, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<string>.Success("Unlocked"));
+    }
+
+    private sealed class StubCliSettingsService : ISettingsService
+    {
+        public AppSettings Current { get; private set; } = new();
+        public event EventHandler<AppSettings>? SettingsChanged { add { } remove { } }
+        public Task InitializeAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task<Result> UpdateAsync(AppSettings updated, CancellationToken cancellationToken = default)
+        {
+            Current = updated;
+            return Task.FromResult(Result.Success());
+        }
+    }
+
+    private sealed class StubPimSyncService : IPimSyncService
+    {
+        public Task<Result<PimExportSummary>> ExportUsbPimBundleAsync(string serial, string destinationJsonPath, bool includeContacts = true, bool includeSms = true, bool includeCallLogs = true, bool maskSerialInOutput = false, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<PimExportSummary>.Success(new PimExportSummary(destinationJsonPath, 12, 3, 2, new string('b', 64))));
     }
 }

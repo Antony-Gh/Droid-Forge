@@ -28,6 +28,8 @@ namespace DroidForge.Cli
             var services = new ServiceCollection();
             services.AddSingleton<ILoggerFactory>(NullLoggerFactory.Instance);
             services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
+            var liveLogBuffer = new LiveLogBuffer(500);
+            services.AddSingleton<ILiveLogBuffer>(liveLogBuffer);
             services.AddDroidForgeInfrastructure();
             services.AddDroidForgeApplication();
             services.AddSingleton(new CliConfirmationService(autoApproveMutations: false));
@@ -50,7 +52,12 @@ namespace DroidForge.Cli
                 sp.GetRequiredService<DroidForge.Application.UseCases.IFileManagerService>(),
                 sp.GetRequiredService<ITransferQueueService>(),
                 sp.GetRequiredService<ICompanionSessionService>(),
-                sp.GetRequiredService<IFastbootBatchService>()));
+                sp.GetRequiredService<IFastbootBatchService>(),
+                sp.GetRequiredService<IRecoveryCenterService>(),
+                sp.GetRequiredService<IUnlockCenterService>(),
+                sp.GetRequiredService<ISettingsService>(),
+                sp.GetRequiredService<IPimSyncService>(),
+                sp.GetRequiredService<ILiveLogBuffer>()));
 
             configureOverrides?.Invoke(services);
             return services.BuildServiceProvider();
