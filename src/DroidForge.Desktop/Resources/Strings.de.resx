@@ -2067,6 +2067,9 @@
   <data name="UnlockInspectBootloader" xml:space="preserve">
     <value>Bootloader-Status prüfen</value>
   </data>
+  <data name="UnlockRebootBootloader" xml:space="preserve">
+    <value>In Bootloader neu starten</value>
+  </data>
   <data name="UnlockStatusTitle" xml:space="preserve">
     <value>Bootloader-Sperr- &amp; OEM-Status</value>
   </data>

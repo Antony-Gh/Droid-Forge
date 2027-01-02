@@ -2067,6 +2067,9 @@
   <data name="UnlockInspectBootloader" xml:space="preserve">
     <value>فحص حالة محمل الإقلاع</value>
   </data>
+  <data name="UnlockRebootBootloader" xml:space="preserve">
+    <value>إعادة التشغيل لوضع Bootloader</value>
+  </data>
   <data name="UnlockStatusTitle" xml:space="preserve">
     <value>حالة قفل محمل الإقلاع وOEM</value>
   </data>

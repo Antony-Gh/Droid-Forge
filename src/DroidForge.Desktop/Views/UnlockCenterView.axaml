@@ -14,11 +14,18 @@
           <TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap"
                      Text="{loc:Localize UnlockPolicyNote}" />
         </StackPanel>
-        <Button Grid.Column="1" Classes="primary" Padding="12,7" VerticalAlignment="Center"
-                Command="{Binding InspectBootloaderCommand}" IsEnabled="{Binding CanInspect}"
-                AutomationProperties.Name="{loc:Localize UnlockInspectBootloader}">
-          <TextBlock Text="{loc:Localize UnlockInspectBootloader}" FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Center" />
-        </Button>
+        <WrapPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right">
+          <Button Classes="secondary" Margin="0,2,8,2" Padding="10,7" VerticalAlignment="Center"
+                  Command="{Binding RebootToBootloaderCommand}" IsEnabled="{Binding CanRebootToBootloader}"
+                  AutomationProperties.Name="{loc:Localize UnlockRebootBootloader}">
+            <TextBlock Text="{loc:Localize UnlockRebootBootloader}" TextWrapping="Wrap" TextAlignment="Center" />
+          </Button>
+          <Button Classes="primary" Margin="0,2,0,2" Padding="12,7" VerticalAlignment="Center"
+                  Command="{Binding InspectBootloaderCommand}" IsEnabled="{Binding CanInspect}"
+                  AutomationProperties.Name="{loc:Localize UnlockInspectBootloader}">
+            <TextBlock Text="{loc:Localize UnlockInspectBootloader}" FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Center" />
+          </Button>
+        </WrapPanel>
       </Grid>
     </Border>
 

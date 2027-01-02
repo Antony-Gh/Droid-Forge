@@ -79,7 +79,24 @@ public sealed partial class RecoveryCenterViewModel : FeedbackViewModelBase, IDi
     public bool CanReadRecoveryLog => !IsBusy && IsInRecoveryMode;
     public bool CanRebootToRecovery => !IsBusy && IsAdbOnline;
 
-    partial void OnOtaPackagePathChanged(string value) { OtaValidation = null; NotifyCommands(); }
+    partial void OnOtaPackagePathChanged(string value)
+    {
+        OtaValidation = null;
+        ValidationNotes.Clear();
+        OtaSummaryText = "Select an official signed OTA .zip package to verify SHA-256 and inspect payload metadata.";
+        NotifyCommands();
+    }
+
+    partial void OnExpectedSha256Changed(string value)
+    {
+        OtaValidation = null;
+        ValidationNotes.Clear();
+        if (!string.IsNullOrWhiteSpace(OtaPackagePath))
+        {
+            OtaSummaryText = "Expected SHA-256 changed. Re-run Validate OTA Package before sideloading.";
+        }
+        NotifyCommands();
+    }
     partial void OnIsBusyChanged(bool value) => NotifyCommands();
     partial void OnIsAdbOnlineChanged(bool value) => NotifyCommands();
     partial void OnIsInRecoveryModeChanged(bool value) => NotifyCommands();

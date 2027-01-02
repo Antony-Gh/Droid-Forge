@@ -2067,6 +2067,9 @@
   <data name="UnlockInspectBootloader" xml:space="preserve">
     <value>Inspeccionar Bootloader</value>
   </data>
+  <data name="UnlockRebootBootloader" xml:space="preserve">
+    <value>Reiniciar a Bootloader</value>
+  </data>
   <data name="UnlockStatusTitle" xml:space="preserve">
     <value>Estado del Bloqueo del Bootloader y OEM</value>
   </data>

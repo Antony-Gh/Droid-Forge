@@ -37,6 +37,20 @@ public sealed class FastbootUnlockClient(
             return Result<bool?>.Success(false);
         }
 
+        if (exec.Value.ExitCode != 0
+            && !combined.Contains("unknown command", StringComparison.OrdinalIgnoreCase)
+            && !combined.Contains("unrecognized", StringComparison.OrdinalIgnoreCase)
+            && !combined.Contains("not supported", StringComparison.OrdinalIgnoreCase))
+        {
+            var err = combined.Trim();
+            return Result<bool?>.Failure(
+                ErrorCode.CommandFailed,
+                string.IsNullOrWhiteSpace(err)
+                    ? $"fastboot flashing get_unlock_ability failed with exit code {exec.Value.ExitCode}."
+                    : $"fastboot flashing get_unlock_ability failed: {err}",
+                LogSanitizer.Sanitize(err));
+        }
+
         return Result<bool?>.Success(null);
     }
 

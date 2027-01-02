@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DroidForge.Application.Services;
+using DroidForge.Application.UseCases;
 using DroidForge.Core.Enums;
 using DroidForge.Core.Interfaces;
 using DroidForge.Core.Models;
@@ -17,6 +18,7 @@ public sealed partial class UnlockCenterViewModel : FeedbackViewModelBase, IDisp
     private readonly IDeviceRegistry _deviceRegistry;
     private readonly IWorkspaceContext _workspace;
     private readonly IUiDispatcher _dispatcher;
+    private readonly IDeviceMaintenanceService? _maintenanceService;
     private string? _activeSerial;
     private DeviceMode? _lastObservedMode;
     private bool _disposed;
@@ -25,12 +27,14 @@ public sealed partial class UnlockCenterViewModel : FeedbackViewModelBase, IDisp
         IUnlockCenterService unlockService,
         IDeviceRegistry deviceRegistry,
         IWorkspaceContext workspace,
-        IUiDispatcher dispatcher)
+        IUiDispatcher dispatcher,
+        IDeviceMaintenanceService? maintenanceService = null)
     {
         _unlockService = unlockService ?? throw new ArgumentNullException(nameof(unlockService));
         _deviceRegistry = deviceRegistry ?? throw new ArgumentNullException(nameof(deviceRegistry));
         _workspace = workspace ?? throw new ArgumentNullException(nameof(workspace));
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
+        _maintenanceService = maintenanceService;
 
         foreach (var g in _unlockService.OemGuides) OemGuides.Add(g);
 
@@ -72,6 +76,7 @@ public sealed partial class UnlockCenterViewModel : FeedbackViewModelBase, IDisp
     private bool _acknowledgedDataErasure;
 
     public bool CanInspect => !IsBusy && HasSelectedDevice;
+    public bool CanRebootToBootloader => !IsBusy && HasSelectedDevice && _maintenanceService is not null;
     public bool CanExecuteUnlock =>
         !IsBusy
         && HasSelectedDevice
@@ -123,6 +128,34 @@ public sealed partial class UnlockCenterViewModel : FeedbackViewModelBase, IDisp
                 else
                 {
                     SetFeedback(res.Error.Message, NotificationTone.Error);
+                }
+            }).ConfigureAwait(false);
+        }
+        finally
+        {
+            _dispatcher.Post(() => IsBusy = false);
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanRebootToBootloader))]
+    public async Task RebootToBootloaderAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_activeSerial) || _maintenanceService is null || IsBusy) return;
+        IsBusy = true;
+        try
+        {
+            var (_, res) = await _maintenanceService.RebootDeviceAsync(_activeSerial, RebootMode.Bootloader).ConfigureAwait(false);
+            await DispatchAsync(() =>
+            {
+                if (res.IsSuccess)
+                {
+                    SetFeedback("Rebooting device to Bootloader (Fastboot) mode.", NotificationTone.Success);
+                    _workspace.Notify("Rebooting device to Bootloader (Fastboot) mode.", NotificationTone.Success);
+                }
+                else if (res.Error.Code != ErrorCode.ConfirmationDeclined)
+                {
+                    SetFeedback(res.Error.Message, NotificationTone.Error);
+                    _workspace.Notify(res.Error.Message, NotificationTone.Error);
                 }
             }).ConfigureAwait(false);
         }
@@ -194,8 +227,10 @@ public sealed partial class UnlockCenterViewModel : FeedbackViewModelBase, IDisp
     private void NotifyCommands()
     {
         OnPropertyChanged(nameof(CanInspect));
+        OnPropertyChanged(nameof(CanRebootToBootloader));
         OnPropertyChanged(nameof(CanExecuteUnlock));
         InspectBootloaderCommand.NotifyCanExecuteChanged();
+        RebootToBootloaderCommand.NotifyCanExecuteChanged();
         ExecuteUnlockCommand.NotifyCanExecuteChanged();
     }
 

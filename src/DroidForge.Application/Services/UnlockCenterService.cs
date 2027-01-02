@@ -165,7 +165,20 @@ public sealed class UnlockCenterService(
         }
 
         var serialObj = validatedSerial.Value;
-        var expectedProduct = status.Product;
+        var expectedBootloaderProduct = status.LockState == BootloaderLockState.Unknown
+            ? null
+            : status.Product;
+        if (deviceRegistry.Devices.FirstOrDefault(d => string.Equals(d.Serial, serialObj.Value, StringComparison.Ordinal))?.FastbootInfo?.Product is { } knownProduct
+            && !string.IsNullOrWhiteSpace(knownProduct))
+        {
+            expectedBootloaderProduct = knownProduct;
+        }
+        else if (deviceRegistry.Devices.FirstOrDefault(d => string.Equals(d.Serial, serialObj.Value, StringComparison.Ordinal))?.DisplayName is { } displayName
+            && string.Equals(expectedBootloaderProduct, displayName, StringComparison.Ordinal))
+        {
+            expectedBootloaderProduct = null;
+        }
+
         var def = new OperationDefinition<string>
         {
             Name = $"Official Fastboot Bootloader Unlock ({status.Product})",
@@ -203,7 +216,7 @@ public sealed class UnlockCenterService(
                 }
 
                 // Anti-TOCTOU live revalidation immediately before sending unlock command
-                ctx.ReportProgress(0.10, "Revalidating live Fastboot transport identity, lock state, and OEM unlock ability...");
+                ctx.ReportProgress(10.0, "Revalidating live Fastboot transport identity, lock state, and OEM unlock ability...");
                 var liveInfoRes = await fastbootClient.GetBootloaderInfoAsync(serialObj, ctx.CancellationToken).ConfigureAwait(false);
                 if (!liveInfoRes.IsSuccess)
                 {
@@ -222,12 +235,12 @@ public sealed class UnlockCenterService(
 
                 var liveProduct = liveInfoRes.Value.Product;
                 if (!string.IsNullOrWhiteSpace(liveProduct)
-                    && !string.IsNullOrWhiteSpace(expectedProduct)
-                    && !liveProduct.Equals(expectedProduct, StringComparison.OrdinalIgnoreCase))
+                    && !string.IsNullOrWhiteSpace(expectedBootloaderProduct)
+                    && !liveProduct.Equals(expectedBootloaderProduct, StringComparison.OrdinalIgnoreCase))
                 {
                     return Result<string>.Failure(
                         ErrorCode.VerificationFailed,
-                        $"Live pre-unlock abort: connected device product changed from '{expectedProduct}' to '{liveProduct}'.");
+                        $"Live pre-unlock abort: connected device product changed from '{expectedBootloaderProduct}' to '{liveProduct}'.");
                 }
 
                 if (liveInfoRes.Value.LockState == BootloaderLockState.Unlocked)
@@ -236,7 +249,14 @@ public sealed class UnlockCenterService(
                 }
 
                 var liveAbility = await unlockClient.QueryUnlockAbilityAsync(serialObj, ctx.CancellationToken).ConfigureAwait(false);
-                if (liveAbility.IsSuccess && liveAbility.Value == false)
+                if (!liveAbility.IsSuccess)
+                {
+                    return Result<string>.Failure(
+                        ErrorCode.VerificationFailed,
+                        $"Live pre-unlock abort: failed to verify OEM unlock ability ({liveAbility.Error.Message}).");
+                }
+
+                if (liveAbility.Value == false)
                 {
                     return Result<string>.Failure(
                         ErrorCode.PermissionDenied,
@@ -244,9 +264,9 @@ public sealed class UnlockCenterService(
                 }
 
                 ctx.CancellationToken.ThrowIfCancellationRequested();
-                ctx.ReportProgress(0.35, "Sending official 'fastboot flashing unlock'...");
+                ctx.ReportProgress(35.0, "Sending official 'fastboot flashing unlock'...");
                 var res = await unlockClient.ExecuteFlashingUnlockAsync(serialObj, ctx.CancellationToken).ConfigureAwait(false);
-                if (res.IsSuccess) ctx.ReportProgress(1.0, "Unlock command sent. Confirm on the device screen.");
+                if (res.IsSuccess) ctx.ReportProgress(100.0, "Unlock command sent. Confirm on the device screen.");
                 return res;
             },
         };

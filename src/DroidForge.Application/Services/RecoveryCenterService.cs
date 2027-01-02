@@ -238,7 +238,15 @@ public sealed class RecoveryCenterService(
             },
             ExecuteAsync = async ctx =>
             {
-                ctx.ReportProgress(0.08, "Re-verifying OTA archive SHA-256 before sideload...");
+                ctx.ReportProgress(8.0, "Re-verifying live Sideload state & OTA archive SHA-256...");
+                var liveDevice = deviceRegistry.Devices.FirstOrDefault(d => string.Equals(d.Serial, serialObj.Value, StringComparison.Ordinal));
+                if (liveDevice is null || liveDevice.Engine != DeviceEngine.Adb || liveDevice.Mode != DeviceMode.Sideload)
+                {
+                    return Result<string>.Failure(
+                        ErrorCode.VerificationFailed,
+                        $"Aborted sideload: device is no longer in ADB Sideload mode (current: {liveDevice?.Mode.ToString() ?? "Disconnected"}).");
+                }
+
                 var recheck = await ValidateOtaPackageAsync(localZipPath, validation.Value.Sha256, ctx.CancellationToken).ConfigureAwait(false);
                 if (!recheck.IsSuccess || !recheck.Value.IsValidOtaZip)
                 {
@@ -247,11 +255,11 @@ public sealed class RecoveryCenterService(
                         "Aborted sideload: OTA archive changed on disk or failed re-verification before transfer.");
                 }
 
-                ctx.ReportProgress(0.15, "Streaming OTA package via adb sideload...");
+                ctx.ReportProgress(15.0, "Streaming OTA package via adb sideload...");
                 var res = await recoveryClient.SideloadPackageAsync(serialObj, localZipPath, ctx.CancellationToken).ConfigureAwait(false);
                 if (res.IsSuccess)
                 {
-                    ctx.ReportProgress(1.0, "ADB sideload completed.");
+                    ctx.ReportProgress(100.0, "ADB sideload completed.");
                     return res;
                 }
 

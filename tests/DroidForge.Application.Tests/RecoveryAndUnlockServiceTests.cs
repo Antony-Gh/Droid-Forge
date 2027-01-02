@@ -119,6 +119,63 @@ public sealed class RecoveryAndUnlockServiceTests : IDisposable
         Assert.Equal(1, allowedClient.UnlockCalls);
     }
 
+    [Fact]
+    public async Task UnlockCenter_DoesNotFalseAbortOnDisplayNameFallbackAndFailsClosedOnAbilityQueryError()
+    {
+        var unknownProductDev = new AndroidDevice
+        {
+            Serial = "ULK_FB2",
+            Engine = DeviceEngine.Fastboot,
+            Status = DeviceStatus.Online,
+            Mode = DeviceMode.Bootloader,
+            ConnectionType = ConnectionType.Usb,
+            Info = new DeviceInfo { Model = "Google Pixel 9 Pro" },
+            FastbootInfo = new FastbootDeviceInfo { Product = string.Empty, LockState = BootloaderLockState.Locked },
+        };
+
+        var unlockingClient = new FakeUnlockClient { UnlockAbility = true };
+        var engine = new OperationEngine(new InMemoryOpRepo(), new AutoConfirm(true), new DeviceLockManager(), NullLogger<OperationEngine>.Instance, TimeProvider.System);
+        var serviceWithLiveProduct = new UnlockCenterService(
+            new StubFastbootClient(new FastbootDeviceInfo { Product = "komodo", LockState = BootloaderLockState.Locked }),
+            unlockingClient,
+            new SingleRegistry(unknownProductDev),
+            engine);
+
+        var okRes = await serviceWithLiveProduct.ExecuteAuditedUnlockAsync("ULK_FB2", isAdvancedMode: true, acknowledgedDataErasure: true);
+        Assert.True(okRes.IsSuccess, okRes.IsSuccess ? "" : okRes.Error.Message);
+        Assert.Equal(1, unlockingClient.UnlockCalls);
+
+        // Live QueryUnlockAbilityAsync error aborts instead of proceeding blind
+        var preOkThenFailClient = new FailSecondQueryUnlockClient();
+        var failAbilityService = new UnlockCenterService(
+            new StubFastbootClient(new FastbootDeviceInfo { Product = "komodo", LockState = BootloaderLockState.Locked }),
+            preOkThenFailClient,
+            new SingleRegistry(unknownProductDev),
+            engine);
+        var failRes = await failAbilityService.ExecuteAuditedUnlockAsync("ULK_FB2", isAdvancedMode: true, acknowledgedDataErasure: true);
+        Assert.False(failRes.IsSuccess);
+        Assert.Equal(ErrorCode.VerificationFailed, failRes.Error.Code);
+        Assert.Equal(0, preOkThenFailClient.UnlockCalls);
+    }
+
+    private sealed class FailSecondQueryUnlockClient : IFastbootUnlockClient
+    {
+        private int _calls;
+        public int UnlockCalls { get; private set; }
+        public Task<Result<bool?>> QueryUnlockAbilityAsync(DeviceSerial serial, CancellationToken cancellationToken = default)
+        {
+            _calls++;
+            return Task.FromResult(_calls == 1
+                ? Result<bool?>.Success(true)
+                : Result<bool?>.Failure(ErrorCode.Timeout, "USB timed out during live ability query."));
+        }
+        public Task<Result<string>> ExecuteFlashingUnlockAsync(DeviceSerial serial, CancellationToken cancellationToken = default)
+        {
+            UnlockCalls++;
+            return Task.FromResult(Result<string>.Success("OKAY"));
+        }
+    }
+
     private static RecoveryCenterService CreateRecoveryService(IAdbRecoveryClient recoveryClient, AndroidDevice device, bool confirmAll)
     {
         var engine = new OperationEngine(new InMemoryOpRepo(), new AutoConfirm(confirmAll), new DeviceLockManager(), NullLogger<OperationEngine>.Instance, TimeProvider.System);
