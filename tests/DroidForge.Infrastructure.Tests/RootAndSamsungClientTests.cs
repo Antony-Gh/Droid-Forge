@@ -292,6 +292,94 @@ public sealed class RootAndSamsungClientTests : IDisposable
         }
         Assert.Equal(largePayload.Length, multiReports[^1].BytesSent);
         Assert.Equal(100.0, multiReports[^1].Percent, 1);
+
+        var capturedEnds = new List<(uint SeqBytes, bool EndOfFile)>();
+        var seqFactory = new FakeLokeUsbChannelFactory(pitBytes) { OnFileEnd = (seq, eof) => capturedEnds.Add((seq, eof)) };
+        var multiSeqResult = await LokeNativeSessionRunner.FlashPartitionsAsync(
+            (await seqFactory.TryOpenChannelAsync()).Value,
+            new Dictionary<string, string> { ["BOOT"] = largeBootPath },
+            pitPath: null,
+            noReboot: true,
+            progress: null,
+            maxSequenceBytes: 200_000,
+            CancellationToken.None);
+        Assert.True(multiSeqResult.IsSuccess, multiSeqResult.IsSuccess ? "" : multiSeqResult.Error.Message);
+        Assert.Equal(3, capturedEnds.Count); // 200_000 + 200_000 + 50_000
+        Assert.Equal((200_000u, false), capturedEnds[0]);
+        Assert.Equal((200_000u, false), capturedEnds[1]);
+        Assert.Equal((50_000u, true), capturedEnds[2]);
+        Assert.Equal(largePayload, seqFactory.LastFlashedPayload);
+        Assert.Equal(1, seqFactory.HandshakeCount); // Single session reused across PIT query & flash
+
+        // 0-byte partition images are rejected cleanly before opening a session
+        var emptyPath = Path.Combine(_tempDir, "empty.img");
+        await File.WriteAllBytesAsync(emptyPath, []);
+        var emptyFactory = new FakeLokeUsbChannelFactory(pitBytes);
+        var emptyRes = await LokeNativeSessionRunner.FlashPartitionsAsync(
+            (await emptyFactory.TryOpenChannelAsync()).Value,
+            new Dictionary<string, string> { ["BOOT"] = emptyPath },
+            pitPath: null,
+            noReboot: true,
+            progress: null,
+            CancellationToken.None);
+        Assert.False(emptyRes.IsSuccess);
+        Assert.Equal(ErrorCode.ValidationFailed, emptyRes.Error.Code);
+        Assert.Equal(0, emptyFactory.HandshakeCount);
+
+        // Mid-transfer failure automatically triggers CommandEndSession(reboot: false) cleanup in finally
+        var errLokeFactory = new FakeLokeUsbChannelFactory(pitBytes) { FailOnFileDataChunk = true };
+        var errLokeRes = await LokeNativeSessionRunner.FlashPartitionsAsync(
+            (await errLokeFactory.TryOpenChannelAsync()).Value,
+            new Dictionary<string, string> { ["BOOT"] = largeBootPath },
+            pitPath: null,
+            noReboot: false,
+            progress: null,
+            CancellationToken.None);
+        Assert.False(errLokeRes.IsSuccess);
+        Assert.Equal(ErrorCode.CommandFailed, errLokeRes.Error.Code);
+        Assert.Equal(1, errLokeFactory.EndSessionCalls);
+        Assert.False(errLokeFactory.RebootRequested);
+
+        // Present non-WinUSB device in ProbeDownloadDeviceId must NOT report IsDownloadDeviceDetected = true when open fails
+        var nonReadyWinFactory = new FakeNonOpenableProbeLokeFactory("USB\\VID_04E8&PID_685D");
+        var probeOnlyClient = new SamsungDownloadFlashClient(
+            new FakeSamsungAdbClient(),
+            new UnavailableHeimdallRegistry(),
+            new CapturingProcessRunner(),
+            new StubSettingsService(),
+            TimeProvider.System,
+            nonReadyWinFactory);
+        var probeDetect = await probeOnlyClient.DetectDownloadModeDeviceAsync(SamsungOdinTransportMode.Auto);
+        Assert.True(probeDetect.IsSuccess);
+        Assert.False(probeDetect.Value.IsDownloadDeviceDetected);
+
+        // Non-zero exit code without unknown-command message fails FastbootUnlockClient.QueryUnlockAbilityAsync
+        var errFb = new DroidForge.Infrastructure.Fastboot.FastbootUnlockClient(
+            new UnavailableHeimdallRegistry(),
+            new CapturingProcessRunner
+            {
+                Handler = _ => new ProcessResult { ExitCode = 1, StandardError = "FAILED (status read failed)" },
+            },
+            new StubSettingsService());
+        var abilityFail = await errFb.QueryUnlockAbilityAsync(DeviceSerial.Create("FBTEST01"));
+        Assert.False(abilityFail.IsSuccess);
+        Assert.Equal(ErrorCode.CommandFailed, abilityFail.Error.Code);
+    }
+
+    private sealed class UnavailableHeimdallRegistry : IToolRegistry
+    {
+        public event EventHandler? ToolsChanged { add { } remove { } }
+        public ToolInfo Get(ToolKind kind) => kind == ToolKind.Fastboot
+            ? new() { Kind = ToolKind.Fastboot, Status = ToolStatus.Available, Path = OperatingSystem.IsWindows() ? @"C:\tools\fastboot.exe" : "/usr/bin/fastboot" }
+            : new() { Kind = kind, Status = ToolStatus.NotFound };
+        public Task<IReadOnlyList<ToolInfo>> DetectAsync(CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<ToolInfo>>([]);
+    }
+
+    private sealed class FakeNonOpenableProbeLokeFactory(string probeId) : ILokeUsbChannelFactory
+    {
+        public string? ProbeDownloadDeviceId() => probeId;
+        public Task<Result<ILokeUsbChannel>> TryOpenChannelAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<ILokeUsbChannel>.Failure(ErrorCode.DeviceOffline, "WinUSB not bound."));
     }
 
     private sealed class SynchronousProgress<T>(Action<T> onReport) : IProgress<T>
@@ -303,6 +391,10 @@ public sealed class RootAndSamsungClientTests : IDisposable
     {
         public byte[] LastFlashedPayload { get; private set; } = [];
         public bool RebootRequested { get; private set; }
+        public int HandshakeCount { get; private set; }
+        public int EndSessionCalls { get; private set; }
+        public bool FailOnFileDataChunk { get; init; }
+        public Action<uint, bool>? OnFileEnd { get; init; }
 
         public string? ProbeDownloadDeviceId() => "USB\\VID_04E8&PID_685D";
 
@@ -310,12 +402,22 @@ public sealed class RootAndSamsungClientTests : IDisposable
             Task.FromResult(Result<ILokeUsbChannel>.Success(new ScriptedLokeChannel(
                 pitBytes,
                 payload => LastFlashedPayload = payload,
-                reboot => RebootRequested = reboot)));
+                reboot =>
+                {
+                    EndSessionCalls++;
+                    RebootRequested = reboot;
+                },
+                () => HandshakeCount++,
+                FailOnFileDataChunk,
+                OnFileEnd)));
 
         private sealed class ScriptedLokeChannel(
             byte[] pitBytes,
             Action<byte[]> onPayload,
-            Action<bool> onEndSession) : ILokeUsbChannel
+            Action<bool> onEndSession,
+            Action onHandshake,
+            bool failOnFileDataChunk,
+            Action<uint, bool>? onFileEnd) : ILokeUsbChannel
         {
             private readonly Queue<byte[]> _responses = new();
             private readonly MemoryStream _receivedFile = new();
@@ -330,12 +432,13 @@ public sealed class RootAndSamsungClientTests : IDisposable
                 {
                     _receivedFile.Write(span);
                     _expectedDataChunkBytes = 0;
-                    _responses.Enqueue(MakeResponse(LokeProtocolCodec.CommandFileTransfer, 0));
+                    _responses.Enqueue(MakeResponse(LokeProtocolCodec.CommandFileTransfer, failOnFileDataChunk ? -1 : 0));
                     return Task.CompletedTask;
                 }
 
                 if (span.Length == 4 && span.SequenceEqual(LokeProtocolCodec.HandshakeRequest))
                 {
+                    onHandshake();
                     _responses.Enqueue("LOKE"u8.ToArray());
                     return Task.CompletedTask;
                 }
@@ -365,6 +468,9 @@ public sealed class RootAndSamsungClientTests : IDisposable
                         }
                         else if (req == LokeProtocolCodec.FileEnd)
                         {
+                            var seqCount = BinaryPrimitives.ReadUInt32LittleEndian(span.Slice(12, 4));
+                            var eof = BinaryPrimitives.ReadInt32LittleEndian(span.Slice(28, 4)) != 0;
+                            onFileEnd?.Invoke(seqCount, eof);
                             onPayload(_receivedFile.ToArray());
                         }
                         _responses.Enqueue(MakeResponse(cmd, 0));

@@ -250,23 +250,58 @@ public sealed class PlatformLokeUsbChannelFactory(
             return inPipe != 0 && outPipe != 0;
         }
 
-        private sealed class WindowsWinUsbLokeChannel(
-            string devicePath,
-            SafeFileHandle fileHandle,
-            IntPtr winUsbHandle,
-            byte inPipe,
-            byte outPipe) : ILokeUsbChannel
+        private sealed class WindowsWinUsbLokeChannel : ILokeUsbChannel
         {
+            private const uint PipeTransferTimeoutPolicy = 0x03;
+            private const int ErrorIoPending = 997;
+            private const int DefaultPipeTimeoutMs = 30_000;
+
+            private readonly string _devicePath;
+            private readonly SafeFileHandle _fileHandle;
+            private readonly IntPtr _winUsbHandle;
+            private readonly byte _inPipe;
+            private readonly byte _outPipe;
             private int _disposed;
-            public string DevicePath { get; } = devicePath;
+
+            public WindowsWinUsbLokeChannel(
+                string devicePath,
+                SafeFileHandle fileHandle,
+                IntPtr winUsbHandle,
+                byte inPipe,
+                byte outPipe)
+            {
+                _devicePath = devicePath;
+                _fileHandle = fileHandle;
+                _winUsbHandle = winUsbHandle;
+                _inPipe = inPipe;
+                _outPipe = outPipe;
+
+                uint timeoutMs = DefaultPipeTimeoutMs;
+                _ = WinUsb_SetPipePolicy(winUsbHandle, inPipe, PipeTransferTimeoutPolicy, sizeof(uint), ref timeoutMs);
+                _ = WinUsb_SetPipePolicy(winUsbHandle, outPipe, PipeTransferTimeoutPolicy, sizeof(uint), ref timeoutMs);
+            }
+
+            public string DevicePath => _devicePath;
 
             public Task WriteAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken = default)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var arr = data.ToArray();
-                if (!WinUsb_WritePipe(winUsbHandle, outPipe, arr, (uint)arr.Length, out var written, IntPtr.Zero) || written != arr.Length)
+                if (Volatile.Read(ref _disposed) != 0)
                 {
-                    throw new IOException($"WinUsb_WritePipe failed (Win32 {Marshal.GetLastWin32Error()}).");
+                    throw new ObjectDisposedException(nameof(WindowsWinUsbLokeChannel));
+                }
+
+                var arr = data.ToArray();
+                var transferred = ExecuteOverlappedPipeTransfer(
+                    _winUsbHandle,
+                    _outPipe,
+                    arr,
+                    isRead: false,
+                    cancellationToken);
+
+                if (transferred != arr.Length)
+                {
+                    throw new IOException($"WinUsb_WritePipe transferred {transferred}/{arr.Length} bytes.");
                 }
 
                 return Task.CompletedTask;
@@ -275,22 +310,113 @@ public sealed class PlatformLokeUsbChannelFactory(
             public Task<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var tmp = new byte[buffer.Length];
-                if (!WinUsb_ReadPipe(winUsbHandle, inPipe, tmp, (uint)tmp.Length, out var read, IntPtr.Zero))
+                if (Volatile.Read(ref _disposed) != 0)
                 {
-                    throw new IOException($"WinUsb_ReadPipe failed (Win32 {Marshal.GetLastWin32Error()}).");
+                    throw new ObjectDisposedException(nameof(WindowsWinUsbLokeChannel));
                 }
 
-                tmp.AsSpan(0, (int)read).CopyTo(buffer.Span);
-                return Task.FromResult((int)read);
+                var tmp = new byte[buffer.Length];
+                var read = (int)ExecuteOverlappedPipeTransfer(
+                    _winUsbHandle,
+                    _inPipe,
+                    tmp,
+                    isRead: true,
+                    cancellationToken);
+
+                var clamped = Math.Clamp(read, 0, buffer.Length);
+                tmp.AsSpan(0, clamped).CopyTo(buffer.Span);
+                return Task.FromResult(clamped);
+            }
+
+            private static uint ExecuteOverlappedPipeTransfer(
+                IntPtr winUsbHandle,
+                byte pipeId,
+                byte[] buffer,
+                bool isRead,
+                CancellationToken cancellationToken)
+            {
+                using var waitEvent = new ManualResetEvent(false);
+                var waitHandleRef = waitEvent.SafeWaitHandle;
+                var addedRef = false;
+                var overlappedSize = Marshal.SizeOf<NativeOverlapped>();
+                var overlappedPtr = Marshal.AllocHGlobal(overlappedSize);
+                var pinned = GCHandle.Alloc(buffer, GCHandleType.Pinned);
+                try
+                {
+                    waitHandleRef.DangerousAddRef(ref addedRef);
+                    Marshal.StructureToPtr(
+                        new NativeOverlapped { EventHandle = waitHandleRef.DangerousGetHandle() },
+                        overlappedPtr,
+                        fDeleteOld: false);
+
+                    uint transferred = 0;
+                    var ptr = pinned.AddrOfPinnedObject();
+                    var ok = isRead
+                        ? WinUsb_ReadPipe(winUsbHandle, pipeId, ptr, (uint)buffer.Length, out transferred, overlappedPtr)
+                        : WinUsb_WritePipe(winUsbHandle, pipeId, ptr, (uint)buffer.Length, out transferred, overlappedPtr);
+
+                    if (ok)
+                    {
+                        return transferred;
+                    }
+
+                    var err = Marshal.GetLastWin32Error();
+                    if (err != ErrorIoPending)
+                    {
+                        throw new IOException(
+                            $"{(isRead ? "WinUsb_ReadPipe" : "WinUsb_WritePipe")} failed (Win32 {err}).");
+                    }
+
+                    var signaled = WaitHandle.WaitAny(
+                        [waitEvent, cancellationToken.WaitHandle],
+                        DefaultPipeTimeoutMs + 2_000);
+
+                    if (signaled == 0)
+                    {
+                        if (!WinUsb_GetOverlappedResult(winUsbHandle, overlappedPtr, out transferred, bWait: false))
+                        {
+                            var resErr = Marshal.GetLastWin32Error();
+                            throw new IOException(
+                                $"{(isRead ? "WinUsb_ReadPipe" : "WinUsb_WritePipe")} overlapped completion failed (Win32 {resErr}).");
+                        }
+
+                        return transferred;
+                    }
+
+                    _ = WinUsb_AbortPipe(winUsbHandle, pipeId);
+                    _ = WinUsb_GetOverlappedResult(winUsbHandle, overlappedPtr, out _, bWait: true);
+
+                    if (signaled == 1)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                    }
+
+                    throw new TimeoutException(
+                        $"{(isRead ? "WinUsb_ReadPipe" : "WinUsb_WritePipe")} timed out after {DefaultPipeTimeoutMs} ms.");
+                }
+                finally
+                {
+                    pinned.Free();
+                    Marshal.FreeHGlobal(overlappedPtr);
+                    if (addedRef)
+                    {
+                        waitHandleRef.DangerousRelease();
+                    }
+                }
             }
 
             public ValueTask DisposeAsync()
             {
                 if (Interlocked.Exchange(ref _disposed, 1) == 0)
                 {
-                    if (winUsbHandle != IntPtr.Zero) _ = WinUsb_Free(winUsbHandle);
-                    fileHandle.Dispose();
+                    if (_winUsbHandle != IntPtr.Zero)
+                    {
+                        _ = WinUsb_AbortPipe(_winUsbHandle, _inPipe);
+                        _ = WinUsb_AbortPipe(_winUsbHandle, _outPipe);
+                        _ = WinUsb_Free(_winUsbHandle);
+                    }
+
+                    _fileHandle.Dispose();
                 }
 
                 return ValueTask.CompletedTask;
@@ -357,10 +483,19 @@ public sealed class PlatformLokeUsbChannelFactory(
         private static extern bool WinUsb_QueryPipe(IntPtr interfaceHandle, byte alternateInterfaceNumber, byte pipeIndex, out WinUsbPipeInformation pipeInformation);
 
         [DllImport("winusb.dll", SetLastError = true)]
-        private static extern bool WinUsb_WritePipe(IntPtr interfaceHandle, byte pipeId, byte[] buffer, uint bufferLength, out uint lengthTransferred, IntPtr overlapped);
+        private static extern bool WinUsb_SetPipePolicy(IntPtr interfaceHandle, byte pipeId, uint policyType, uint valueLength, ref uint value);
 
         [DllImport("winusb.dll", SetLastError = true)]
-        private static extern bool WinUsb_ReadPipe(IntPtr interfaceHandle, byte pipeId, byte[] buffer, uint bufferLength, out uint lengthTransferred, IntPtr overlapped);
+        private static extern bool WinUsb_AbortPipe(IntPtr interfaceHandle, byte pipeId);
+
+        [DllImport("winusb.dll", SetLastError = true)]
+        private static extern bool WinUsb_WritePipe(IntPtr interfaceHandle, byte pipeId, IntPtr buffer, uint bufferLength, out uint lengthTransferred, IntPtr overlapped);
+
+        [DllImport("winusb.dll", SetLastError = true)]
+        private static extern bool WinUsb_ReadPipe(IntPtr interfaceHandle, byte pipeId, IntPtr buffer, uint bufferLength, out uint lengthTransferred, IntPtr overlapped);
+
+        [DllImport("winusb.dll", SetLastError = true)]
+        private static extern bool WinUsb_GetOverlappedResult(IntPtr interfaceHandle, IntPtr overlapped, out uint numberOfBytesTransferred, bool bWait);
     }
 
     private static class LibUsbLokeProbe

@@ -481,6 +481,7 @@ public sealed partial class FirmwareCenterViewModel : FeedbackViewModelBase, IDi
                 OdinNoReboot,
                 IsAdvancedMode,
                 SelectedOdinTransport,
+                CapturedPitRawOutput,
                 progress).ConfigureAwait(false);
             await DispatchAsync(async () =>
             {

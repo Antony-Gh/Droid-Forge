@@ -7,7 +7,6 @@ using DroidForge.Core.Results;
 using DroidForge.Core.ValueObjects;
 using DroidForge.Infrastructure.Adb;
 using DroidForge.Infrastructure.Security;
-using Microsoft.Win32;
 
 namespace DroidForge.Infrastructure.Samsung;
 
@@ -184,14 +183,14 @@ public sealed partial class SamsungDownloadFlashClient(
 
         if (OperatingSystem.IsWindows())
         {
-            var usbMatch = ProbeWindowsSamsungDownloadUsbRegistry();
-            if (usbMatch is not null)
+            var presentUsbId = lokeChannelFactory?.ProbeDownloadDeviceId();
+            if (!string.IsNullOrWhiteSpace(presentUsbId))
             {
                 return Result<SamsungDownloadDeviceInfo>.Success(new SamsungDownloadDeviceInfo(
-                    IsDownloadDeviceDetected: true,
-                    DetectionMethod: "Windows USB Enum (VID_04E8)",
-                    UsbVidPid: usbMatch,
-                    Description: "Samsung USB composite/download interface detected on host.",
+                    IsDownloadDeviceDetected: false,
+                    DetectionMethod: "Windows USB Present (Driver Needed)",
+                    UsbVidPid: presentUsbId,
+                    Description: $"Present Samsung Download USB interface detected ({presentUsbId}), but WinUSB is not bound or Heimdall cannot open it. Use Zadig to bind WinUSB driver to this interface.",
                     HeimdallAvailable: heimdall.IsAvailable,
                     HeimdallVersion: heimdall.Version,
                     HeimdallPath: heimdall.Path,
@@ -413,44 +412,6 @@ public sealed partial class SamsungDownloadFlashClient(
         }
 
         return Result<string>.Success(combined);
-    }
-
-    private static string? ProbeWindowsSamsungDownloadUsbRegistry()
-    {
-        if (!OperatingSystem.IsWindows())
-        {
-            return null;
-        }
-
-        try
-        {
-            using var usbRoot = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Enum\USB");
-            if (usbRoot is null)
-            {
-                return null;
-            }
-
-            foreach (var subName in usbRoot.GetSubKeyNames())
-            {
-                if (!subName.StartsWith("VID_04E8", StringComparison.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
-
-                if (subName.Contains("PID_685D", StringComparison.OrdinalIgnoreCase)
-                    || subName.Contains("PID_6601", StringComparison.OrdinalIgnoreCase)
-                    || subName.Contains("PID_68C3", StringComparison.OrdinalIgnoreCase))
-                {
-                    return subName;
-                }
-            }
-        }
-        catch
-        {
-            // Passive best-effort check.
-        }
-
-        return null;
     }
 
     [GeneratedRegex(@"^[A-Z0-9._-]{1,32}$", RegexOptions.CultureInvariant)]

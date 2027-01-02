@@ -35,6 +35,7 @@ public static class LokeProtocolCodec
     public const int ResponsePacketSize = 8;
     public const int PitTransferChunkBytes = 500;
     public const int DefaultFilePartBytes = 131_072; // 128 KiB standard Loke transfer block
+    public const long DefaultMaxSequenceBytes = 30L * 1024 * 1024; // 30 MiB (240 × 128 KiB) sequence boundary per Loke v3 spec
 
     public const int CommandSession = 100;      // 0x64
     public const int CommandPitTransfer = 101;  // 0x65
@@ -200,6 +201,21 @@ public static class LokeNativeSessionRunner
             return Result<IReadOnlyList<SamsungPitPartitionEntry>>.Failure(sessionRes.Error);
         }
 
+        try
+        {
+            return await ReadPitEntriesInActiveSessionAsync(channel, outputPitPath, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            await SendBestEffortEndSessionAsync(channel, reboot: false).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task<Result<IReadOnlyList<SamsungPitPartitionEntry>>> ReadPitEntriesInActiveSessionAsync(
+        ILokeUsbChannel channel,
+        string? outputPitPath,
+        CancellationToken cancellationToken)
+    {
         var pitSizeRes = await SendControlAndReadResponseAsync(
             channel,
             LokeProtocolCodec.BuildPitTransferPacket(LokeProtocolCodec.PitDump),
@@ -237,17 +253,15 @@ public static class LokeNativeSessionRunner
             ms.Write(chunkBuf, 0, toCopy);
         }
 
-        _ = await SendControlAndReadResponseAsync(
+        var pitEndRes = await SendControlAndReadResponseAsync(
             channel,
             LokeProtocolCodec.BuildPitTransferPacket(LokeProtocolCodec.PitEnd),
             LokeProtocolCodec.CommandPitTransfer,
             cancellationToken).ConfigureAwait(false);
-
-        _ = await SendControlAndReadResponseAsync(
-            channel,
-            LokeProtocolCodec.BuildEndSessionPacket(reboot: false),
-            LokeProtocolCodec.CommandEndSession,
-            cancellationToken).ConfigureAwait(false);
+        if (!pitEndRes.IsSuccess)
+        {
+            return Result<IReadOnlyList<SamsungPitPartitionEntry>>.Failure(pitEndRes.Error);
+        }
 
         var rawPit = ms.ToArray();
         if (!string.IsNullOrWhiteSpace(outputPitPath))
@@ -276,12 +290,29 @@ public static class LokeNativeSessionRunner
         CancellationToken cancellationToken) =>
         FlashPartitionsAsync(channel, partitionImagePaths, pitPath, noReboot, progress: null, cancellationToken);
 
-    public static async Task<Result<string>> FlashPartitionsAsync(
+    public static Task<Result<string>> FlashPartitionsAsync(
         ILokeUsbChannel channel,
         IReadOnlyDictionary<string, string> partitionImagePaths,
         string? pitPath,
         bool noReboot,
         IProgress<SamsungFlashProgress>? progress,
+        CancellationToken cancellationToken) =>
+        FlashPartitionsAsync(
+            channel,
+            partitionImagePaths,
+            pitPath,
+            noReboot,
+            progress,
+            LokeProtocolCodec.DefaultMaxSequenceBytes,
+            cancellationToken);
+
+    internal static async Task<Result<string>> FlashPartitionsAsync(
+        ILokeUsbChannel channel,
+        IReadOnlyDictionary<string, string> partitionImagePaths,
+        string? pitPath,
+        bool noReboot,
+        IProgress<SamsungFlashProgress>? progress,
+        long maxSequenceBytes,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(partitionImagePaths);
@@ -290,46 +321,36 @@ public static class LokeNativeSessionRunner
             return Result<string>.Failure(ErrorCode.ValidationFailed, "No partition images provided for Native Loke USB flash.");
         }
 
-        IReadOnlyList<SamsungPitPartitionEntry> pitEntries;
+        var effectiveMaxSequence = maxSequenceBytes > 0
+            ? Math.Min(maxSequenceBytes, 1024L * 1024 * 1024)
+            : LokeProtocolCodec.DefaultMaxSequenceBytes;
+
+        IReadOnlyList<SamsungPitPartitionEntry>? offlinePitEntries = null;
         if (!string.IsNullOrWhiteSpace(pitPath) && File.Exists(pitPath))
         {
-            pitEntries = SamsungBinaryPitParser.Parse(await File.ReadAllBytesAsync(pitPath, cancellationToken).ConfigureAwait(false));
-        }
-        else
-        {
-            var pitRes = await ReadAndParsePitAsync(channel, outputPitPath: null, cancellationToken).ConfigureAwait(false);
-            if (!pitRes.IsSuccess)
+            try
             {
-                return Result<string>.Failure(pitRes.Error);
+                offlinePitEntries = SamsungBinaryPitParser.Parse(await File.ReadAllBytesAsync(pitPath, cancellationToken).ConfigureAwait(false));
             }
-            pitEntries = pitRes.Value;
+            catch (InvalidDataException ex)
+            {
+                return Result<string>.Failure(ErrorCode.ValidationFailed, $"Invalid PIT file '{Path.GetFileName(pitPath)}': {ex.Message}");
+            }
         }
 
-        // Resolve partition IDs before opening the flash transfer session
-        long totalPayloadBytes = 0;
-        var plan = new List<(string PartName, int PartitionId, int Destination, string FilePath, long Length)>();
-        foreach (var (part, filePath) in partitionImagePaths.OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase))
+        // Validate partition image presence & non-zero size before beginning a Loke USB flash session
+        var orderedInputs = partitionImagePaths.OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase).ToList();
+        foreach (var (part, filePath) in orderedInputs)
         {
-            var entry = pitEntries.FirstOrDefault(p => string.Equals(p.PartitionName, part, StringComparison.OrdinalIgnoreCase));
-            if (entry?.Identifier is null)
-            {
-                return Result<string>.Failure(
-                    ErrorCode.ValidationFailed,
-                    $"Partition '{part}' was not found with a numeric Identifier in the device PIT table.");
-            }
-
-            if (!File.Exists(filePath))
+            if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
             {
                 return Result<string>.Failure(ErrorCode.ValidationFailed, $"Partition image file not found on disk: '{filePath}'.");
             }
 
-            var len = new FileInfo(filePath).Length;
-            totalPayloadBytes += len;
-            var destination = part.Equals("MODEM", StringComparison.OrdinalIgnoreCase) ||
-                              part.Equals("CP_DEBUG", StringComparison.OrdinalIgnoreCase)
-                ? 1 // CP
-                : 0; // AP
-            plan.Add((part.ToUpperInvariant(), entry.Identifier.Value, destination, filePath, len));
+            if (new FileInfo(filePath).Length <= 0)
+            {
+                return Result<string>.Failure(ErrorCode.ValidationFailed, $"Partition image '{part}' is empty (0 bytes).");
+            }
         }
 
         var partSizeRes = await PerformHandshakeAndBeginSessionAsync(channel, cancellationToken).ConfigureAwait(false);
@@ -338,96 +359,172 @@ public static class LokeNativeSessionRunner
             return Result<string>.Failure(partSizeRes.Error);
         }
 
-        var partBytes = partSizeRes.Value > 0 ? partSizeRes.Value : LokeProtocolCodec.DefaultFilePartBytes;
-        var totalAck = await SendControlAndReadResponseAsync(
-            channel,
-            LokeProtocolCodec.BuildSessionPacket(LokeProtocolCodec.SessionTotalBytes, totalPayloadBytes),
-            LokeProtocolCodec.CommandSession,
-            cancellationToken).ConfigureAwait(false);
-        if (!totalAck.IsSuccess)
+        var endSessionSent = false;
+        try
         {
-            return Result<string>.Failure(totalAck.Error);
-        }
+            IReadOnlyList<SamsungPitPartitionEntry> pitEntries;
+            if (offlinePitEntries is not null)
+            {
+                pitEntries = offlinePitEntries;
+            }
+            else
+            {
+                var pitRes = await ReadPitEntriesInActiveSessionAsync(channel, outputPitPath: null, cancellationToken).ConfigureAwait(false);
+                if (!pitRes.IsSuccess)
+                {
+                    return Result<string>.Failure(pitRes.Error);
+                }
 
-        var sendBuffer = new byte[partBytes];
-        long totalSent = 0;
-        foreach (var item in plan)
+                pitEntries = pitRes.Value;
+            }
+
+            // Resolve partition IDs within this active session before total-bytes negotiation
+            long totalPayloadBytes = 0;
+            var plan = new List<(string PartName, int PartitionId, int Destination, string FilePath, long Length)>();
+            foreach (var (part, filePath) in orderedInputs)
+            {
+                var entry = pitEntries.FirstOrDefault(p => string.Equals(p.PartitionName, part, StringComparison.OrdinalIgnoreCase));
+                if (entry?.Identifier is null)
+                {
+                    return Result<string>.Failure(
+                        ErrorCode.ValidationFailed,
+                        $"Partition '{part}' was not found with a numeric Identifier in the device PIT table.");
+                }
+
+                var len = new FileInfo(filePath).Length;
+                totalPayloadBytes += len;
+                var destination = part.Equals("MODEM", StringComparison.OrdinalIgnoreCase) ||
+                                  part.Equals("CP_DEBUG", StringComparison.OrdinalIgnoreCase)
+                    ? 1 // CP
+                    : 0; // AP
+                plan.Add((part.ToUpperInvariant(), entry.Identifier.Value, destination, filePath, len));
+            }
+
+            var partBytes = partSizeRes.Value > 0 ? partSizeRes.Value : LokeProtocolCodec.DefaultFilePartBytes;
+            var totalAck = await SendControlAndReadResponseAsync(
+                channel,
+                LokeProtocolCodec.BuildSessionPacket(LokeProtocolCodec.SessionTotalBytes, totalPayloadBytes),
+                LokeProtocolCodec.CommandSession,
+                cancellationToken).ConfigureAwait(false);
+            if (!totalAck.IsSuccess)
+            {
+                return Result<string>.Failure(totalAck.Error);
+            }
+
+            var sendBuffer = new byte[partBytes];
+            long totalSent = 0;
+            foreach (var item in plan)
+            {
+                await using var fs = new FileStream(item.FilePath, FileMode.Open, FileAccess.Read, FileShare.Read, 256 * 1024, useAsync: true);
+                long remaining = item.Length;
+                while (remaining > 0)
+                {
+                    var fileStart = await SendControlAndReadResponseAsync(
+                        channel,
+                        LokeProtocolCodec.BuildFileFlashStartPacket(),
+                        LokeProtocolCodec.CommandFileTransfer,
+                        cancellationToken).ConfigureAwait(false);
+                    if (!fileStart.IsSuccess)
+                    {
+                        return Result<string>.Failure(fileStart.Error);
+                    }
+
+                    long seqRemaining = Math.Min(remaining, effectiveMaxSequence);
+                    uint sequenceBytesSent = 0;
+                    while (seqRemaining > 0)
+                    {
+                        var toRead = (int)Math.Min(sendBuffer.Length, seqRemaining);
+                        var read = await fs.ReadAsync(sendBuffer.AsMemory(0, toRead), cancellationToken).ConfigureAwait(false);
+                        if (read <= 0)
+                        {
+                            return Result<string>.Failure(
+                                ErrorCode.MalformedOutput,
+                                $"Unexpected EOF reading local image for partition '{item.PartName}'.");
+                        }
+
+                        var partAck = await SendControlAndReadResponseAsync(
+                            channel,
+                            LokeProtocolCodec.BuildFilePartPacket(read),
+                            LokeProtocolCodec.CommandFileTransfer,
+                            cancellationToken).ConfigureAwait(false);
+                        if (!partAck.IsSuccess)
+                        {
+                            return Result<string>.Failure(partAck.Error);
+                        }
+
+                        await channel.WriteAsync(sendBuffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+                        var chunkConfirm = new byte[LokeProtocolCodec.ResponsePacketSize];
+                        var cr = await channel.ReadAsync(chunkConfirm, cancellationToken).ConfigureAwait(false);
+                        if (!LokeProtocolCodec.TryParseResponse(chunkConfirm.AsSpan(0, cr), out var cCmd, out var cArg) ||
+                            cCmd != LokeProtocolCodec.CommandFileTransfer ||
+                            cArg < 0)
+                        {
+                            return Result<string>.Failure(ErrorCode.CommandFailed, $"Loke rejected chunk while writing partition '{item.PartName}'.");
+                        }
+
+                        remaining -= read;
+                        seqRemaining -= read;
+                        sequenceBytesSent += (uint)read;
+                        totalSent += read;
+                        var pct = totalPayloadBytes > 0 ? Math.Clamp((double)totalSent / totalPayloadBytes * 100.0, 0.0, 100.0) : 100.0;
+                        progress?.Report(new SamsungFlashProgress(
+                            totalSent,
+                            totalPayloadBytes,
+                            item.PartName,
+                            pct,
+                            $"Flashing {item.PartName} via Native Loke ({pct:0.0}% • {totalSent:N0} / {totalPayloadBytes:N0} B)..."));
+                    }
+
+                    var endAck = await SendControlAndReadResponseAsync(
+                        channel,
+                        LokeProtocolCodec.BuildFileEndPacket(
+                            destination: item.Destination,
+                            sequenceByteCount: sequenceBytesSent,
+                            deviceType: 2,
+                            identifier: item.PartitionId,
+                            endOfFile: remaining == 0),
+                        LokeProtocolCodec.CommandFileTransfer,
+                        cancellationToken).ConfigureAwait(false);
+                    if (!endAck.IsSuccess)
+                    {
+                        return Result<string>.Failure(endAck.Error);
+                    }
+                }
+            }
+
+            endSessionSent = true;
+            _ = await SendControlAndReadResponseAsync(
+                channel,
+                LokeProtocolCodec.BuildEndSessionPacket(reboot: !noReboot),
+                LokeProtocolCodec.CommandEndSession,
+                cancellationToken).ConfigureAwait(false);
+
+            return Result<string>.Success($"Flashed {plan.Count} partition(s) via Native Loke USB protocol ({totalPayloadBytes:N0} bytes).");
+        }
+        finally
         {
-            var fileStart = await SendControlAndReadResponseAsync(
-                channel,
-                LokeProtocolCodec.BuildFileFlashStartPacket(),
-                LokeProtocolCodec.CommandFileTransfer,
-                cancellationToken).ConfigureAwait(false);
-            if (!fileStart.IsSuccess)
+            if (!endSessionSent)
             {
-                return Result<string>.Failure(fileStart.Error);
-            }
-
-            await using var fs = new FileStream(item.FilePath, FileMode.Open, FileAccess.Read, FileShare.Read, 256 * 1024, useAsync: true);
-            long remaining = item.Length;
-            while (remaining > 0)
-            {
-                var toRead = (int)Math.Min(sendBuffer.Length, remaining);
-                var read = await fs.ReadAsync(sendBuffer.AsMemory(0, toRead), cancellationToken).ConfigureAwait(false);
-                if (read <= 0)
-                {
-                    break;
-                }
-
-                var partAck = await SendControlAndReadResponseAsync(
-                    channel,
-                    LokeProtocolCodec.BuildFilePartPacket(read),
-                    LokeProtocolCodec.CommandFileTransfer,
-                    cancellationToken).ConfigureAwait(false);
-                if (!partAck.IsSuccess)
-                {
-                    return Result<string>.Failure(partAck.Error);
-                }
-
-                await channel.WriteAsync(sendBuffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
-                var chunkConfirm = new byte[LokeProtocolCodec.ResponsePacketSize];
-                var cr = await channel.ReadAsync(chunkConfirm, cancellationToken).ConfigureAwait(false);
-                if (!LokeProtocolCodec.TryParseResponse(chunkConfirm.AsSpan(0, cr), out var cCmd, out var cArg) ||
-                    cCmd != LokeProtocolCodec.CommandFileTransfer ||
-                    cArg < 0)
-                {
-                    return Result<string>.Failure(ErrorCode.CommandFailed, $"Loke rejected chunk while writing partition '{item.PartName}'.");
-                }
-
-                remaining -= read;
-                totalSent += read;
-                var pct = totalPayloadBytes > 0 ? Math.Clamp((double)totalSent / totalPayloadBytes * 100.0, 0.0, 100.0) : 100.0;
-                progress?.Report(new SamsungFlashProgress(
-                    totalSent,
-                    totalPayloadBytes,
-                    item.PartName,
-                    pct,
-                    $"Flashing {item.PartName} via Native Loke ({pct:0.0}% • {totalSent:N0} / {totalPayloadBytes:N0} B)..."));
-            }
-
-            var endAck = await SendControlAndReadResponseAsync(
-                channel,
-                LokeProtocolCodec.BuildFileEndPacket(
-                    destination: item.Destination,
-                    sequenceByteCount: (uint)(item.Length & 0xFFFF_FFFFu),
-                    deviceType: 2,
-                    identifier: item.PartitionId,
-                    endOfFile: true),
-                LokeProtocolCodec.CommandFileTransfer,
-                cancellationToken).ConfigureAwait(false);
-            if (!endAck.IsSuccess)
-            {
-                return Result<string>.Failure(endAck.Error);
+                await SendBestEffortEndSessionAsync(channel, reboot: false).ConfigureAwait(false);
             }
         }
+    }
 
-        _ = await SendControlAndReadResponseAsync(
-            channel,
-            LokeProtocolCodec.BuildEndSessionPacket(reboot: !noReboot),
-            LokeProtocolCodec.CommandEndSession,
-            cancellationToken).ConfigureAwait(false);
-
-        return Result<string>.Success($"Flashed {plan.Count} partition(s) via Native Loke USB protocol ({totalPayloadBytes:N0} bytes).");
+    private static async Task SendBestEffortEndSessionAsync(ILokeUsbChannel channel, bool reboot)
+    {
+        using var closeCts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        try
+        {
+            _ = await SendControlAndReadResponseAsync(
+                channel,
+                LokeProtocolCodec.BuildEndSessionPacket(reboot),
+                LokeProtocolCodec.CommandEndSession,
+                closeCts.Token).ConfigureAwait(false);
+        }
+        catch
+        {
+            // Best-effort bootloader session termination after abort/disconnect.
+        }
     }
 
     private static async Task<Result<int>> SendControlAndReadResponseAsync(

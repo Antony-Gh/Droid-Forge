@@ -87,7 +87,18 @@ public interface ISamsungOdinService
         SamsungOdinTransportMode transportMode,
         IProgress<SamsungFlashProgress>? progress,
         CancellationToken cancellationToken = default) =>
-        FlashOdinPackagesAsync(loadedSlots, samsungDiagnostics, noReboot, isAdvancedMode, transportMode, cancellationToken);
+        FlashOdinPackagesAsync(loadedSlots, samsungDiagnostics, noReboot, isAdvancedMode, transportMode, progress, cancellationToken);
+
+    Task<Result<string>> FlashOdinPackagesAsync(
+        IReadOnlyList<SamsungOdinSlotPackage> loadedSlots,
+        SamsungDeviceDiagnostics? samsungDiagnostics,
+        bool noReboot,
+        bool isAdvancedMode,
+        SamsungOdinTransportMode transportMode,
+        string? capturedPitOutput,
+        IProgress<SamsungFlashProgress>? progress,
+        CancellationToken cancellationToken = default) =>
+        FlashOdinPackagesAsync(loadedSlots, samsungDiagnostics, noReboot, isAdvancedMode, transportMode, progress, cancellationToken);
 }
 
 public sealed class SamsungOdinService(
@@ -115,7 +126,7 @@ public sealed class SamsungOdinService(
             LockMode = DeviceLockMode.None,
             ExecuteAsync = async ctx =>
             {
-                ctx.ReportProgress(0.3, "Verifying .tar.md5 checksum & reading ustar partition headers...");
+                ctx.ReportProgress(30.0, "Verifying .tar.md5 checksum & reading ustar partition headers...");
                 var pkg = await SamsungTarMd5Inspector.InspectAsync(slot, archivePath, ctx.CancellationToken).ConfigureAwait(false);
                 if (pkg.HasUnsafeEntries)
                 {
@@ -131,7 +142,7 @@ public sealed class SamsungOdinService(
                         $"Samsung .tar.md5 checksum verification failed! Expected {pkg.ExpectedMd5}, actual {pkg.ComputedMd5}.");
                 }
 
-                ctx.ReportProgress(1.0, "Odin slot inspected.");
+                ctx.ReportProgress(100.0, "Odin slot inspected.");
                 return Result<SamsungOdinSlotPackage>.Success(pkg);
             },
         };
@@ -322,17 +333,33 @@ public sealed class SamsungOdinService(
         if (!string.IsNullOrWhiteSpace(samsungDiagnostics?.Model))
         {
             var cleanModel = samsungDiagnostics.Model.Trim();
-            var matched = slots.All(s =>
+            string? mismatchedArchiveModel = null;
+            var mismatchedSlotName = string.Empty;
+            var allIdentifyModel = true;
+            foreach (var s in slots)
             {
-                var fname = Path.GetFileName(s.FilePath);
-                return fname.Contains(cleanModel, StringComparison.OrdinalIgnoreCase)
-                    || !fname.Contains("SM-", StringComparison.OrdinalIgnoreCase);
-            });
+                if (s.Slot == SamsungOdinSlot.Pit)
+                {
+                    continue;
+                }
 
-            if (!matched)
+                if (!SamsungFirmwareSafetyParser.IsFilenameCompatibleWithModel(s.FilePath, cleanModel, out var archiveModel))
+                {
+                    mismatchedArchiveModel = archiveModel ?? Path.GetFileName(s.FilePath);
+                    mismatchedSlotName = Path.GetFileName(s.FilePath);
+                    break;
+                }
+
+                if (string.IsNullOrWhiteSpace(archiveModel) && !Path.GetFileName(s.FilePath).Contains(cleanModel, StringComparison.OrdinalIgnoreCase))
+                {
+                    allIdentifyModel = false;
+                }
+            }
+
+            if (mismatchedArchiveModel is not null)
             {
                 modelStatus = FirmwareCheckStatus.Block;
-                modelDetail = $"Cross-device mismatch: captured ADB model is '{cleanModel}', which does not match loaded SM-* archive filenames!";
+                modelDetail = $"Cross-device mismatch: captured ADB model is '{cleanModel}', which conflicts with archive '{mismatchedSlotName}' (model '{mismatchedArchiveModel}')!";
             }
             else if (deviceSwRev.HasValue && pkgMinSwRev.HasValue && pkgMinSwRev.Value < deviceSwRev.Value)
             {
@@ -341,11 +368,19 @@ public sealed class SamsungOdinService(
             }
             else if (deviceSwRev.HasValue && pkgMinSwRev.HasValue)
             {
-                modelStatus = FirmwareCheckStatus.Pass;
+                modelStatus = allIdentifyModel ? FirmwareCheckStatus.Pass : FirmwareCheckStatus.Warning;
                 var swNote = pkgMinSwRev.Value == deviceSwRev.Value
                     ? $"SW REV binary U{SamsungFirmwareSafetyParser.FormatSwRevChar(deviceSwRev.Value)} matched"
                     : $"SW REV upgrade U{SamsungFirmwareSafetyParser.FormatSwRevChar(deviceSwRev.Value)} -> U{SamsungFirmwareSafetyParser.FormatSwRevChar(pkgMinSwRev.Value)}";
                 modelDetail = $"Model OK ({cleanModel}, CSC: {samsungDiagnostics.SalesCodeCsc ?? "Unknown"}) • {swNote}.";
+            }
+            else if (!allIdentifyModel)
+            {
+                modelStatus = FirmwareCheckStatus.Warning;
+                var revInfo = deviceSwRev.HasValue
+                    ? $" • Device SW REV U{SamsungFirmwareSafetyParser.FormatSwRevChar(deviceSwRev.Value)}"
+                    : string.Empty;
+                modelDetail = $"One or more loaded filenames do not include a Samsung model/build identifier to cross-check against '{cleanModel}'{revInfo}.";
             }
             else
             {
@@ -477,12 +512,31 @@ public sealed class SamsungOdinService(
         CancellationToken cancellationToken = default) =>
         FlashOdinPackagesAsync(loadedSlots, samsungDiagnostics, noReboot, isAdvancedMode, transportMode, progress: null, cancellationToken);
 
+    public Task<Result<string>> FlashOdinPackagesAsync(
+        IReadOnlyList<SamsungOdinSlotPackage> loadedSlots,
+        SamsungDeviceDiagnostics? samsungDiagnostics,
+        bool noReboot,
+        bool isAdvancedMode,
+        SamsungOdinTransportMode transportMode,
+        IProgress<SamsungFlashProgress>? progress,
+        CancellationToken cancellationToken = default) =>
+        FlashOdinPackagesAsync(
+            loadedSlots,
+            samsungDiagnostics,
+            noReboot,
+            isAdvancedMode,
+            transportMode,
+            capturedPitOutput: null,
+            progress,
+            cancellationToken);
+
     public async Task<Result<string>> FlashOdinPackagesAsync(
         IReadOnlyList<SamsungOdinSlotPackage> loadedSlots,
         SamsungDeviceDiagnostics? samsungDiagnostics,
         bool noReboot,
         bool isAdvancedMode,
         SamsungOdinTransportMode transportMode,
+        string? capturedPitOutput,
         IProgress<SamsungFlashProgress>? progress,
         CancellationToken cancellationToken = default)
     {
@@ -491,12 +545,37 @@ public sealed class SamsungOdinService(
             return Result<string>.Failure(ErrorCode.PermissionDenied, "Samsung Download Mode flashing requires Advanced Mode.");
         }
 
+        var slotsList = loadedSlots?.Where(s => s is not null).ToList() ?? [];
         var downloadInfoRes = await downloadClient.DetectDownloadModeDeviceAsync(transportMode, cancellationToken).ConfigureAwait(false);
+        var downloadInfo = downloadInfoRes.IsSuccess ? downloadInfoRes.Value : null;
+        var effectivePitOutput = capturedPitOutput;
+        var hasOfflinePitSlot = slotsList.Any(s => s.Slot == SamsungOdinSlot.Pit);
+
+        if (string.IsNullOrWhiteSpace(effectivePitOutput)
+            && !hasOfflinePitSlot
+            && downloadInfo is { IsDownloadDeviceDetected: true })
+        {
+            var livePitRes = await downloadClient.ReadPitAsync(outputPitPath: null, transportMode, cancellationToken).ConfigureAwait(false);
+            if (!livePitRes.IsSuccess)
+            {
+                if (transportMode == SamsungOdinTransportMode.NativeLokeUsb)
+                {
+                    return Result<string>.Failure(
+                        livePitRes.Error.Code,
+                        $"Failed to read live device PIT table prior to Native Loke flashing: {livePitRes.Error.Message}");
+                }
+            }
+            else if (SamsungFirmwareSafetyParser.ParsePitEntries(livePitRes.Value).Count > 0)
+            {
+                effectivePitOutput = livePitRes.Value;
+            }
+        }
+
         var validationRes = await ValidateOdinPlanAsync(
-            loadedSlots,
+            slotsList,
             samsungDiagnostics,
-            downloadInfoRes.IsSuccess ? downloadInfoRes.Value : null,
-            capturedPitOutput: null,
+            downloadInfo,
+            effectivePitOutput,
             transportMode,
             cancellationToken).ConfigureAwait(false);
 
@@ -511,13 +590,13 @@ public sealed class SamsungOdinService(
             return Result<string>.Failure(ErrorCode.ValidationFailed, $"Pre-flash checks blocked flashing: {string.Join(" ", blockers)}");
         }
 
-        var pitPath = loadedSlots.FirstOrDefault(s => s.Slot == SamsungOdinSlot.Pit)?.FilePath;
-        var slotSummary = string.Join(", ", loadedSlots.Select(s => $"{s.Slot}: {Path.GetFileName(s.FilePath)}"));
+        var pitPath = slotsList.FirstOrDefault(s => s.Slot == SamsungOdinSlot.Pit)?.FilePath;
+        var slotSummary = string.Join(", ", slotsList.Select(s => $"{s.Slot}: {Path.GetFileName(s.FilePath)}"));
         var targetLabel = samsungDiagnostics?.Model ?? "Samsung Download Device";
 
         var def = new OperationDefinition<string>
         {
-            Name = $"Flash Samsung Odin ({loadedSlots.Count} slot(s)) to {targetLabel}",
+            Name = $"Flash Samsung Odin ({slotsList.Count} slot(s)) to {targetLabel}",
             Category = OperationCategory.Firmware,
             Risk = RiskLevel.Critical,
             DeviceSerial = samsungDiagnostics?.DeviceSerial ?? "SAMSUNG_ODIN",
@@ -525,7 +604,7 @@ public sealed class SamsungOdinService(
             Confirmation = new ConfirmationRequest
             {
                 Title = "Flash Verified Samsung Odin Firmware?",
-                Message = $"Extract and flash {loadedSlots.Count} Odin slot(s) onto {targetLabel} via {transportMode}? Do NOT unplug the USB cable during flashing.",
+                Message = $"Extract and flash {slotsList.Count} Odin slot(s) onto {targetLabel} via {transportMode}? Do NOT unplug the USB cable during flashing.",
                 Risk = RiskLevel.Critical,
                 DataLossPossible = true,
                 ConfirmButtonText = "Flash Samsung Firmware",
@@ -545,10 +624,10 @@ public sealed class SamsungOdinService(
                 var stagingDir = Path.Combine(Path.GetTempPath(), "droidforge-odin-" + Guid.NewGuid().ToString("N"));
                 try
                 {
-                    ctx.ReportProgress(0.2, "Re-verifying MD5 & extracting .img/.lz4 partitions into staging...");
+                    ctx.ReportProgress(20.0, "Re-verifying MD5 & extracting .img/.lz4 partitions into staging...");
                     progress?.Report(new SamsungFlashProgress(0, 0, "STAGING", 10.0, "Re-verifying MD5 & extracting .img/.lz4 partitions into staging..."));
                     var extracted = await SamsungTarMd5Inspector.ExtractPartitionsForFlashingAsync(
-                        loadedSlots,
+                        slotsList,
                         stagingDir,
                         ctx.CancellationToken).ConfigureAwait(false);
 
@@ -557,7 +636,7 @@ public sealed class SamsungOdinService(
                         return Result<string>.Failure(ErrorCode.ValidationFailed, "No flashable allowlisted partition images were extracted from loaded slots.");
                     }
 
-                    ctx.ReportProgress(0.35, $"Flashing {extracted.Count} partition(s) via {transportMode}...");
+                    ctx.ReportProgress(35.0, $"Flashing {extracted.Count} partition(s) via {transportMode}...");
                     long totalBytes = 0;
                     var flashProgress = new ScaledOdinProgress(p =>
                     {
@@ -567,7 +646,7 @@ public sealed class SamsungOdinService(
                         }
 
                         var scaled = 20.0 + (p.Percent * 0.78);
-                        ctx.ReportProgress(scaled / 100.0, p.Detail);
+                        ctx.ReportProgress(scaled, p.Detail);
                         progress?.Report(p with { Percent = scaled });
                     });
                     var flashRes = await downloadClient.FlashOdinPartitionsAsync(
@@ -579,7 +658,7 @@ public sealed class SamsungOdinService(
                         ctx.CancellationToken).ConfigureAwait(false);
                     if (flashRes.IsSuccess)
                     {
-                        ctx.ReportProgress(1.0, flashRes.Value);
+                        ctx.ReportProgress(100.0, flashRes.Value);
                         progress?.Report(new SamsungFlashProgress(totalBytes, totalBytes, "COMPLETE", 100.0, flashRes.Value));
                     }
 
@@ -589,7 +668,7 @@ public sealed class SamsungOdinService(
                             Guid.NewGuid().ToString("N"),
                             $"odin:{samsungDiagnostics?.Model ?? "samsung"}",
                             samsungDiagnostics?.DeviceSerial ?? "DOWNLOAD_MODE",
-                            $"Heimdall Flash ({string.Join("+", loadedSlots.Select(s => s.Slot))})",
+                            $"Heimdall Flash ({string.Join("+", slotsList.Select(s => s.Slot))})",
                             flashRes.IsSuccess ? "Success" : $"Failed: {flashRes.Error.Message}",
                             now),
                         CancellationToken.None).ConfigureAwait(false);

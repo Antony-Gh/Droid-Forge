@@ -225,6 +225,43 @@ public sealed class Stage7RootAndOdinTests : IDisposable
         await fwVm.ValidateOdinPlanAsync();
         Assert.True(fwVm.CanFlashOdin);
         Assert.Contains("Partition Name: BOOT", odinService.LastCapturedPitOutput, StringComparison.Ordinal);
+
+        await fwVm.FlashOdinFirmwareAsync();
+        Assert.True(odinService.Flashed);
+        Assert.Contains("Partition Name: BOOT", odinService.LastFlashCapturedPitOutput, StringComparison.Ordinal);
+
+        // RecoveryCenterViewModel invalidates prior OtaValidation when ExpectedSha256 changes
+        var otaZipPath = Path.Combine(_tempDir, "ota-invalidate.zip");
+        using (var zip = System.IO.Compression.ZipFile.Open(otaZipPath, System.IO.Compression.ZipArchiveMode.Create))
+        {
+            using var entryStream = zip.CreateEntry("payload.bin").Open();
+            entryStream.Write("OTA-PAYLOAD"u8);
+        }
+
+        using var recVm = new RecoveryCenterViewModel(
+            new DummyRecoveryService(),
+            registry,
+            workspace,
+            picker,
+            dispatcher);
+        recVm.OtaPackagePath = otaZipPath;
+        await recVm.ValidateOtaAsync();
+        Assert.NotNull(recVm.OtaValidation);
+
+        recVm.ExpectedSha256 = new string('1', 64);
+        Assert.Null(recVm.OtaValidation);
+
+        // UnlockCenterViewModel exposes RebootToBootloaderCommand wired to IDeviceMaintenanceService
+        var rebootSpy = new RebootSpyMaintenanceService();
+        using var unlockVm = new UnlockCenterViewModel(
+            new DummyUnlockService(),
+            registry,
+            workspace,
+            dispatcher,
+            rebootSpy);
+        Assert.True(unlockVm.CanRebootToBootloader);
+        await unlockVm.RebootToBootloaderCommand.ExecuteAsync(null);
+        Assert.Equal(("SAM928PIT", RebootMode.Bootloader), rebootSpy.LastReboot);
     }
 
     [AvaloniaFact]
@@ -614,10 +651,57 @@ public sealed class Stage7RootAndOdinTests : IDisposable
                 [new RootSqliteTableInfo("table", "sessions", "sessions", "CREATE TABLE sessions (id INTEGER PRIMARY KEY)")])));
     }
 
+    private sealed class RebootSpyMaintenanceService : IDeviceMaintenanceService
+    {
+        public (string Serial, RebootMode Mode)? LastReboot { get; private set; }
+        private static OperationRecord OkOp(string name) => new() { Id = Guid.NewGuid(), Name = name, Category = OperationCategory.Maintenance, Risk = RiskLevel.Low, State = OperationState.Completed, CreatedAt = DateTimeOffset.UtcNow };
+        public Task<(OperationRecord Record, Result<IReadOnlyList<AndroidDevice>> Outcome)> ScanDevicesAsync(CancellationToken cancellationToken = default) => Task.FromResult((OkOp("Scan"), Result<IReadOnlyList<AndroidDevice>>.Success([])));
+        public Task<(OperationRecord Record, Result<IReadOnlyList<ToolInfo>> Outcome)> RedetectToolsAsync(CancellationToken cancellationToken = default) => Task.FromResult((OkOp("Tools"), Result<IReadOnlyList<ToolInfo>>.Success([])));
+        public Task<(OperationRecord Record, Result Outcome)> StartAdbServerAsync(CancellationToken cancellationToken = default) => Task.FromResult((OkOp("StartAdb"), Result.Success()));
+        public Task<(OperationRecord Record, Result Outcome)> RestartAdbServerAsync(CancellationToken cancellationToken = default) => Task.FromResult((OkOp("RestartAdb"), Result.Success()));
+        public Task<(OperationRecord Record, Result Outcome)> RebootDeviceAsync(string serial, RebootMode mode, CancellationToken cancellationToken = default)
+        {
+            LastReboot = (serial, mode);
+            return Task.FromResult((OkOp("Reboot"), Result.Success()));
+        }
+        public Task<(OperationRecord Record, Result<IReadOnlyList<MdnsWirelessService>> Outcome)> DiscoverWirelessServicesAsync(CancellationToken cancellationToken = default) => Task.FromResult((OkOp("mDNS"), Result<IReadOnlyList<MdnsWirelessService>>.Success([])));
+        public Task<(OperationRecord Record, Result<string> Outcome)> PairWirelessDeviceAsync(string endpointText, string pairingCodeText, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<(OperationRecord Record, Result<string> Outcome)> ConnectWirelessDeviceAsync(string endpointText, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<(OperationRecord Record, Result<string> Outcome)> DisconnectWirelessDeviceAsync(string endpointText, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    }
+
+    private sealed class DummyRecoveryService : IRecoveryCenterService
+    {
+        public IReadOnlyList<RecoveryEntryGuide> EntryGuides => [];
+        public Task<Result<OtaPackageValidation>> ValidateOtaPackageAsync(string localZipPath, string? expectedSha256 = null, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<OtaPackageValidation>.Success(new OtaPackageValidation(
+                localZipPath,
+                128,
+                new string('a', 64),
+                true,
+                true,
+                false,
+                "komodo",
+                "AP2A",
+                "2026-01-05",
+                ["OK"])));
+        public Task<Result<string>> SideloadOtaPackageAsync(string serial, string localZipPath, string? expectedSha256 = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<RecoveryLogResult>> ReadRecoveryLogAsync(string serial, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result> RebootToRecoveryModeAsync(string serial, bool sideloadMode, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    }
+
+    private sealed class DummyUnlockService : IUnlockCenterService
+    {
+        public IReadOnlyList<OemUnlockGuide> OemGuides => [];
+        public Task<Result<BootloaderUnlockStatus>> InspectBootloaderStatusAsync(string serial, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<string>> ExecuteAuditedUnlockAsync(string serial, bool isAdvancedMode, bool acknowledgedDataErasure, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    }
+
     private sealed class FakeSamsungOdinService : ISamsungOdinService
     {
         public bool Flashed { get; private set; }
         public string? LastCapturedPitOutput { get; private set; }
+        public string? LastFlashCapturedPitOutput { get; private set; }
         public SamsungOdinTransportMode LastTransportMode { get; private set; } = SamsungOdinTransportMode.Auto;
         public Task<Result<SamsungOdinSlotPackage>> InspectSlotPackageAsync(SamsungOdinSlot slot, string archivePath, CancellationToken cancellationToken = default) =>
             Task.FromResult(Result<SamsungOdinSlotPackage>.Success(new SamsungOdinSlotPackage(
@@ -661,10 +745,16 @@ public sealed class Stage7RootAndOdinTests : IDisposable
         }
         public Task<Result<string>> FlashOdinPackagesAsync(IReadOnlyList<SamsungOdinSlotPackage> loadedSlots, SamsungDeviceDiagnostics? samsungDiagnostics, bool noReboot, bool isAdvancedMode, CancellationToken cancellationToken = default) =>
             FlashOdinPackagesAsync(loadedSlots, samsungDiagnostics, noReboot, isAdvancedMode, SamsungOdinTransportMode.Auto, cancellationToken);
-        public Task<Result<string>> FlashOdinPackagesAsync(IReadOnlyList<SamsungOdinSlotPackage> loadedSlots, SamsungDeviceDiagnostics? samsungDiagnostics, bool noReboot, bool isAdvancedMode, SamsungOdinTransportMode transportMode, CancellationToken cancellationToken = default)
+        public Task<Result<string>> FlashOdinPackagesAsync(IReadOnlyList<SamsungOdinSlotPackage> loadedSlots, SamsungDeviceDiagnostics? samsungDiagnostics, bool noReboot, bool isAdvancedMode, SamsungOdinTransportMode transportMode, CancellationToken cancellationToken = default) =>
+            FlashOdinPackagesAsync(loadedSlots, samsungDiagnostics, noReboot, isAdvancedMode, transportMode, capturedPitOutput: null, progress: null, cancellationToken);
+        public Task<Result<string>> FlashOdinPackagesAsync(IReadOnlyList<SamsungOdinSlotPackage> loadedSlots, SamsungDeviceDiagnostics? samsungDiagnostics, bool noReboot, bool isAdvancedMode, SamsungOdinTransportMode transportMode, IProgress<SamsungFlashProgress>? progress, CancellationToken cancellationToken = default) =>
+            FlashOdinPackagesAsync(loadedSlots, samsungDiagnostics, noReboot, isAdvancedMode, transportMode, capturedPitOutput: null, progress, cancellationToken);
+        public Task<Result<string>> FlashOdinPackagesAsync(IReadOnlyList<SamsungOdinSlotPackage> loadedSlots, SamsungDeviceDiagnostics? samsungDiagnostics, bool noReboot, bool isAdvancedMode, SamsungOdinTransportMode transportMode, string? capturedPitOutput, IProgress<SamsungFlashProgress>? progress, CancellationToken cancellationToken = default)
         {
             LastTransportMode = transportMode;
+            LastFlashCapturedPitOutput = capturedPitOutput;
             Flashed = true;
+            progress?.Report(new SamsungFlashProgress(100, 100, "AP", 100.0, "Done"));
             return Task.FromResult(Result<string>.Success("OK"));
         }
     }
