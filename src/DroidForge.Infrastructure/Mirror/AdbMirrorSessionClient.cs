@@ -69,9 +69,11 @@ public sealed class AdbMirrorSessionClient(
         var audioCodec = string.IsNullOrWhiteSpace(opts.AudioCodec)
             ? AudioCodecNames.Aac
             : opts.AudioCodec.Trim().ToLowerInvariant();
-        if (opts.IncludeAudio && audioCodec is not (AudioCodecNames.Aac or AudioCodecNames.Opus))
+        if (audioCodec != AudioCodecNames.Aac)
         {
-            return Result<IMirrorSession>.Failure(ErrorCode.ValidationFailed, "Audio codec must be 'aac' or 'opus'.");
+            return Result<IMirrorSession>.Failure(
+                ErrorCode.ValidationFailed,
+                $"Unsupported audio codec '{audioCodec}'. Only 'aac' is currently supported.");
         }
 
         var maxSize = Math.Clamp(opts.MaxSize, 320, 4096);

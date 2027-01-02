@@ -204,49 +204,34 @@ public sealed class AdbMirrorSessionClientTests
     }
 
     [Fact]
-    public async Task OpenSessionAsync_NormalizesNullOrWhitespaceAudioCodecToAac_AndPassesOpusFlag()
+    public async Task OpenSessionAsync_NormalizesNullOrWhitespaceAudioCodecToAac_AndRejectsUnsupportedCodecs()
     {
         var token = CompanionToken.Generate();
 
-        // AudioCodec: "opus" -> passes --audio and --audio-codec=opus
+        // Unsupported codecs (including opus) must fail explicitly without silently falling back to aac
+        foreach (var unsupportedCodec in new[] { "opus", "OPUS", "mp3", "flac" })
         {
-            var listener = new TcpListener(IPAddress.Loopback, 0);
-            listener.Start();
-            var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-            try
-            {
-                var serverTask = RunMockMirrorServerAsync(listener, token, mediaPackets: []);
-                var runner = new FakeMirrorProcessRunner();
-                var client = new AdbMirrorSessionClient(
-                    new MirrorForwardAdbStub(port),
-                    new MirrorToolRegistry(),
-                    runner,
-                    NullLogger<AdbMirrorSessionClient>.Instance);
+            var runner = new FakeMirrorProcessRunner();
+            var client = new AdbMirrorSessionClient(
+                new MirrorForwardAdbStub(5555),
+                new MirrorToolRegistry(),
+                runner,
+                NullLogger<AdbMirrorSessionClient>.Instance);
 
-                var openRes = await client.OpenSessionAsync(
-                    DeviceSerial.Create("PIX9USB01"),
-                    "/data/app/com.droidforge.companion/base.apk",
-                    token,
-                    new CleanMirrorStartOptions(IncludeAudio: true, AudioCodec: "opus"));
+            var openRes = await client.OpenSessionAsync(
+                DeviceSerial.Create("PIX9USB01"),
+                "/data/app/com.droidforge.companion/base.apk",
+                token,
+                new CleanMirrorStartOptions(IncludeAudio: true, AudioCodec: unsupportedCodec));
 
-                Assert.True(openRes.IsSuccess, openRes.IsSuccess ? "" : openRes.Error.Message);
-                await using (openRes.Value)
-                {
-                    Assert.NotNull(runner.LastRequest);
-                    Assert.Contains("--audio", runner.LastRequest!.Arguments);
-                    Assert.Contains("--audio-codec=opus", runner.LastRequest.Arguments);
-                }
-
-                await serverTask;
-            }
-            finally
-            {
-                listener.Stop();
-            }
+            Assert.False(openRes.IsSuccess);
+            Assert.Equal(ErrorCode.ValidationFailed, openRes.Error.Code);
+            Assert.Contains("Only 'aac'", openRes.Error.Message, StringComparison.Ordinal);
+            Assert.Null(runner.LastRequest);
         }
 
-        // AudioCodec: null! and "   " -> normalize cleanly to --audio-codec=aac
-        foreach (var codecInput in new string?[] { null, "   " })
+        // AudioCodec: null!, "   ", and " AAC " -> normalize cleanly to --audio-codec=aac
+        foreach (var codecInput in new string?[] { null, "   ", " AAC " })
         {
             var listener = new TcpListener(IPAddress.Loopback, 0);
             listener.Start();
