@@ -63,6 +63,7 @@ public sealed partial class CliCommandDispatcher(
             "health" => await RunHealthAsync(rest, cancellationToken).ConfigureAwait(false),
             "packages" => await RunPackagesAsync(rest, cancellationToken).ConfigureAwait(false),
             "packages-export" => await RunPackagesExportAsync(rest, yes, cancellationToken).ConfigureAwait(false),
+            "packages-batch" => await RunPackagesBatchAsync(rest, yes, HasFlag(rest, "--json"), cancellationToken).ConfigureAwait(false),
             "forward" => await RunForwardListAsync(rest, cancellationToken).ConfigureAwait(false),
             "meminfo" => await RunMeminfoAsync(rest, cancellationToken).ConfigureAwait(false),
             "screenshot" => await RunScreenshotAsync(rest, cancellationToken).ConfigureAwait(false),
@@ -946,6 +947,7 @@ public sealed partial class CliCommandDispatcher(
         stdout.WriteLine("  health [--json]                                   Check ADB/Fastboot/scrcpy readiness & diagnostics");
         stdout.WriteLine("  packages --serial <SERIAL> [--scope <SCOPE>] [--json]      List installed packages (user/system/disabled/archived/all)");
         stdout.WriteLine("  packages-export --serial <SERIAL> --out <DIR> --package <PKG>... --yes [--json]  Batch export .apk/.apks bundles");
+        stdout.WriteLine("  packages-batch <audit|enable|disable|rollback> [options] [--yes] [--json]       Batch App Manager operations");
         stdout.WriteLine("  forward --serial <SERIAL> [--json]                         List active ADB forward & reverse port rules");
         stdout.WriteLine("  meminfo --serial <SERIAL> [--json]                         Read device RAM & top process memory usage");
         stdout.WriteLine("  screenshot --serial <SERIAL> --out <PATH.png> [--json]     Capture lossless PNG screenshot");

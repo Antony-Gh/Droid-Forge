@@ -109,6 +109,13 @@
                        AutomationProperties.Name="{loc:Localize BackupPassphraseWatermark}" />
             </Grid>
 
+            <CheckBox IsChecked="{Binding UseIncrementalBaseline, Mode=TwoWay}"
+                      IsEnabled="{Binding HasSelectedBackup}"
+                      Content="{loc:Localize BackupIncrementalToggle}"
+                      FontSize="11.5"
+                      ToolTip.Tip="{loc:Localize BackupIncrementalTip}"
+                      AutomationProperties.Name="{loc:Localize BackupIncrementalToggle}" />
+
             <Button Classes="primary" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="12,8"
                     Command="{Binding StartBackupCommand}" IsEnabled="{Binding CanCreateBackup}"
                     AutomationProperties.Name="{loc:Localize BackupStartVerified}">

@@ -4,7 +4,7 @@
 
 - **Official Product Name**: `DroidForge`
 - **Tagline**: `Control. Diagnose. Engineer.`
-- **Version**: `8.4.0` (defined in `Directory.Build.props`; release tag-driven via `release.yml`)
+- **Version**: `8.5.0` (defined in `Directory.Build.props`; release tag-driven via `release.yml`)
 - **Provisional Application Identifier**: `io.droidforge.workstation.provisional`
   - *Note*: This identifier is explicitly marked **provisional** because no public reverse-domain name has been registered yet. Replace it with an officially owned reverse-domain identifier before notarizing macOS releases or publishing to OS app stores.
 
@@ -21,7 +21,7 @@ DroidForge's `DroidForge.Desktop` project is packaged across all three desktop o
 
 ---
 
-## Completed Roadmap Milestones (Phases 1–9, `v3.0.0`–`v8.4.0`)
+## Completed Roadmap Milestones (Phases 1–9, `v3.0.0`–`v8.5.0`)
 
 - **Phase 1 — Foundation & Working MVP**: Layered .NET 10 solution, Avalonia dark workstation, central `OperationEngine`, SQLite + Dapper migrations, Serilog logging, and core ADB enumeration.
 - **Phase 1.5 — Connection Engine**: Fastboot enumeration & `getvar` inspection, native Windows/Linux/macOS (`MacOsIokitUsbMonitor`) USB hot-plug monitoring, unified ADB/Fastboot mode classification, and Android 11+ Wireless Debugging.
@@ -57,3 +57,4 @@ DroidForge's `DroidForge.Desktop` project is packaged across all three desktop o
 - **`v8.2.0` — Pure-.NET OTA `payload.bin` `REPLACE_ZSTD`, Incremental `SOURCE_COPY` & AVB `vbmeta` Inspector**: `DroidForgeCompanion` (`versionCode = 80200`, `versionName = "8.2.0"`), added zero-dependency RFC 8878 `PureZstdDecoder` (`REPLACE_ZSTD` `opType=14`), base-images incremental `SOURCE_COPY` extraction (`PayloadBaseImagesDirectory` / `--base-dir` with `src_extents` & `src_sha256_hash` checks), and pure-.NET `AvbVBMetaInspector` (`AVB0` & 64-byte `AVBf` footers, rollback index, disabled-flags warnings, and `droidforge-cli firmware-avb`) with 5-culture Firmware Center localization.
 - **`v8.3.0` — Interactive UI Automator Click-to-Tap Bridge & Clean-Room Virtual Display Mirroring**: `DroidForgeCompanion` (`versionCode = 80300`, `versionName = "8.3.0"`), added `AppProfilerAndUiParser.TryParseBoundsCenter` + `IAdbDiagnosticsClient.InjectTapAsync` + per-row Repair Center v2 **Tap** button (`TapUiNodeCommand`) + `droidforge-cli ui-tap`, alongside clean-room headless `VirtualDisplay` provisioning (`--new-display` `auto` or `WxH[/dpi]`, `InputEvent.setDisplayId`, `DeviceManagerView` Virtual Display toggle) with 5-culture `.resx` localization.
 - **`v8.4.0` — Simultaneous Multi-Device Mirror Grid & Batch Fastboot `flash-all` Orchestrator**: `DroidForgeCompanion` (`versionCode = 80400`, `versionName = "8.4.0"`), added `MultiDeviceMirrorService` (up to 6 concurrent video+input streams + proportional resolution-scaled touch/scroll/key broadcast) and **Multi-Device Mirror Grid & Broadcast Control** panel in Device Manager, plus shell-free allowlisted `FastbootBatchProfileService` (`flash-all.{bat,sh}` parser, `-w`/non-allowlisted blocking, JSON presets, anti-TOCTOU SHA-256 verification), Firmware Center **Batch Flash-All** mode, and `droidforge-cli fastboot-batch <inspect|run>` with 5-culture `.resx` localization.
+- **`v8.5.0` — Incremental Diff Backups, App Manager Batch Operations & Transfer Queue Throughput / ETA / Pause-Resume**: `DroidForgeCompanion` (`versionCode = 80500`, `versionName = "8.5.0"`), added `BackupService.CreateIncrementalBackupAsync` (baseline `manifest.json` unchanged-file SHA-256 reuse producing standalone archives + `--incremental-from`), App Manager batch security audit (`AuditBatchSelectedCommand`), `--user 0` re-enable (`EnableBatchSelectedCommand`), batch Undo Journal rollback (`RollbackLastBatchCommand`), `droidforge-cli packages-batch`, and `TransferQueueService` `Paused` state (`PauseJobAsync`/`ResumeJobAsync`/`PauseAllAsync`/`ResumeAllAsync`) with EMA-smoothed `MB/s` throughput & live `ETA` indicators across 5 cultures.

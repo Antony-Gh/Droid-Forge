@@ -154,6 +154,9 @@ public sealed partial class BackupRestoreViewModel : FeedbackViewModelBase, IDis
     private string _backupPassphrase = string.Empty;
 
     [ObservableProperty]
+    private bool _useIncrementalBaseline;
+
+    [ObservableProperty]
     private bool _isBusy;
 
     [ObservableProperty]
@@ -332,25 +335,39 @@ public sealed partial class BackupRestoreViewModel : FeedbackViewModelBase, IDis
             return;
         }
 
-        BeginBusy("Preparing backup...", EncryptArchive ? "Encrypting (AES-256-GCM) & scanning folders" : "Scanning selected folders");
+        BeginBusy(
+            "Preparing backup...",
+            UseIncrementalBaseline && SelectedBackup is not null
+                ? $"Comparing against baseline '{SelectedBackup.Title}'..."
+                : (EncryptArchive ? "Encrypting (AES-256-GCM) & scanning folders" : "Scanning selected folders"));
         var cts = ReplaceCts();
         var progress = new Progress<BackupProgressInfo>(ReportProgress);
 
         try
         {
-            var res = await _backupService.CreateBackupAsync(
-                _activeSerial,
-                DestinationDirectory,
-                selectedPaths,
-                pass,
-                progress,
-                cts.Token).ConfigureAwait(false);
+            var res = UseIncrementalBaseline && SelectedBackup is not null
+                ? await _backupService.CreateIncrementalBackupAsync(
+                    _activeSerial,
+                    DestinationDirectory,
+                    selectedPaths,
+                    SelectedBackup.Id,
+                    pass,
+                    progress,
+                    cts.Token).ConfigureAwait(false)
+                : await _backupService.CreateBackupAsync(
+                    _activeSerial,
+                    DestinationDirectory,
+                    selectedPaths,
+                    pass,
+                    progress,
+                    cts.Token).ConfigureAwait(false);
 
             await DispatchAsync(async () =>
             {
                 if (res.IsSuccess)
                 {
-                    SetFeedback($"Backup completed{(pass is not null ? " (AES-256-GCM encrypted)" : string.Empty)}: {res.Value.FileCount} file(s) ({BackupArchiveItemViewModel.FormatBytes(res.Value.TotalBytes)}) verified with SHA-256.", isError: false);
+                    var incLabel = UseIncrementalBaseline && SelectedBackup is not null ? " incremental diff" : string.Empty;
+                    SetFeedback($"Backup{incLabel} completed{(pass is not null ? " (AES-256-GCM encrypted)" : string.Empty)}: {res.Value.FileCount} file(s) ({BackupArchiveItemViewModel.FormatBytes(res.Value.TotalBytes)}) verified with SHA-256.", isError: false);
                     _workspace.Notify($"Backup created ({res.Value.FileCount} files).", NotificationTone.Success);
                     await LoadBackupsAsync(selectId: res.Value.Id).ConfigureAwait(true);
                 }

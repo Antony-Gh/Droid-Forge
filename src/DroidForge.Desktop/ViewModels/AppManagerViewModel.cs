@@ -364,6 +364,7 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(CanBatchDebloat));
         SaveBatchAsProfileCommand.NotifyCanExecuteChanged();
         DisableBatchSelectedCommand.NotifyCanExecuteChanged();
+        NotifyBatchOperationsChanged();
         ExportBatchSelectedApksCommand.NotifyCanExecuteChanged();
     }
 
@@ -1055,6 +1056,7 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
                 }
 
                 var devRes = runRes.Value.Devices.FirstOrDefault();
+                await RecordLatestBatchUndoIdsAsync(serial, selectedItems.Select(i => i.PackageName).ToArray()).ConfigureAwait(true);
                 ClearBatchSelection();
                 await RefreshPackagesAsync().ConfigureAwait(true);
                 SetFeedback(devRes is null
@@ -2340,6 +2342,7 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(CanBatchDebloat));
         SaveBatchAsProfileCommand.NotifyCanExecuteChanged();
         DisableBatchSelectedCommand.NotifyCanExecuteChanged();
+        NotifyBatchOperationsChanged();
         OnPropertyChanged(nameof(ShowRootAppInspectorCard));
         OnPropertyChanged(nameof(CanVerifyRootForAppManager));
         OnPropertyChanged(nameof(CanUseRootPrivateAppActions));

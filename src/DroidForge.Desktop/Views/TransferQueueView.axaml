@@ -54,7 +54,22 @@
               <Border Classes="badge" Padding="7,2" IsVisible="{Binding IsCancelled}">
                 <TextBlock FontSize="11" Classes="secondary" Text="{Binding StateLabel}" />
               </Border>
+              <Border Classes="badge-warning" Padding="7,2" IsVisible="{Binding IsPaused}">
+                <TextBlock FontSize="11" FontWeight="SemiBold" Text="{Binding StateLabel}" />
+              </Border>
 
+              <Button Classes="secondary"
+                      Padding="8,3"
+                      FontSize="11"
+                      Content="{loc:Localize ActionPause}"
+                      Command="{Binding PauseCommand}"
+                      IsVisible="{Binding CanPause}" />
+              <Button Classes="primary"
+                      Padding="8,3"
+                      FontSize="11"
+                      Content="{loc:Localize ActionResume}"
+                      Command="{Binding ResumeCommand}"
+                      IsVisible="{Binding CanResume}" />
               <Button Classes="secondary"
                       Padding="8,3"
                       FontSize="11"
@@ -119,6 +134,7 @@
               <TextBlock Classes="mono secondary" FontSize="11" Text="{Binding ProgressPercentDisplay}" IsVisible="{Binding HasProgressPercent}" VerticalAlignment="Center" />
               <TextBlock Classes="mono muted" FontSize="11" Text="{Binding BytesDisplay}" VerticalAlignment="Center" />
               <TextBlock Classes="mono muted" FontSize="11" Text="{Binding SpeedDisplay}" IsVisible="{Binding HasSpeed}" VerticalAlignment="Center" />
+              <TextBlock Classes="mono secondary" FontSize="11" Text="{Binding EtaDisplay}" IsVisible="{Binding HasEta}" VerticalAlignment="Center" />
 
               <Border Classes="badge" Padding="6,1" IsVisible="{Binding IsIntegritySizeVerified}">
                 <TextBlock FontSize="10.5" Classes="secondary" Text="{Binding IntegrityBadgeText}" />
@@ -214,10 +230,29 @@
             </StackPanel>
           </Border>
 
+          <Border Classes="badge" Padding="7,1" Margin="0,2,8,2" IsVisible="{Binding HasActiveThroughput}">
+            <TextBlock FontSize="10.5" Classes="mono secondary" Text="{Binding ActiveThroughputDisplay}" />
+          </Border>
           <TextBlock Classes="muted" Margin="0,2,0,2" Text="{Binding QueueSummaryText}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
         </WrapPanel>
 
         <WrapPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right">
+          <Button Classes="secondary"
+                  Margin="0,2,8,2"
+                  Content="{loc:Localize TransferPauseAll}"
+                  Padding="10,4"
+                  FontSize="11.5"
+                  Command="{Binding PauseAllCommand}"
+                  IsVisible="{Binding HasPauseableJobs}"
+                  AutomationProperties.Name="{loc:Localize TransferPauseAll}" />
+          <Button Classes="primary"
+                  Margin="0,2,8,2"
+                  Content="{loc:Localize TransferResumeAll}"
+                  Padding="10,4"
+                  FontSize="11.5"
+                  Command="{Binding ResumeAllCommand}"
+                  IsVisible="{Binding HasPausedJobs}"
+                  AutomationProperties.Name="{loc:Localize TransferResumeAll}" />
           <CheckBox IsChecked="{Binding GroupByDestinationFolder, Mode=TwoWay}"
                     Margin="0,2,8,2"
                     Content="{loc:Localize TransferGroupByFolder}"

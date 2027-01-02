@@ -61,6 +61,18 @@ public interface ITransferQueueService : IDisposable, IAsyncDisposable
 
     Task<bool> CancelJobAsync(Guid jobId, CancellationToken cancellationToken = default);
 
+    Task<bool> PauseJobAsync(Guid jobId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(false);
+
+    Task<Result<TransferJob>> ResumeJobAsync(Guid jobId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result<TransferJob>.Failure(ErrorCode.ValidationFailed, "Pause/resume is not supported by this provider."));
+
+    Task<int> PauseAllAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult(0);
+
+    Task<int> ResumeAllAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult(0);
+
     Task<Result<TransferJob>> RetryJobAsync(Guid jobId, CancellationToken cancellationToken = default);
 
     Task<int> ClearTerminalJobsAsync(CancellationToken cancellationToken = default);
@@ -88,6 +100,7 @@ public sealed class TransferQueueService(
     private readonly List<Guid> _jobOrder = [];
     private readonly ConcurrentDictionary<string, Lazy<DeviceQueueWorker>> _deviceWorkers = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<Guid, CancellationTokenSource> _jobCancellations = new();
+    private readonly ConcurrentDictionary<Guid, byte> _pauseRequestedJobs = new();
     private readonly ConcurrentDictionary<Guid, TaskCompletionSource<TransferJob>> _jobWaiters = new();
 
     private int _disposed;
@@ -403,8 +416,9 @@ public sealed class TransferQueueService(
 
     public async Task<bool> CancelJobAsync(Guid jobId, CancellationToken cancellationToken = default)
     {
+        _pauseRequestedJobs.TryRemove(jobId, out _);
         TransferJob? existing;
-        TransferJob? cancelledQueued = null;
+        TransferJob? cancelledImmediate = null;
         lock (_stateLock)
         {
             if (!_jobs.TryGetValue(jobId, out existing) || existing.IsTerminal)
@@ -412,18 +426,20 @@ public sealed class TransferQueueService(
                 return false;
             }
 
-            if (existing.State == TransferJobState.Queued)
+            if (existing.State is TransferJobState.Queued or TransferJobState.Paused)
             {
                 var now = _timeProvider.GetUtcNow();
-                cancelledQueued = existing with
+                cancelledImmediate = existing with
                 {
                     State = TransferJobState.Cancelled,
-                    ErrorMessage = "Transfer cancelled before starting.",
-                    PartialFileState = "Cancelled while queued; no partial file was created.",
+                    ErrorMessage = "Transfer cancelled before completion.",
+                    PartialFileState = existing.State == TransferJobState.Paused
+                        ? "Cancelled while paused."
+                        : "Cancelled while queued; no partial file was created.",
                     UpdatedAt = now,
                     CompletedAt = now,
                 };
-                _jobs[jobId] = cancelledQueued;
+                _jobs[jobId] = cancelledImmediate;
             }
         }
 
@@ -444,13 +460,162 @@ public sealed class TransferQueueService(
             operationEngine.CancelOperation(opId);
         }
 
-        if (cancelledQueued is not null)
+        if (cancelledImmediate is not null)
         {
-            await SaveAndPublishAsync(cancelledQueued, cancellationToken).ConfigureAwait(false);
-            SignalWaiter(cancelledQueued);
+            await SaveAndPublishAsync(cancelledImmediate, cancellationToken).ConfigureAwait(false);
+            SignalWaiter(cancelledImmediate);
         }
 
         return true;
+    }
+
+    public async Task<bool> PauseJobAsync(Guid jobId, CancellationToken cancellationToken = default)
+    {
+        TransferJob? existing;
+        TransferJob? pausedQueued = null;
+        lock (_stateLock)
+        {
+            if (!_jobs.TryGetValue(jobId, out existing)
+                || existing.State is not (TransferJobState.Queued or TransferJobState.Running))
+            {
+                return false;
+            }
+
+            if (existing.State == TransferJobState.Queued)
+            {
+                var now = _timeProvider.GetUtcNow();
+                pausedQueued = existing with
+                {
+                    State = TransferJobState.Paused,
+                    ErrorMessage = null,
+                    PartialFileState = "Paused while queued; click Resume to continue.",
+                    UpdatedAt = now,
+                    CompletedAt = null,
+                };
+                _jobs[jobId] = pausedQueued;
+            }
+            else
+            {
+                _pauseRequestedJobs[jobId] = 1;
+            }
+        }
+
+        if (pausedQueued is not null)
+        {
+            if (_jobCancellations.TryGetValue(jobId, out var queuedCts))
+            {
+                try { await queuedCts.CancelAsync().ConfigureAwait(false); } catch (ObjectDisposedException) { }
+            }
+
+            await SaveAndPublishAsync(pausedQueued, cancellationToken).ConfigureAwait(false);
+            return true;
+        }
+
+        if (_jobCancellations.TryGetValue(jobId, out var cts))
+        {
+            try { await cts.CancelAsync().ConfigureAwait(false); } catch (ObjectDisposedException) { }
+        }
+
+        if (existing.OperationId is { } opId)
+        {
+            operationEngine.CancelOperation(opId);
+        }
+
+        return true;
+    }
+
+    public async Task<Result<TransferJob>> ResumeJobAsync(Guid jobId, CancellationToken cancellationToken = default)
+    {
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            return Result<TransferJob>.Failure(ErrorCode.Cancelled, "Transfer queue is shutting down and cannot resume jobs.");
+        }
+
+        _pauseRequestedJobs.TryRemove(jobId, out _);
+
+        TransferJob? existing;
+        TransferJob? resumed;
+        lock (_stateLock)
+        {
+            if (!_jobs.TryGetValue(jobId, out existing))
+            {
+                return Result<TransferJob>.Failure(ErrorCode.ValidationFailed, "Transfer job not found.");
+            }
+
+            if (existing.State != TransferJobState.Paused)
+            {
+                return Result<TransferJob>.Failure(ErrorCode.ValidationFailed, $"Only Paused transfers can be resumed (current state: {existing.State}).");
+            }
+
+            var now = _timeProvider.GetUtcNow();
+            resumed = existing with
+            {
+                State = TransferJobState.Queued,
+                TransferredBytes = 0,
+                ErrorMessage = null,
+                PartialFileState = "Resumed by user; waiting in device queue.",
+                UpdatedAt = now,
+                CompletedAt = null,
+            };
+            _jobs[jobId] = resumed;
+        }
+
+        Interlocked.Increment(ref _activeApiCalls);
+        try
+        {
+            await SaveAndPublishAsync(resumed, cancellationToken).ConfigureAwait(false);
+            DispatchToDeviceWorker(resumed);
+            return Result<TransferJob>.Success(resumed);
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _activeApiCalls);
+        }
+    }
+
+    public async Task<int> PauseAllAsync(CancellationToken cancellationToken = default)
+    {
+        Guid[] targets;
+        lock (_stateLock)
+        {
+            targets = _jobOrder
+                .Where(id => _jobs[id].State is TransferJobState.Queued or TransferJobState.Running)
+                .ToArray();
+        }
+
+        var count = 0;
+        foreach (var id in targets)
+        {
+            if (await PauseJobAsync(id, cancellationToken).ConfigureAwait(false))
+            {
+                count++;
+            }
+        }
+
+        return count;
+    }
+
+    public async Task<int> ResumeAllAsync(CancellationToken cancellationToken = default)
+    {
+        Guid[] targets;
+        lock (_stateLock)
+        {
+            targets = _jobOrder
+                .Where(id => _jobs[id].State == TransferJobState.Paused)
+                .ToArray();
+        }
+
+        var count = 0;
+        foreach (var id in targets)
+        {
+            var res = await ResumeJobAsync(id, cancellationToken).ConfigureAwait(false);
+            if (res.IsSuccess)
+            {
+                count++;
+            }
+        }
+
+        return count;
     }
 
     public async Task<Result<TransferJob>> RetryJobAsync(Guid jobId, CancellationToken cancellationToken = default)
@@ -859,16 +1024,32 @@ public sealed class TransferQueueService(
             catch (OperationCanceledException)
             {
                 var now = _timeProvider.GetUtcNow();
-                finalJob = _shutdownCts.IsCancellationRequested
-                    ? running with
+                if (_shutdownCts.IsCancellationRequested)
+                {
+                    finalJob = running with
                     {
                         State = TransferJobState.Interrupted,
                         ErrorMessage = "Transfer interrupted during application shutdown.",
                         PartialFileState = "Shutdown occurred mid-transfer; incomplete part files were not promoted.",
                         UpdatedAt = now,
                         CompletedAt = now,
-                    }
-                    : running with
+                    };
+                }
+                else if (_pauseRequestedJobs.TryRemove(jobId, out _))
+                {
+                    finalJob = running with
+                    {
+                        State = TransferJobState.Paused,
+                        TransferredBytes = 0,
+                        ErrorMessage = null,
+                        PartialFileState = "Paused by user; incomplete bytes cleaned up safely.",
+                        UpdatedAt = now,
+                        CompletedAt = null,
+                    };
+                }
+                else
+                {
+                    finalJob = running with
                     {
                         State = TransferJobState.Cancelled,
                         ErrorMessage = "Transfer was cancelled by user.",
@@ -876,6 +1057,7 @@ public sealed class TransferQueueService(
                         UpdatedAt = now,
                         CompletedAt = now,
                     };
+                }
             }
             catch (Exception ex)
             {
@@ -1581,6 +1763,22 @@ public sealed class TransferQueueService(
 
         if (outcome.Error.Code == ErrorCode.Cancelled || jobToken.IsCancellationRequested)
         {
+            if (_pauseRequestedJobs.TryRemove(job.Id, out _))
+            {
+                return job with
+                {
+                    OperationId = opRecord.Id,
+                    TransferredBytes = 0,
+                    State = TransferJobState.Paused,
+                    IntegrityStatus = TransferIntegrityStatus.None,
+                    LocalSha256 = null,
+                    ErrorMessage = null,
+                    PartialFileState = "Paused by user; click Resume to continue.",
+                    UpdatedAt = now,
+                    CompletedAt = null,
+                };
+            }
+
             return job with
             {
                 OperationId = opRecord.Id,
@@ -1626,6 +1824,19 @@ public sealed class TransferQueueService(
 
         if (error.Code == ErrorCode.Cancelled || jobToken.IsCancellationRequested)
         {
+            if (_pauseRequestedJobs.TryRemove(job.Id, out _))
+            {
+                return job with
+                {
+                    State = TransferJobState.Paused,
+                    TransferredBytes = 0,
+                    ErrorMessage = null,
+                    PartialFileState = "Paused by user; click Resume to continue.",
+                    UpdatedAt = now,
+                    CompletedAt = null,
+                };
+            }
+
             return job with
             {
                 State = TransferJobState.Cancelled,

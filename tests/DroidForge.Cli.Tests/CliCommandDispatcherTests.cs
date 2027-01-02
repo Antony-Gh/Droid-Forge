@@ -803,6 +803,25 @@ public sealed class CliCommandDispatcherTests : IDisposable
         var (dBatchRun, outBatchRun, _) = CreateDispatcher(adbAvailable: true, devices: []);
         Assert.Equal(0, await dBatchRun.ExecuteAsync(["fastboot-batch", "run", "--serial", "FB_CLI", "--dir", batchDir, "--yes", "--json"]));
         Assert.Contains("Completed 1/1", outBatchRun.ToString());
+
+        // backup create --incremental-from
+        var bkpIncDir = Path.Combine(_tempDir, "bkp-inc-out");
+        Directory.CreateDirectory(bkpIncDir);
+        var (dIncBkp, outIncBkp, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(0, await dIncBkp.ExecuteAsync(["backup", "create", "--serial", "PIX9CLI", "--out", bkpIncDir, "--incremental-from", "bkp-001", "--yes", "--json"]));
+        Assert.Contains("bkp-inc", outIncBkp.ToString());
+
+        // packages-batch audit, enable, disable, rollback
+        var (dPkgAudit, outPkgAudit, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(0, await dPkgAudit.ExecuteAsync(["packages-batch", "audit", "--serial", "PIX9CLI", "--package", "com.example.user", "--json"]));
+        Assert.Contains("com.example.user", outPkgAudit.ToString());
+
+        var (dPkgEnNoYes, _, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(2, await dPkgEnNoYes.ExecuteAsync(["packages-batch", "enable", "--serial", "PIX9CLI", "--package", "com.example.user"]));
+
+        var (dPkgEn, outPkgEn, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(0, await dPkgEn.ExecuteAsync(["packages-batch", "enable", "--serial", "PIX9CLI", "--package", "com.example.user", "--yes", "--json"]));
+        Assert.Contains("\"succeeded\": 1", outPkgEn.ToString());
     }
 
     private static (CliCommandDispatcher Dispatcher, StringWriter Stdout, StringWriter Stderr) CreateDispatcher(
@@ -936,13 +955,13 @@ public sealed class CliCommandDispatcherTests : IDisposable
                 new AndroidPackageSummary { PackageName = AndroidPackageName.Create("com.android.settings"), IsSystemApp = true, IsArchived = true },
             ]));
         public Task<Result<AndroidPackageDetails>> GetPackageDetailsAsync(string serial, AndroidPackageName packageName, CancellationToken cancellationToken = default) =>
-            throw new NotSupportedException();
+            Task.FromResult(Result<AndroidPackageDetails>.Success(new AndroidPackageDetails { PackageName = packageName, VersionName = "1.0", VersionCode = 1, TargetSdk = 34, InstallerPackage = "com.android.vending" }));
         public Task<(OperationRecord Record, Result<string> Outcome)> InstallApksAsync(string serial, IReadOnlyList<string> localApkPaths, ApkInstallOptions? options = null, CancellationToken cancellationToken = default) =>
             Task.FromResult((MakeCliOp(), Result<string>.Success("Success")));
         public Task<(OperationRecord Record, Result Outcome)> UninstallPackageAsync(string serial, AndroidPackageSummary package, bool keepData = false, bool allowSystemUserUninstall = false, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
         public Task<(OperationRecord Record, Result Outcome)> SetPackageEnabledAsync(string serial, AndroidPackageSummary package, bool enabled, bool allowSystemModification = false, CancellationToken cancellationToken = default) =>
-            throw new NotSupportedException();
+            Task.FromResult((MakeCliOp(), Result.Success()));
         public Task<(OperationRecord Record, Result Outcome)> ForceStopPackageAsync(string serial, AndroidPackageName packageName, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
         public async Task<(OperationRecord Record, Result<string> Outcome)> ExportApkAsync(string serial, AndroidPackageSummary package, string hostDestinationDirectory, CancellationToken cancellationToken = default)
@@ -1167,6 +1186,9 @@ public sealed class CliCommandDispatcherTests : IDisposable
 
         public Task<Result<BackupRecord>> CreateBackupAsync(string serial, string destinationRootDirectory, IReadOnlyList<string> remoteSourcePaths, string? encryptionPassword, IProgress<BackupProgressInfo>? progress = null, CancellationToken cancellationToken = default) =>
             Task.FromResult(Result<BackupRecord>.Success(new BackupRecord("bkp-created", serial, "Pixel 9", "15", destinationRootDirectory, 1, remoteSourcePaths.Count, 4096, new string('b', 64), DateTimeOffset.UtcNow)));
+
+        public Task<Result<BackupRecord>> CreateIncrementalBackupAsync(string serial, string destinationRootDirectory, IReadOnlyList<string> remoteSourcePaths, string baseBackupIdOrPath, string? encryptionPassword = null, IProgress<BackupProgressInfo>? progress = null, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<BackupRecord>.Success(new BackupRecord("bkp-inc", serial, "Pixel 9", "15", destinationRootDirectory, 1, remoteSourcePaths.Count, 2048, new string('c', 64), DateTimeOffset.UtcNow)));
 
         public Task<Result<BackupVerificationResult>> VerifyBackupAsync(string backupIdOrPath, IProgress<BackupProgressInfo>? progress = null, CancellationToken cancellationToken = default) =>
             Task.FromResult(Result<BackupVerificationResult>.Success(new BackupVerificationResult(backupIdOrPath, backupIdOrPath, true, false, true, true, 1, 0, 0, 0, [])));

@@ -2,6 +2,16 @@
 
 All notable changes to **DroidForge** are documented in this file.
 
+## [8.5.0] — 2027-01-02 (Incremental Diff Backups, App Manager Batch Operations & Transfer Queue Throughput / ETA / Pause-Resume)
+
+- **Incremental Diff Backups (`BackupModels`, `IBackupService`, `BackupService`, `BackupRestoreViewModel`, `BackupRestoreView`, `CliCommandDispatcher.Backup`)**:
+  - Added `CreateIncrementalBackupAsync` with baseline `manifest.json` unchanged-file matching (`SizeBytes` + `ModifiedAt` + verified local SHA-256) copying unchanged files directly into standalone, self-verifiable archives (`BaseBackupId`, `DeduplicatedFilesCount`, `DeduplicatedBytes`) without pulling unchanged data over ADB.
+  - Added **Incremental Diff vs. Selected Baseline** toggle in Backup & Restore Center and `--incremental-from <ID_OR_PATH>` flag in `droidforge-cli backup create`.
+- **App Manager Batch Security Audit, Re-Enable (`--user 0`) & Batch Rollback (`AppManagerViewModel.BatchOperations`, `AppManagerView`, `CliCommandDispatcher.BatchPackages`)**:
+  - Added multi-select `AuditBatchSelectedCommand` (sensitive permission grants, sideloaded installers, legacy `< API 24` targets, `DEBUGGABLE` flags with copyable findings), reversible `EnableBatchSelectedCommand`, and `RollbackLastBatchCommand` (reverting Undo Journal entries from recent batch disables) alongside `droidforge-cli packages-batch <audit|enable|disable|rollback>`.
+- **Transfer Queue Smoothed Throughput (`MB/s`), Live ETA & Pause/Resume (`TransferEnums`, `TransferQueueService`, `TransferQueueViewModel`, `TransferQueueView`)**:
+  - Added `TransferJobState.Paused`, `PauseJobAsync` / `ResumeJobAsync` / `PauseAllAsync` / `ResumeAllAsync` safely cancelling/re-queuing transfers without marking temporary `.part` failures, EMA-smoothed `MB/s` throughput + live `ETA` per job and aggregate active throughput bar, 5-culture localizations (`Strings.*.resx`), comprehensive unit/Desktop/CLI tests, and version promotion (`versionCode = 80500`, `versionName = "8.5.0"`).
+
 ## [8.4.0] — 2027-01-02 (Simultaneous Multi-Device Mirror Grid, Synchronized Broadcast Input & Batch Fastboot `flash-all` Orchestrator)
 
 - **Simultaneous Multi-Device Mirror Grid & Synchronized Broadcast Input (`IMultiDeviceMirrorService`, `MultiDeviceMirrorService`, `DeviceManagerViewModel.MirrorGrid.cs`, `DeviceManagerView`)**:

@@ -51,6 +51,9 @@ public sealed class BackupManifest
     public bool IsEncrypted { get; init; }
     public string? EncryptionScheme { get; init; }
     public IReadOnlyDictionary<string, EncryptedBackupFileDigest>? EncryptedDigests { get; init; }
+    public string? BaseBackupId { get; init; }
+    public int DeduplicatedFilesCount { get; init; }
+    public long DeduplicatedBytes { get; init; }
     public IReadOnlyList<BackupFileEntry> Files { get; init; } = [];
 }
 
@@ -112,7 +115,8 @@ public sealed record BackupProgressInfo(
     int TotalFiles,
     long ProcessedBytes,
     long TotalBytes,
-    string CurrentItem)
+    string CurrentItem,
+    int DeduplicatedFiles = 0)
 {
     public double Percent => TotalFiles > 0
         ? Math.Clamp(ProcessedFiles * 100.0 / TotalFiles, 0.0, 100.0)

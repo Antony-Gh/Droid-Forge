@@ -553,6 +553,32 @@ public static class Strings
 
     public static string BatchExecuteBtn => GetOrDefault(nameof(BatchExecuteBtn), "Execute Batch Profile");
 
+    public static string ActionPause => GetOrDefault(nameof(ActionPause), "Pause");
+
+    public static string ActionResume => GetOrDefault(nameof(ActionResume), "Resume");
+
+    public static string TransferPauseAll => GetOrDefault(nameof(TransferPauseAll), "Pause All");
+
+    public static string TransferResumeAll => GetOrDefault(nameof(TransferResumeAll), "Resume All");
+
+    public static string BackupIncrementalToggle => GetOrDefault(nameof(BackupIncrementalToggle), "Incremental Diff vs. Selected Baseline");
+
+    public static string BackupIncrementalTip => GetOrDefault(nameof(BackupIncrementalTip), "Reuse SHA-256 verified unchanged files from the selected unencrypted archive's manifest.json instead of pulling them again over USB.");
+
+    public static string AppMgrAuditSelected => GetOrDefault(nameof(AppMgrAuditSelected), "Audit Selected");
+
+    public static string AppMgrEnableSelected => GetOrDefault(nameof(AppMgrEnableSelected), "Enable Selected");
+
+    public static string AppMgrRollbackBatch => GetOrDefault(nameof(AppMgrRollbackBatch), "Rollback Last Batch");
+
+    public static string BusyEnablingBatchAppsTitle => GetOrDefault(nameof(BusyEnablingBatchAppsTitle), "Enabling Checked Applications");
+
+    public static string BusyEnablingBatchAppsDetailFormat => GetOrDefault(nameof(BusyEnablingBatchAppsDetailFormat), "Enabling {0} package(s) for --user 0...");
+
+    public static string BusyAuditingBatchAppsTitle => GetOrDefault(nameof(BusyAuditingBatchAppsTitle), "Auditing Checked Applications");
+
+    public static string BusyAuditingBatchAppsDetailFormat => GetOrDefault(nameof(BusyAuditingBatchAppsDetailFormat), "Inspecting permissions, installers & SDK targets for {0} app(s)...");
+
     public static string GetModuleTitle(NavigationSectionId id, string fallback) =>
         GetOrDefault($"ModuleTitle{id}", fallback);
 

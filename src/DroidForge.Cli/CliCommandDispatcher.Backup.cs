@@ -109,8 +109,11 @@ public sealed partial class CliCommandDispatcher
         }
 
         var password = GetOptionValue(args, "--password");
+        var baseline = GetOptionValue(args, "--incremental-from", "--baseline");
         await PrepareDeviceListAsync(cancellationToken).ConfigureAwait(false);
-        var res = await backupService!.CreateBackupAsync(serial, safeOutDir, paths, password, progress: null, cancellationToken).ConfigureAwait(false);
+        var res = string.IsNullOrWhiteSpace(baseline)
+            ? await backupService!.CreateBackupAsync(serial, safeOutDir, paths, password, progress: null, cancellationToken).ConfigureAwait(false)
+            : await backupService!.CreateIncrementalBackupAsync(serial, safeOutDir, paths, baseline, password, progress: null, cancellationToken).ConfigureAwait(false);
         if (!res.IsSuccess)
         {
             return await EmitCommandErrorAsync(jsonMode, "backup create", res.Error.Code.ToString(), res.Error.Message, MapResultExitCode(res.Error.Code), $"Error: {res.Error.Message}", serial).ConfigureAwait(false);

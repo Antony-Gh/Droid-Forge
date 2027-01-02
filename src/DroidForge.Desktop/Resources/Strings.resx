@@ -2893,4 +2893,43 @@
   <data name="BatchExecuteBtn" xml:space="preserve">
     <value>Execute Batch Profile</value>
   </data>
+  <data name="ActionPause" xml:space="preserve">
+    <value>Pause</value>
+  </data>
+  <data name="ActionResume" xml:space="preserve">
+    <value>Resume</value>
+  </data>
+  <data name="TransferPauseAll" xml:space="preserve">
+    <value>Pause All</value>
+  </data>
+  <data name="TransferResumeAll" xml:space="preserve">
+    <value>Resume All</value>
+  </data>
+  <data name="BackupIncrementalToggle" xml:space="preserve">
+    <value>Incremental Diff vs. Selected Baseline</value>
+  </data>
+  <data name="BackupIncrementalTip" xml:space="preserve">
+    <value>Reuse SHA-256 verified unchanged files from the selected unencrypted archive's manifest.json instead of pulling them again over USB.</value>
+  </data>
+  <data name="AppMgrAuditSelected" xml:space="preserve">
+    <value>Audit Selected</value>
+  </data>
+  <data name="AppMgrEnableSelected" xml:space="preserve">
+    <value>Enable Selected</value>
+  </data>
+  <data name="AppMgrRollbackBatch" xml:space="preserve">
+    <value>Rollback Last Batch</value>
+  </data>
+  <data name="BusyEnablingBatchAppsTitle" xml:space="preserve">
+    <value>Enabling Checked Applications</value>
+  </data>
+  <data name="BusyEnablingBatchAppsDetailFormat" xml:space="preserve">
+    <value>Enabling {0} package(s) for --user 0...</value>
+  </data>
+  <data name="BusyAuditingBatchAppsTitle" xml:space="preserve">
+    <value>Auditing Checked Applications</value>
+  </data>
+  <data name="BusyAuditingBatchAppsDetailFormat" xml:space="preserve">
+    <value>Inspecting permissions, installers &amp; SDK targets for {0} app(s)...</value>
+  </data>
 </root>

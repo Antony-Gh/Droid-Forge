@@ -1,6 +1,6 @@
 # DroidForge Architecture Overview
 
-**DroidForge** (*Control. Diagnose. Engineer.*) is structured as a modular, layered .NET 10 desktop & CLI application (`v8.4.0` layered architecture) using Avalonia UI and MVVM, complemented by an allowlisted first-party clean-room Android Companion & Mirroring architecture (`ADR-003`/`ADR-008`/`ADR-009`).
+**DroidForge** (*Control. Diagnose. Engineer.*) is structured as a modular, layered .NET 10 desktop & CLI application (`v8.5.0` layered architecture) using Avalonia UI and MVVM, complemented by an allowlisted first-party clean-room Android Companion & Mirroring architecture (`ADR-003`/`ADR-008`/`ADR-009`).
 
 ## Dependency Graph
 

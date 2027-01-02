@@ -206,10 +206,22 @@
                     Command="{Binding ExportBatchSelectedApksCommand}"
                     IsEnabled="{Binding CanBatchDebloat}"
                     AutomationProperties.Name="{loc:Localize AppMgrExportBatchApks}" />
+            <Button Classes="secondary" Margin="0,0,8,0" Padding="10,4" Content="{loc:Localize AppMgrAuditSelected}"
+                    Command="{Binding AuditBatchSelectedCommand}"
+                    IsEnabled="{Binding CanBatchDebloat}"
+                    AutomationProperties.Name="{loc:Localize AppMgrAuditSelected}" />
+            <Button Classes="secondary" Margin="0,0,8,0" Padding="10,4" Content="{loc:Localize AppMgrEnableSelected}"
+                    Command="{Binding EnableBatchSelectedCommand}"
+                    IsEnabled="{Binding CanBatchDebloat}"
+                    AutomationProperties.Name="{loc:Localize AppMgrEnableSelected}" />
             <Button Classes="danger" Margin="0,0,8,0" Padding="10,4" Content="{loc:Localize AppMgrDisableSelected}"
                     Command="{Binding DisableBatchSelectedCommand}"
                     IsEnabled="{Binding CanBatchDebloat}"
                     AutomationProperties.Name="{loc:Localize AppMgrDisableSelected}" />
+            <Button Classes="secondary" Margin="0,0,8,0" Padding="10,4" Content="{loc:Localize AppMgrRollbackBatch}"
+                    Command="{Binding RollbackLastBatchCommand}"
+                    IsVisible="{Binding CanRollbackLastBatch}"
+                    AutomationProperties.Name="{loc:Localize AppMgrRollbackBatch}" />
             <Button Classes="secondary" Margin="0,0,8,0" Padding="10,4" Content="{loc:Localize AppMgrSaveAsProfile}"
                     Command="{Binding SaveBatchAsProfileCommand}"
                     IsEnabled="{Binding CanBatchDebloat}"
@@ -218,6 +230,24 @@
                     Command="{Binding ClearBatchSelectionCommand}"
                     AutomationProperties.Name="{loc:Localize ActionClear}" />
           </WrapPanel>
+        </Grid>
+      </Border>
+      <Border Classes="elevated-card fm-slide-in" Padding="12,8" IsVisible="{Binding HasBatchAuditSummary}">
+        <Grid RowDefinitions="Auto,Auto" RowSpacing="6">
+          <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+            <TextBlock Classes="h3" Text="{Binding BatchAuditSummary}" VerticalAlignment="Center" TextWrapping="Wrap" />
+            <Button Grid.Column="1" Classes="secondary" Padding="9,3" FontSize="11.5" Content="{loc:Localize ActionCopy}" Command="{Binding CopyBatchAuditCommand}" />
+            <Button Grid.Column="2" Classes="secondary" Padding="9,3" FontSize="11.5" Content="{loc:Localize ActionDismiss}" Command="{Binding DismissBatchAuditCommand}" />
+          </Grid>
+          <ScrollViewer Grid.Row="1" MaxHeight="110">
+            <ItemsControl ItemsSource="{Binding BatchAuditFindings}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:BatchAppAuditFinding">
+                  <TextBlock Classes="mono muted" FontSize="10.5" Text="{Binding SummaryLine}" TextWrapping="Wrap" Margin="0,1" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
         </Grid>
       </Border>
     </StackPanel>

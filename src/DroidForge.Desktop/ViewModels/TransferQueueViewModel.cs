@@ -22,10 +22,13 @@ public sealed partial class TransferJobItemViewModel : ViewModelBase
 {
     private readonly Func<Guid, Task> _cancelAction;
     private readonly Func<Guid, Task> _retryAction;
+    private readonly Func<Guid, Task>? _pauseAction;
+    private readonly Func<Guid, Task>? _resumeAction;
 
     // Observed progress sampling for honest speed calculation (never fabricated).
     private long _lastSpeedSampleBytes;
     private DateTimeOffset? _lastSpeedSampleTime;
+    private double _smoothedBytesPerSec;
 
     [ObservableProperty]
     private TransferJob _job;
@@ -67,6 +70,9 @@ public sealed partial class TransferJobItemViewModel : ViewModelBase
     private bool _isInterrupted;
 
     [ObservableProperty]
+    private bool _isPaused;
+
+    [ObservableProperty]
     private double _displayProgressValue;
 
     [ObservableProperty]
@@ -83,6 +89,9 @@ public sealed partial class TransferJobItemViewModel : ViewModelBase
 
     [ObservableProperty]
     private string _speedDisplay = string.Empty;
+
+    [ObservableProperty]
+    private string _etaDisplay = string.Empty;
 
     [ObservableProperty]
     private TransferIntegrityStatus _integrityStatus;
@@ -128,11 +137,15 @@ public sealed partial class TransferJobItemViewModel : ViewModelBase
         string deviceDisplay,
         Func<Guid, Task> cancelAction,
         Func<Guid, Task> retryAction,
-        DateTimeOffset? observedAt = null)
+        DateTimeOffset? observedAt = null,
+        Func<Guid, Task>? pauseAction = null,
+        Func<Guid, Task>? resumeAction = null)
     {
         _job = job ?? throw new ArgumentNullException(nameof(job));
         _cancelAction = cancelAction ?? throw new ArgumentNullException(nameof(cancelAction));
         _retryAction = retryAction ?? throw new ArgumentNullException(nameof(retryAction));
+        _pauseAction = pauseAction;
+        _resumeAction = resumeAction;
 
         JobId = job.Id;
         ShortId = job.Id.ToString("N")[..8];
@@ -158,6 +171,10 @@ public sealed partial class TransferJobItemViewModel : ViewModelBase
 
     public bool HasSpeed => !string.IsNullOrWhiteSpace(SpeedDisplay);
 
+    public bool HasEta => !string.IsNullOrWhiteSpace(EtaDisplay);
+
+    public double CurrentBytesPerSecond => IsRunning ? _smoothedBytesPerSec : 0.0;
+
     public bool HasProgressPercent => !string.IsNullOrWhiteSpace(ProgressPercentDisplay);
 
     public bool HasIntegrityBadge => !string.IsNullOrWhiteSpace(IntegrityBadgeText);
@@ -170,9 +187,13 @@ public sealed partial class TransferJobItemViewModel : ViewModelBase
 
     public bool HasPartialFileState => !string.IsNullOrWhiteSpace(PartialFileState);
 
-    public bool CanCancel => State is TransferJobState.Queued or TransferJobState.Running;
+    public bool CanCancel => State is TransferJobState.Queued or TransferJobState.Running or TransferJobState.Paused;
 
     public bool CanRetry => State is TransferJobState.Failed or TransferJobState.Cancelled or TransferJobState.Interrupted;
+
+    public bool CanPause => _pauseAction is not null && State is TransferJobState.Queued or TransferJobState.Running;
+
+    public bool CanResume => _resumeAction is not null && State == TransferJobState.Paused;
 
     public void ApplyUpdate(TransferJob job, string deviceDisplay, DateTimeOffset? observedAt = null)
     {
@@ -190,6 +211,7 @@ public sealed partial class TransferJobItemViewModel : ViewModelBase
         IsFailed = job.State == TransferJobState.Failed;
         IsCancelled = job.State == TransferJobState.Cancelled;
         IsInterrupted = job.State == TransferJobState.Interrupted;
+        IsPaused = job.State == TransferJobState.Paused;
 
         StateLabel = job.State switch
         {
@@ -199,6 +221,7 @@ public sealed partial class TransferJobItemViewModel : ViewModelBase
             TransferJobState.Failed => "Failed",
             TransferJobState.Cancelled => "Cancelled",
             TransferJobState.Interrupted => "Interrupted",
+            TransferJobState.Paused => "Paused",
             _ => job.State.ToString(),
         };
 
@@ -281,6 +304,7 @@ public sealed partial class TransferJobItemViewModel : ViewModelBase
         };
 
         OnPropertyChanged(nameof(HasSpeed));
+        OnPropertyChanged(nameof(HasEta));
         OnPropertyChanged(nameof(HasProgressPercent));
         OnPropertyChanged(nameof(HasIntegrityBadge));
         OnPropertyChanged(nameof(HasLocalSha256));
@@ -289,8 +313,12 @@ public sealed partial class TransferJobItemViewModel : ViewModelBase
         OnPropertyChanged(nameof(HasPartialFileState));
         OnPropertyChanged(nameof(CanCancel));
         OnPropertyChanged(nameof(CanRetry));
+        OnPropertyChanged(nameof(CanPause));
+        OnPropertyChanged(nameof(CanResume));
         CancelCommand.NotifyCanExecuteChanged();
         RetryCommand.NotifyCanExecuteChanged();
+        PauseCommand.NotifyCanExecuteChanged();
+        ResumeCommand.NotifyCanExecuteChanged();
     }
 
     [RelayCommand(CanExecute = nameof(CanCancel))]
@@ -299,13 +327,21 @@ public sealed partial class TransferJobItemViewModel : ViewModelBase
     [RelayCommand(CanExecute = nameof(CanRetry))]
     private Task RetryAsync() => _retryAction(JobId);
 
+    [RelayCommand(CanExecute = nameof(CanPause))]
+    private Task PauseAsync() => _pauseAction is not null ? _pauseAction(JobId) : Task.CompletedTask;
+
+    [RelayCommand(CanExecute = nameof(CanResume))]
+    private Task ResumeAsync() => _resumeAction is not null ? _resumeAction(JobId) : Task.CompletedTask;
+
     private void UpdateObservedSpeed(TransferJob job, DateTimeOffset sampleTime)
     {
         if (job.State != TransferJobState.Running)
         {
             _lastSpeedSampleTime = null;
             _lastSpeedSampleBytes = 0;
+            _smoothedBytesPerSec = 0;
             SpeedDisplay = string.Empty;
+            EtaDisplay = string.Empty;
             return;
         }
 
@@ -313,7 +349,9 @@ public sealed partial class TransferJobItemViewModel : ViewModelBase
         {
             _lastSpeedSampleTime = sampleTime;
             _lastSpeedSampleBytes = job.TransferredBytes;
+            _smoothedBytesPerSec = 0;
             SpeedDisplay = string.Empty;
+            EtaDisplay = string.Empty;
             return;
         }
 
@@ -321,11 +359,59 @@ public sealed partial class TransferJobItemViewModel : ViewModelBase
         var deltaBytes = job.TransferredBytes - _lastSpeedSampleBytes;
         if (elapsedSec >= 0.25 && deltaBytes > 0)
         {
-            var bytesPerSec = (long)(deltaBytes / elapsedSec);
-            SpeedDisplay = $"{DisplayFormatters.FormatBytes(bytesPerSec)}/s";
+            var instant = deltaBytes / elapsedSec;
+            _smoothedBytesPerSec = _smoothedBytesPerSec > 0
+                ? (_smoothedBytesPerSec * 0.65) + (instant * 0.35)
+                : instant;
+            SpeedDisplay = FormatSpeedMbps((long)Math.Round(_smoothedBytesPerSec));
+            if (job.TotalBytes is > 0 && job.TotalBytes.Value > job.TransferredBytes && _smoothedBytesPerSec >= 512)
+            {
+                var remainingSeconds = (job.TotalBytes.Value - job.TransferredBytes) / _smoothedBytesPerSec;
+                EtaDisplay = FormatEta(remainingSeconds);
+            }
+            else
+            {
+                EtaDisplay = string.Empty;
+            }
+
             _lastSpeedSampleTime = sampleTime;
             _lastSpeedSampleBytes = job.TransferredBytes;
         }
+    }
+
+    internal static string FormatSpeedMbps(long bytesPerSec)
+    {
+        if (bytesPerSec >= 1_048_576)
+        {
+            return string.Create(CultureInfo.InvariantCulture, $"{bytesPerSec / 1_048_576.0:0.0} MB/s");
+        }
+
+        if (bytesPerSec >= 1024)
+        {
+            return string.Create(CultureInfo.InvariantCulture, $"{bytesPerSec / 1024.0:0} KB/s");
+        }
+
+        return $"{bytesPerSec} B/s";
+    }
+
+    internal static string FormatEta(double seconds)
+    {
+        var clamped = Math.Max(0, (long)Math.Ceiling(seconds));
+        if (clamped < 60)
+        {
+            return $"ETA {clamped}s";
+        }
+
+        var mins = clamped / 60;
+        var secs = clamped % 60;
+        if (mins < 60)
+        {
+            return $"ETA {mins}m {secs:00}s";
+        }
+
+        var hrs = mins / 60;
+        mins %= 60;
+        return $"ETA {hrs}h {mins:00}m";
     }
 
     private static string FormatBytesProgress(TransferJob job)
@@ -404,6 +490,12 @@ public sealed partial class TransferQueueViewModel : ViewModelBase, IDisposable
     private int _attentionCount;
 
     [ObservableProperty]
+    private int _pausedCount;
+
+    [ObservableProperty]
+    private string _activeThroughputDisplay = string.Empty;
+
+    [ObservableProperty]
     private string _queueSummaryText = "Idle — no transfers";
 
     [ObservableProperty]
@@ -449,6 +541,12 @@ public sealed partial class TransferQueueViewModel : ViewModelBase, IDisposable
 
     public bool HasAttentionJobs => AttentionCount > 0;
 
+    public bool HasPausedJobs => PausedCount > 0;
+
+    public bool HasPauseableJobs => RunningCount + QueuedCount > 0;
+
+    public bool HasActiveThroughput => !string.IsNullOrWhiteSpace(ActiveThroughputDisplay);
+
     public bool HasCompletedJobs => CompletedCount > 0;
 
     public string ExpandToggleLabel => IsExpanded ? "Collapse" : "Expand";
@@ -470,9 +568,22 @@ public sealed partial class TransferQueueViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(ShowFlatJobs));
     }
 
-    partial void OnRunningCountChanged(int value) => OnPropertyChanged(nameof(HasRunningJobs));
+    partial void OnRunningCountChanged(int value)
+    {
+        OnPropertyChanged(nameof(HasRunningJobs));
+        OnPropertyChanged(nameof(HasPauseableJobs));
+        PauseAllCommand.NotifyCanExecuteChanged();
+    }
 
     partial void OnAttentionCountChanged(int value) => OnPropertyChanged(nameof(HasAttentionJobs));
+
+    partial void OnPausedCountChanged(int value)
+    {
+        OnPropertyChanged(nameof(HasPausedJobs));
+        ResumeAllCommand.NotifyCanExecuteChanged();
+    }
+
+    partial void OnActiveThroughputDisplayChanged(string value) => OnPropertyChanged(nameof(HasActiveThroughput));
 
     partial void OnCompletedCountChanged(int value) => OnPropertyChanged(nameof(HasCompletedJobs));
 
@@ -501,7 +612,9 @@ public sealed partial class TransferQueueViewModel : ViewModelBase, IDisposable
     partial void OnQueuedCountChanged(int value)
     {
         OnPropertyChanged(nameof(HasPendingQueuedJobs));
+        OnPropertyChanged(nameof(HasPauseableJobs));
         StartQueuedJobsCommand.NotifyCanExecuteChanged();
+        PauseAllCommand.NotifyCanExecuteChanged();
     }
 
     [RelayCommand(CanExecute = nameof(HasPendingQueuedJobs))]
@@ -515,6 +628,36 @@ public sealed partial class TransferQueueViewModel : ViewModelBase, IDisposable
         catch (Exception ex)
         {
             QueueErrorMessage = $"Could not start queued transfers: {ex.Message}";
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(HasPauseableJobs))]
+    public async Task PauseAllAsync()
+    {
+        try
+        {
+            QueueErrorMessage = string.Empty;
+            await _transferQueueService.PauseAllAsync().ConfigureAwait(true);
+            RefreshFromService();
+        }
+        catch (Exception ex)
+        {
+            QueueErrorMessage = $"Could not pause transfers: {ex.Message}";
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(HasPausedJobs))]
+    public async Task ResumeAllAsync()
+    {
+        try
+        {
+            QueueErrorMessage = string.Empty;
+            await _transferQueueService.ResumeAllAsync().ConfigureAwait(true);
+            RefreshFromService();
+        }
+        catch (Exception ex)
+        {
+            QueueErrorMessage = $"Could not resume transfers: {ex.Message}";
         }
     }
 
@@ -551,6 +694,54 @@ public sealed partial class TransferQueueViewModel : ViewModelBase, IDisposable
         catch (Exception ex)
         {
             QueueErrorMessage = $"Could not cancel transfer: {ex.Message}";
+        }
+        finally
+        {
+            _pendingJobActions.Remove(jobId);
+        }
+    }
+
+    public async Task PauseJobAsync(Guid jobId)
+    {
+        if (!_pendingJobActions.Add(jobId))
+        {
+            return;
+        }
+
+        try
+        {
+            QueueErrorMessage = string.Empty;
+            await _transferQueueService.PauseJobAsync(jobId).ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            QueueErrorMessage = $"Could not pause transfer: {ex.Message}";
+        }
+        finally
+        {
+            _pendingJobActions.Remove(jobId);
+        }
+    }
+
+    public async Task ResumeJobAsync(Guid jobId)
+    {
+        if (!_pendingJobActions.Add(jobId))
+        {
+            return;
+        }
+
+        try
+        {
+            QueueErrorMessage = string.Empty;
+            var res = await _transferQueueService.ResumeJobAsync(jobId).ConfigureAwait(true);
+            if (!res.IsSuccess)
+            {
+                QueueErrorMessage = res.Error.Message;
+            }
+        }
+        catch (Exception ex)
+        {
+            QueueErrorMessage = $"Could not resume transfer: {ex.Message}";
         }
         finally
         {
@@ -742,7 +933,13 @@ public sealed partial class TransferQueueViewModel : ViewModelBase, IDisposable
         }
         else
         {
-            _itemsById[job.Id] = new TransferJobItemViewModel(job, deviceDisplay, CancelJobAsync, RetryJobAsync);
+            _itemsById[job.Id] = new TransferJobItemViewModel(
+                job,
+                deviceDisplay,
+                CancelJobAsync,
+                RetryJobAsync,
+                pauseAction: PauseJobAsync,
+                resumeAction: ResumeJobAsync);
         }
     }
 
@@ -845,8 +1042,11 @@ public sealed partial class TransferQueueViewModel : ViewModelBase, IDisposable
         var all = _itemsById.Values;
         var running = 0;
         var queued = 0;
+        var paused = 0;
         var completed = 0;
         var attention = 0;
+        double aggregateBps = 0.0;
+        long totalRemainingBytes = 0;
 
         foreach (var item in all)
         {
@@ -854,9 +1054,21 @@ public sealed partial class TransferQueueViewModel : ViewModelBase, IDisposable
             {
                 case TransferJobState.Running:
                     running++;
+                    aggregateBps += item.CurrentBytesPerSecond;
+                    if (item.Job.TotalBytes is > 0 && item.Job.TotalBytes.Value > item.Job.TransferredBytes)
+                    {
+                        totalRemainingBytes += item.Job.TotalBytes.Value - item.Job.TransferredBytes;
+                    }
                     break;
                 case TransferJobState.Queued:
                     queued++;
+                    if (item.Job.TotalBytes is > 0)
+                    {
+                        totalRemainingBytes += item.Job.TotalBytes.Value;
+                    }
+                    break;
+                case TransferJobState.Paused:
+                    paused++;
                     break;
                 case TransferJobState.Completed:
                     completed++;
@@ -870,13 +1082,28 @@ public sealed partial class TransferQueueViewModel : ViewModelBase, IDisposable
 
         RunningCount = running;
         QueuedCount = queued;
+        PausedCount = paused;
         ActiveCount = running + queued;
         CompletedCount = completed;
         AttentionCount = attention;
 
+        if (aggregateBps >= 512)
+        {
+            var speedText = TransferJobItemViewModel.FormatSpeedMbps((long)Math.Round(aggregateBps));
+            ActiveThroughputDisplay = totalRemainingBytes > 0
+                ? $"{speedText} • {TransferJobItemViewModel.FormatEta(totalRemainingBytes / aggregateBps)}"
+                : speedText;
+        }
+        else
+        {
+            ActiveThroughputDisplay = string.Empty;
+        }
+
         QueueSummaryText = all.Count == 0
             ? "Idle — no transfers"
-            : $"{running} running • {queued} queued • {completed} completed" + (attention > 0 ? $" • {attention} need attention" : string.Empty);
+            : $"{running} running • {queued} queued • {completed} completed"
+              + (paused > 0 ? $" • {paused} paused" : string.Empty)
+              + (attention > 0 ? $" • {attention} need attention" : string.Empty);
 
         OnPropertyChanged(nameof(HasJobs));
         OnPropertyChanged(nameof(ShowJobsBody));
@@ -897,11 +1124,12 @@ public sealed partial class TransferQueueViewModel : ViewModelBase, IDisposable
     {
         TransferJobState.Running => 0,
         TransferJobState.Queued => 1,
-        TransferJobState.Interrupted => 2,
-        TransferJobState.Failed => 3,
-        TransferJobState.Cancelled => 4,
-        TransferJobState.Completed => 5,
-        _ => 6,
+        TransferJobState.Paused => 2,
+        TransferJobState.Interrupted => 3,
+        TransferJobState.Failed => 4,
+        TransferJobState.Cancelled => 5,
+        TransferJobState.Completed => 6,
+        _ => 7,
     };
 }
 

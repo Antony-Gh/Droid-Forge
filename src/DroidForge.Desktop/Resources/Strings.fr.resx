@@ -2847,4 +2847,43 @@
   <data name="BatchExecuteBtn" xml:space="preserve">
     <value>Exécuter le profil</value>
   </data>
+  <data name="ActionPause" xml:space="preserve">
+    <value>Pause</value>
+  </data>
+  <data name="ActionResume" xml:space="preserve">
+    <value>Reprendre</value>
+  </data>
+  <data name="TransferPauseAll" xml:space="preserve">
+    <value>Tout suspendre</value>
+  </data>
+  <data name="TransferResumeAll" xml:space="preserve">
+    <value>Tout reprendre</value>
+  </data>
+  <data name="BackupIncrementalToggle" xml:space="preserve">
+    <value>Diff incrémentiel vs base sélectionnée</value>
+  </data>
+  <data name="BackupIncrementalTip" xml:space="preserve">
+    <value>Réutilise les fichiers inchangés vérifiés SHA-256 depuis le manifest.json de base.</value>
+  </data>
+  <data name="AppMgrAuditSelected" xml:space="preserve">
+    <value>Auditer la sélection</value>
+  </data>
+  <data name="AppMgrEnableSelected" xml:space="preserve">
+    <value>Activer la sélection</value>
+  </data>
+  <data name="AppMgrRollbackBatch" xml:space="preserve">
+    <value>Annuler le dernier lot</value>
+  </data>
+  <data name="BusyEnablingBatchAppsTitle" xml:space="preserve">
+    <value>Activation des applications sélectionnées</value>
+  </data>
+  <data name="BusyEnablingBatchAppsDetailFormat" xml:space="preserve">
+    <value>Activation de {0} paquet(s) pour --user 0...</value>
+  </data>
+  <data name="BusyAuditingBatchAppsTitle" xml:space="preserve">
+    <value>Audit des applications sélectionnées</value>
+  </data>
+  <data name="BusyAuditingBatchAppsDetailFormat" xml:space="preserve">
+    <value>Inspection des permissions pour {0} application(s)...</value>
+  </data>
 </root>

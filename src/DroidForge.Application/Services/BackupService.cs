@@ -35,6 +35,16 @@ public interface IBackupService
             ? CreateBackupAsync(serial, destinationRootDirectory, remoteSourcePaths, progress, cancellationToken)
             : Task.FromResult(Result<BackupRecord>.Failure(Core.Enums.ErrorCode.CommandFailed, "Encrypted backup creation is not implemented on this backup provider."));
 
+    Task<Result<BackupRecord>> CreateIncrementalBackupAsync(
+        string serial,
+        string destinationRootDirectory,
+        IReadOnlyList<string> remoteSourcePaths,
+        string baseBackupIdOrPath,
+        string? encryptionPassword = null,
+        IProgress<BackupProgressInfo>? progress = null,
+        CancellationToken cancellationToken = default) =>
+        CreateBackupAsync(serial, destinationRootDirectory, remoteSourcePaths, encryptionPassword, progress, cancellationToken);
+
     Task<Result<BackupVerificationResult>> VerifyBackupAsync(
         string backupIdOrPath,
         IProgress<BackupProgressInfo>? progress = null,
@@ -146,7 +156,34 @@ public sealed class BackupService(
         IReadOnlyList<string> remoteSourcePaths,
         string? encryptionPassword,
         IProgress<BackupProgressInfo>? progress = null,
+        CancellationToken cancellationToken = default) =>
+        await CreateBackupCoreAsync(serial, destinationRootDirectory, remoteSourcePaths, encryptionPassword, baseBackupIdOrPath: null, progress, cancellationToken).ConfigureAwait(false);
+
+    public async Task<Result<BackupRecord>> CreateIncrementalBackupAsync(
+        string serial,
+        string destinationRootDirectory,
+        IReadOnlyList<string> remoteSourcePaths,
+        string baseBackupIdOrPath,
+        string? encryptionPassword = null,
+        IProgress<BackupProgressInfo>? progress = null,
         CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(baseBackupIdOrPath))
+        {
+            return Result<BackupRecord>.Failure(ErrorCode.ValidationFailed, "Baseline backup ID or directory path is required for incremental diff backup.");
+        }
+
+        return await CreateBackupCoreAsync(serial, destinationRootDirectory, remoteSourcePaths, encryptionPassword, baseBackupIdOrPath.Trim(), progress, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<Result<BackupRecord>> CreateBackupCoreAsync(
+        string serial,
+        string destinationRootDirectory,
+        IReadOnlyList<string> remoteSourcePaths,
+        string? encryptionPassword,
+        string? baseBackupIdOrPath,
+        IProgress<BackupProgressInfo>? progress,
+        CancellationToken cancellationToken)
     {
         var validated = ValidateOnlineAdbDevice(serial);
         if (!validated.IsSuccess)
@@ -191,9 +228,38 @@ public sealed class BackupService(
         }
 
         var (device, validatedSerial) = validated.Value;
+
+        string? resolvedBaselineRoot = null;
+        BackupManifest? baselineManifest = null;
+        Dictionary<string, BackupFileEntry>? baselineLookup = null;
+        if (!string.IsNullOrWhiteSpace(baseBackupIdOrPath))
+        {
+            var baseRec = await backupRepository.GetByIdAsync(baseBackupIdOrPath, cancellationToken).ConfigureAwait(false);
+            resolvedBaselineRoot = baseRec?.BackupPath ?? baseBackupIdOrPath;
+            var baseManifestRes = await LoadManifestFromDiskAsync(resolvedBaselineRoot, cancellationToken).ConfigureAwait(false);
+            if (!baseManifestRes.IsSuccess)
+            {
+                return Result<BackupRecord>.Failure(baseManifestRes.Error);
+            }
+
+            if (baseManifestRes.Value.IsEncrypted)
+            {
+                return Result<BackupRecord>.Failure(
+                    ErrorCode.ValidationFailed,
+                    "Incremental diff deduplication requires an unencrypted verified baseline archive.");
+            }
+
+            baselineManifest = baseManifestRes.Value;
+            baselineLookup = baselineManifest.Files.ToDictionary(
+                f => f.RelativePath.Replace('\\', '/'),
+                StringComparer.OrdinalIgnoreCase);
+        }
+
         var def = new OperationDefinition<BackupRecord>
         {
-            Name = $"Backup {normalizedSources.Count} folder(s) from {device.DisplayName}",
+            Name = baselineManifest is null
+                ? $"Backup {normalizedSources.Count} folder(s) from {device.DisplayName}"
+                : $"Incremental diff backup {normalizedSources.Count} folder(s) from {device.DisplayName}",
             Category = OperationCategory.Backup,
             Risk = RiskLevel.Low,
             DeviceSerial = validatedSerial.Value,
@@ -204,7 +270,8 @@ public sealed class BackupService(
                 var now = timeProvider.GetUtcNow();
                 var backupId = Guid.NewGuid().ToString("N");
                 var safeModel = SanitizeFolderToken(device.Info?.Model ?? device.DisplayName);
-                var baseFolderName = $"DroidForge_Backup_{safeModel}_{now:yyyyMMdd_HHmmss}";
+                var prefix = baselineManifest is null ? "DroidForge_Backup" : "DroidForge_IncBackup";
+                var baseFolderName = $"{prefix}_{safeModel}_{now:yyyyMMdd_HHmmss}";
                 var backupRoot = ReserveUniqueBackupFolder(validatedDestRoot, baseFolderName);
                 var filesRoot = Path.Combine(backupRoot, FilesDirectoryName);
                 var incompletePath = Path.Combine(backupRoot, IncompleteMarkerName);
@@ -240,6 +307,9 @@ public sealed class BackupService(
                         ? new Dictionary<string, EncryptedBackupFileDigest>(StringComparer.OrdinalIgnoreCase)
                         : null;
                     long processedBytes = 0;
+                    var deduplicatedFiles = 0;
+                    long deduplicatedBytes = 0;
+                    var baselineFilesRoot = resolvedBaselineRoot is not null ? Path.Combine(resolvedBaselineRoot, FilesDirectoryName) : null;
 
                     var companionSession = await TryOpenVerifiedStorageCompanionAsync(validatedSerial.Value, ct)
                         .ConfigureAwait(false);
@@ -263,8 +333,8 @@ public sealed class BackupService(
                             }
 
                             var tempPart = LocalDestinationGuard.BuildAtomicPartPath(localDest);
-                            progress?.Report(new BackupProgressInfo("Backing up", i, discovered.Count, processedBytes, totalBytes, item.RelativePath));
-                            ctx.ReportProgress(0.10 + (0.80 * i / Math.Max(1, discovered.Count)), $"Pulling {item.RelativePath}");
+                            progress?.Report(new BackupProgressInfo("Backing up", i, discovered.Count, processedBytes, totalBytes, item.RelativePath, deduplicatedFiles));
+                            ctx.ReportProgress(0.10 + (0.80 * i / Math.Max(1, discovered.Count)), $"Processing {item.RelativePath}");
 
                             if (!RemotePath.TryCreate(item.RemotePath, out var remoteFile))
                             {
@@ -273,71 +343,116 @@ public sealed class BackupService(
 
                             string sha256Hex;
                             long actualSize;
-                            try
-                            {
-                                await using (var fs = new FileStream(tempPart, FileMode.Create, FileAccess.ReadWrite, FileShare.None, 65536, useAsync: true))
-                                {
-                                    var pulledViaCompanion = false;
-                                    if (companionSession is not null)
-                                    {
-                                        var streamRes = await companionSession.StreamBackupFileAsync(
-                                            remoteFile.Value.Value,
-                                            fs,
-                                            bytesProgress: null,
-                                            cancellationToken: ct).ConfigureAwait(false);
-                                        if (streamRes.IsSuccess)
-                                        {
-                                            pulledViaCompanion = true;
-                                        }
-                                        else
-                                        {
-                                            logger.LogDebug(
-                                                "Companion DFCP backup stream unavailable for {Path} ({Reason}); falling back to ADB sync.",
-                                                remoteFile.Value.Value,
-                                                streamRes.Error.Message);
-                                            fs.SetLength(0);
-                                            fs.Position = 0;
+                            var reusedFromBaseline = false;
 
-                                            if (streamRes.Error.Code is ErrorCode.ConnectionRefused
-                                                or ErrorCode.DeviceOffline
-                                                or ErrorCode.MalformedOutput
-                                                or ErrorCode.Timeout)
+                            if (baselineLookup is not null
+                                && baselineFilesRoot is not null
+                                && baselineLookup.TryGetValue(item.RelativePath.Replace('\\', '/'), out var prevEntry)
+                                && prevEntry.SizeBytes == item.Size
+                                && prevEntry.SizeBytes >= 0
+                                && (prevEntry.ModifiedAt is null || item.Modified is null || Math.Abs((prevEntry.ModifiedAt.Value - item.Modified.Value).TotalSeconds) <= 2.0)
+                                && TryResolveContainedArchivePath(baselineFilesRoot, prevEntry.RelativePath, out var baselineLocal)
+                                && File.Exists(baselineLocal)
+                                && !ContainsReparsePointInChain(baselineFilesRoot, baselineLocal))
+                            {
+                                await using var baseFs = new FileStream(baselineLocal, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, useAsync: true);
+                                var baseSha = await ComputeSha256HexAsync(baseFs, ct).ConfigureAwait(false);
+                                if (string.Equals(baseSha, prevEntry.Sha256, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    baseFs.Position = 0;
+                                    await using (var copyDst = new FileStream(tempPart, FileMode.Create, FileAccess.Write, FileShare.None, 65536, useAsync: true))
+                                    {
+                                        await baseFs.CopyToAsync(copyDst, ct).ConfigureAwait(false);
+                                        await copyDst.FlushAsync(ct).ConfigureAwait(false);
+                                    }
+
+                                    File.Move(tempPart, localDest, overwrite: true);
+                                    actualSize = prevEntry.SizeBytes;
+                                    sha256Hex = prevEntry.Sha256;
+                                    reusedFromBaseline = true;
+                                    deduplicatedFiles++;
+                                    deduplicatedBytes += actualSize;
+                                }
+                                else
+                                {
+                                    sha256Hex = string.Empty;
+                                    actualSize = 0;
+                                }
+                            }
+                            else
+                            {
+                                sha256Hex = string.Empty;
+                                actualSize = 0;
+                            }
+
+                            if (!reusedFromBaseline)
+                            {
+                                try
+                                {
+                                    await using (var fs = new FileStream(tempPart, FileMode.Create, FileAccess.ReadWrite, FileShare.None, 65536, useAsync: true))
+                                    {
+                                        var pulledViaCompanion = false;
+                                        if (companionSession is not null)
+                                        {
+                                            var streamRes = await companionSession.StreamBackupFileAsync(
+                                                remoteFile.Value.Value,
+                                                fs,
+                                                bytesProgress: null,
+                                                cancellationToken: ct).ConfigureAwait(false);
+                                            if (streamRes.IsSuccess)
                                             {
-                                                try { await companionSession.DisposeAsync().ConfigureAwait(false); } catch { }
-                                                companionSession = null;
+                                                pulledViaCompanion = true;
+                                            }
+                                            else
+                                            {
+                                                logger.LogDebug(
+                                                    "Companion DFCP backup stream unavailable for {Path} ({Reason}); falling back to ADB sync.",
+                                                    remoteFile.Value.Value,
+                                                    streamRes.Error.Message);
+                                                fs.SetLength(0);
+                                                fs.Position = 0;
+
+                                                if (streamRes.Error.Code is ErrorCode.ConnectionRefused
+                                                    or ErrorCode.DeviceOffline
+                                                    or ErrorCode.MalformedOutput
+                                                    or ErrorCode.Timeout)
+                                                {
+                                                    try { await companionSession.DisposeAsync().ConfigureAwait(false); } catch { }
+                                                    companionSession = null;
+                                                }
                                             }
                                         }
-                                    }
 
-                                    if (!pulledViaCompanion)
-                                    {
-                                        var recv = await syncClient.ReceiveFileAsync(
-                                            validatedSerial,
-                                            remoteFile.Value,
-                                            fs,
-                                            expectedTotalBytes: item.Size > 0 ? item.Size : null,
-                                            progress: null,
-                                            ct).ConfigureAwait(false);
-
-                                        if (!recv.IsSuccess)
+                                        if (!pulledViaCompanion)
                                         {
-                                            return Result<BackupRecord>.Failure(recv.Error);
+                                            var recv = await syncClient.ReceiveFileAsync(
+                                                validatedSerial,
+                                                remoteFile.Value,
+                                                fs,
+                                                expectedTotalBytes: item.Size > 0 ? item.Size : null,
+                                                progress: null,
+                                                ct).ConfigureAwait(false);
+
+                                            if (!recv.IsSuccess)
+                                            {
+                                                return Result<BackupRecord>.Failure(recv.Error);
+                                            }
                                         }
+
+                                        await fs.FlushAsync(ct).ConfigureAwait(false);
+                                        actualSize = fs.Length;
+                                        fs.Position = 0;
+                                        sha256Hex = await ComputeSha256HexAsync(fs, ct).ConfigureAwait(false);
                                     }
 
-                                    await fs.FlushAsync(ct).ConfigureAwait(false);
-                                    actualSize = fs.Length;
-                                    fs.Position = 0;
-                                    sha256Hex = await ComputeSha256HexAsync(fs, ct).ConfigureAwait(false);
+                                    File.Move(tempPart, localDest, overwrite: true);
                                 }
-
-                                File.Move(tempPart, localDest, overwrite: true);
-                            }
-                            finally
-                            {
-                                if (File.Exists(tempPart))
+                                finally
                                 {
-                                    try { File.Delete(tempPart); } catch { }
+                                    if (File.Exists(tempPart))
+                                    {
+                                        try { File.Delete(tempPart); } catch { }
+                                    }
                                 }
                             }
 
@@ -391,6 +506,9 @@ public sealed class BackupService(
                         IsEncrypted = encryptArchive,
                         EncryptionScheme = encryptArchive ? BackupArchiveCrypto.SchemeIdentifier : null,
                         EncryptedDigests = encryptedDigests,
+                        BaseBackupId = baselineManifest?.BackupId,
+                        DeduplicatedFilesCount = deduplicatedFiles,
+                        DeduplicatedBytes = deduplicatedBytes,
                         Files = entries,
                     };
 
@@ -419,8 +537,10 @@ public sealed class BackupService(
 
                     await backupRepository.UpsertAsync(record, entries, ct).ConfigureAwait(false);
 
-                    progress?.Report(new BackupProgressInfo("Completed", entries.Count, entries.Count, processedBytes, processedBytes, "Manifest verified"));
-                    ctx.ReportProgress(1.0, $"Backed up {entries.Count} file(s).");
+                    progress?.Report(new BackupProgressInfo("Completed", entries.Count, entries.Count, processedBytes, processedBytes, "Manifest verified", deduplicatedFiles));
+                    ctx.ReportProgress(1.0, deduplicatedFiles > 0
+                        ? $"Backed up {entries.Count} file(s) ({deduplicatedFiles} unchanged reused from baseline)."
+                        : $"Backed up {entries.Count} file(s).");
                     return Result<BackupRecord>.Success(record);
                 }
                 catch (OperationCanceledException)

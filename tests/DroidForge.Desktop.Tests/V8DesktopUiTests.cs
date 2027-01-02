@@ -163,7 +163,7 @@ public sealed class V8DesktopUiTests : IDisposable
             oemCatalogService: new StubOemCatalogService());
         await appVm.RefreshPackagesAsync();
         Assert.NotEmpty(appVm.VisiblePackages);
-        appVm.VisiblePackages[0].IsSelectedForBatch = true;
+        appVm.VisiblePackages.Single(p => p.PackageName == "com.example.one").IsSelectedForBatch = true;
         await appVm.ExportBatchSelectedApksAsync();
         Assert.Contains("com.example.one", fakeApps.ExportedPackages);
 
@@ -246,6 +246,79 @@ public sealed class V8DesktopUiTests : IDisposable
         await repairVm.TapUiNodeAsync(clickableNode);
         Assert.Contains("Tapped", repairVm.FeedbackMessage, StringComparison.Ordinal);
         Assert.Equal((105, 45), ((FakeRepairServiceV8)repairServiceRef).LastTapCoord);
+    }
+
+    [AvaloniaFact]
+    public async Task BackupAppManagerAndTransferQueue_ExerciseV85Features()
+    {
+        var adbDev = MakeAdbDevice("PIX9V85", "Pixel 9 Pro", "Google", 85, 30.0);
+        var registry = new MultiDeviceRegistry([adbDev]);
+        var workspace = new WorkspaceContext { IsAdvancedMode = true };
+        var dispatcher = new ImmediateDispatcher();
+        var picker = new FakePicker(_tempDir);
+
+        // 1. Incremental diff backup trigger in BackupRestoreViewModel
+        var spyBackup = new SpyBackupService();
+        using var bkpVm = new BackupRestoreViewModel(spyBackup, registry, workspace, picker, new FakeOpener(), dispatcher);
+        await bkpVm.RefreshBackupsAsync();
+        Assert.NotNull(bkpVm.SelectedBackup);
+        bkpVm.DestinationDirectory = _tempDir;
+        bkpVm.CustomRemotePath = "/sdcard/Download";
+        bkpVm.UseIncrementalBaseline = true;
+        await bkpVm.StartBackupAsync();
+        Assert.Equal("bkp-base", spyBackup.LastIncrementalBaseline);
+
+        // 2. AppManagerViewModel batch Audit & Enable
+        var spyApps = new SpyAppManagerService(_tempDir);
+        using var appVm = new AppManagerViewModel(
+            spyApps,
+            registry,
+            workspace,
+            picker,
+            dispatcher,
+            localApkInspector: new StubLocalApkInspector(),
+            oemCatalogService: new StubOemCatalogService(),
+            confirmationService: new ApproveConfirmation());
+        appVm.SelectedScope = PackageListScope.All;
+        await appVm.RefreshPackagesAsync();
+        foreach (var pkg in appVm.VisiblePackages) pkg.IsSelectedForBatch = true;
+        await appVm.AuditBatchSelectedCommand.ExecuteAsync(null);
+        Assert.True(appVm.HasBatchAuditSummary);
+        Assert.NotEmpty(appVm.BatchAuditFindings);
+
+        await appVm.EnableBatchSelectedCommand.ExecuteAsync(null);
+        Assert.Contains("com.example.disabled", spyApps.EnabledPackages);
+
+        // 3. TransferQueueViewModel throughput (MB/s), ETA & Pause/Resume
+        var t0 = new DateTimeOffset(2027, 1, 2, 8, 0, 0, TimeSpan.Zero);
+        var jobId = Guid.NewGuid();
+        var fakeQueue = new FakeTransferQueueService(new TransferJob
+        {
+            Id = jobId,
+            DeviceSerial = "PIX9V85",
+            Direction = TransferDirection.Download,
+            SourcePath = "/sdcard/large.bin",
+            DestinationPath = Path.Combine(_tempDir, "large.bin"),
+            TotalBytes = 20_971_520L, // 20 MiB
+            TransferredBytes = 0,
+            State = TransferJobState.Running,
+            CreatedAt = t0,
+            UpdatedAt = t0,
+        });
+
+        using var tqVm = new TransferQueueViewModel(fakeQueue, registry, workspace, dispatcher);
+        var item = Assert.Single(tqVm.VisibleJobs);
+        item.ApplyUpdate(item.Job with { TransferredBytes = 0, UpdatedAt = t0 }, "Pixel 9 Pro", t0);
+        item.ApplyUpdate(item.Job with { TransferredBytes = 4_194_304L, UpdatedAt = t0.AddSeconds(1) }, "Pixel 9 Pro", t0.AddSeconds(1));
+        Assert.Equal("4.0 MB/s", item.SpeedDisplay);
+        Assert.Equal("ETA 4s", item.EtaDisplay);
+
+        await tqVm.PauseAllCommand.ExecuteAsync(null);
+        Assert.True(tqVm.HasPausedJobs);
+        Assert.Equal(TransferJobState.Paused, Assert.Single(tqVm.VisibleJobs).State);
+
+        await tqVm.ResumeAllCommand.ExecuteAsync(null);
+        Assert.Equal(TransferJobState.Queued, Assert.Single(tqVm.VisibleJobs).State);
     }
 
     private static AndroidDevice MakeAdbDevice(string serial, string model, string mfg, int battPct, double tempC) => new()
@@ -406,14 +479,21 @@ public sealed class V8DesktopUiTests : IDisposable
     private sealed class SpyBackupService : IBackupService
     {
         public string? LastEncryptionPassword { get; private set; }
+        public string? LastIncrementalBaseline { get; private set; }
         public IReadOnlyList<BackupSourceTarget> DefaultPresets => [new("dl", "Downloads", "/sdcard/Download", BackupPresetCategory.Downloads, "Downloads")];
-        public Task<Result<IReadOnlyList<BackupRecord>>> ListBackupsAsync(CancellationToken cancellationToken = default) => Task.FromResult(Result<IReadOnlyList<BackupRecord>>.Success([]));
+        public Task<Result<IReadOnlyList<BackupRecord>>> ListBackupsAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<IReadOnlyList<BackupRecord>>.Success([new BackupRecord("bkp-base", "PIX9V85", "Pixel 9 Pro", "15", Path.GetTempPath(), 1, 1, 1024, new string('a', 64), DateTimeOffset.UtcNow)]));
         public Task<Result<BackupRecord>> CreateBackupAsync(string serial, string destinationRootDirectory, IReadOnlyList<string> remoteSourcePaths, IProgress<BackupProgressInfo>? progress = null, CancellationToken cancellationToken = default) =>
             CreateBackupAsync(serial, destinationRootDirectory, remoteSourcePaths, null, progress, cancellationToken);
         public Task<Result<BackupRecord>> CreateBackupAsync(string serial, string destinationRootDirectory, IReadOnlyList<string> remoteSourcePaths, string? encryptionPassword, IProgress<BackupProgressInfo>? progress = null, CancellationToken cancellationToken = default)
         {
             LastEncryptionPassword = encryptionPassword;
             return Task.FromResult(Result<BackupRecord>.Success(new BackupRecord("bkp-v8", serial, "Pixel 9", "15", destinationRootDirectory, 1, 1, 512, new string('f', 64), DateTimeOffset.UtcNow)));
+        }
+        public Task<Result<BackupRecord>> CreateIncrementalBackupAsync(string serial, string destinationRootDirectory, IReadOnlyList<string> remoteSourcePaths, string baseBackupIdOrPath, string? encryptionPassword = null, IProgress<BackupProgressInfo>? progress = null, CancellationToken cancellationToken = default)
+        {
+            LastIncrementalBaseline = baseBackupIdOrPath;
+            return Task.FromResult(Result<BackupRecord>.Success(new BackupRecord("bkp-v85-inc", serial, "Pixel 9", "15", destinationRootDirectory, 1, 1, 512, new string('e', 64), DateTimeOffset.UtcNow)));
         }
         public Task<Result<BackupVerificationResult>> VerifyBackupAsync(string backupIdOrPath, IProgress<BackupProgressInfo>? progress = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<Result<BackupRestorePreview>> PreviewRestoreAsync(string serial, string backupId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
@@ -425,16 +505,22 @@ public sealed class V8DesktopUiTests : IDisposable
     private sealed class SpyAppManagerService(string outDir) : IAppManagerService
     {
         public List<string> ExportedPackages { get; } = [];
+        public List<string> EnabledPackages { get; } = [];
         private static OperationRecord OkOp(string n) => new() { Id = Guid.NewGuid(), Name = n, Category = OperationCategory.Applications, Risk = RiskLevel.Low, State = OperationState.Completed, CreatedAt = DateTimeOffset.UtcNow };
         public Task<Result<IReadOnlyList<AndroidPackageSummary>>> ListPackagesAsync(string serial, CancellationToken cancellationToken = default) =>
             Task.FromResult(Result<IReadOnlyList<AndroidPackageSummary>>.Success([
                 new AndroidPackageSummary { PackageName = AndroidPackageName.Create("com.example.one"), IsSystemApp = false, IsDisabled = false, InstallerPackage = "com.android.vending" },
+                new AndroidPackageSummary { PackageName = AndroidPackageName.Create("com.example.disabled"), IsSystemApp = false, IsDisabled = true, InstallerPackage = "com.android.vending" },
             ]));
         public Task<Result<AndroidPackageDetails>> GetPackageDetailsAsync(string serial, AndroidPackageName packageName, CancellationToken cancellationToken = default) =>
-            Task.FromResult(Result<AndroidPackageDetails>.Success(new AndroidPackageDetails { PackageName = packageName, VersionName = "1.0", VersionCode = 1 }));
+            Task.FromResult(Result<AndroidPackageDetails>.Success(new AndroidPackageDetails { PackageName = packageName, VersionName = "1.0", VersionCode = 1, TargetSdk = 22, InstallerPackage = null }));
         public Task<(OperationRecord Record, Result<string> Outcome)> InstallApksAsync(string serial, IReadOnlyList<string> localApkPaths, ApkInstallOptions? options = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<(OperationRecord Record, Result Outcome)> UninstallPackageAsync(string serial, AndroidPackageSummary package, bool keepData = false, bool allowSystemUserUninstall = false, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<(OperationRecord Record, Result Outcome)> SetPackageEnabledAsync(string serial, AndroidPackageSummary package, bool enabled, bool allowSystemModification = false, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<(OperationRecord Record, Result Outcome)> SetPackageEnabledAsync(string serial, AndroidPackageSummary package, bool enabled, bool allowSystemModification = false, CancellationToken cancellationToken = default)
+        {
+            if (enabled) EnabledPackages.Add(package.PackageName.Value);
+            return Task.FromResult((OkOp("Enable"), Result.Success()));
+        }
         public Task<(OperationRecord Record, Result Outcome)> ForceStopPackageAsync(string serial, AndroidPackageName packageName, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<(OperationRecord Record, Result<string> Outcome)> ExportApkAsync(string serial, AndroidPackageSummary package, string hostDestinationDirectory, CancellationToken cancellationToken = default)
         {
@@ -577,5 +663,45 @@ public sealed class V8DesktopUiTests : IDisposable
     private sealed class FakeClipboard : IClipboardService
     {
         public Task<bool> SetTextAsync(string text, CancellationToken cancellationToken = default) => Task.FromResult(true);
+    }
+
+    private sealed class ApproveConfirmation : IConfirmationService
+    {
+        public Task<bool> ConfirmAsync(ConfirmationRequest request, CancellationToken cancellationToken = default) => Task.FromResult(true);
+    }
+
+    private sealed class FakeTransferQueueService(TransferJob initial) : ITransferQueueService
+    {
+        private readonly List<TransferJob> _jobs = [initial];
+        public IReadOnlyList<TransferJob> Jobs => _jobs;
+        public event EventHandler<TransferJob>? JobUpdated;
+        public Task InitializeAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public void StartQueuedJobs() { }
+        public Task<Result<TransferJob>> EnqueueDownloadAsync(string serial, RemotePath remoteSource, string hostDestinationDirectory, string? hostFileNameOverride = null, TransferConflictPolicy conflictPolicy = TransferConflictPolicy.Skip, string? expectedSha256 = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<TransferJob>> EnqueueUploadAsync(string serial, string hostSourceFile, RemotePath remoteDestinationDirectory, string? remoteFileNameOverride = null, TransferConflictPolicy conflictPolicy = TransferConflictPolicy.Skip, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> CancelJobAsync(Guid jobId, CancellationToken cancellationToken = default) => Task.FromResult(false);
+        public Task<bool> PauseJobAsync(Guid jobId, CancellationToken cancellationToken = default)
+        {
+            var idx = _jobs.FindIndex(j => j.Id == jobId);
+            if (idx < 0) return Task.FromResult(false);
+            _jobs[idx] = _jobs[idx] with { State = TransferJobState.Paused };
+            JobUpdated?.Invoke(this, _jobs[idx]);
+            return Task.FromResult(true);
+        }
+        public Task<Result<TransferJob>> ResumeJobAsync(Guid jobId, CancellationToken cancellationToken = default)
+        {
+            var idx = _jobs.FindIndex(j => j.Id == jobId);
+            if (idx < 0) return Task.FromResult(Result<TransferJob>.Failure(ErrorCode.ValidationFailed, "Missing"));
+            _jobs[idx] = _jobs[idx] with { State = TransferJobState.Queued };
+            JobUpdated?.Invoke(this, _jobs[idx]);
+            return Task.FromResult(Result<TransferJob>.Success(_jobs[idx]));
+        }
+        public async Task<int> PauseAllAsync(CancellationToken cancellationToken = default) => await PauseJobAsync(_jobs[0].Id, cancellationToken) ? 1 : 0;
+        public async Task<int> ResumeAllAsync(CancellationToken cancellationToken = default) => (await ResumeJobAsync(_jobs[0].Id, cancellationToken)).IsSuccess ? 1 : 0;
+        public Task<Result<TransferJob>> RetryJobAsync(Guid jobId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<int> ClearTerminalJobsAsync(CancellationToken cancellationToken = default) => Task.FromResult(0);
+        public Task<TransferJob?> WaitForJobAsync(Guid jobId, CancellationToken cancellationToken = default) => Task.FromResult<TransferJob?>(_jobs[0]);
+        public void Dispose() { }
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 }

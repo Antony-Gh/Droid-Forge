@@ -2847,4 +2847,43 @@
   <data name="BatchExecuteBtn" xml:space="preserve">
     <value>تنفيذ الخطة المجمّعة</value>
   </data>
+  <data name="ActionPause" xml:space="preserve">
+    <value>إيقاف مؤقت</value>
+  </data>
+  <data name="ActionResume" xml:space="preserve">
+    <value>استئناف</value>
+  </data>
+  <data name="TransferPauseAll" xml:space="preserve">
+    <value>إيقاف الكل مؤقتاً</value>
+  </data>
+  <data name="TransferResumeAll" xml:space="preserve">
+    <value>استئناف الكل</value>
+  </data>
+  <data name="BackupIncrementalToggle" xml:space="preserve">
+    <value>نسخ تزايدي مقابل النسخة المحددة</value>
+  </data>
+  <data name="BackupIncrementalTip" xml:space="preserve">
+    <value>إعادة استخدام الملفات غير المتغيرة والمتحققة بـ SHA-256 من ملف manifest.json الأساسي.</value>
+  </data>
+  <data name="AppMgrAuditSelected" xml:space="preserve">
+    <value>فحص المحدد</value>
+  </data>
+  <data name="AppMgrEnableSelected" xml:space="preserve">
+    <value>تفعيل المحدد</value>
+  </data>
+  <data name="AppMgrRollbackBatch" xml:space="preserve">
+    <value>التراجع عن الدفعة</value>
+  </data>
+  <data name="BusyEnablingBatchAppsTitle" xml:space="preserve">
+    <value>تفعيل التطبيقات المحددة</value>
+  </data>
+  <data name="BusyEnablingBatchAppsDetailFormat" xml:space="preserve">
+    <value>جاري تفعيل {0} حزمة للمستخدم 0...</value>
+  </data>
+  <data name="BusyAuditingBatchAppsTitle" xml:space="preserve">
+    <value>فحص أمان التطبيقات المحددة</value>
+  </data>
+  <data name="BusyAuditingBatchAppsDetailFormat" xml:space="preserve">
+    <value>جاري فحص الأذونات وإعدادات الحزمة لـ {0} تطبيق...</value>
+  </data>
 </root>

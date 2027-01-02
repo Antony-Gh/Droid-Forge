@@ -16,6 +16,7 @@ public enum TransferJobState
     Failed,
     Cancelled,
     Interrupted,
+    Paused,
 }
 
 /// <summary>Explicit user policy when a transfer destination already exists. Silent overwrite is never permitted.</summary>
