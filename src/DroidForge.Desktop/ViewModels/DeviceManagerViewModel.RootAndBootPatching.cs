@@ -619,10 +619,12 @@ public sealed partial class DeviceManagerViewModel
         IsBusyRootAction = true;
         try
         {
+            var targetPartition = ResolveBootPatchStagePartition();
             var res = await _bootPatchStagingService.StageImageInFirmwareLibraryAsync(
                 PulledPatchedBootImage.FilePath,
                 selected?.Info?.Manufacturer,
-                selected?.Info?.Model ?? selected?.ListingModel).ConfigureAwait(true);
+                selected?.Info?.Model ?? selected?.ListingModel,
+                targetPartition).ConfigureAwait(true);
             if (res.IsSuccess)
             {
                 BootPatchStepSummary = $"Staged '{res.Value.Model}' ({Path.GetFileName(res.Value.ArchivePath)}) in Firmware Center library. Run 11-point validation before flashing.";
@@ -637,5 +639,24 @@ public sealed partial class DeviceManagerViewModel
         {
             IsBusyRootAction = false;
         }
+    }
+
+    private string ResolveBootPatchStagePartition()
+    {
+        var pulledName = PulledPatchedBootImage?.FileName ?? string.Empty;
+        var lowered = pulledName.ToLowerInvariant();
+        if (lowered.Contains("vendor_boot", StringComparison.Ordinal)) return "vendor_boot";
+        if (lowered.Contains("init_boot", StringComparison.Ordinal)) return "init_boot";
+        if (lowered.Contains("recovery", StringComparison.Ordinal)) return "recovery";
+
+        if (!string.IsNullOrWhiteSpace(StagedStockBootImage?.TargetPartitionName))
+        {
+            return StagedStockBootImage.TargetPartitionName;
+        }
+
+        var recommended = _bootPatchStagingService?.GetGuidanceForSelectedDevice().RecommendedPartition ?? string.Empty;
+        if (recommended.StartsWith("init_boot", StringComparison.OrdinalIgnoreCase)) return "init_boot";
+        if (recommended.StartsWith("vendor_boot", StringComparison.OrdinalIgnoreCase)) return "vendor_boot";
+        return "boot";
     }
 }

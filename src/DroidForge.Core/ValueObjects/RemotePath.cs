@@ -20,7 +20,11 @@ public readonly record struct RemotePath
         "/cache",
         "/config",
         "/data",
+        "/data/adb",
+        "/data/adb/modules",
         "/data/data",
+        "/data/user",
+        "/data/user/0",
         "/dev",
         "/etc",
         "/mnt",
@@ -37,6 +41,7 @@ public readonly record struct RemotePath
         "/storage/self/primary",
         "/sys",
         "/system",
+        "/system/bin",
         "/system_ext",
         "/vendor",
     };
@@ -54,6 +59,13 @@ public readonly record struct RemotePath
     /// that must never be deleted or renamed.
     /// </summary>
     public bool IsProtectedSystemRoot => ProtectedRoots.Contains(Value);
+
+    /// <summary>
+    /// True when the path is a protected root or core OS state directory (such as <c>/data/system</c>)
+    /// that must never be modified or deleted even under root privileges.
+    /// </summary>
+    public bool IsProtectedRootTarget =>
+        IsProtectedSystemRoot || string.Equals(Value, "/data/system", StringComparison.Ordinal);
 
     /// <summary>Final path segment name, or "/" when <see cref="IsRoot"/> is true.</summary>
     public string FileName

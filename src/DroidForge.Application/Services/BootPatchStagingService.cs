@@ -44,6 +44,14 @@ public interface IBootPatchStagingService
         string? manufacturer,
         string? model,
         CancellationToken cancellationToken = default);
+
+    Task<Result<FirmwarePackageRecord>> StageImageInFirmwareLibraryAsync(
+        string imagePath,
+        string? manufacturer,
+        string? model,
+        string? targetPartitionOverride,
+        CancellationToken cancellationToken = default) =>
+        StageImageInFirmwareLibraryAsync(imagePath, manufacturer, model, cancellationToken);
 }
 
 public sealed class BootPatchStagingService(
@@ -347,10 +355,18 @@ public sealed class BootPatchStagingService(
         return Result<OdinTarPackagedImage>.Success(packaged);
     }
 
+    public Task<Result<FirmwarePackageRecord>> StageImageInFirmwareLibraryAsync(
+        string imagePath,
+        string? manufacturer,
+        string? model,
+        CancellationToken cancellationToken = default) =>
+        StageImageInFirmwareLibraryAsync(imagePath, manufacturer, model, targetPartitionOverride: null, cancellationToken);
+
     public async Task<Result<FirmwarePackageRecord>> StageImageInFirmwareLibraryAsync(
         string imagePath,
         string? manufacturer,
         string? model,
+        string? targetPartitionOverride,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(imagePath) || !File.Exists(imagePath))
@@ -358,15 +374,68 @@ public sealed class BootPatchStagingService(
             return Result<FirmwarePackageRecord>.Failure(ErrorCode.ValidationFailed, "Patched .img file not found on disk.");
         }
 
+        var parentDir = Path.GetDirectoryName(imagePath);
+        if (!LocalDestinationGuard.TryValidateRootDirectory(parentDir, out var canonicalParent, out var parentErr)
+            || !LocalDestinationGuard.TryEnsureNoReparsePointEscape(canonicalParent, imagePath, out parentErr))
+        {
+            return Result<FirmwarePackageRecord>.Failure(
+                ErrorCode.ValidationFailed,
+                parentErr ?? "Patched .img path failed safety validation.");
+        }
+
+        var fileName = Path.GetFileName(imagePath);
+        var rawStem = Path.GetFileNameWithoutExtension(fileName).ToLowerInvariant();
+        var isAlreadyAllowlisted = FirmwareArchiveInspector.IsAllowlistedPartitionName(rawStem);
+        var isPatched = IsPatchedBootFileName(fileName);
+        if (!isAlreadyAllowlisted && !isPatched)
+        {
+            return Result<FirmwarePackageRecord>.Failure(
+                ErrorCode.ValidationFailed,
+                $"Image '{fileName}' is not an allowlisted partition image or recognized patched boot image.");
+        }
+
+        var importPath = imagePath;
+        var inspected = await BootImageInspector.InspectBootImageAsync(imagePath, cancellationToken).ConfigureAwait(false);
+        if (!isAlreadyAllowlisted)
+        {
+            var normalizedOverride = !string.IsNullOrWhiteSpace(targetPartitionOverride)
+                ? BootImageInspector.InferTargetPartitionName(targetPartitionOverride.Trim())
+                : null;
+            var targetPartition = FirmwareArchiveInspector.IsAllowlistedPartitionName(normalizedOverride)
+                ? normalizedOverride!
+                : FirmwareArchiveInspector.IsAllowlistedPartitionName(inspected.TargetPartitionName)
+                    ? inspected.TargetPartitionName
+                    : BootImageInspector.InferTargetPartitionName(fileName);
+
+            var stageSubDir = Path.Combine(canonicalParent, $"df_fw_stage_{Guid.NewGuid():N}");
+            Directory.CreateDirectory(stageSubDir);
+            if (!LocalDestinationGuard.TryResolveContainedPath(stageSubDir, [$"{targetPartition}.img"], out var stagedPartitionPath, out var stageErr)
+                || !LocalDestinationGuard.TryEnsureNoReparsePointEscape(stageSubDir, stagedPartitionPath, out stageErr))
+            {
+                return Result<FirmwarePackageRecord>.Failure(
+                    ErrorCode.ValidationFailed,
+                    stageErr ?? "Unable to prepare safe Firmware Center staging path.");
+            }
+
+            await using (var src = new FileStream(imagePath, FileMode.Open, FileAccess.Read, FileShare.Read, 128 * 1024, useAsync: true))
+            await using (var dst = new FileStream(stagedPartitionPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 128 * 1024, useAsync: true))
+            {
+                await src.CopyToAsync(dst, cancellationToken).ConfigureAwait(false);
+            }
+
+            importPath = stagedPartitionPath;
+        }
+
         var cleanMfg = string.IsNullOrWhiteSpace(manufacturer) ? "Generic" : manufacturer.Trim();
         var cleanModel = string.IsNullOrWhiteSpace(model) ? "TargetDevice" : model.Trim();
         var importReq = new FirmwareImportRequest(
-            ArchivePath: imagePath,
+            ArchivePath: importPath,
             Manufacturer: cleanMfg,
             Model: cleanModel,
             HardwareVariant: null,
             Region: null,
-            BuildNumber: $"ROOT_PATCHED_{DateTimeOffset.UtcNow:yyyyMMdd_HHmm}");
+            BuildNumber: $"ROOT_PATCHED_{DateTimeOffset.UtcNow:yyyyMMdd_HHmm}",
+            ExpectedSha256: inspected.Sha256);
 
         var importRes = await firmwareCenterService.ImportPackageAsync(importReq, cancellationToken).ConfigureAwait(false);
         return importRes.IsSuccess

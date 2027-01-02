@@ -1,5 +1,8 @@
 using System.Buffers.Binary;
+using System.Formats.Tar;
+using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using DroidForge.Application.Services;
 using DroidForge.Core.Enums;
 using DroidForge.Core.Interfaces;
@@ -402,10 +405,16 @@ public sealed class RootAndSamsungClientTests : IDisposable
     private sealed class CapturingProcessRunner : IProcessRunner
     {
         public string[] LastArgs { get; private set; } = [];
+        public string StdOutOverride { get; init; } = "OK";
+        public Func<ProcessRequest, ProcessResult>? Handler { get; init; }
         public Task<ProcessResult> RunAsync(ProcessRequest request, CancellationToken cancellationToken = default)
         {
             LastArgs = [.. request.Arguments];
-            return Task.FromResult(new ProcessResult { ExitCode = 0, StandardOutput = "OK", Duration = TimeSpan.FromMilliseconds(5) });
+            if (Handler is not null)
+            {
+                return Task.FromResult(Handler(request));
+            }
+            return Task.FromResult(new ProcessResult { ExitCode = 0, StandardOutput = StdOutOverride, Duration = TimeSpan.FromMilliseconds(5) });
         }
         public Task<BinaryProcessResult> RunBinaryAsync(ProcessRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
@@ -542,5 +551,209 @@ public sealed class RootAndSamsungClientTests : IDisposable
         }
 
         public string FormatError(int errorCode) => $"LIBUSB_ERR_{errorCode}";
+    }
+
+    [Fact]
+    public async Task RemotePath_ProtectedRoots_BlocksSensitiveRootDirectoriesFromDeletion()
+    {
+        var runner = new CapturingProcessRunner();
+        var client = new RootMaintenanceClient(
+            new ReadyAdbRegistry(),
+            runner,
+            new StubSettingsService(),
+            new NoOpSyncClient(),
+            new NoOpPackageClient(),
+            TimeProvider.System);
+
+        foreach (var raw in new[] { "/data/user", "/data/user/0", "/data/adb", "/data/adb/modules", "/data/system", "/system/bin" })
+        {
+            var p = RemotePath.Create(raw);
+            Assert.True(p.IsProtectedRootTarget, $"Expected {raw} to be protected.");
+            var res = await client.RootDeleteAsync(DeviceSerial.Create("ROOT01"), p, recursive: true, suBinaryPath: "/system/bin/su");
+            Assert.False(res.IsSuccess);
+            Assert.Equal(ErrorCode.ValidationFailed, res.Error.Code);
+        }
+
+        Assert.False(RemotePath.Create("/data/user/0/com.example.app").IsProtectedSystemRoot);
+        Assert.Empty(runner.LastArgs);
+    }
+
+    [Fact]
+    public async Task RootMaintenanceClient_DetectsAPatchSuAndDowngradesRevokedGrant()
+    {
+        string? probeCmdSeen = null;
+        var runner = new CapturingProcessRunner
+        {
+            Handler = req =>
+            {
+                var shellArg = req.Arguments.LastOrDefault() ?? string.Empty;
+                if (shellArg.Contains("which su", StringComparison.Ordinal))
+                {
+                    probeCmdSeen = shellArg;
+                    return new ProcessResult
+                    {
+                        ExitCode = 0,
+                        StandardOutput = "/data/adb/ap/bin/su\n__DF_SEP__\nEnforcing\n__DF_SEP__\n__DF_APATCH\n",
+                        Duration = TimeSpan.FromMilliseconds(2),
+                    };
+                }
+
+                return new ProcessResult
+                {
+                    ExitCode = 1,
+                    StandardError = "Access denied",
+                    Duration = TimeSpan.FromMilliseconds(2),
+                };
+            },
+        };
+
+        var client = new RootMaintenanceClient(
+            new ReadyAdbRegistry(),
+            runner,
+            new StubSettingsService(),
+            new NoOpSyncClient(),
+            new NoOpPackageClient(),
+            TimeProvider.System);
+
+        var serial = DeviceSerial.Create("APATCH01");
+        var probe = await client.ProbeNonIntrusiveAsync(serial);
+        Assert.True(probe.IsSuccess);
+        Assert.Contains("/data/adb/ap/bin/su", probeCmdSeen ?? string.Empty, StringComparison.Ordinal);
+        Assert.True(probe.Value.IsSuBinaryPresent);
+        Assert.Equal("/data/adb/ap/bin/su", probe.Value.SuBinaryPath);
+        Assert.Equal(RootProvider.APatch, probe.Value.Provider);
+
+        var verify = await client.VerifySuIdAsync(serial);
+        Assert.True(verify.IsSuccess);
+        Assert.False(verify.Value.IsRootGranted);
+    }
+
+    [Fact]
+    public async Task RootMaintenanceClient_RestoreAppAndPrivateData_ValidatesContainmentAndTarEntries()
+    {
+        var runner = new CapturingProcessRunner { StdOutOverride = "__DF_RESTORE_UID=10250\n__DF_RESTORECON=\n" };
+        var sync = new NoOpSyncClient();
+        var client = new RootMaintenanceClient(
+            new ReadyAdbRegistry(),
+            runner,
+            new StubSettingsService(),
+            sync,
+            new NoOpPackageClient(),
+            TimeProvider.System);
+        var serial = DeviceSerial.Create("ROOT01");
+
+        // 1. Valid archive succeeds
+        var okDir = Path.Combine(_tempDir, "ok-restore");
+        Directory.CreateDirectory(okDir);
+        var okTar = Path.Combine(okDir, "data.tar");
+        await WriteTestTarAsync(okTar, writer =>
+        {
+            writer.WriteEntry(new PaxTarEntry(TarEntryType.Directory, "com.example.app/"));
+            var fileEntry = new PaxTarEntry(TarEntryType.RegularFile, "com.example.app/shared_prefs/prefs.xml")
+            {
+                DataStream = new MemoryStream(Encoding.UTF8.GetBytes("<map/>")),
+            };
+            writer.WriteEntry(fileEntry);
+        });
+        await WriteRootManifestAsync(okDir, "com.example.app", "data.tar", okTar);
+
+        var okRes = await client.RestoreAppAndPrivateDataAsync(serial, okDir, restoreApk: false, "/system/bin/su");
+        Assert.True(okRes.IsSuccess, okRes.IsSuccess ? "" : okRes.Error.Message);
+        Assert.Equal(1, sync.SendCalls);
+
+        // 2. Manifest filename traversal is rejected before reading external files
+        var badManifestDir = Path.Combine(_tempDir, "bad-manifest");
+        Directory.CreateDirectory(badManifestDir);
+        await WriteRootManifestAsync(badManifestDir, "com.example.app", "../ok-restore/data.tar", okTar);
+        var manRes = await client.RestoreAppAndPrivateDataAsync(serial, badManifestDir, restoreApk: false, "/system/bin/su");
+        Assert.False(manRes.IsSuccess);
+        Assert.Equal(ErrorCode.ValidationFailed, manRes.Error.Code);
+
+        // 3. Traversal, absolute, cross-package, and symlink tar entries are rejected BEFORE upload/su
+        var hostileCases = new (string Name, Action<TarWriter> Populate)[]
+        {
+            ("traversal", w => w.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, "../etc/hosts") { DataStream = new MemoryStream([1]) })),
+            ("absolute", w => w.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, "/data/local/tmp/x") { DataStream = new MemoryStream([1]) })),
+            ("cross-pkg", w => w.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, "com.other.app/secret") { DataStream = new MemoryStream([1]) })),
+            ("symlink", w => w.WriteEntry(new PaxTarEntry(TarEntryType.SymbolicLink, "com.example.app/link") { LinkName = "/etc/passwd" })),
+        };
+
+        foreach (var (caseName, populate) in hostileCases)
+        {
+            var caseDir = Path.Combine(_tempDir, "hostile-" + caseName);
+            Directory.CreateDirectory(caseDir);
+            var tarPath = Path.Combine(caseDir, "data.tar");
+            await WriteTestTarAsync(tarPath, populate);
+            await WriteRootManifestAsync(caseDir, "com.example.app", "data.tar", tarPath);
+
+            var beforeSend = sync.SendCalls;
+            var res = await client.RestoreAppAndPrivateDataAsync(serial, caseDir, restoreApk: false, "/system/bin/su");
+            Assert.False(res.IsSuccess, $"Hostile tar '{caseName}' should be blocked.");
+            Assert.Equal(ErrorCode.ValidationFailed, res.Error.Code);
+            Assert.Equal(beforeSend, sync.SendCalls);
+        }
+    }
+
+    private static async Task WriteTestTarAsync(string tarPath, Action<TarWriter> populate)
+    {
+        await using var fs = new FileStream(tarPath, FileMode.Create, FileAccess.Write, FileShare.None);
+        using var writer = new TarWriter(fs, TarEntryFormat.Pax, leaveOpen: false);
+        populate(writer);
+    }
+
+    private static async Task WriteRootManifestAsync(string dir, string packageName, string tarFileName, string actualTarPathForHash)
+    {
+        var tarBytes = await File.ReadAllBytesAsync(actualTarPathForHash);
+        var hash = Convert.ToHexStringLower(SHA256.HashData(tarBytes));
+        var json = JsonSerializer.Serialize(new
+        {
+            formatVersion = 1,
+            deviceSerial = "ROOT01",
+            packageName,
+            sourceUid = 10250,
+            createdAt = DateTimeOffset.UtcNow,
+            dataTarFileName = tarFileName,
+            dataTarSha256 = hash,
+            totalBytes = tarBytes.LongLength,
+        });
+        await File.WriteAllTextAsync(Path.Combine(dir, "root-app-manifest.json"), json, Encoding.UTF8);
+    }
+
+    private sealed class ReadyAdbRegistry : IToolRegistry
+    {
+        public event EventHandler? ToolsChanged { add { } remove { } }
+        public ToolInfo Get(ToolKind kind) => new()
+        {
+            Kind = kind,
+            Status = ToolStatus.Available,
+            Path = OperatingSystem.IsWindows() ? @"C:\tools\adb.exe" : "/usr/bin/adb",
+            Version = "35.0.2",
+        };
+        public Task<IReadOnlyList<ToolInfo>> DetectAsync(CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<ToolInfo>>([Get(ToolKind.Adb)]);
+    }
+
+    private sealed class NoOpSyncClient : IAdbSyncClient
+    {
+        public int SendCalls { get; private set; }
+        public Task<Result<AdbSyncCapabilities>> GetCapabilitiesAsync(DeviceSerial serial, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<IReadOnlyList<AdbSyncEntry>>> ListDirectoryAsync(DeviceSerial serial, RemotePath path, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<AdbSyncEntry>> StatAsync(DeviceSerial serial, RemotePath path, bool followSymlinks = false, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<long>> ReceiveFileAsync(DeviceSerial serial, RemotePath remoteSource, Stream localDestination, long? expectedTotalBytes = null, IProgress<TransferProgress>? progress = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<long>> SendFileAsync(DeviceSerial serial, Stream localSource, long? totalBytes, RemotePath remoteDestination, uint unixMode = 0x81A4, DateTimeOffset? modifiedAt = null, IProgress<TransferProgress>? progress = null, CancellationToken cancellationToken = default)
+        {
+            SendCalls++;
+            return Task.FromResult(Result<long>.Success(totalBytes ?? 0));
+        }
+    }
+
+    private sealed class NoOpPackageClient : IAdbPackageClient
+    {
+        public Task<Result<IReadOnlyList<AndroidPackageSummary>>> ListPackagesAsync(DeviceSerial serial, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<AndroidPackageDetails>> GetPackageDetailsAsync(DeviceSerial serial, AndroidPackageName packageName, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<string>> InstallApkAsync(DeviceSerial serial, string localApkPath, ApkInstallOptions options, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<string>> InstallSplitApksAsync(DeviceSerial serial, IReadOnlyList<string> localApkPaths, ApkInstallOptions options, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result> UninstallPackageAsync(DeviceSerial serial, AndroidPackageName packageName, bool keepData = false, bool forCurrentUserOnly = false, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result> SetPackageEnabledAsync(DeviceSerial serial, AndroidPackageName packageName, bool enabled, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result> ForceStopPackageAsync(DeviceSerial serial, AndroidPackageName packageName, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 }

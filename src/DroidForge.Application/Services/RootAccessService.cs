@@ -132,13 +132,32 @@ public interface IRootAccessService
         Task.FromResult(Result<RootSecurityDiagnostics>.Failure(ErrorCode.CommandFailed, "Zygisk / AVB / boot-slot inspection is not implemented on this root provider."));
 }
 
-public sealed class RootAccessService(
-    IRootMaintenanceClient rootClient,
-    IDeviceRegistry deviceRegistry,
-    IOperationEngine operationEngine,
-    TimeProvider timeProvider) : IRootAccessService
+public sealed class RootAccessService : IRootAccessService, IDisposable
 {
+    private readonly IRootMaintenanceClient _rootClient;
+    private readonly IDeviceRegistry _deviceRegistry;
+    private readonly IOperationEngine _operationEngine;
+    private readonly TimeProvider _timeProvider;
     private readonly ConcurrentDictionary<string, RootCapabilities> _cache = new(StringComparer.Ordinal);
+    private bool _disposed;
+
+    public RootAccessService(
+        IRootMaintenanceClient rootClient,
+        IDeviceRegistry deviceRegistry,
+        IOperationEngine operationEngine,
+        TimeProvider timeProvider)
+    {
+        _rootClient = rootClient;
+        _deviceRegistry = deviceRegistry;
+        _operationEngine = operationEngine;
+        _timeProvider = timeProvider;
+        _deviceRegistry.StateChanged += OnDeviceRegistryStateChanged;
+    }
+
+    private IRootMaintenanceClient rootClient => _rootClient;
+    private IDeviceRegistry deviceRegistry => _deviceRegistry;
+    private IOperationEngine operationEngine => _operationEngine;
+    private TimeProvider timeProvider => _timeProvider;
 
     public event EventHandler<RootCapabilities>? CapabilitiesChanged;
 
@@ -209,6 +228,10 @@ public sealed class RootAccessService(
                     _cache[validatedSerial.Value] = verifyRes.Value;
                     CapabilitiesChanged?.Invoke(this, verifyRes.Value);
                 }
+                else
+                {
+                    ObserveCommandFailure(validatedSerial.Value, verifyRes.Error);
+                }
                 return verifyRes;
             },
         };
@@ -227,7 +250,9 @@ public sealed class RootAccessService(
             return Result<IReadOnlyList<RootModuleInfo>>.Failure(gate.Error);
         }
 
-        return await rootClient.ListModulesAsync(validatedSerial, caps!.SuBinaryPath, cancellationToken).ConfigureAwait(false);
+        var res = await rootClient.ListModulesAsync(validatedSerial, caps!.SuBinaryPath, cancellationToken).ConfigureAwait(false);
+        if (!res.IsSuccess) ObserveCommandFailure(validatedSerial.Value, res.Error);
+        return res;
     }
 
     public async Task<Result> SetModuleEnabledAsync(
@@ -272,6 +297,7 @@ public sealed class RootAccessService(
             {
                 var r = await rootClient.SetModuleEnabledAsync(validatedSerial, moduleId, enabled, caps!.SuBinaryPath, ctx.CancellationToken)
                     .ConfigureAwait(false);
+                if (!r.IsSuccess) ObserveCommandFailure(validatedSerial.Value, r.Error);
                 return r.IsSuccess ? Result<string>.Success("OK") : Result<string>.Failure(r.Error);
             },
         };
@@ -316,6 +342,7 @@ public sealed class RootAccessService(
             {
                 var r = await rootClient.SetModulePendingRemoveAsync(validatedSerial, moduleId, pendingRemove, caps!.SuBinaryPath, ctx.CancellationToken)
                     .ConfigureAwait(false);
+                if (!r.IsSuccess) ObserveCommandFailure(validatedSerial.Value, r.Error);
                 return r.IsSuccess ? Result<string>.Success("OK") : Result<string>.Failure(r.Error);
             },
         };
@@ -364,8 +391,13 @@ public sealed class RootAccessService(
                     "Only install modules from authors you trust.",
                 ],
             },
-            ExecuteAsync = ctx =>
-                rootClient.InstallModuleZipAsync(validatedSerial, localZipPath, caps.Provider, caps.SuBinaryPath, ctx.CancellationToken),
+            ExecuteAsync = async ctx =>
+            {
+                var r = await rootClient.InstallModuleZipAsync(validatedSerial, localZipPath, caps.Provider, caps.SuBinaryPath, ctx.CancellationToken)
+                    .ConfigureAwait(false);
+                if (!r.IsSuccess) ObserveCommandFailure(validatedSerial.Value, r.Error);
+                return r;
+            },
         };
 
         var (_, outcome) = await operationEngine.RunAsync(def, cancellationToken).ConfigureAwait(false);
@@ -407,8 +439,13 @@ public sealed class RootAccessService(
                     $"Destination: {localDestinationDirectory}",
                 ],
             },
-            ExecuteAsync = ctx =>
-                rootClient.ExtractPartitionImageAsync(validatedSerial, target, localDestinationDirectory, caps!.SuBinaryPath, ctx.CancellationToken),
+            ExecuteAsync = async ctx =>
+            {
+                var r = await rootClient.ExtractPartitionImageAsync(validatedSerial, target, localDestinationDirectory, caps!.SuBinaryPath, ctx.CancellationToken)
+                    .ConfigureAwait(false);
+                if (!r.IsSuccess) ObserveCommandFailure(validatedSerial.Value, r.Error);
+                return r;
+            },
         };
 
         var (_, outcome) = await operationEngine.RunAsync(def, cancellationToken).ConfigureAwait(false);
@@ -455,8 +492,13 @@ public sealed class RootAccessService(
                     $"Destination root: {localDestinationRootDirectory}",
                 ],
             },
-            ExecuteAsync = ctx =>
-                rootClient.BackupAppAndPrivateDataAsync(validatedSerial, validPkg, localDestinationRootDirectory, caps!.SuBinaryPath, ctx.CancellationToken),
+            ExecuteAsync = async ctx =>
+            {
+                var r = await rootClient.BackupAppAndPrivateDataAsync(validatedSerial, validPkg, localDestinationRootDirectory, caps!.SuBinaryPath, ctx.CancellationToken)
+                    .ConfigureAwait(false);
+                if (!r.IsSuccess) ObserveCommandFailure(validatedSerial.Value, r.Error);
+                return r;
+            },
         };
 
         var (_, outcome) = await operationEngine.RunAsync(def, cancellationToken).ConfigureAwait(false);
@@ -480,14 +522,14 @@ public sealed class RootAccessService(
         {
             Name = $"Root restore app data ({Path.GetFileName(backupDirectory)}) onto {device!.DisplayName}",
             Category = OperationCategory.Backup,
-            Risk = RiskLevel.High,
+            Risk = RiskLevel.Critical,
             DeviceSerial = validatedSerial.Value,
             LockMode = DeviceLockMode.Exclusive,
             Confirmation = new ConfirmationRequest
             {
                 Title = "Restore Private App Data + SELinux Labels?",
                 Message = $"Restore verified archive '{Path.GetFileName(backupDirectory)}' into /data/user/0 on {device.DisplayName}?",
-                Risk = RiskLevel.High,
+                Risk = RiskLevel.Critical,
                 DataLossPossible = true,
                 ConfirmButtonText = "Restore Private Data",
                 DeviceSerial = validatedSerial.Value,
@@ -498,8 +540,13 @@ public sealed class RootAccessService(
                     "Overwrites existing app /data/user/0 state, reapplies package UID chown -R, and runs restorecon -R.",
                 ],
             },
-            ExecuteAsync = ctx =>
-                rootClient.RestoreAppAndPrivateDataAsync(validatedSerial, backupDirectory, restoreApk, caps!.SuBinaryPath, ctx.CancellationToken),
+            ExecuteAsync = async ctx =>
+            {
+                var r = await rootClient.RestoreAppAndPrivateDataAsync(validatedSerial, backupDirectory, restoreApk, caps!.SuBinaryPath, ctx.CancellationToken)
+                    .ConfigureAwait(false);
+                if (!r.IsSuccess) ObserveCommandFailure(validatedSerial.Value, r.Error);
+                return r;
+            },
         };
 
         var (_, outcome) = await operationEngine.RunAsync(def, cancellationToken).ConfigureAwait(false);
@@ -518,7 +565,9 @@ public sealed class RootAccessService(
             return Result<IReadOnlyList<AdbSyncEntry>>.Failure(gate.Error);
         }
 
-        return await rootClient.ListRootDirectoryAsync(validatedSerial, path, caps!.SuBinaryPath, cancellationToken).ConfigureAwait(false);
+        var res = await rootClient.ListRootDirectoryAsync(validatedSerial, path, caps!.SuBinaryPath, cancellationToken).ConfigureAwait(false);
+        if (!res.IsSuccess) ObserveCommandFailure(validatedSerial.Value, res.Error);
+        return res;
     }
 
     public async Task<Result<byte[]>> ReadRootFileBytesAsync(
@@ -534,7 +583,9 @@ public sealed class RootAccessService(
             return Result<byte[]>.Failure(gate.Error);
         }
 
-        return await rootClient.ReadRootFileBytesAsync(validatedSerial, path, maxBytes, caps!.SuBinaryPath, cancellationToken).ConfigureAwait(false);
+        var res = await rootClient.ReadRootFileBytesAsync(validatedSerial, path, maxBytes, caps!.SuBinaryPath, cancellationToken).ConfigureAwait(false);
+        if (!res.IsSuccess) ObserveCommandFailure(validatedSerial.Value, res.Error);
+        return res;
     }
 
     public async Task<Result> RootCreateDirectoryAsync(
@@ -549,7 +600,7 @@ public sealed class RootAccessService(
             return gate;
         }
 
-        if (path.IsProtectedSystemRoot)
+        if (path.IsProtectedRootTarget)
         {
             return Result.Failure(ErrorCode.ValidationFailed, $"Creating protected root directory '{path.Value}' is prohibited.");
         }
@@ -574,6 +625,7 @@ public sealed class RootAccessService(
             ExecuteAsync = async ctx =>
             {
                 var r = await rootClient.RootCreateDirectoryAsync(validatedSerial, path, caps!.SuBinaryPath, ctx.CancellationToken).ConfigureAwait(false);
+                if (!r.IsSuccess) ObserveCommandFailure(validatedSerial.Value, r.Error);
                 return r.IsSuccess ? Result<string>.Success("OK") : Result<string>.Failure(r.Error);
             },
         };
@@ -595,7 +647,7 @@ public sealed class RootAccessService(
             return gate;
         }
 
-        if (sourcePath.IsProtectedSystemRoot || destinationPath.IsProtectedSystemRoot)
+        if (sourcePath.IsProtectedRootTarget || destinationPath.IsProtectedRootTarget)
         {
             return Result.Failure(ErrorCode.ValidationFailed, "Renaming protected system/storage roots is prohibited.");
         }
@@ -620,6 +672,7 @@ public sealed class RootAccessService(
             ExecuteAsync = async ctx =>
             {
                 var r = await rootClient.RootRenameAsync(validatedSerial, sourcePath, destinationPath, caps!.SuBinaryPath, ctx.CancellationToken).ConfigureAwait(false);
+                if (!r.IsSuccess) ObserveCommandFailure(validatedSerial.Value, r.Error);
                 return r.IsSuccess ? Result<string>.Success("OK") : Result<string>.Failure(r.Error);
             },
         };
@@ -641,7 +694,7 @@ public sealed class RootAccessService(
             return gate;
         }
 
-        if (path.IsProtectedSystemRoot)
+        if (path.IsProtectedRootTarget)
         {
             return Result.Failure(ErrorCode.ValidationFailed, $"Deleting protected root path '{path.Value}' is prohibited.");
         }
@@ -666,6 +719,7 @@ public sealed class RootAccessService(
             ExecuteAsync = async ctx =>
             {
                 var r = await rootClient.RootDeleteAsync(validatedSerial, path, recursive, caps!.SuBinaryPath, ctx.CancellationToken).ConfigureAwait(false);
+                if (!r.IsSuccess) ObserveCommandFailure(validatedSerial.Value, r.Error);
                 return r.IsSuccess ? Result<string>.Success("OK") : Result<string>.Failure(r.Error);
             },
         };
@@ -697,6 +751,7 @@ public sealed class RootAccessService(
                 var rawRes = await rootClient.CaptureKernelDmesgAsync(validatedSerial, caps!.SuBinaryPath, ctx.CancellationToken).ConfigureAwait(false);
                 if (!rawRes.IsSuccess)
                 {
+                    ObserveCommandFailure(validatedSerial.Value, rawRes.Error);
                     return Result<KernelDmesgCaptureResult>.Failure(rawRes.Error);
                 }
 
@@ -755,6 +810,7 @@ public sealed class RootAccessService(
             IsPermissionOrTransportFailure(prefsRes.Error) &&
             IsPermissionOrTransportFailure(dbRes.Error))
         {
+            ObserveCommandFailure(validatedSerial.Value, prefsRes.Error);
             return Result<RootAppPrivateFilesListing>.Failure(prefsRes.Error);
         }
 
@@ -799,6 +855,7 @@ public sealed class RootAccessService(
             .ConfigureAwait(false);
         if (!bytesRes.IsSuccess)
         {
+            ObserveCommandFailure(validatedSerial.Value, bytesRes.Error);
             return Result<RootSharedPrefFilePreview>.Failure(bytesRes.Error);
         }
 
@@ -826,6 +883,7 @@ public sealed class RootAccessService(
             .ConfigureAwait(false);
         if (!bytesRes.IsSuccess)
         {
+            ObserveCommandFailure(validatedSerial.Value, bytesRes.Error);
             return Result<RootSqliteDbPreview>.Failure(bytesRes.Error);
         }
 
@@ -908,5 +966,87 @@ public sealed class RootAccessService(
         }
 
         return Result.Success();
+    }
+
+    private void OnDeviceRegistryStateChanged(object? sender, EventArgs e)
+    {
+        if (_disposed || _cache.IsEmpty)
+        {
+            return;
+        }
+
+        var onlineSystemSerials = new HashSet<string>(
+            _deviceRegistry.Devices
+                .Where(d => d.Engine == DeviceEngine.Adb && d.Status == DeviceStatus.Online && d.Mode == DeviceMode.System)
+                .Select(d => d.Serial),
+            StringComparer.Ordinal);
+
+        foreach (var serial in _cache.Keys)
+        {
+            if (!onlineSystemSerials.Contains(serial)
+                && _cache.TryGetValue(serial, out var existing)
+                && existing.IsRootGranted)
+            {
+                var revoked = existing with
+                {
+                    IsRootGranted = false,
+                    UidSummary = null,
+                    CheckedAt = _timeProvider.GetUtcNow(),
+                    Notes = "Root verification cleared after device disconnect or mode change.",
+                };
+                if (_cache.TryUpdate(serial, revoked, existing))
+                {
+                    CapabilitiesChanged?.Invoke(this, revoked);
+                }
+            }
+        }
+    }
+
+    private void ObserveCommandFailure(string serial, ErrorInfo error)
+    {
+        if (!IsRootRevocationOrDenial(error))
+        {
+            return;
+        }
+
+        if (_cache.TryGetValue(serial, out var existing) && existing.IsRootGranted)
+        {
+            var downgraded = existing with
+            {
+                IsRootGranted = false,
+                UidSummary = null,
+                CheckedAt = _timeProvider.GetUtcNow(),
+                Notes = "Root verification invalidated after superuser permission denial.",
+            };
+            if (_cache.TryUpdate(serial, downgraded, existing))
+            {
+                CapabilitiesChanged?.Invoke(this, downgraded);
+            }
+        }
+    }
+
+    private static bool IsRootRevocationOrDenial(ErrorInfo error)
+    {
+        if (error.Code == ErrorCode.PermissionDenied)
+        {
+            return true;
+        }
+
+        var msg = $"{error.Message} {error.TechnicalDetails}";
+        return msg.Contains("Access denied", StringComparison.OrdinalIgnoreCase)
+            || msg.Contains("Permission denied", StringComparison.OrdinalIgnoreCase)
+            || msg.Contains("Rejected", StringComparison.OrdinalIgnoreCase)
+            || msg.Contains("not allowed", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        _deviceRegistry.StateChanged -= OnDeviceRegistryStateChanged;
     }
 }

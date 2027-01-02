@@ -236,6 +236,42 @@ public sealed class RootAndSamsungOdinTests : IDisposable
     }
 
     [Fact]
+    public async Task RootAccessService_InvalidatesCachedGrantOnRevocationOrDisconnect()
+    {
+        var client = new FakeRootMaintenanceClient();
+        var device = MakeOnlineAdbDevice("PIX9ROOT");
+        var deviceRegistry = new StubDeviceRegistry(device);
+        var engine = new OperationEngine(new NoOpOperationRepository(), new RecordingConfirmationService(approve: true), new DeviceLockManager(), NullLogger<OperationEngine>.Instance);
+        using var service = new RootAccessService(client, deviceRegistry, engine, TimeProvider.System);
+
+        var events = new List<RootCapabilities>();
+        service.CapabilitiesChanged += (_, c) => events.Add(c);
+
+        // 1. Grant root, then simulate runtime PermissionDenied revocation
+        var verify1 = await service.VerifyRootAccessAsync("PIX9ROOT");
+        Assert.True(verify1.IsSuccess && verify1.Value.IsRootGranted);
+
+        client.ListModulesOverride = Result<IReadOnlyList<RootModuleInfo>>.Failure(ErrorCode.PermissionDenied, "Access denied");
+        var revokedCall = await service.ListModulesAsync("PIX9ROOT");
+        Assert.False(revokedCall.IsSuccess);
+        Assert.False(service.GetCachedCapabilities("PIX9ROOT")?.IsRootGranted);
+        Assert.Contains(events, e => !e.IsRootGranted);
+
+        // Subsequent call must fail fast without cached grant
+        client.ListModulesOverride = null;
+        var blockedAfterRevoke = await service.ListModulesAsync("PIX9ROOT");
+        Assert.False(blockedAfterRevoke.IsSuccess);
+        Assert.Equal(ErrorCode.PermissionDenied, blockedAfterRevoke.Error.Code);
+
+        // 2. Re-grant root, then simulate device disconnecting from registry
+        var verify2 = await service.VerifyRootAccessAsync("PIX9ROOT");
+        Assert.True(verify2.IsSuccess && verify2.Value.IsRootGranted);
+
+        deviceRegistry.SetDevices([]);
+        Assert.False(service.GetCachedCapabilities("PIX9ROOT")?.IsRootGranted);
+    }
+
+    [Fact]
     public async Task SamsungOdinService_ValidatesPreFlashChecksAndCleansStagingAfterHeimdallFlash()
     {
         var rawBoot = Encoding.ASCII.GetBytes("SAMSUNG-BOOT-IMAGE");
@@ -639,12 +675,18 @@ public sealed class RootAndSamsungOdinTests : IDisposable
 
     private sealed class StubDeviceRegistry(AndroidDevice device) : IDeviceRegistry
     {
-        public IReadOnlyList<AndroidDevice> Devices { get; } = [device];
-        public AndroidDevice? SelectedDevice => device;
+        private IReadOnlyList<AndroidDevice> _devices = [device];
+        public IReadOnlyList<AndroidDevice> Devices => _devices;
+        public AndroidDevice? SelectedDevice => _devices.FirstOrDefault();
         public ConnectionState ConnectionState => new() { AdbTool = new ToolInfo { Kind = ToolKind.Adb, Status = ToolStatus.Available, Path = "adb" } };
         public IReadOnlyList<DeviceSession> Sessions => [];
         public IReadOnlyList<MdnsWirelessService> DiscoveredWirelessServices => [];
-        public event EventHandler? StateChanged { add { } remove { } }
+        public event EventHandler? StateChanged;
+        public void SetDevices(IReadOnlyList<AndroidDevice> devices)
+        {
+            _devices = devices;
+            StateChanged?.Invoke(this, EventArgs.Empty);
+        }
         public void SelectDevice(string? serial) { }
         public Task<Result<IReadOnlyList<AndroidDevice>>> RefreshAsync(CancellationToken cancellationToken = default) => Task.FromResult(Result<IReadOnlyList<AndroidDevice>>.Success(Devices));
         public Task<Result<IReadOnlyList<MdnsWirelessService>>> RefreshWirelessServicesAsync(CancellationToken cancellationToken = default) => Task.FromResult(Result<IReadOnlyList<MdnsWirelessService>>.Success([]));
@@ -685,6 +727,7 @@ public sealed class RootAndSamsungOdinTests : IDisposable
     private sealed class FakeRootMaintenanceClient : IRootMaintenanceClient
     {
         public byte[] SharedPrefBytes { get; set; } = [];
+        public Result<IReadOnlyList<RootModuleInfo>>? ListModulesOverride { get; set; }
         public Task<Result<RootCapabilities>> ProbeNonIntrusiveAsync(DeviceSerial serial, CancellationToken cancellationToken = default) =>
             Task.FromResult(Result<RootCapabilities>.Success(new RootCapabilities(serial.Value, true, false, RootProvider.Magisk, "/debug_ramdisk/su", null, "Enforcing", null, DateTimeOffset.UtcNow)));
 
@@ -692,7 +735,7 @@ public sealed class RootAndSamsungOdinTests : IDisposable
             Task.FromResult(Result<RootCapabilities>.Success(new RootCapabilities(serial.Value, true, true, RootProvider.Magisk, "/debug_ramdisk/su", "28.1", "Enforcing", "uid=0(root)", DateTimeOffset.UtcNow)));
 
         public Task<Result<IReadOnlyList<RootModuleInfo>>> ListModulesAsync(DeviceSerial serial, string? suBinaryPath = null, CancellationToken cancellationToken = default) =>
-            Task.FromResult(Result<IReadOnlyList<RootModuleInfo>>.Success([new RootModuleInfo("zygisk_lsposed", "LSPosed", "v1.9.2", "LSPosed", "Framework", true, false, false, "/data/adb/modules/zygisk_lsposed")]));
+            Task.FromResult(ListModulesOverride ?? Result<IReadOnlyList<RootModuleInfo>>.Success([new RootModuleInfo("zygisk_lsposed", "LSPosed", "v1.9.2", "LSPosed", "Framework", true, false, false, "/data/adb/modules/zygisk_lsposed")]));
 
         public Task<Result> SetModuleEnabledAsync(DeviceSerial serial, string moduleId, bool enabled, string? suBinaryPath = null, CancellationToken cancellationToken = default) =>
             Task.FromResult(Result.Success());

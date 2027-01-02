@@ -1,3 +1,4 @@
+using System.Formats.Tar;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -52,7 +53,7 @@ public sealed partial class RootMaintenanceClient(
     {
         const string probeCmd =
             "which su 2>/dev/null || true; " +
-            "ls -1 /system/bin/su /system/xbin/su /sbin/su /debug_ramdisk/su /data/adb/ksu/bin/su 2>/dev/null || true; " +
+            "ls -1 /system/bin/su /system/xbin/su /sbin/su /vendor/bin/su /debug_ramdisk/su /data/adb/ksu/bin/su /data/adb/ap/bin/su 2>/dev/null || true; " +
             "echo " + ProbeSeparator + "; " +
             "getenforce 2>/dev/null || true; " +
             "echo " + ProbeSeparator + "; " +
@@ -124,7 +125,13 @@ public sealed partial class RootMaintenanceClient(
 
         if (!exec.IsSuccess)
         {
-            if (exec.Error.Code == ErrorCode.PermissionDenied)
+            var errMsg = $"{exec.Error.Message} {exec.Error.TechnicalDetails}";
+            var isDenied = exec.Error.Code == ErrorCode.PermissionDenied
+                || errMsg.Contains("Permission denied", StringComparison.OrdinalIgnoreCase)
+                || errMsg.Contains("Access denied", StringComparison.OrdinalIgnoreCase)
+                || errMsg.Contains("Rejected", StringComparison.OrdinalIgnoreCase)
+                || errMsg.Contains("not allowed", StringComparison.OrdinalIgnoreCase);
+            if (isDenied)
             {
                 return Result<RootCapabilities>.Success(new RootCapabilities(
                     serial.Value,
@@ -166,7 +173,7 @@ public sealed partial class RootMaintenanceClient(
             IsSuBinaryPresent: granted || (probe.IsSuccess && probe.Value.IsSuBinaryPresent),
             IsRootGranted: granted,
             Provider: provider,
-            SuBinaryPath: safeSu == "su" ? (probe.IsSuccess ? probe.Value.SuBinaryPath : "su") : safeSu,
+            SuBinaryPath: safeSu == "su" ? ((probe.IsSuccess ? probe.Value.SuBinaryPath : null) ?? (granted ? "su" : null)) : safeSu,
             ManagerVersion: managerVersion,
             SelinuxMode: selinuxOut,
             UidSummary: granted ? idOut.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() : idOut,
@@ -486,7 +493,8 @@ public sealed partial class RootMaintenanceClient(
             $"[ -d {quotedPkgDir} ] || {{ echo __DF_NO_DATA_DIR; exit 2; }}; " +
             $"UID_VAL=$(stat -c %u {quotedPkgDir} 2>/dev/null || echo 0); " +
             $"echo \"__DF_UID=$UID_VAL\"; " +
-            $"tar -cpf {quotedTar} -C /data/user/0 {quotedPkgName} && chmod 0644 {quotedTar}";
+            $"tar -cpf {quotedTar} -C /data/user/0 {quotedPkgName} && " +
+            $"((chown shell:shell {quotedTar} 2>/dev/null && chmod 0600 {quotedTar}) || chmod 0644 {quotedTar})";
 
         try
         {
@@ -572,12 +580,21 @@ public sealed partial class RootMaintenanceClient(
             return Result<RootAppRestoreResult>.Failure(ErrorCode.ValidationFailed, "Invalid su binary path.");
         }
 
-        if (string.IsNullOrWhiteSpace(backupDirectory) || !Directory.Exists(backupDirectory))
+        if (!LocalDestinationGuard.TryValidateRootDirectory(backupDirectory, out var canonicalRoot, out var dirErr)
+            || !Directory.Exists(canonicalRoot)
+            || !LocalDestinationGuard.TryEnsureNoReparsePointEscape(canonicalRoot, canonicalRoot, out dirErr))
         {
-            return Result<RootAppRestoreResult>.Failure(ErrorCode.ValidationFailed, "Selected root app backup folder does not exist.");
+            return Result<RootAppRestoreResult>.Failure(
+                ErrorCode.ValidationFailed,
+                dirErr ?? "Selected root app backup folder does not exist.");
         }
 
-        var manifestPath = Path.Combine(backupDirectory, "root-app-manifest.json");
+        if (!LocalDestinationGuard.TryResolveContainedPath(canonicalRoot, ["root-app-manifest.json"], out var manifestPath, out var manPathErr)
+            || !LocalDestinationGuard.TryEnsureNoReparsePointEscape(canonicalRoot, manifestPath, out manPathErr))
+        {
+            return Result<RootAppRestoreResult>.Failure(ErrorCode.ValidationFailed, manPathErr ?? "Invalid manifest path.");
+        }
+
         if (!File.Exists(manifestPath))
         {
             return Result<RootAppRestoreResult>.Failure(ErrorCode.ValidationFailed, "Folder does not contain a valid root-app-manifest.json file.");
@@ -592,7 +609,14 @@ public sealed partial class RootMaintenanceClient(
             return Result<RootAppRestoreResult>.Failure(ErrorCode.ValidationFailed, "Manifest contains an invalid or missing Android package identifier.");
         }
 
-        var dataTarPath = Path.Combine(backupDirectory, manifest.DataTarFileName);
+        if (!LocalDestinationGuard.TryResolveContainedPath(canonicalRoot, [manifest.DataTarFileName], out var dataTarPath, out var tarPathErr)
+            || !LocalDestinationGuard.TryEnsureNoReparsePointEscape(canonicalRoot, dataTarPath, out tarPathErr))
+        {
+            return Result<RootAppRestoreResult>.Failure(
+                ErrorCode.ValidationFailed,
+                tarPathErr ?? "Manifest specifies an unsafe data.tar filename.");
+        }
+
         if (!File.Exists(dataTarPath))
         {
             return Result<RootAppRestoreResult>.Failure(ErrorCode.ValidationFailed, "Backup archive is missing data.tar.");
@@ -607,10 +631,23 @@ public sealed partial class RootMaintenanceClient(
             }
         }
 
+        var tarSafety = await ValidateAppPrivateDataTarArchiveAsync(dataTarPath, packageName.Value, cancellationToken).ConfigureAwait(false);
+        if (!tarSafety.IsSuccess)
+        {
+            return Result<RootAppRestoreResult>.Failure(tarSafety.Error);
+        }
+
         var apkRestored = false;
         if (restoreApk && !string.IsNullOrWhiteSpace(manifest.ApkFileName))
         {
-            var apkPath = Path.Combine(backupDirectory, manifest.ApkFileName);
+            if (!LocalDestinationGuard.TryResolveContainedPath(canonicalRoot, [manifest.ApkFileName], out var apkPath, out var apkPathErr)
+                || !LocalDestinationGuard.TryEnsureNoReparsePointEscape(canonicalRoot, apkPath, out apkPathErr))
+            {
+                return Result<RootAppRestoreResult>.Failure(
+                    ErrorCode.ValidationFailed,
+                    apkPathErr ?? "Manifest specifies an unsafe APK filename.");
+            }
+
             if (!File.Exists(apkPath))
             {
                 return Result<RootAppRestoreResult>.Failure(ErrorCode.ValidationFailed, $"Expected APK '{manifest.ApkFileName}' is missing from archive.");
@@ -670,19 +707,26 @@ public sealed partial class RootMaintenanceClient(
                 return Result<RootAppRestoreResult>.Failure(restoreExec.Error);
             }
 
-            var uidLine = restoreExec.Value.StandardOutput
-                .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            var lines = restoreExec.Value.StandardOutput
+                .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            var uidLine = lines
                 .FirstOrDefault(l => l.StartsWith("__DF_RESTORE_UID=", StringComparison.Ordinal))?
                 ["__DF_RESTORE_UID=".Length..] ?? manifest.SourceUid.ToString(CultureInfo.InvariantCulture);
+            var restoreconOut = lines
+                .FirstOrDefault(l => l.StartsWith("__DF_RESTORECON=", StringComparison.Ordinal))?
+                ["__DF_RESTORECON=".Length..];
+            var selinuxStatus = string.IsNullOrWhiteSpace(restoreconOut)
+                ? $"restorecon -R /data/user/0/{packageName.Value} completed"
+                : $"restorecon -R /data/user/0/{packageName.Value}: {restoreconOut}";
 
             return Result<RootAppRestoreResult>.Success(new RootAppRestoreResult(
                 serial.Value,
                 packageName.Value,
-                backupDirectory,
+                canonicalRoot,
                 apkRestored,
                 PrivateDataRestored: true,
                 OwnershipSummary: $"chown -R {uidLine}:{uidLine}",
-                SelinuxRestoreStatus: $"restorecon -R /data/user/0/{packageName.Value} completed",
+                SelinuxRestoreStatus: selinuxStatus,
                 RestoredAt: timeProvider.GetUtcNow()));
         }
         finally
@@ -799,7 +843,7 @@ public sealed partial class RootMaintenanceClient(
         string? suBinaryPath = null,
         CancellationToken cancellationToken = default)
     {
-        if (path.IsProtectedSystemRoot)
+        if (path.IsProtectedRootTarget)
         {
             return Result.Failure(ErrorCode.ValidationFailed, $"Deleting protected system root '{path.Value}' is prohibited.");
         }
@@ -1206,6 +1250,103 @@ public sealed partial class RootMaintenanceClient(
         }
 
         return Result<ProcessResult>.Success(res);
+    }
+
+    internal static async Task<Result> ValidateAppPrivateDataTarArchiveAsync(
+        string tarPath,
+        string packageName,
+        CancellationToken cancellationToken = default)
+    {
+        const int maxEntries = 50_000;
+        const long maxTotalBytes = 4L * 1024 * 1024 * 1024;
+
+        try
+        {
+            await using var stream = new FileStream(tarPath, FileMode.Open, FileAccess.Read, FileShare.Read, 128 * 1024, useAsync: true);
+            using var reader = new TarReader(stream, leaveOpen: true);
+
+            var entryCount = 0;
+            long totalBytes = 0;
+            var expectedPrefix = packageName + "/";
+
+            while (await reader.GetNextEntryAsync(copyData: false, cancellationToken).ConfigureAwait(false) is { } entry)
+            {
+                entryCount++;
+                if (entryCount > maxEntries)
+                {
+                    return Result.Failure(
+                        ErrorCode.ValidationFailed,
+                        $"Blocked data.tar restore: archive entry count exceeds safety limit ({maxEntries:N0}).");
+                }
+
+                if (entry.EntryType is not (TarEntryType.RegularFile or TarEntryType.V7RegularFile or TarEntryType.Directory))
+                {
+                    return Result.Failure(
+                        ErrorCode.ValidationFailed,
+                        $"Blocked unsafe data.tar entry '{entry.Name}': unsupported or dangerous tar entry type '{entry.EntryType}'.");
+                }
+
+                if (entry.Length < 0)
+                {
+                    return Result.Failure(ErrorCode.ValidationFailed, $"Blocked data.tar entry '{entry.Name}' with negative size.");
+                }
+
+                checked { totalBytes += entry.Length; }
+                if (totalBytes > maxTotalBytes)
+                {
+                    return Result.Failure(ErrorCode.ValidationFailed, "Blocked data.tar restore: uncompressed archive size exceeds safety limit (4 GiB).");
+                }
+
+                var rawName = entry.Name;
+                if (string.IsNullOrWhiteSpace(rawName)
+                    || rawName.IndexOf('\0') >= 0
+                    || rawName.IndexOf('\\') >= 0
+                    || rawName.StartsWith('/'))
+                {
+                    return Result.Failure(ErrorCode.ValidationFailed, $"Blocked unsafe data.tar entry path '{rawName}'.");
+                }
+
+                var normalized = rawName.TrimEnd('/');
+                if (normalized.StartsWith("./", StringComparison.Ordinal))
+                {
+                    normalized = normalized[2..];
+                }
+
+                if (string.IsNullOrEmpty(normalized))
+                {
+                    return Result.Failure(ErrorCode.ValidationFailed, $"Blocked unsafe data.tar root entry '{rawName}'.");
+                }
+
+                var segments = normalized.Split('/');
+                if (segments.Any(s => string.IsNullOrEmpty(s) || s is "." or ".."))
+                {
+                    return Result.Failure(ErrorCode.ValidationFailed, $"Blocked data.tar traversal path '{rawName}'.");
+                }
+
+                if (!string.Equals(normalized, packageName, StringComparison.Ordinal)
+                    && !normalized.StartsWith(expectedPrefix, StringComparison.Ordinal))
+                {
+                    return Result.Failure(
+                        ErrorCode.ValidationFailed,
+                        $"Blocked data.tar entry '{rawName}' escaping target package scope '{packageName}'.");
+                }
+            }
+
+            if (entryCount == 0)
+            {
+                return Result.Failure(ErrorCode.ValidationFailed, "Blocked empty or invalid data.tar archive.");
+            }
+
+            return Result.Success();
+        }
+        catch (OverflowException)
+        {
+            return Result.Failure(ErrorCode.ValidationFailed, "Blocked data.tar restore: archive total size overflow.");
+        }
+        catch (Exception ex) when (ex is InvalidDataException or EndOfStreamException or FormatException)
+        {
+            return Result.Failure(ErrorCode.ValidationFailed, $"Invalid or corrupted data.tar archive: {ex.Message}");
+        }
     }
 
     private sealed class RootAppArchiveManifest

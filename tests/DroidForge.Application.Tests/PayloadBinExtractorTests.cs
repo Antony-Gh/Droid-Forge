@@ -161,6 +161,29 @@ public sealed class PayloadBinExtractorTests : IDisposable
         Assert.Equal(ErrorCode.ValidationFailed, deltaRes.Error.Code);
     }
 
+    [Fact]
+    public async Task BootPatchStagingService_StagesMagiskPatchedImageAsAllowlistedPartitionAndRejectsUnallowlistedImg()
+    {
+        var firmwareSpy = new DummyFirmwareService();
+        var sut = new BootPatchStagingService(new StubRegistry(), new DummyFileService(), new DummyTransferQueue(), firmwareSpy);
+
+        var patchedPath = Path.Combine(_tempDir, "magisk_patched-28100_abc.img");
+        await File.WriteAllBytesAsync(patchedPath, BuildInitBoot4K());
+
+        var staged = await sut.StageImageInFirmwareLibraryAsync(patchedPath, "Google", "Pixel 9", "init_boot");
+        Assert.True(staged.IsSuccess, staged.IsSuccess ? "" : staged.Error.Message);
+        Assert.NotNull(firmwareSpy.LastImportedInspection);
+        Assert.False(firmwareSpy.LastImportedInspection!.HasUnsafeArchiveEntries);
+        Assert.Equal("init_boot", Assert.Single(firmwareSpy.LastImportedInspection.Partitions).PartitionName);
+        Assert.Equal("init_boot.img", Path.GetFileName(staged.Value.ArchivePath));
+
+        var disallowedPath = Path.Combine(_tempDir, "userdata.img");
+        await File.WriteAllBytesAsync(disallowedPath, [1, 2, 3, 4]);
+        var blocked = await sut.StageImageInFirmwareLibraryAsync(disallowedPath, "Google", "Pixel 9", null);
+        Assert.False(blocked.IsSuccess);
+        Assert.Equal(ErrorCode.ValidationFailed, blocked.Error.Code);
+    }
+
     private static byte[] BuildInitBoot4K()
     {
         var b = new byte[4096];
@@ -324,9 +347,20 @@ public sealed class PayloadBinExtractorTests : IDisposable
 
     private sealed class DummyFirmwareService : IFirmwareCenterService
     {
+        public FirmwareArchiveInspection? LastImportedInspection { get; private set; }
         public Task<Result<IReadOnlyList<FirmwarePackageRecord>>> ListPackagesAsync(CancellationToken cancellationToken = default) => Task.FromResult(Result<IReadOnlyList<FirmwarePackageRecord>>.Success([]));
         public Task<Result<IReadOnlyList<FirmwareHistoryEntry>>> GetHistoryAsync(string? packageId = null, CancellationToken cancellationToken = default) => Task.FromResult(Result<IReadOnlyList<FirmwareHistoryEntry>>.Success([]));
-        public Task<Result<(FirmwarePackageRecord Record, FirmwareArchiveInspection Inspection)>> ImportPackageAsync(FirmwareImportRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public async Task<Result<(FirmwarePackageRecord Record, FirmwareArchiveInspection Inspection)>> ImportPackageAsync(FirmwareImportRequest request, CancellationToken cancellationToken = default)
+        {
+            var inspection = await FirmwareArchiveInspector.InspectAsync(request.ArchivePath, cancellationToken);
+            LastImportedInspection = inspection;
+            if (inspection.HasUnsafeArchiveEntries)
+            {
+                return Result<(FirmwarePackageRecord, FirmwareArchiveInspection)>.Failure(ErrorCode.ValidationFailed, string.Join("; ", inspection.Notes));
+            }
+            var record = new FirmwarePackageRecord("fw-1", request.Manufacturer, request.Model, request.HardwareVariant, request.Region, request.BuildNumber, request.ArchivePath, inspection.SizeBytes, inspection.ComputedSha256, DateTimeOffset.UtcNow);
+            return Result<(FirmwarePackageRecord, FirmwareArchiveInspection)>.Success((record, inspection));
+        }
         public Task<Result<FirmwareArchiveInspection>> InspectAndVerifyPackageAsync(string packageId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<Result<FirmwareCompatibilityReport>> ValidateCompatibilityAsync(string serial, string packageId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<Result<string>> FlashVerifiedPackageAsync(string serial, string packageId, bool isAdvancedMode, CancellationToken cancellationToken = default) => throw new NotSupportedException();
