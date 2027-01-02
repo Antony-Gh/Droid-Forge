@@ -445,6 +445,7 @@ public sealed class V8DesktopUiTests : IDisposable
         public string? LastStartedSerial { get; private set; }
         public CleanMirrorStartOptions? LastStartOptions { get; private set; }
         public int StopCalls { get; private set; }
+        public Result? NextStartResult { get; set; }
         public bool IsActive { get; private set; }
         public string? ActiveDeviceSerial { get; private set; }
         public MirrorAudioStatus AudioStatus { get; } = new(MirrorAudioState.Disabled, false, false, 1.0f, "Audio idle");
@@ -452,15 +453,32 @@ public sealed class V8DesktopUiTests : IDisposable
         public float AudioVolume { get; private set; } = 1.0f;
         public bool IsRecording { get; private set; }
         public string? ActiveRecordingPath { get; private set; }
-        public event EventHandler<CleanMirrorFrameEventArgs>? FrameReceived { add { } remove { } }
-        public event EventHandler<string>? SessionEnded { add { } remove { } }
+        public event EventHandler<CleanMirrorFrameEventArgs>? FrameReceived;
+        public event EventHandler<string>? SessionEnded;
         public event EventHandler<MirrorAudioStatus>? AudioStatusChanged { add { } remove { } }
         public event EventHandler<MirrorRecordingStatus>? RecordingStatusChanged { add { } remove { } }
+        public void RaiseFrame(string serial, int width, int height, long sequence)
+        {
+            var px = new byte[width * height * 4];
+            FrameReceived?.Invoke(this, new CleanMirrorFrameEventArgs(serial, new DecodedVideoFrame(width, height, width * 4, px), sequence));
+        }
+        public void RaiseSessionEnded(string reason)
+        {
+            IsActive = false;
+            ActiveDeviceSerial = null;
+            SessionEnded?.Invoke(this, reason);
+        }
         public FfmpegStatusInfo GetFfmpegStatus() => new(true, "ffmpeg", "Test FFmpeg");
         public Task<Result<FfmpegStatusInfo>> InstallFfmpegAsync(bool lgplLicenseAccepted, FfmpegReleaseDescriptor release, IProgress<string>? progress = null, CancellationToken cancellationToken = default) =>
             Task.FromResult(Result<FfmpegStatusInfo>.Success(GetFfmpegStatus()));
         public Task<Result> StartAsync(string serial, CleanMirrorStartOptions? options = null, CompanionHelperProfile? profileOverride = null, CancellationToken cancellationToken = default)
         {
+            if (NextStartResult is { IsSuccess: false } failure)
+            {
+                NextStartResult = null;
+                return Task.FromResult(failure);
+            }
+
             LastStartedSerial = serial;
             LastStartOptions = options;
             ActiveDeviceSerial = serial;
@@ -817,6 +835,90 @@ public sealed class V8DesktopUiTests : IDisposable
             Assert.Equal(0, view.GridTileFrameSubscriptionCount);
             Assert.False(tile0.HasFrameRenderedSubscribers);
             Assert.False(tile1.HasFrameRenderedSubscribers);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task DeviceManagerView_SingleMirrorIgnoresStaleFrames_SyncsPopoutAndClearsTelemetryOnRestartFailure()
+    {
+        var dev1 = MakeAdbDevice("SING01", "Pixel Single", "Google", 88, 29.0);
+        var registry = new MultiDeviceRegistry([dev1]);
+        var workspace = new WorkspaceContext { IsAdvancedMode = true };
+        var dispatcher = new ImmediateDispatcher();
+        var cleanMirrorSvc = new FakeCleanMirrorService();
+
+        using var vm = new DeviceManagerViewModel(
+            registry,
+            new StubMaintenanceService(),
+            workspace,
+            dispatcher,
+            cleanMirrorService: cleanMirrorSvc);
+
+        var view = new DeviceManagerView { DataContext = vm };
+        var window = new Window { Width = 1200, Height = 900, Content = view };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+
+        try
+        {
+            await vm.StartEmbeddedMirrorAsync();
+            Assert.True(vm.IsEmbeddedMirrorActive);
+
+            // Frame from another/stale serial is ignored cleanly
+            cleanMirrorSvc.RaiseFrame("OTHER_SERIAL", 16, 16, 99);
+            Assert.Null(vm.EmbeddedMirrorBitmap);
+
+            // Frame from active serial updates bitmap and telemetry
+            cleanMirrorSvc.RaiseFrame("SING01", 16, 16, 1);
+            Assert.NotNull(vm.EmbeddedMirrorBitmap);
+            Assert.True(vm.HasEmbeddedMirrorTelemetry);
+            Assert.Contains("16×16", vm.EmbeddedMirrorTelemetryText, StringComparison.Ordinal);
+
+            // Verify MirrorPopoutWindow exposes volume slider & text input controls
+            var standalonePopout = new MirrorPopoutWindow { DataContext = vm };
+            standalonePopout.Show();
+            Dispatcher.UIThread.RunJobs();
+            try
+            {
+                Assert.True(vm.IsEmbeddedMirrorPoppedOut);
+                var slider = standalonePopout.FindControl<Slider>("PopoutAudioVolumeSlider");
+                Assert.NotNull(slider);
+                Assert.True(standalonePopout.GetVisualDescendants().OfType<Button>().Any());
+                Assert.NotEmpty(standalonePopout.GetVisualDescendants().OfType<TextBox>());
+            }
+            finally
+            {
+                standalonePopout.Close();
+                Dispatcher.UIThread.RunJobs();
+            }
+
+            Assert.False(vm.IsEmbeddedMirrorPoppedOut);
+
+            // Request popout via view command, then simulate unexpected session end -> auto-closes view's popout
+            vm.RequestEmbeddedMirrorPopoutCommand.Execute(null);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(vm.IsEmbeddedMirrorPoppedOut);
+            cleanMirrorSvc.RaiseSessionEnded("USB disconnected.");
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(vm.IsEmbeddedMirrorActive);
+            Assert.False(vm.IsEmbeddedMirrorPoppedOut);
+            Assert.False(vm.HasEmbeddedMirrorTelemetry);
+            Assert.True(vm.HasEmbeddedMirrorError);
+
+            // Re-start then fail audio output switch -> clears stale telemetry cleanly
+            await vm.StartEmbeddedMirrorAsync();
+            cleanMirrorSvc.RaiseFrame("SING01", 16, 16, 2);
+            Assert.True(vm.HasEmbeddedMirrorTelemetry);
+            cleanMirrorSvc.NextStartResult = Result.Failure(ErrorCode.ConnectionRefused, "ADB socket refused.");
+            await vm.SetMirrorAudioOutputAsync("phone");
+            Assert.False(vm.IsEmbeddedMirrorActive);
+            Assert.False(vm.HasEmbeddedMirrorTelemetry);
+            Assert.Equal(string.Empty, vm.EmbeddedMirrorTelemetryText);
+            Assert.True(vm.HasEmbeddedMirrorError);
         }
         finally
         {

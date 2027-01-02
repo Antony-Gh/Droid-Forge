@@ -226,6 +226,8 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
     private int _fpsWindowFrames;
     private double _measuredMirrorFps;
     private PixelSize? _mirrorDeviceDisplaySize;
+    private CleanMirrorFrameEventArgs? _pendingSingleMirrorFrame;
+    private int _singleMirrorRenderScheduled;
 
     public IReadOnlyList<string> EmbeddedMirrorCodecs { get; } = ["h264", "h265"];
 
@@ -504,6 +506,8 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
     public event EventHandler? EmbeddedMirrorPopoutRequested;
 
     public event EventHandler? EmbeddedMirrorFullScreenRequested;
+
+    public event EventHandler? EmbeddedMirrorSessionEndedRequested;
 
     public bool CanExecuteQuickAction => CanRunAdbDeviceActions && !IsBusyQuickAction;
 
@@ -1546,7 +1550,11 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
 
         if (res.IsSuccess)
         {
-            _ = RefreshMirrorDeviceDisplaySizeAsync(selected.Serial);
+            if (virtualSpec is null)
+            {
+                _ = RefreshMirrorDeviceDisplaySizeAsync(selected.Serial);
+            }
+
             IsEmbeddedMirrorActive = true;
             HasEmbeddedMirrorError = false;
             EmbeddedMirrorErrorBannerText = string.Empty;
@@ -1600,9 +1608,11 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
             var restarted = await StartEmbeddedMirrorCoreAsync(selected).ConfigureAwait(true);
             if (!restarted)
             {
-                IsEmbeddedMirrorActive = false;
-                IsEmbeddedMirrorPoppedOut = false;
-                IsEmbeddedMirrorFullScreen = false;
+                ResetEmbeddedMirrorUiState(
+                    HasEmbeddedMirrorError && !string.IsNullOrWhiteSpace(EmbeddedMirrorErrorBannerText)
+                        ? EmbeddedMirrorErrorBannerText
+                        : "Mirroring restart failed.",
+                    preserveError: true);
             }
             else if (!routeToPc)
             {
@@ -2390,82 +2400,132 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
 
     private void OnCleanMirrorFrameReceived(object? sender, CleanMirrorFrameEventArgs e)
     {
-        _dispatcher.Post(() =>
+        if (_disposed || _cleanMirrorService is null)
         {
-            if (_disposed)
+            return;
+        }
+
+        var activeSerial = _cleanMirrorService.ActiveDeviceSerial;
+        if (activeSerial is not null && !string.Equals(activeSerial, e.DeviceSerial, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        Interlocked.Exchange(ref _pendingSingleMirrorFrame, e);
+        if (Interlocked.CompareExchange(ref _singleMirrorRenderScheduled, 1, 0) == 0)
+        {
+            _dispatcher.Post(RenderPendingSingleMirrorFrame);
+        }
+    }
+
+    private void RenderPendingSingleMirrorFrame()
+    {
+        Interlocked.Exchange(ref _singleMirrorRenderScheduled, 0);
+        if (_disposed || !IsEmbeddedMirrorActive)
+        {
+            Interlocked.Exchange(ref _pendingSingleMirrorFrame, null);
+            return;
+        }
+
+        var e = Interlocked.Exchange(ref _pendingSingleMirrorFrame, null);
+        if (e is null)
+        {
+            return;
+        }
+
+        var activeSerial = _cleanMirrorService?.ActiveDeviceSerial;
+        if (activeSerial is not null && !string.Equals(activeSerial, e.DeviceSerial, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        var frame = e.Frame;
+        if (frame.Width <= 0 || frame.Height <= 0)
+        {
+            return;
+        }
+
+        var existingBitmap = EmbeddedMirrorBitmap;
+        var requiresNewBitmap = existingBitmap is null
+            || existingBitmap.PixelSize.Width != frame.Width
+            || existingBitmap.PixelSize.Height != frame.Height;
+
+        var targetBitmap = requiresNewBitmap
+            ? new WriteableBitmap(
+                new PixelSize(frame.Width, frame.Height),
+                new Vector(96, 96),
+                PixelFormat.Bgra8888,
+                AlphaFormat.Premul)
+            : existingBitmap!;
+
+        using (var fb = targetBitmap.Lock())
+        {
+            byte[] srcArray;
+            int srcOffset;
+            int srcCount;
+            if (MemoryMarshal.TryGetArray(frame.BgraPixels, out var seg) && seg.Array is { } backingArray)
             {
-                return;
-            }
-
-            var frame = e.Frame;
-            if (frame.Width <= 0 || frame.Height <= 0)
-            {
-                return;
-            }
-
-            var existingBitmap = EmbeddedMirrorBitmap;
-            var requiresNewBitmap = existingBitmap is null
-                || existingBitmap.PixelSize.Width != frame.Width
-                || existingBitmap.PixelSize.Height != frame.Height;
-
-            var targetBitmap = requiresNewBitmap
-                ? new WriteableBitmap(
-                    new PixelSize(frame.Width, frame.Height),
-                    new Vector(96, 96),
-                    PixelFormat.Bgra8888,
-                    AlphaFormat.Premul)
-                : existingBitmap!;
-
-            using (var fb = targetBitmap.Lock())
-            {
-                var src = frame.BgraPixels.ToArray();
-                if (fb.RowBytes == frame.StrideBytes)
-                {
-                    Marshal.Copy(src, 0, fb.Address, Math.Min(src.Length, fb.RowBytes * frame.Height));
-                }
-                else
-                {
-                    var rowCopy = Math.Min(fb.RowBytes, frame.StrideBytes);
-                    for (var y = 0; y < frame.Height; y++)
-                    {
-                        Marshal.Copy(src, y * frame.StrideBytes, IntPtr.Add(fb.Address, y * fb.RowBytes), rowCopy);
-                    }
-                }
-            }
-
-            if (requiresNewBitmap)
-            {
-                EmbeddedMirrorBitmap = targetBitmap;
-                existingBitmap?.Dispose();
-            }
-
-            var nowTicks = Environment.TickCount64;
-            if (_fpsWindowStartTicks == 0)
-            {
-                _fpsWindowStartTicks = nowTicks;
-                _fpsWindowFrames = 1;
+                srcArray = backingArray;
+                srcOffset = seg.Offset;
+                srcCount = seg.Count;
             }
             else
             {
-                _fpsWindowFrames++;
-                var elapsedMs = nowTicks - _fpsWindowStartTicks;
-                if (elapsedMs >= 500)
-                {
-                    _measuredMirrorFps = (_fpsWindowFrames * 1000.0) / elapsedMs;
-                    _fpsWindowStartTicks = nowTicks;
-                    _fpsWindowFrames = 0;
-                }
+                srcArray = frame.BgraPixels.ToArray();
+                srcOffset = 0;
+                srcCount = srcArray.Length;
             }
 
-            var codecUpper = string.Equals(EmbeddedMirrorCodec, "h265", StringComparison.OrdinalIgnoreCase) ? "H265" : "H264";
-            var fpsSegment = _measuredMirrorFps > 0.1
-                ? $"{_measuredMirrorFps:F1} fps • "
-                : string.Empty;
-            EmbeddedMirrorTelemetryText = $"{frame.Width}×{frame.Height} • {fpsSegment}{codecUpper} • Frame #{e.FrameSequence}";
-            HasEmbeddedMirrorTelemetry = true;
-            EmbeddedMirrorStatusText = $"Clean-room stream: {frame.Width}×{frame.Height} (frame #{e.FrameSequence})";
-            EmbeddedMirrorFrameRendered?.Invoke(this, EventArgs.Empty);
-        });
+            if (fb.RowBytes == frame.StrideBytes)
+            {
+                Marshal.Copy(srcArray, srcOffset, fb.Address, Math.Min(srcCount, fb.RowBytes * frame.Height));
+            }
+            else
+            {
+                var rowCopy = Math.Min(fb.RowBytes, frame.StrideBytes);
+                for (var y = 0; y < frame.Height; y++)
+                {
+                    Marshal.Copy(
+                        srcArray,
+                        srcOffset + (y * frame.StrideBytes),
+                        IntPtr.Add(fb.Address, y * fb.RowBytes),
+                        rowCopy);
+                }
+            }
+        }
+
+        if (requiresNewBitmap)
+        {
+            EmbeddedMirrorBitmap = targetBitmap;
+            existingBitmap?.Dispose();
+        }
+
+        var nowTicks = Environment.TickCount64;
+        if (_fpsWindowStartTicks == 0)
+        {
+            _fpsWindowStartTicks = nowTicks;
+            _fpsWindowFrames = 1;
+        }
+        else
+        {
+            _fpsWindowFrames++;
+            var elapsedMs = nowTicks - _fpsWindowStartTicks;
+            if (elapsedMs >= 500)
+            {
+                _measuredMirrorFps = (_fpsWindowFrames * 1000.0) / elapsedMs;
+                _fpsWindowStartTicks = nowTicks;
+                _fpsWindowFrames = 0;
+            }
+        }
+
+        var codecUpper = string.Equals(EmbeddedMirrorCodec, "h265", StringComparison.OrdinalIgnoreCase) ? "H265" : "H264";
+        var fpsSegment = _measuredMirrorFps > 0.1
+            ? $"{_measuredMirrorFps:F1} fps • "
+            : string.Empty;
+        EmbeddedMirrorTelemetryText = $"{frame.Width}×{frame.Height} • {fpsSegment}{codecUpper} • Frame #{e.FrameSequence}";
+        HasEmbeddedMirrorTelemetry = true;
+        EmbeddedMirrorStatusText = $"Clean-room stream: {frame.Width}×{frame.Height} (frame #{e.FrameSequence})";
+        EmbeddedMirrorFrameRendered?.Invoke(this, EventArgs.Empty);
     }
 
     private void OnCleanMirrorSessionEnded(object? sender, string reason)
@@ -2477,31 +2537,39 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
                 return;
             }
 
-            IsEmbeddedMirrorActive = false;
-            IsEmbeddedMirrorPoppedOut = false;
-            IsEmbeddedMirrorFullScreen = false;
-            IsEmbeddedAudioActive = false;
-            IsEmbeddedMirrorRecording = false;
-            EmbeddedRecordingStatusText = string.Empty;
-            HasEmbeddedMirrorTelemetry = false;
-            EmbeddedMirrorTelemetryText = string.Empty;
-            _fpsWindowStartTicks = 0;
-            _fpsWindowFrames = 0;
-            _measuredMirrorFps = 0;
-            _mirrorDeviceDisplaySize = null;
-            EmbeddedMirrorStatusText = reason;
-            if (!reason.StartsWith("Ended clean-room mirroring", StringComparison.Ordinal)
-                && !string.Equals(reason, "Mirroring stopped.", StringComparison.Ordinal))
-            {
-                HasEmbeddedMirrorError = true;
-                EmbeddedMirrorErrorBannerText = reason;
-            }
-
-            EmbeddedAudioStatusText = !MirrorAudioOutputToPc
-                ? "Audio: Disabled (--no-audio)"
-                : "Audio: Ready (Android 10+ opt-in)";
+            ResetEmbeddedMirrorUiState(reason, preserveError: false);
             Synchronize();
         });
+    }
+
+    private void ResetEmbeddedMirrorUiState(string reason, bool preserveError)
+    {
+        Interlocked.Exchange(ref _pendingSingleMirrorFrame, null);
+        IsEmbeddedMirrorActive = false;
+        IsEmbeddedMirrorPoppedOut = false;
+        IsEmbeddedMirrorFullScreen = false;
+        IsEmbeddedAudioActive = false;
+        IsEmbeddedMirrorRecording = false;
+        EmbeddedRecordingStatusText = string.Empty;
+        HasEmbeddedMirrorTelemetry = false;
+        EmbeddedMirrorTelemetryText = string.Empty;
+        _fpsWindowStartTicks = 0;
+        _fpsWindowFrames = 0;
+        _measuredMirrorFps = 0;
+        _mirrorDeviceDisplaySize = null;
+        EmbeddedMirrorStatusText = reason;
+        if (!preserveError
+            && !reason.StartsWith("Ended clean-room mirroring", StringComparison.Ordinal)
+            && !string.Equals(reason, "Mirroring stopped.", StringComparison.Ordinal))
+        {
+            HasEmbeddedMirrorError = true;
+            EmbeddedMirrorErrorBannerText = reason;
+        }
+
+        EmbeddedAudioStatusText = !MirrorAudioOutputToPc
+            ? "Audio: Disabled (--no-audio)"
+            : "Audio: Ready (Android 10+ opt-in)";
+        EmbeddedMirrorSessionEndedRequested?.Invoke(this, EventArgs.Empty);
     }
 
     private void OnCleanMirrorAudioStatusChanged(object? sender, MirrorAudioStatus status)

@@ -99,19 +99,40 @@
                     Command="{Binding SetMirrorAudioOutputCommand}"
                     CommandParameter="phone" />
           </StackPanel>
-          <Button Classes="secondary"
-                  Classes.primary="{Binding IsEmbeddedAudioMuted}"
-                  Command="{Binding ToggleEmbeddedAudioMuteCommand}"
-                  IsEnabled="{Binding MirrorAudioOutputToPc}"
-                  Margin="0,0,0,4"
-                  AutomationProperties.Name="{loc:Localize DevMgrAudioMuteTip}">
-            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-              <PathIcon Data="{StaticResource IconVolumeHigh}" Width="14" Height="14" IsVisible="{Binding !IsEmbeddedAudioMuted}" />
-              <PathIcon Data="{StaticResource IconVolumeMuted}" Width="14" Height="14" IsVisible="{Binding IsEmbeddedAudioMuted}" />
-              <TextBlock Text="{loc:Localize DevMgrAudioMute}" IsVisible="{Binding !IsEmbeddedAudioMuted}" VerticalAlignment="Center" />
-              <TextBlock Text="{loc:Localize DevMgrAudioUnmute}" IsVisible="{Binding IsEmbeddedAudioMuted}" VerticalAlignment="Center" />
-            </StackPanel>
-          </Button>
+          <StackPanel Orientation="Horizontal" VerticalAlignment="Center" IsVisible="{Binding MirrorAudioOutputToPc}" Margin="0,0,0,4">
+            <Button Classes="secondary"
+                    Classes.primary="{Binding IsEmbeddedAudioMuted}"
+                    Command="{Binding ToggleEmbeddedAudioMuteCommand}"
+                    Margin="0,0,6,0"
+                    AutomationProperties.Name="{loc:Localize DevMgrAudioMuteTip}">
+              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <PathIcon Data="{StaticResource IconVolumeHigh}" Width="14" Height="14" IsVisible="{Binding !IsEmbeddedAudioMuted}" />
+                <PathIcon Data="{StaticResource IconVolumeMuted}" Width="14" Height="14" IsVisible="{Binding IsEmbeddedAudioMuted}" />
+                <TextBlock Text="{loc:Localize DevMgrAudioMute}" IsVisible="{Binding !IsEmbeddedAudioMuted}" VerticalAlignment="Center" />
+                <TextBlock Text="{loc:Localize DevMgrAudioUnmute}" IsVisible="{Binding IsEmbeddedAudioMuted}" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+            <Slider x:Name="PopoutAudioVolumeSlider"
+                    Minimum="0"
+                    Maximum="100"
+                    Width="100"
+                    Value="{Binding EmbeddedAudioVolume, Mode=TwoWay}"
+                    IsEnabled="{Binding MirrorAudioOutputToPc}"
+                    VerticalAlignment="Center"
+                    Margin="0,0,4,0"
+                    AutomationProperties.Name="{loc:Localize DevMgrAudioVolumeLabel}" />
+            <TextBlock Classes="mono muted"
+                       VerticalAlignment="Center"
+                       Margin="0,0,8,0"
+                       Text="{Binding EmbeddedAudioVolume, StringFormat='{}{0:0}%'}" />
+          </StackPanel>
+          <TextBox Width="150"
+                   Watermark="{loc:Localize DevMgrEmbeddedInputWatermark}"
+                   Text="{Binding EmbeddedMirrorInputText, Mode=TwoWay}"
+                   Margin="0,0,6,4"
+                   AutomationProperties.Name="{loc:Localize DevMgrEmbeddedInputWatermark}" />
+          <Button Classes="secondary" Content="{loc:Localize DevMgrSendText}" Margin="0,0,6,4" Command="{Binding SendEmbeddedTextCommand}" AutomationProperties.Name="{loc:Localize DevMgrSendText}" />
+          <Button Classes="secondary" Content="{loc:Localize DevMgrSetAndPaste}" Margin="0,0,6,4" Command="{Binding SendEmbeddedClipboardCommand}" AutomationProperties.Name="{loc:Localize DevMgrSetAndPaste}" />
         </WrapPanel>
       </StackPanel>
     </Border>

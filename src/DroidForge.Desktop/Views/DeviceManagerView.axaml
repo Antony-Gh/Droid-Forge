@@ -504,7 +504,7 @@
                                   Maximum="100"
                                   Width="110"
                                   Value="{Binding EmbeddedAudioVolume, Mode=TwoWay}"
-                                  IsEnabled="{Binding !ScrcpyDisableAudio}"
+                                  IsEnabled="{Binding MirrorAudioOutputToPc}"
                                   VerticalAlignment="Center"
                                   Margin="0,0,4,4"
                                   AutomationProperties.Name="{loc:Localize DevMgrAudioVolumeLabel}" />

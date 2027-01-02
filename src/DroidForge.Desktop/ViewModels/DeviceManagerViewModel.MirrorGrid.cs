@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Collections.ObjectModel;
 using System.Runtime.InteropServices;
 using Avalonia;
@@ -85,17 +86,36 @@ public sealed partial class MirrorGridTileViewModel : ViewModelBase, IDisposable
 
         using (var fb = target.Lock())
         {
-            var src = frame.BgraPixels.ToArray();
+            byte[] srcArray;
+            int srcOffset;
+            int srcCount;
+            if (MemoryMarshal.TryGetArray(frame.BgraPixels, out var seg) && seg.Array is { } backingArray)
+            {
+                srcArray = backingArray;
+                srcOffset = seg.Offset;
+                srcCount = seg.Count;
+            }
+            else
+            {
+                srcArray = frame.BgraPixels.ToArray();
+                srcOffset = 0;
+                srcCount = srcArray.Length;
+            }
+
             if (fb.RowBytes == frame.StrideBytes)
             {
-                Marshal.Copy(src, 0, fb.Address, Math.Min(src.Length, fb.RowBytes * frame.Height));
+                Marshal.Copy(srcArray, srcOffset, fb.Address, Math.Min(srcCount, fb.RowBytes * frame.Height));
             }
             else
             {
                 var rowCopy = Math.Min(fb.RowBytes, frame.StrideBytes);
                 for (var y = 0; y < frame.Height; y++)
                 {
-                    Marshal.Copy(src, y * frame.StrideBytes, IntPtr.Add(fb.Address, y * fb.RowBytes), rowCopy);
+                    Marshal.Copy(
+                        srcArray,
+                        srcOffset + (y * frame.StrideBytes),
+                        IntPtr.Add(fb.Address, y * fb.RowBytes),
+                        rowCopy);
                 }
             }
         }
@@ -128,6 +148,9 @@ public sealed partial class MirrorGridTileViewModel : ViewModelBase, IDisposable
 
 public sealed partial class DeviceManagerViewModel
 {
+    private readonly ConcurrentDictionary<string, CleanMirrorFrameEventArgs> _pendingGridFrames = new(StringComparer.Ordinal);
+    private int _gridRenderScheduled;
+
     public ObservableCollection<MirrorGridTileViewModel> MirrorGridTiles { get; } = [];
 
     [ObservableProperty]
@@ -175,6 +198,7 @@ public sealed partial class DeviceManagerViewModel
             _multiDeviceMirrorService.TileStateChanged -= OnMultiMirrorTileStateChanged;
         }
 
+        _pendingGridFrames.Clear();
         foreach (var tile in MirrorGridTiles)
         {
             tile.Dispose();
@@ -519,20 +543,46 @@ public sealed partial class DeviceManagerViewModel
 
     private void OnMultiMirrorTileFrameReceived(object? sender, CleanMirrorFrameEventArgs e)
     {
-        _dispatcher.Post(() =>
+        if (_disposed)
         {
-            if (_disposed)
+            return;
+        }
+
+        _pendingGridFrames[e.DeviceSerial] = e;
+        if (Interlocked.CompareExchange(ref _gridRenderScheduled, 1, 0) == 0)
+        {
+            _dispatcher.Post(RenderPendingGridFrames);
+        }
+    }
+
+    private void RenderPendingGridFrames()
+    {
+        Interlocked.Exchange(ref _gridRenderScheduled, 0);
+        if (_disposed)
+        {
+            _pendingGridFrames.Clear();
+            return;
+        }
+
+        foreach (var key in _pendingGridFrames.Keys.ToList())
+        {
+            if (!_pendingGridFrames.TryRemove(key, out var e))
             {
-                return;
+                continue;
             }
 
             var tile = MirrorGridTiles.FirstOrDefault(t => string.Equals(t.Serial, e.DeviceSerial, StringComparison.Ordinal));
             tile?.UpdateFrame(e.Frame, e.FrameSequence);
-        });
+        }
     }
 
     private void OnMultiMirrorTileStateChanged(object? sender, MultiDeviceTileStatusChangedEventArgs e)
     {
+        if (!e.IsActive)
+        {
+            _pendingGridFrames.TryRemove(e.Serial, out _);
+        }
+
         _dispatcher.Post(() =>
         {
             if (_disposed)

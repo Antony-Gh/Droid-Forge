@@ -53,6 +53,7 @@ public partial class DeviceManagerView : UserControl
             _hookedVm.EmbeddedMirrorFrameRendered -= OnEmbeddedMirrorFrameRendered;
             _hookedVm.EmbeddedMirrorPopoutRequested -= OnEmbeddedMirrorPopoutRequested;
             _hookedVm.EmbeddedMirrorFullScreenRequested -= OnEmbeddedMirrorFullScreenRequested;
+            _hookedVm.EmbeddedMirrorSessionEndedRequested -= OnEmbeddedMirrorSessionEndedRequested;
             _hookedVm = null;
         }
 
@@ -62,6 +63,16 @@ public partial class DeviceManagerView : UserControl
             _hookedVm.EmbeddedMirrorFrameRendered += OnEmbeddedMirrorFrameRendered;
             _hookedVm.EmbeddedMirrorPopoutRequested += OnEmbeddedMirrorPopoutRequested;
             _hookedVm.EmbeddedMirrorFullScreenRequested += OnEmbeddedMirrorFullScreenRequested;
+            _hookedVm.EmbeddedMirrorSessionEndedRequested += OnEmbeddedMirrorSessionEndedRequested;
+        }
+    }
+
+    private void OnEmbeddedMirrorSessionEndedRequested(object? sender, EventArgs e)
+    {
+        if (_popoutWindow is { } win)
+        {
+            _popoutWindow = null;
+            win.Close();
         }
     }
 
@@ -76,6 +87,7 @@ public partial class DeviceManagerView : UserControl
         }
 
         var win = EnsurePopoutWindow();
+        _hookedVm.IsEmbeddedMirrorPoppedOut = true;
         win.SetFullScreen(false);
         win.Activate();
     }
@@ -88,6 +100,7 @@ public partial class DeviceManagerView : UserControl
         }
 
         var win = EnsurePopoutWindow();
+        _hookedVm.IsEmbeddedMirrorPoppedOut = true;
         win.SetFullScreen(true);
         win.Activate();
     }
@@ -105,21 +118,25 @@ public partial class DeviceManagerView : UserControl
         };
         _popoutWindow = win;
 
+        var capturedOwner = TopLevel.GetTopLevel(this) as Window;
         EventHandler? ownerClosedHandler = null;
-        if (TopLevel.GetTopLevel(this) is Window owner)
+        if (capturedOwner is not null)
         {
             ownerClosedHandler = (_, _) => win.Close();
-            owner.Closed += ownerClosedHandler;
+            capturedOwner.Closed += ownerClosedHandler;
         }
 
         win.Closed += (_, _) =>
         {
-            if (ownerClosedHandler is not null && TopLevel.GetTopLevel(this) is Window currentOwner)
+            if (ownerClosedHandler is not null && capturedOwner is not null)
             {
-                currentOwner.Closed -= ownerClosedHandler;
+                capturedOwner.Closed -= ownerClosedHandler;
             }
 
-            _popoutWindow = null;
+            if (ReferenceEquals(_popoutWindow, win))
+            {
+                _popoutWindow = null;
+            }
         };
 
         // Open as an independent unowned top-level window so Windows minimizes it cleanly to the taskbar
