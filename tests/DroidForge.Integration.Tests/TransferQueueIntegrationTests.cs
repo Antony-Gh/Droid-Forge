@@ -811,6 +811,94 @@ public sealed class TransferQueueIntegrationTests : IDisposable
     }
 
     [Fact]
+    public async Task ConflictRename_PreservesLeadingDotfileNamesOnHost()
+    {
+        var remoteBytes = Encoding.UTF8.GetBytes("NEW-AME-PAYLOAD");
+        var originalBytes = Encoding.UTF8.GetBytes("ORIGINAL-AME-PAYLOAD");
+
+        var existingHostDotFile = Path.Combine(_downloadDir, ".AME");
+        await File.WriteAllBytesAsync(existingHostDotFile, originalBytes);
+
+        var sync = new ProgrammableSyncClient();
+        sync.RemoteFiles[("DEV001", "/storage/emulated/0/.AME")] = remoteBytes;
+
+        await using var harness = await CreateHarnessAsync(sync);
+
+        var job = await harness.Queue.EnqueueDownloadAsync(
+            "DEV001",
+            RemotePath.Create("/storage/emulated/0/.AME"),
+            _downloadDir,
+            conflictPolicy: TransferConflictPolicy.Rename);
+        Assert.True(job.IsSuccess);
+
+        var done = await harness.Queue.WaitForJobAsync(job.Value.Id);
+        Assert.NotNull(done);
+        Assert.Equal(TransferJobState.Completed, done!.State);
+        Assert.Equal(".AME (1)", Path.GetFileName(done.DestinationPath));
+        Assert.Equal(originalBytes, await File.ReadAllBytesAsync(existingHostDotFile));
+        Assert.Equal(remoteBytes, await File.ReadAllBytesAsync(done.DestinationPath));
+    }
+
+    [Fact]
+    public async Task PauseResumeRace_PreservesVersionOrder_AndNeverDisposesResumedCts()
+    {
+        var blockerStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseBlocker = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pauseablePayload = Encoding.UTF8.GetBytes("PAUSEABLE-PAYLOAD");
+
+        var sync = new ProgrammableSyncClient
+        {
+            OnReceiveHook = async (_, path, ct) =>
+            {
+                if (path.EndsWith("blocker.bin", StringComparison.Ordinal))
+                {
+                    blockerStarted.TrySetResult();
+                    await releaseBlocker.Task.WaitAsync(ct);
+                }
+
+                return null;
+            },
+        };
+        sync.RemoteFiles[("DEV_RACE", "/storage/emulated/0/blocker.bin")] = pauseablePayload;
+        sync.RemoteFiles[("DEV_RACE", "/storage/emulated/0/queued.bin")] = pauseablePayload;
+
+        await using var harness = await CreateHarnessAsync(sync);
+
+        // Hold DEV_RACE busy on blocker.bin so queued.bin stays in Queued state while we stress Pause/Resume.
+        var blocker = await harness.Queue.EnqueueDownloadAsync("DEV_RACE", RemotePath.Create("/storage/emulated/0/blocker.bin"), _downloadDir);
+        Assert.True(blocker.IsSuccess);
+        await blockerStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        var queued = await harness.Queue.EnqueueDownloadAsync("DEV_RACE", RemotePath.Create("/storage/emulated/0/queued.bin"), _downloadDir);
+        Assert.True(queued.IsSuccess);
+        var qId = queued.Value.Id;
+
+        for (var i = 0; i < 6; i++)
+        {
+            var pauseTask = harness.Queue.PauseJobAsync(qId);
+            var resumeTask = harness.Queue.ResumeJobAsync(qId);
+            await Task.WhenAll(pauseTask, resumeTask);
+
+            // End each cycle cleanly in Queued state if paused won the final race.
+            if (harness.Queue.Jobs.First(j => j.Id == qId).State == TransferJobState.Paused)
+            {
+                var ensureResumed = await harness.Queue.ResumeJobAsync(qId);
+                Assert.True(ensureResumed.IsSuccess);
+            }
+        }
+
+        releaseBlocker.TrySetResult();
+        var blockerDone = await harness.Queue.WaitForJobAsync(blocker.Value.Id);
+        var queuedDone = await harness.Queue.WaitForJobAsync(qId);
+
+        Assert.Equal(TransferJobState.Completed, blockerDone!.State);
+        Assert.Equal(TransferJobState.Completed, queuedDone!.State);
+
+        var persisted = await harness.JobRepo.GetRecentAsync(10);
+        Assert.Equal(TransferJobState.Completed, persisted.Single(j => j.Id == qId).State);
+    }
+
+    [Fact]
     public async Task FinalizationGate_ConcurrentEnqueuesRacingWithDisposeAsyncNeverThrowOrLeaveRunningRows()
     {
         var payload = new byte[64 * 1024];

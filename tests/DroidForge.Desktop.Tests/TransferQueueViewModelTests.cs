@@ -296,6 +296,53 @@ public sealed class TransferQueueViewModelTests
         Assert.False(vm.HasTerminalJobs);
     }
 
+    [Fact]
+    public void PausedBatchAndDeviceCounterScope_AndStalledSpeedDecay_ReflectTruthfully()
+    {
+        var t0 = new DateTimeOffset(2026, 12, 2, 10, 0, 0, TimeSpan.Zero);
+        var pausedA = MakeJob("DEV_A", TransferDirection.Download, TransferJobState.Paused, t0, totalBytes: 1024);
+        var runningB = MakeJob("DEV_B", TransferDirection.Download, TransferJobState.Running, t0, totalBytes: 4 * 1024 * 1024, transferredBytes: 0);
+
+        var queue = new ObservableFakeTransferQueueService();
+        queue.Seed(pausedA, runningB);
+
+        var registry = new QueueTestDeviceRegistry();
+        registry.SetDevices(MakeDevice("DEV_A", "Galaxy S20"), MakeDevice("DEV_B", "Pixel 9"));
+        registry.SelectDevice("DEV_A");
+
+        using var vm = new TransferQueueViewModel(queue, registry, new WorkspaceContext(), new DirectDispatcher());
+
+        // Batch containing only Paused job must NOT report "Completed", and must be cancellable.
+        var pausedGroup = vm.VisibleGroups.Single(g => g.DeviceSerial == "DEV_A");
+        Assert.Equal(1, pausedGroup.PausedCount);
+        Assert.True(pausedGroup.HasPausedJobs);
+        Assert.True(pausedGroup.CanCancelBatch);
+        Assert.Equal("1 paused", pausedGroup.BatchStatusText);
+
+        // Filtering to DEV_A scopes counters to DEV_A only.
+        vm.ShowSelectedDeviceOnly = true;
+        Assert.Equal(1, vm.PausedCount);
+        Assert.Equal(0, vm.RunningCount);
+
+        // On DEV_B running item, advance 1 MiB in 0.5s -> active speed; then stall 3s -> speed/ETA cleared;
+        // reaching 100% of totalBytes while still Running ("Verifying (99%)") -> active speed cleared.
+        vm.ShowSelectedDeviceOnly = false;
+        var itemB = vm.VisibleJobs.Single(j => j.JobId == runningB.Id);
+        queue.EmitUpdate(runningB with { TransferredBytes = 1024 * 1024, UpdatedAt = t0.AddMilliseconds(500) });
+        Assert.True(itemB.HasSpeed);
+
+        queue.EmitUpdate(runningB with { TransferredBytes = 1024 * 1024, UpdatedAt = t0.AddSeconds(3.5) });
+        Assert.False(itemB.HasSpeed);
+        Assert.Equal(string.Empty, itemB.EtaDisplay);
+
+        queue.EmitUpdate(runningB with { TransferredBytes = 2 * 1024 * 1024, UpdatedAt = t0.AddSeconds(4.0) });
+        Assert.True(itemB.HasSpeed);
+
+        queue.EmitUpdate(runningB with { TransferredBytes = 4 * 1024 * 1024, UpdatedAt = t0.AddSeconds(4.5) });
+        Assert.Equal("Verifying (99%)", itemB.ProgressPercentDisplay);
+        Assert.False(itemB.HasSpeed);
+    }
+
     private static TransferJob MakeJob(
         string serial,
         TransferDirection direction,

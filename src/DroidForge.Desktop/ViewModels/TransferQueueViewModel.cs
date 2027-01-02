@@ -357,6 +357,17 @@ public sealed partial class TransferJobItemViewModel : ViewModelBase
 
         var elapsedSec = (sampleTime - _lastSpeedSampleTime.Value).TotalSeconds;
         var deltaBytes = job.TransferredBytes - _lastSpeedSampleBytes;
+        if (job.TotalBytes is > 0 && job.TransferredBytes >= job.TotalBytes.Value)
+        {
+            // During final post-transfer SHA-256 verification ("Verifying (99%)"), active byte streaming is done.
+            _smoothedBytesPerSec = 0;
+            SpeedDisplay = string.Empty;
+            EtaDisplay = string.Empty;
+            _lastSpeedSampleTime = sampleTime;
+            _lastSpeedSampleBytes = job.TransferredBytes;
+            return;
+        }
+
         if (elapsedSec >= 0.25 && deltaBytes > 0)
         {
             var instant = deltaBytes / elapsedSec;
@@ -376,6 +387,14 @@ public sealed partial class TransferJobItemViewModel : ViewModelBase
 
             _lastSpeedSampleTime = sampleTime;
             _lastSpeedSampleBytes = job.TransferredBytes;
+        }
+        else if (elapsedSec >= 2.0 && deltaBytes == 0)
+        {
+            // Clear stale throughput & ETA when a transfer stalls with no byte movement.
+            _smoothedBytesPerSec = 0;
+            SpeedDisplay = string.Empty;
+            EtaDisplay = string.Empty;
+            _lastSpeedSampleTime = sampleTime;
         }
     }
 
@@ -1039,7 +1058,12 @@ public sealed partial class TransferQueueViewModel : ViewModelBase, IDisposable
 
     private void UpdateCounters()
     {
-        var all = _itemsById.Values;
+        var selectedSerial = ShowSelectedDeviceOnly ? _deviceRegistry.SelectedDevice?.Serial : null;
+        var scoped = _itemsById.Values
+            .Where(item => !ShowSelectedDeviceOnly
+                || (!string.IsNullOrWhiteSpace(selectedSerial)
+                    && string.Equals(item.DeviceSerial, selectedSerial, StringComparison.Ordinal)))
+            .ToArray();
         var running = 0;
         var queued = 0;
         var paused = 0;
@@ -1048,7 +1072,7 @@ public sealed partial class TransferQueueViewModel : ViewModelBase, IDisposable
         double aggregateBps = 0.0;
         long totalRemainingBytes = 0;
 
-        foreach (var item in all)
+        foreach (var item in scoped)
         {
             switch (item.State)
             {
@@ -1099,7 +1123,7 @@ public sealed partial class TransferQueueViewModel : ViewModelBase, IDisposable
             ActiveThroughputDisplay = string.Empty;
         }
 
-        QueueSummaryText = all.Count == 0
+        QueueSummaryText = scoped.Length == 0
             ? "Idle — no transfers"
             : $"{running} running • {queued} queued • {completed} completed"
               + (paused > 0 ? $" • {paused} paused" : string.Empty)
@@ -1154,6 +1178,9 @@ public sealed partial class TransferBatchGroupViewModel : ViewModelBase
 
     [ObservableProperty]
     private int _queuedCount;
+
+    [ObservableProperty]
+    private int _pausedCount;
 
     [ObservableProperty]
     private int _completedCount;
@@ -1229,11 +1256,13 @@ public sealed partial class TransferBatchGroupViewModel : ViewModelBase
 
     public bool HasRunningJobs => RunningCount > 0;
 
+    public bool HasPausedJobs => PausedCount > 0;
+
     public bool HasAttentionJobs => AttentionCount > 0;
 
     public bool HasCompletedJobs => CompletedCount > 0;
 
-    public bool CanCancelBatch => RunningCount + QueuedCount > 0;
+    public bool CanCancelBatch => RunningCount + QueuedCount + PausedCount > 0;
 
     public bool CanRetryBatch => AttentionCount > 0 || CancelledCount > 0;
 
@@ -1270,6 +1299,7 @@ public sealed partial class TransferBatchGroupViewModel : ViewModelBase
     {
         var running = 0;
         var queued = 0;
+        var paused = 0;
         var completed = 0;
         var attention = 0;
         var cancelled = 0;
@@ -1286,6 +1316,9 @@ public sealed partial class TransferBatchGroupViewModel : ViewModelBase
                     break;
                 case TransferJobState.Queued:
                     queued++;
+                    break;
+                case TransferJobState.Paused:
+                    paused++;
                     break;
                 case TransferJobState.Completed:
                     completed++;
@@ -1316,6 +1349,7 @@ public sealed partial class TransferBatchGroupViewModel : ViewModelBase
 
         RunningCount = running;
         QueuedCount = queued;
+        PausedCount = paused;
         CompletedCount = completed;
         AttentionCount = attention;
         CancelledCount = cancelled;
@@ -1347,14 +1381,16 @@ public sealed partial class TransferBatchGroupViewModel : ViewModelBase
                 ? $"{completed}/{Items.Count} done • {DisplayFormatters.FormatBytes(transferredBytes)}"
                 : $"{completed}/{Items.Count} done";
 
-        var parts = new List<string>(4);
+        var parts = new List<string>(5);
         if (running > 0) parts.Add($"{running} running");
         if (queued > 0) parts.Add($"{queued} queued");
+        if (paused > 0) parts.Add($"{paused} paused");
         if (attention > 0) parts.Add($"{attention} attention");
         if (cancelled > 0) parts.Add($"{cancelled} cancelled");
         BatchStatusText = parts.Count > 0 ? string.Join(" • ", parts) : "Completed";
 
         OnPropertyChanged(nameof(HasRunningJobs));
+        OnPropertyChanged(nameof(HasPausedJobs));
         OnPropertyChanged(nameof(HasAttentionJobs));
         OnPropertyChanged(nameof(HasCompletedJobs));
         OnPropertyChanged(nameof(CanCancelBatch));

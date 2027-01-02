@@ -97,9 +97,11 @@ public sealed class TransferQueueService(
     private readonly SemaphoreSlim _persistGate = new(1, 1);
     private readonly CancellationTokenSource _shutdownCts = new();
     private readonly Dictionary<Guid, TransferJob> _jobs = new();
+    private readonly Dictionary<Guid, long> _jobVersions = new();
     private readonly List<Guid> _jobOrder = [];
     private readonly ConcurrentDictionary<string, Lazy<DeviceQueueWorker>> _deviceWorkers = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<Guid, CancellationTokenSource> _jobCancellations = new();
+    private readonly HashSet<CancellationTokenSource> _activeJobCts = new(ReferenceEqualityComparer.Instance);
     private readonly ConcurrentDictionary<Guid, byte> _pauseRequestedJobs = new();
     private readonly ConcurrentDictionary<Guid, TaskCompletionSource<TransferJob>> _jobWaiters = new();
 
@@ -419,6 +421,9 @@ public sealed class TransferQueueService(
         _pauseRequestedJobs.TryRemove(jobId, out _);
         TransferJob? existing;
         TransferJob? cancelledImmediate = null;
+        long cancelledVersion = 0;
+        CancellationTokenSource? immediateDisposeCts = null;
+        CancellationTokenSource? ctsToCancel = null;
         lock (_stateLock)
         {
             if (!_jobs.TryGetValue(jobId, out existing) || existing.IsTerminal)
@@ -440,19 +445,41 @@ public sealed class TransferQueueService(
                     CompletedAt = now,
                 };
                 _jobs[jobId] = cancelledImmediate;
+                cancelledVersion = BumpJobVersionLocked(jobId);
+
+                if (_jobCancellations.TryGetValue(jobId, out var queuedCts) && !_activeJobCts.Contains(queuedCts))
+                {
+                    _jobCancellations.TryRemove(new KeyValuePair<Guid, CancellationTokenSource>(jobId, queuedCts));
+                    immediateDisposeCts = queuedCts;
+                }
             }
+
+            _jobCancellations.TryGetValue(jobId, out ctsToCancel);
         }
 
-        if (_jobCancellations.TryGetValue(jobId, out var cts))
+        if (ctsToCancel is not null)
         {
             try
             {
-                await cts.CancelAsync().ConfigureAwait(false);
+                await ctsToCancel.CancelAsync().ConfigureAwait(false);
             }
             catch (ObjectDisposedException)
             {
                 // Already finished.
             }
+        }
+
+        if (immediateDisposeCts is not null)
+        {
+            try
+            {
+                await immediateDisposeCts.CancelAsync().ConfigureAwait(false);
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+
+            immediateDisposeCts.Dispose();
         }
 
         if (existing.OperationId is { } opId)
@@ -462,7 +489,7 @@ public sealed class TransferQueueService(
 
         if (cancelledImmediate is not null)
         {
-            await SaveAndPublishAsync(cancelledImmediate, cancellationToken).ConfigureAwait(false);
+            await SaveAndPublishAsync(cancelledImmediate, cancellationToken, expectedVersion: cancelledVersion).ConfigureAwait(false);
             SignalWaiter(cancelledImmediate);
         }
 
@@ -473,6 +500,9 @@ public sealed class TransferQueueService(
     {
         TransferJob? existing;
         TransferJob? pausedQueued = null;
+        long pausedVersion = 0;
+        CancellationTokenSource? immediateDisposeCts = null;
+        CancellationTokenSource? ctsToCancel = null;
         lock (_stateLock)
         {
             if (!_jobs.TryGetValue(jobId, out existing)
@@ -493,27 +523,36 @@ public sealed class TransferQueueService(
                     CompletedAt = null,
                 };
                 _jobs[jobId] = pausedQueued;
+                pausedVersion = BumpJobVersionLocked(jobId);
+
+                if (_jobCancellations.TryGetValue(jobId, out var queuedCts) && !_activeJobCts.Contains(queuedCts))
+                {
+                    _jobCancellations.TryRemove(new KeyValuePair<Guid, CancellationTokenSource>(jobId, queuedCts));
+                    immediateDisposeCts = queuedCts;
+                }
             }
             else
             {
                 _pauseRequestedJobs[jobId] = 1;
+                _jobCancellations.TryGetValue(jobId, out ctsToCancel);
             }
         }
 
         if (pausedQueued is not null)
         {
-            if (_jobCancellations.TryGetValue(jobId, out var queuedCts))
+            if (immediateDisposeCts is not null)
             {
-                try { await queuedCts.CancelAsync().ConfigureAwait(false); } catch (ObjectDisposedException) { }
+                try { await immediateDisposeCts.CancelAsync().ConfigureAwait(false); } catch (ObjectDisposedException) { }
+                immediateDisposeCts.Dispose();
             }
 
-            await SaveAndPublishAsync(pausedQueued, cancellationToken).ConfigureAwait(false);
+            await SaveAndPublishAsync(pausedQueued, cancellationToken, expectedVersion: pausedVersion).ConfigureAwait(false);
             return true;
         }
 
-        if (_jobCancellations.TryGetValue(jobId, out var cts))
+        if (ctsToCancel is not null)
         {
-            try { await cts.CancelAsync().ConfigureAwait(false); } catch (ObjectDisposedException) { }
+            try { await ctsToCancel.CancelAsync().ConfigureAwait(false); } catch (ObjectDisposedException) { }
         }
 
         if (existing.OperationId is { } opId)
@@ -535,6 +574,7 @@ public sealed class TransferQueueService(
 
         TransferJob? existing;
         TransferJob? resumed;
+        long resumedVersion;
         lock (_stateLock)
         {
             if (!_jobs.TryGetValue(jobId, out existing))
@@ -558,12 +598,13 @@ public sealed class TransferQueueService(
                 CompletedAt = null,
             };
             _jobs[jobId] = resumed;
+            resumedVersion = BumpJobVersionLocked(jobId);
         }
 
         Interlocked.Increment(ref _activeApiCalls);
         try
         {
-            await SaveAndPublishAsync(resumed, cancellationToken).ConfigureAwait(false);
+            await SaveAndPublishAsync(resumed, cancellationToken, expectedVersion: resumedVersion).ConfigureAwait(false);
             DispatchToDeviceWorker(resumed);
             return Result<TransferJob>.Success(resumed);
         }
@@ -680,9 +721,12 @@ public sealed class TransferQueueService(
                 return Result<TransferJob>.Failure(ErrorCode.ValidationFailed, "Transfer job is no longer in a retryable terminal state.");
             }
 
+            _pauseRequestedJobs.TryRemove(jobId, out _);
+
             lock (_stateLock)
             {
                 _jobs[jobId] = retried;
+                BumpJobVersionLocked(jobId);
             }
 
             _jobWaiters.TryRemove(jobId, out _);
@@ -708,6 +752,7 @@ public sealed class TransferQueueService(
                 foreach (var id in toRemove)
                 {
                     _jobs.Remove(id);
+                    _jobVersions.Remove(id);
                     _jobOrder.Remove(id);
                     _jobWaiters.TryRemove(id, out _);
                 }
@@ -890,12 +935,18 @@ public sealed class TransferQueueService(
             }
 
             var jobCts = CancellationTokenSource.CreateLinkedTokenSource(_shutdownCts.Token);
-            if (_jobCancellations.TryRemove(job.Id, out var oldCts))
+            CancellationTokenSource? replacedCtsToDispose = null;
+            lock (_stateLock)
             {
-                oldCts.Dispose();
+                if (_jobCancellations.TryGetValue(job.Id, out var oldCts) && !_activeJobCts.Contains(oldCts))
+                {
+                    replacedCtsToDispose = oldCts;
+                }
+
+                _jobCancellations[job.Id] = jobCts;
             }
 
-            _jobCancellations[job.Id] = jobCts;
+            replacedCtsToDispose?.Dispose();
 
             // LazyThreadSafetyMode.ExecutionAndPublication guarantees StartDeviceWorker executes at most once per serial
             // even under simultaneous concurrent enqueues for the same device.
@@ -951,22 +1002,34 @@ public sealed class TransferQueueService(
 
     private async Task ProcessJobAsync(Guid jobId)
     {
-        var jobToken = _jobCancellations.TryGetValue(jobId, out var cts) ? cts.Token : _shutdownCts.Token;
+        CancellationTokenSource? ownedCts = null;
+        CancellationToken jobToken = _shutdownCts.Token;
         TransferJob? running = null;
         TransferJob? cancelledBeforeStart = null;
+        long transitionVersion = 0;
 
         lock (_stateLock)
         {
             if (!_jobs.TryGetValue(jobId, out var job) || job.State != TransferJobState.Queued)
             {
-                CleanupJobCts(jobId);
                 return;
             }
 
             if (_shutdownInterruptedSealed || Volatile.Read(ref _disposed) != 0)
             {
-                CleanupJobCts(jobId);
-                return;
+                if (_jobCancellations.TryGetValue(jobId, out var stalledCts) && !_activeJobCts.Contains(stalledCts))
+                {
+                    _jobCancellations.TryRemove(new KeyValuePair<Guid, CancellationTokenSource>(jobId, stalledCts));
+                    ownedCts = stalledCts;
+                }
+
+                goto CleanupOnly;
+            }
+
+            if (_jobCancellations.TryGetValue(jobId, out ownedCts))
+            {
+                jobToken = ownedCts.Token;
+                _activeJobCts.Add(ownedCts);
             }
 
             if (jobToken.IsCancellationRequested)
@@ -983,36 +1046,46 @@ public sealed class TransferQueueService(
                         CompletedAt = now,
                     };
                     _jobs[jobId] = cancelledBeforeStart;
+                    transitionVersion = BumpJobVersionLocked(jobId);
                 }
             }
             else
             {
+                _pauseRequestedJobs.TryRemove(jobId, out _);
                 running = job with
                 {
                     State = TransferJobState.Running,
                     UpdatedAt = _timeProvider.GetUtcNow(),
                 };
                 _jobs[jobId] = running;
+                transitionVersion = BumpJobVersionLocked(jobId);
             }
         }
 
+        goto AfterInitialLock;
+
+    CleanupOnly:
+        CleanupJobCts(jobId, ownedCts);
+        return;
+
+    AfterInitialLock:
         if (cancelledBeforeStart is not null)
         {
-            await SaveAndPublishAsync(cancelledBeforeStart, CancellationToken.None).ConfigureAwait(false);
+            await SaveAndPublishAsync(cancelledBeforeStart, CancellationToken.None, expectedVersion: transitionVersion).ConfigureAwait(false);
             SignalWaiter(cancelledBeforeStart);
-            CleanupJobCts(jobId);
+            CleanupJobCts(jobId, ownedCts);
             return;
         }
 
         if (running is null)
         {
-            CleanupJobCts(jobId);
+            CleanupJobCts(jobId, ownedCts);
             return;
         }
 
         try
         {
-            await SaveAndPublishAsync(running, CancellationToken.None).ConfigureAwait(false);
+            await SaveAndPublishAsync(running, CancellationToken.None, expectedVersion: transitionVersion).ConfigureAwait(false);
 
             TransferJob finalJob;
             try
@@ -1064,13 +1137,17 @@ public sealed class TransferQueueService(
                 logger.LogError(ex, "Unexpected failure during transfer job {JobId}.", jobId);
                 finalJob = FailJob(running, $"Unexpected transfer error: {ex.Message}", "Transfer aborted before completion.");
             }
+            finally
+            {
+                _pauseRequestedJobs.TryRemove(jobId, out _);
+            }
 
             await SaveAndPublishAsync(finalJob, CancellationToken.None).ConfigureAwait(false);
             SignalWaiter(finalJob);
         }
         finally
         {
-            CleanupJobCts(jobId);
+            CleanupJobCts(jobId, ownedCts);
         }
     }
 
@@ -1889,8 +1966,16 @@ public sealed class TransferQueueService(
             return null;
         }
 
-        var stem = Path.GetFileNameWithoutExtension(originalPath);
-        var ext = Path.GetExtension(originalPath);
+        var fileName = Path.GetFileName(originalPath);
+        if (string.IsNullOrEmpty(fileName))
+        {
+            return null;
+        }
+
+        // Preserve leading-dot names (e.g. ".AME" -> ".AME (1)" rather than " (1).AME").
+        var dot = fileName.LastIndexOf('.');
+        var stem = dot > 0 ? fileName[..dot] : fileName;
+        var ext = dot > 0 ? fileName[dot..] : string.Empty;
 
         for (var i = 1; i <= 9999; i++)
         {
@@ -1933,8 +2018,9 @@ public sealed class TransferQueueService(
         return null;
     }
 
-    private async Task SaveAndPublishAsync(TransferJob job, CancellationToken cancellationToken)
+    private async Task SaveAndPublishAsync(TransferJob job, CancellationToken cancellationToken, long? expectedVersion = null)
     {
+        long saveVersion;
         lock (_stateLock)
         {
             if ((_shutdownInterruptedSealed || Volatile.Read(ref _disposed) != 0) && job.State == TransferJobState.Running)
@@ -1949,12 +2035,25 @@ public sealed class TransferQueueService(
                 return;
             }
 
-            if (!_jobs.ContainsKey(job.Id))
+            if (expectedVersion is long requiredVer)
             {
-                _jobOrder.Add(job.Id);
-            }
+                if (!_jobVersions.TryGetValue(job.Id, out var currentVer) || currentVer != requiredVer)
+                {
+                    return;
+                }
 
-            _jobs[job.Id] = job;
+                saveVersion = requiredVer;
+            }
+            else
+            {
+                if (!_jobs.ContainsKey(job.Id))
+                {
+                    _jobOrder.Add(job.Id);
+                }
+
+                _jobs[job.Id] = job;
+                saveVersion = BumpJobVersionLocked(job.Id);
+            }
         }
 
         bool saved;
@@ -1971,6 +2070,11 @@ public sealed class TransferQueueService(
                     }
 
                     if (_jobs.TryGetValue(job.Id, out var latest) && latest.IsTerminal && !ReferenceEquals(latest, job))
+                    {
+                        return;
+                    }
+
+                    if (_jobVersions.TryGetValue(job.Id, out var latestVer) && latestVer != saveVersion)
                     {
                         return;
                     }
@@ -1992,6 +2096,13 @@ public sealed class TransferQueueService(
         {
             JobUpdated?.Invoke(this, job);
         }
+    }
+
+    private long BumpJobVersionLocked(Guid jobId)
+    {
+        var next = _jobVersions.GetValueOrDefault(jobId) + 1;
+        _jobVersions[jobId] = next;
+        return next;
     }
 
     private void PublishProgressInMemory(Guid jobId, long transferredBytes)
@@ -2024,12 +2135,23 @@ public sealed class TransferQueueService(
         }
     }
 
-    private void CleanupJobCts(Guid jobId)
+    private void CleanupJobCts(Guid jobId, CancellationTokenSource? expectedCts)
     {
-        if (_jobCancellations.TryRemove(jobId, out var cts))
+        if (expectedCts is null)
         {
-            cts.Dispose();
+            return;
         }
+
+        lock (_stateLock)
+        {
+            _activeJobCts.Remove(expectedCts);
+            if (_jobCancellations.TryGetValue(jobId, out var current) && ReferenceEquals(current, expectedCts))
+            {
+                _jobCancellations.TryRemove(new KeyValuePair<Guid, CancellationTokenSource>(jobId, expectedCts));
+            }
+        }
+
+        expectedCts.Dispose();
     }
 
     private static async Task<TransferJob?> WaitWithCancellationAsync(Task<TransferJob> task, CancellationToken cancellationToken)
