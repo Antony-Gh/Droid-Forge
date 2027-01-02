@@ -707,11 +707,13 @@ public sealed class CleanMirrorServiceTests
         var idrBytes = new byte[] { 0x00, 0x00, 0x00, 0x01, 0x65, 0x88 };
         var pFrameBytes = new byte[] { 0x00, 0x00, 0x00, 0x01, 0x41, 0x9A };
         var pFrameGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var initialPacketsPumped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
         mirrorClient.PacketStreamHandler = async (onPacket, ct) =>
         {
             await onPacket(new MirrorMediaPacket(MirrorMediaKind.Video, MirrorMediaFlags.ConfigPacket, 0, configBytes), ct);
             await onPacket(new MirrorMediaPacket(MirrorMediaKind.Video, MirrorMediaFlags.KeyFrame, 1000, idrBytes), ct);
+            initialPacketsPumped.TrySetResult();
             await pFrameGate.Task.WaitAsync(ct);
             await onPacket(new MirrorMediaPacket(MirrorMediaKind.Video, MirrorMediaFlags.None, 2000, pFrameBytes), ct);
             try { await Task.Delay(Timeout.Infinite, ct); } catch (OperationCanceledException) { }
@@ -721,7 +723,7 @@ public sealed class CleanMirrorServiceTests
         var startRes = await sut.StartAsync("DEV_MIR");
         Assert.True(startRes.IsSuccess);
         await WaitUntilAsync(() => mirrorClient.LastSession is not null);
-        await Task.Delay(40); // allow config + idr packets to pump cleanly
+        await initialPacketsPumped.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
         // Disallowed extension is rejected before starting recorder
         var badExt = await sut.StartRecordingAsync(Path.Combine(Path.GetTempPath(), "bad.avi"));
