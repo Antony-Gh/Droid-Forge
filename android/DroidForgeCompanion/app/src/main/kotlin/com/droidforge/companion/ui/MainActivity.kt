@@ -13,6 +13,8 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.provider.DocumentsContract
 import android.provider.Settings
+import android.text.method.ScrollingMovementMethod
+import android.view.MotionEvent
 import android.view.View
 import android.widget.Button
 import android.widget.TextView
@@ -201,6 +203,16 @@ class MainActivity : AppCompatActivity() {
         logFilterWarnErrButton = findViewById(R.id.logFilterWarnErrButton)
         expandLogsButton = findViewById(R.id.expandLogsButton)
         dfcpLogText = findViewById(R.id.dfcpLogText)
+        dfcpLogText.movementMethod = ScrollingMovementMethod.getInstance()
+        dfcpLogText.setOnTouchListener { view, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE ->
+                    view.parent?.requestDisallowInterceptTouchEvent(view.canScrollVertically(-1) || view.canScrollVertically(1))
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                    view.parent?.requestDisallowInterceptTouchEvent(false)
+            }
+            false
+        }
         copyLogsButton = findViewById(R.id.copyLogsButton)
         clearLogsButton = findViewById(R.id.clearLogsButton)
     }
@@ -408,12 +420,19 @@ class MainActivity : AppCompatActivity() {
         ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
 
     private fun hasMediaOrStoragePermission(): Boolean =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            isGranted(Manifest.permission.READ_MEDIA_IMAGES) &&
-                isGranted(Manifest.permission.READ_MEDIA_VIDEO) &&
-                isGranted(Manifest.permission.READ_MEDIA_AUDIO)
-        } else {
-            isGranted(Manifest.permission.READ_EXTERNAL_STORAGE)
+        when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE ->
+                (isGranted(Manifest.permission.READ_MEDIA_IMAGES) &&
+                    isGranted(Manifest.permission.READ_MEDIA_VIDEO) &&
+                    isGranted(Manifest.permission.READ_MEDIA_AUDIO)) ||
+                    (isGranted(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) &&
+                        isGranted(Manifest.permission.READ_MEDIA_AUDIO))
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU ->
+                isGranted(Manifest.permission.READ_MEDIA_IMAGES) &&
+                    isGranted(Manifest.permission.READ_MEDIA_VIDEO) &&
+                    isGranted(Manifest.permission.READ_MEDIA_AUDIO)
+            else ->
+                isGranted(Manifest.permission.READ_EXTERNAL_STORAGE)
         }
 
     private fun requestMissingPermissions() {
@@ -471,10 +490,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun stopActiveBridge() {
-        val stop = Intent(this, CompanionForegroundService::class.java).apply {
-            action = CompanionForegroundService.ACTION_STOP
-        }
-        startService(stop)
+        startService(CompanionForegroundService.createStopIntent(this))
         refreshBridgeStatus()
         showFeedback(getString(R.string.bridge_stop_requested), isWarning = false)
     }

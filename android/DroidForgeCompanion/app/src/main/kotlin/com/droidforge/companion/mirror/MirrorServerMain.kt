@@ -170,27 +170,17 @@ class MirrorServerMain private constructor(
         var activeEncodeSize = initialEncodeSize
 
         while (running.get()) {
-            val format = MediaFormat.createVideoFormat(mime, activeEncodeSize.width, activeEncodeSize.height).apply {
-                setInteger(MediaFormat.KEY_BIT_RATE, options.bitrateBps)
-                setInteger(MediaFormat.KEY_FRAME_RATE, options.maxFps)
-                setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-                setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
-                // Repeat previous surface frame every 100 ms so static screens immediately flush and keep telemetry alive.
-                setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000L)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    setInteger(MediaFormat.KEY_MAX_FPS_TO_ENCODER, options.maxFps)
-                }
-            }
-
             val codec = MediaCodec.createEncoderByType(mime)
             var mirrorDisplay: DisplayController.MirrorDisplayHandle? = null
             var inputSurface: Surface? = null
+            var codecStarted = false
             var restartForRotation = false
             try {
-                codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                configureVideoEncoderWithFallback(codec, mime, activeEncodeSize)
                 inputSurface = codec.createInputSurface()
                 mirrorDisplay = displayController.createMirrorDisplay("droidforge-mirror", activeSourceSize, activeEncodeSize, inputSurface)
                 codec.start()
+                codecStarted = true
 
                 val info = MediaCodec.BufferInfo()
                 var lastRotationPollMs = SystemClock.uptimeMillis()
@@ -249,12 +239,17 @@ class MirrorServerMain private constructor(
                     }
                 }
             } finally {
-                try {
-                    codec.stop()
-                } catch (ex: Exception) {
-                    logWarn("Error stopping video MediaCodec: ${ex.message}")
+                if (codecStarted) {
+                    try {
+                        codec.stop()
+                    } catch (ex: Exception) {
+                        logWarn("Error stopping video MediaCodec: ${ex.message}")
+                    }
                 }
-                codec.release()
+                try {
+                    codec.release()
+                } catch (_: Exception) {
+                }
                 inputSurface?.release()
                 mirrorDisplay?.release()
             }
@@ -262,6 +257,30 @@ class MirrorServerMain private constructor(
             if (!restartForRotation) {
                 break
             }
+        }
+    }
+
+    private fun configureVideoEncoderWithFallback(codec: MediaCodec, mime: String, size: Size) {
+        fun buildFormat(includeExtendedHints: Boolean): MediaFormat =
+            MediaFormat.createVideoFormat(mime, size.width, size.height).apply {
+                setInteger(MediaFormat.KEY_BIT_RATE, options.bitrateBps)
+                setInteger(MediaFormat.KEY_FRAME_RATE, options.maxFps)
+                setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+                setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
+                if (includeExtendedHints) {
+                    // Repeat previous surface frame every 100 ms so static screens immediately flush and keep telemetry alive.
+                    setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000L)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        setInteger(MediaFormat.KEY_MAX_FPS_TO_ENCODER, options.maxFps)
+                    }
+                }
+            }
+
+        try {
+            codec.configure(buildFormat(includeExtendedHints = true), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+        } catch (ex: Exception) {
+            logWarn("Video encoder rejected extended timing hints (${ex.javaClass.simpleName}: ${ex.message}); retrying base format.")
+            codec.configure(buildFormat(includeExtendedHints = false), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
         }
     }
 
@@ -277,7 +296,7 @@ class MirrorServerMain private constructor(
 
         var audioRecord: AudioRecord? = null
         var audioCodec: MediaCodec? = null
-        var configSent = false
+        var audioCodecStarted = false
         try {
             val sampleRate = CompanionProtocol.DEFAULT_AUDIO_SAMPLE_RATE
             val channels = CompanionProtocol.DEFAULT_AUDIO_CHANNELS
@@ -300,6 +319,7 @@ class MirrorServerMain private constructor(
             audioCodec = encoder
             encoder.configure(audioFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
             encoder.start()
+            audioCodecStarted = true
             audioRecord.startRecording()
 
             if (audioRecord.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
@@ -321,7 +341,6 @@ class MirrorServerMain private constructor(
                     bitsPerSample = CompanionProtocol.DEFAULT_AUDIO_BITS_PER_SAMPLE,
                 ),
             )
-            configSent = true
 
             val pcmBuffer = ByteArray(4096)
             val info = MediaCodec.BufferInfo()
@@ -334,9 +353,11 @@ class MirrorServerMain private constructor(
                 if (bytesRead < 0) {
                     consecutiveReadErrors++
                     if (consecutiveReadErrors >= 5) {
-                        System.err.println(
-                            "DFCP mirror audio stopped after $consecutiveReadErrors consecutive AudioRecord read errors (last=$bytesRead).",
-                        )
+                        val errReason = "AudioRecord stopped after $consecutiveReadErrors consecutive read errors (code $bytesRead)."
+                        logWarn(errReason)
+                        if (running.get()) {
+                            emitAudioUnavailable(out, errReason)
+                        }
                         break
                     }
                     continue
@@ -406,8 +427,8 @@ class MirrorServerMain private constructor(
                 }
             }
         } catch (t: Throwable) {
-            System.err.println("DFCP mirror audio disabled (${t.javaClass.simpleName}): ${t.message}")
-            if (!configSent && running.get()) {
+            logWarn("DFCP mirror audio disabled (${t.javaClass.simpleName}): ${t.message}")
+            if (running.get()) {
                 try {
                     emitAudioUnavailable(
                         out,
@@ -430,9 +451,11 @@ class MirrorServerMain private constructor(
                 }
             }
             if (audioCodec != null) {
-                try {
-                    audioCodec.stop()
-                } catch (_: Exception) {
+                if (audioCodecStarted) {
+                    try {
+                        audioCodec.stop()
+                    } catch (_: Exception) {
+                    }
                 }
                 try {
                     audioCodec.release()
@@ -593,11 +616,12 @@ class MirrorServerMain private constructor(
                         arg == "--no-audio" -> includeAudio = false
                         arg.startsWith("--audio-codec=") -> {
                             val value = arg.substring(14).trim().lowercase()
-                            audioCodec = if (value == CompanionProtocol.AUDIO_CODEC_AAC) {
-                                CompanionProtocol.AUDIO_CODEC_AAC
-                            } else {
-                                CompanionProtocol.AUDIO_CODEC_AAC
+                            if (value != CompanionProtocol.AUDIO_CODEC_AAC) {
+                                throw IllegalArgumentException(
+                                    "Unsupported audio codec '$value'. Only '${CompanionProtocol.AUDIO_CODEC_AAC}' is currently supported.",
+                                )
                             }
+                            audioCodec = CompanionProtocol.AUDIO_CODEC_AAC
                         }
                         arg == "--new-display" -> virtualDisplaySpec = parseNewDisplaySpec("auto")
                         arg.startsWith("--new-display=") -> virtualDisplaySpec = parseNewDisplaySpec(arg.substring(14))
@@ -982,17 +1006,43 @@ class MirrorServerMain private constructor(
         fun setDisplayPower(powerOn: Boolean) {
             try {
                 val surfaceControl = Class.forName("android.view.SurfaceControl")
-                val displayToken = try {
-                    surfaceControl.getMethod("getInternalDisplayToken").invoke(null) as IBinder?
-                } catch (_: NoSuchMethodException) {
-                    surfaceControl.getMethod("getBuiltInDisplay", Int::class.javaPrimitiveType).invoke(null, 0) as IBinder?
-                }
+                val displayToken = resolveInternalDisplayToken(surfaceControl)
                 if (displayToken != null) {
                     val mode = if (powerOn) 2 else 0 // POWER_MODE_NORMAL vs POWER_MODE_OFF
                     surfaceControl.getMethod("setDisplayPowerMode", IBinder::class.java, Int::class.javaPrimitiveType)
                         .invoke(null, displayToken, mode)
+                } else {
+                    logWarn("Unable to resolve physical display token for power control (API ${Build.VERSION.SDK_INT}).")
                 }
-            } catch (_: Exception) {
+            } catch (ex: Exception) {
+                logWarn("setDisplayPower failed (${ex.javaClass.simpleName}): ${ex.message}")
+            }
+        }
+
+        private fun resolveInternalDisplayToken(surfaceControl: Class<*>): IBinder? {
+            for (className in listOf("android.view.DisplayControl", "com.android.server.display.DisplayControl", surfaceControl.name)) {
+                try {
+                    val clazz = if (className == surfaceControl.name) surfaceControl else Class.forName(className)
+                    val ids = clazz.getMethod("getPhysicalDisplayIds").invoke(null) as? LongArray
+                    if (ids != null && ids.isNotEmpty()) {
+                        val token = clazz.getMethod("getPhysicalDisplayToken", Long::class.javaPrimitiveType)
+                            .invoke(null, ids[0]) as? IBinder
+                        if (token != null) {
+                            return token
+                        }
+                    }
+                } catch (_: Throwable) {
+                }
+            }
+
+            return try {
+                surfaceControl.getMethod("getInternalDisplayToken").invoke(null) as? IBinder
+            } catch (_: Throwable) {
+                try {
+                    surfaceControl.getMethod("getBuiltInDisplay", Int::class.javaPrimitiveType).invoke(null, 0) as? IBinder
+                } catch (_: Throwable) {
+                    null
+                }
             }
         }
 
@@ -1269,7 +1319,12 @@ class MirrorServerMain private constructor(
                 exitProcess(2)
             }
 
-            val opts = MirrorOptions.parse(args)
+            val opts = try {
+                MirrorOptions.parse(args)
+            } catch (ex: IllegalArgumentException) {
+                logError("DFCP mirror option error: ${ex.message}", ex)
+                exitProcess(2)
+            }
             val server = MirrorServerMain(token, opts)
             try {
                 server.run()

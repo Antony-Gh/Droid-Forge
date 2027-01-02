@@ -1,5 +1,7 @@
 package com.droidforge.companion.data
 
+import android.Manifest
+import android.os.Build
 import com.droidforge.companion.protocol.CompanionProtocol
 import com.droidforge.companion.service.CompanionForegroundService
 import org.junit.Assert.assertEquals
@@ -63,5 +65,79 @@ class CompanionDataExporterTest {
         assertEquals("Nominal", CompanionDataExporter.mapThermalStatus(0))
         assertEquals("Moderate", CompanionDataExporter.mapThermalStatus(2))
         assertEquals("Unavailable", CompanionDataExporter.mapThermalStatus(null))
+    }
+
+    @Test
+    fun mediaReadGrantSupportsAndroid14UserSelectedPartialAccess() {
+        // Android 12 (API 32) relies on READ_EXTERNAL_STORAGE
+        assertTrue(
+            CompanionDataExporter.hasMediaReadGrant(32) { it == Manifest.permission.READ_EXTERNAL_STORAGE },
+        )
+        assertFalse(
+            CompanionDataExporter.hasMediaReadGrant(32) { it == Manifest.permission.READ_MEDIA_IMAGES },
+        )
+
+        // Android 13 (API 33) requires READ_MEDIA_IMAGES / VIDEO / AUDIO
+        assertTrue(
+            CompanionDataExporter.hasMediaReadGrant(33) { it == Manifest.permission.READ_MEDIA_VIDEO },
+        )
+        assertFalse(
+            CompanionDataExporter.hasMediaReadGrant(33) { it == Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED },
+        )
+
+        // Android 14+ (API 34+) accepts READ_MEDIA_VISUAL_USER_SELECTED partial access
+        assertTrue(
+            CompanionDataExporter.hasMediaReadGrant(Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                it == Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+            },
+        )
+        assertTrue(
+            CompanionDataExporter.hasMediaReadGrant(35) {
+                it == Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+            },
+        )
+    }
+
+    @Test
+    fun stopRequestAuthorizationRejectsUnauthenticatedIntentsAndAcceptsSecretOrActiveToken() {
+        val activeTokenHex = "0123456789abcdef".repeat(4)
+        val activeTokenBytes = CompanionProtocol.parseHexToken(activeTokenHex)
+        val expectedSecret = "secret-uuid-value"
+
+        // Unauthenticated spoofing attempts must fail
+        assertFalse(
+            CompanionForegroundService.isStopRequestAuthorized(
+                providedSecret = null,
+                providedTokenHex = null,
+                expectedSecret = expectedSecret,
+                activeTokenBytes = activeTokenBytes,
+            ),
+        )
+        assertFalse(
+            CompanionForegroundService.isStopRequestAuthorized(
+                providedSecret = "wrong-secret",
+                providedTokenHex = "ffffffff".repeat(8),
+                expectedSecret = expectedSecret,
+                activeTokenBytes = activeTokenBytes,
+            ),
+        )
+
+        // Matching process-internal secret or matching active DFCP token succeeds
+        assertTrue(
+            CompanionForegroundService.isStopRequestAuthorized(
+                providedSecret = expectedSecret,
+                providedTokenHex = null,
+                expectedSecret = expectedSecret,
+                activeTokenBytes = null,
+            ),
+        )
+        assertTrue(
+            CompanionForegroundService.isStopRequestAuthorized(
+                providedSecret = null,
+                providedTokenHex = activeTokenHex,
+                expectedSecret = expectedSecret,
+                activeTokenBytes = activeTokenBytes,
+            ),
+        )
     }
 }

@@ -113,11 +113,11 @@ class MirrorServerMainTest {
         assertFalse(disabled.includeAudio)
         assertEquals(CompanionProtocol.AUDIO_CODEC_AAC, disabled.audioCodec)
 
-        val reEnabledWithUnknownCodec = MirrorServerMain.MirrorOptions.parse(
-            arrayOf("--no-audio", "--audio", "--audio-codec=unknown"),
+        val reEnabledWithAac = MirrorServerMain.MirrorOptions.parse(
+            arrayOf("--no-audio", "--audio", "--audio-codec=aac"),
         )
-        assertTrue(reEnabledWithUnknownCodec.includeAudio)
-        assertEquals(CompanionProtocol.AUDIO_CODEC_AAC, reEnabledWithUnknownCodec.audioCodec)
+        assertTrue(reEnabledWithAac.includeAudio)
+        assertEquals(CompanionProtocol.AUDIO_CODEC_AAC, reEnabledWithAac.audioCodec)
     }
 
     @Test
@@ -246,12 +246,17 @@ class MirrorServerMainTest {
     }
 
     @Test
-    fun mirrorOptionsNormalizesOpusToAacAndAudioConfigEncodesNonDefaults() {
-        val opusOpts = MirrorServerMain.MirrorOptions.parse(
-            arrayOf("--audio", "--audio-codec=opus"),
-        )
-        assertTrue(opusOpts.includeAudio)
-        assertEquals(CompanionProtocol.AUDIO_CODEC_AAC, opusOpts.audioCodec)
+    fun mirrorOptionsRejectsOpusAndUnknownAudioCodecsWithoutFallback_AndAudioConfigEncodesNonDefaults() {
+        for (badCodec in listOf("opus", "unknown", "mp3", "")) {
+            var thrown: IllegalArgumentException? = null
+            try {
+                MirrorServerMain.MirrorOptions.parse(arrayOf("--audio", "--audio-codec=$badCodec"))
+            } catch (ex: IllegalArgumentException) {
+                thrown = ex
+            }
+            assertNotNull("Expected IllegalArgumentException for --audio-codec=$badCodec", thrown)
+            assertTrue(thrown!!.message!!.contains("Only 'aac'", ignoreCase = false))
+        }
 
         val configPayload = CompanionProtocol.encodeAudioConfigJson(
             available = true,

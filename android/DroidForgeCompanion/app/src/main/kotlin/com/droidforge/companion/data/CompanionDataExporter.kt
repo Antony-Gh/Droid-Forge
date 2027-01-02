@@ -49,13 +49,7 @@ class CompanionDataExporter(context: Context) {
         ContextCompat.checkSelfPermission(appContext, permission) == PackageManager.PERMISSION_GRANTED
 
     fun hasStoragePermission(): Boolean =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            hasPermission(Manifest.permission.READ_MEDIA_IMAGES) ||
-                hasPermission(Manifest.permission.READ_MEDIA_VIDEO) ||
-                hasPermission(Manifest.permission.READ_MEDIA_AUDIO)
-        } else {
-            hasPermission(Manifest.permission.READ_EXTERNAL_STORAGE)
-        }
+        hasMediaReadGrant(Build.VERSION.SDK_INT, ::hasPermission)
 
     fun hasPersistedSafTree(): Boolean =
         appContext.contentResolver.persistedUriPermissions.any { it.isReadPermission }
@@ -464,6 +458,21 @@ class CompanionDataExporter(context: Context) {
             val afterColon = cleaned.substringAfterLast(':', cleaned).trim('/')
             return if (afterColon.isEmpty()) "SAF Backup Folder (Root)" else "SAF Folder ($afterColon)"
         }
+
+        internal fun hasMediaReadGrant(sdkInt: Int, isGranted: (String) -> Boolean): Boolean =
+            when {
+                sdkInt >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE ->
+                    isGranted(Manifest.permission.READ_MEDIA_IMAGES) ||
+                        isGranted(Manifest.permission.READ_MEDIA_VIDEO) ||
+                        isGranted(Manifest.permission.READ_MEDIA_AUDIO) ||
+                        isGranted(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+                sdkInt >= Build.VERSION_CODES.TIRAMISU ->
+                    isGranted(Manifest.permission.READ_MEDIA_IMAGES) ||
+                        isGranted(Manifest.permission.READ_MEDIA_VIDEO) ||
+                        isGranted(Manifest.permission.READ_MEDIA_AUDIO)
+                else ->
+                    isGranted(Manifest.permission.READ_EXTERNAL_STORAGE)
+            }
 
         internal fun mapEncoderMimeToCodec(mime: String, video: Boolean): String? =
             if (video) {

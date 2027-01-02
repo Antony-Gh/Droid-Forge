@@ -27,14 +27,17 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.SocketTimeoutException
+import java.security.MessageDigest
 import java.security.SecureRandom
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
 import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -44,7 +47,7 @@ import java.util.concurrent.atomic.AtomicReference
 class CompanionForegroundService : Service() {
 
     private val running = AtomicBoolean(false)
-    private val authenticatedClientActive = AtomicBoolean(false)
+    private val activeClientCount = AtomicInteger(0)
     private val secureRandom = SecureRandom()
     private var acceptExecutor: ExecutorService? = null
     private var clientExecutor: ExecutorService? = null
@@ -71,7 +74,16 @@ class CompanionForegroundService : Service() {
         startForegroundCompat()
 
         if (intent?.action == ACTION_STOP) {
-            appendLog("I", "Received ACTION_STOP; shutting down DFCP bridge")
+            if (!isAuthorizedStopIntent(intent)) {
+                appendLog("W", "Rejected unauthorized ACTION_STOP intent")
+                if (!running.get()) {
+                    ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+                    stopSelf()
+                }
+                return START_NOT_STICKY
+            }
+
+            appendLog("I", "Received authorized ACTION_STOP; shutting down DFCP bridge")
             running.set(false)
             clearActiveToken()
             closeServerSocket()
@@ -94,10 +106,10 @@ class CompanionForegroundService : Service() {
             return START_NOT_STICKY
         }
 
-        // Prevent hijacking an actively authenticated DFCP session with a new token intent.
-        if (authenticatedClientActive.get()) {
+        // Prevent hijacking an actively authenticated DFCP session with a new token while clients are active.
+        if (activeClientCount.get() > 0) {
             parsedToken.fill(0)
-            appendLog("W", "Ignored start intent with new DFCP token because an authenticated session is already active")
+            appendLog("W", "Ignored start intent with new DFCP token while ${activeClientCount.get()} authenticated session(s) are active")
             return START_NOT_STICKY
         }
 
@@ -116,10 +128,20 @@ class CompanionForegroundService : Service() {
         return START_NOT_STICKY
     }
 
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        appendLog("W", "Foreground service timeout reached (fgsType=$fgsType); shutting down DFCP bridge cleanly")
+        running.set(false)
+        clearActiveToken()
+        closeServerSocket()
+        updateStatus("Stopped (foreground timeout)", active = false)
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        stopSelf(startId)
+    }
+
     override fun onDestroy() {
         appendLog("I", "CompanionForegroundService destroying (running=${running.get()})")
         running.set(false)
-        authenticatedClientActive.set(false)
+        activeClientCount.set(0)
         clearActiveToken()
         closeServerSocket()
         acceptExecutor?.shutdownNow()
@@ -148,6 +170,14 @@ class CompanionForegroundService : Service() {
         }
     }
 
+    private fun isAuthorizedStopIntent(intent: Intent): Boolean =
+        isStopRequestAuthorized(
+            providedSecret = intent.getStringExtra(EXTRA_INTERNAL_STOP_SECRET),
+            providedTokenHex = intent.getStringExtra(EXTRA_TOKEN),
+            expectedSecret = processStopSecret,
+            activeTokenBytes = activeTokenBytes,
+        )
+
     private fun runAcceptLoop() {
         try {
             LocalServerSocket(CompanionProtocol.COMPANION_SOCKET_NAME).use { server ->
@@ -155,8 +185,8 @@ class CompanionForegroundService : Service() {
                 appendLog("I", "Bound localabstract:${CompanionProtocol.COMPANION_SOCKET_NAME}; waiting for DFCP client")
                 while (running.get()) {
                     val client = server.accept() ?: continue
-                    if (authenticatedClientActive.get()) {
-                        appendLog("W", "Rejected concurrent DFCP client because an active session is already running")
+                    if (activeClientCount.get() >= MAX_CONCURRENT_CLIENTS) {
+                        appendLog("W", "Rejected DFCP client because max concurrent limit ($MAX_CONCURRENT_CLIENTS) is active")
                         closeQuietly(client)
                         continue
                     }
@@ -182,6 +212,9 @@ class CompanionForegroundService : Service() {
             if (running.get()) {
                 updateStatus("Bridge error: ${t.message}", active = false)
             }
+        } finally {
+            running.set(false)
+            closeServerSocket()
         }
     }
 
@@ -217,12 +250,13 @@ class CompanionForegroundService : Service() {
                             appendLog("W", "Failed setting post-auth idle timeout: ${ex.message}")
                         }
 
-                        if (!authenticatedClientActive.compareAndSet(false, true)) {
-                            appendLog("W", "Rejected concurrent DFCP handshake after active session claim")
+                        if (activeClientCount.incrementAndGet() > MAX_CONCURRENT_CLIENTS) {
+                            activeClientCount.decrementAndGet()
+                            appendLog("W", "Rejected DFCP client after reaching max concurrent limit ($MAX_CONCURRENT_CLIENTS)")
                             return
                         }
-                        appendLog("I", "DFCP mutual authentication succeeded; session active")
-                        updateStatus("Authenticated session active", active = true)
+                        appendLog("I", "DFCP mutual authentication succeeded; active sessions=${activeClientCount.get()}")
+                        updateStatus("Authenticated session active (${activeClientCount.get()})", active = true)
                         try {
                             while (running.get()) {
                                 val frame = CompanionProtocol.readFrame(input)
@@ -244,9 +278,12 @@ class CompanionForegroundService : Service() {
                         } catch (_: SocketTimeoutException) {
                             appendLog("W", "DFCP session timed out after ${IDLE_TIMEOUT_MS / 1000}s idle; closing stale socket")
                         } finally {
-                            authenticatedClientActive.set(false)
+                            val remaining = activeClientCount.decrementAndGet().coerceAtLeast(0)
                             if (running.get()) {
-                                updateStatus("Listening on localabstract:${CompanionProtocol.COMPANION_SOCKET_NAME}", active = true)
+                                updateStatus(
+                                    if (remaining > 0) "Authenticated session active ($remaining)" else "Listening on localabstract:${CompanionProtocol.COMPANION_SOCKET_NAME}",
+                                    active = true,
+                                )
                             }
                         }
                     }
@@ -387,9 +424,7 @@ class CompanionForegroundService : Service() {
         val pendingFlags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         val contentIntent = PendingIntent.getActivity(this, 0, launchIntent, pendingFlags)
 
-        val stopIntent = Intent(this, CompanionForegroundService::class.java).apply {
-            action = ACTION_STOP
-        }
+        val stopIntent = createStopIntent(this)
         val stopPendingIntent = PendingIntent.getService(this, 1, stopIntent, pendingFlags)
 
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
@@ -421,13 +456,55 @@ class CompanionForegroundService : Service() {
 
     companion object {
         const val EXTRA_TOKEN = "df_token"
+        const val EXTRA_INTERNAL_STOP_SECRET = "df_stop_secret"
         const val ACTION_STOP = "com.droidforge.companion.ACTION_STOP"
         private const val TAG = "DroidForgeDFCP"
         private const val CHANNEL_ID = "droidforge_companion_session"
         private const val NOTIFICATION_ID = 2001
         private const val HANDSHAKE_TIMEOUT_MS = 10_000
         private const val IDLE_TIMEOUT_MS = 120_000
+        private const val MAX_CONCURRENT_CLIENTS = 6
         private const val MAX_LOG_ENTRIES = 120
+
+        private val processStopSecret: String = UUID.randomUUID().toString()
+
+        internal fun createStopIntent(context: android.content.Context): Intent =
+            Intent(context, CompanionForegroundService::class.java).apply {
+                action = ACTION_STOP
+                putExtra(EXTRA_INTERNAL_STOP_SECRET, processStopSecret)
+            }
+
+        internal fun isStopRequestAuthorized(
+            providedSecret: String?,
+            providedTokenHex: String?,
+            expectedSecret: String,
+            activeTokenBytes: ByteArray?,
+        ): Boolean {
+            if (!providedSecret.isNullOrEmpty() && MessageDigest.isEqual(
+                    providedSecret.toByteArray(Charsets.UTF_8),
+                    expectedSecret.toByteArray(Charsets.UTF_8),
+                )
+            ) {
+                return true
+            }
+
+            if (!providedTokenHex.isNullOrBlank() && activeTokenBytes != null) {
+                val candidate = try {
+                    CompanionProtocol.parseHexToken(providedTokenHex)
+                } catch (_: IllegalArgumentException) {
+                    null
+                }
+                if (candidate != null) {
+                    val ok = MessageDigest.isEqual(candidate, activeTokenBytes)
+                    candidate.fill(0)
+                    if (ok) {
+                        return true
+                    }
+                }
+            }
+
+            return false
+        }
 
         private val lastStatus = AtomicReference("Idle")
         private val bridgeActive = AtomicBoolean(false)
