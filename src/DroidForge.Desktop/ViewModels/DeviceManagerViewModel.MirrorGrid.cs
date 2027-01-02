@@ -61,6 +61,8 @@ public sealed partial class MirrorGridTileViewModel : ViewModelBase, IDisposable
 
     public event EventHandler? FrameRendered;
 
+    internal bool HasFrameRenderedSubscribers => FrameRendered is not null;
+
     public void UpdateFrame(DecodedVideoFrame frame, long sequence)
     {
         if (_disposed || frame.Width <= 0 || frame.Height <= 0)

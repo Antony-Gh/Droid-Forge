@@ -1,4 +1,11 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using DroidForge.Desktop.Views;
 using DroidForge.Application.Operations;
 using DroidForge.Application.Services;
 using DroidForge.Application.UseCases;
@@ -608,8 +615,17 @@ public sealed class V8DesktopUiTests : IDisposable
         public IReadOnlyCollection<string> ActiveSerials => _active.ToList();
         public bool IsTileActive(string serial) => _active.Contains(serial);
         public MultiDeviceTileState? GetTileState(string serial) => null;
-        public event EventHandler<CleanMirrorFrameEventArgs>? TileFrameReceived { add { } remove { } }
+        public event EventHandler<CleanMirrorFrameEventArgs>? TileFrameReceived;
         public event EventHandler<MultiDeviceTileStatusChangedEventArgs>? TileStateChanged { add { } remove { } }
+        public void RaiseFrame(string serial, int width, int height, long sequence, byte fill = 0x7F)
+        {
+            var pixels = new byte[width * height * 4];
+            Array.Fill(pixels, fill);
+            TileFrameReceived?.Invoke(this, new CleanMirrorFrameEventArgs(
+                serial,
+                new DecodedVideoFrame(width, height, width * 4, pixels),
+                sequence));
+        }
         public Task<Result> StartTileAsync(string serial, CleanMirrorStartOptions? options = null, CancellationToken cancellationToken = default)
         {
             _active.Add(serial);
@@ -703,5 +719,108 @@ public sealed class V8DesktopUiTests : IDisposable
         public Task<TransferJob?> WaitForJobAsync(Guid jobId, CancellationToken cancellationToken = default) => Task.FromResult<TransferJob?>(_jobs[0]);
         public void Dispose() { }
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    [AvaloniaFact]
+    public async Task DeviceManagerView_GridTileRepaintsAfterFrame1AndRightClickDoesNotLeakTouchDown()
+    {
+        var dev1 = MakeAdbDevice("GRID01", "Pixel Grid 1", "Google", 88, 29.0);
+        var dev2 = MakeAdbDevice("GRID02", "Pixel Grid 2", "Google", 77, 30.0);
+        var registry = new MultiDeviceRegistry([dev1, dev2]);
+        var workspace = new WorkspaceContext { IsAdvancedMode = true };
+        var dispatcher = new ImmediateDispatcher();
+        var multiMirrorSvc = new FakeMultiMirrorService();
+
+        using var vm = new DeviceManagerViewModel(
+            registry,
+            new StubMaintenanceService(),
+            workspace,
+            dispatcher,
+            multiDeviceMirrorService: multiMirrorSvc);
+        vm.IsMultiMirrorGridExpanded = true;
+
+        var view = new DeviceManagerView { DataContext = vm };
+        var window = new Window
+        {
+            Width = 1200,
+            Height = 900,
+            Content = view,
+        };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+
+        try
+        {
+            await vm.StartAllMirrorGridCommand.ExecuteAsync(null);
+            Dispatcher.UIThread.RunJobs();
+
+            var tile0 = vm.MirrorGridTiles[0];
+            var tile1 = vm.MirrorGridTiles[1];
+            Assert.Equal(2, view.GridTileFrameSubscriptionCount);
+            Assert.True(tile0.HasFrameRenderedSubscribers);
+            Assert.True(tile1.HasFrameRenderedSubscribers);
+
+            // Frame #1 creates bitmap; Frame #2 at identical resolution reuses WriteableBitmap and must notify attached Image
+            var renderedCount = 0;
+            EventHandler countHandler = (_, _) => renderedCount++;
+            tile0.FrameRendered += countHandler;
+            multiMirrorSvc.RaiseFrame("GRID01", 8, 8, 1, fill: 0x11);
+            var firstBitmap = tile0.Bitmap;
+            Assert.NotNull(firstBitmap);
+
+            multiMirrorSvc.RaiseFrame("GRID01", 8, 8, 2, fill: 0x22);
+            Assert.Same(firstBitmap, tile0.Bitmap);
+            Assert.Equal(2, renderedCount);
+            Assert.Contains("#2", tile0.TelemetryText, StringComparison.Ordinal);
+            tile0.FrameRendered -= countHandler;
+
+            var gridImages = view.GetVisualDescendants()
+                .OfType<Image>()
+                .Where(i => i.Tag is MirrorGridTileViewModel)
+                .ToList();
+            Assert.Equal(2, gridImages.Count);
+            var firstGridImage = Assert.Single(gridImages, i => ReferenceEquals(i.Tag, tile0));
+            firstGridImage.BringIntoView();
+            Dispatcher.UIThread.RunJobs();
+
+            var centerInWindow = firstGridImage.TranslatePoint(
+                new Point(firstGridImage.Bounds.Width / 2, firstGridImage.Bounds.Height / 2),
+                window);
+            Assert.True(centerInWindow.HasValue);
+
+            // Right-click emits Android Back hardware key ("4") with zero unmatched TouchDown events
+            window.MouseDown(centerInWindow.Value, MouseButton.Right);
+            window.MouseUp(centerInWindow.Value, MouseButton.Right);
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Empty(multiMirrorSvc.BroadcastTouches);
+            Assert.Equal(2, multiMirrorSvc.BroadcastControls.Count);
+            var backDown = Assert.IsType<MirrorKeyControlMessage>(multiMirrorSvc.BroadcastControls[0]);
+            var backUp = Assert.IsType<MirrorKeyControlMessage>(multiMirrorSvc.BroadcastControls[1]);
+            Assert.Equal(MirrorKeyAction.Down, backDown.Action);
+            Assert.Equal(4, backDown.AndroidKeyCode);
+            Assert.Equal(MirrorKeyAction.Up, backUp.Action);
+            Assert.Equal(4, backUp.AndroidKeyCode);
+
+            // Left-click emits balanced Down then Up
+            window.MouseDown(centerInWindow.Value, MouseButton.Left);
+            window.MouseUp(centerInWindow.Value, MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(2, multiMirrorSvc.BroadcastTouches.Count);
+            Assert.Equal(MirrorTouchAction.Down, multiMirrorSvc.BroadcastTouches[0].Action);
+            Assert.Equal(MirrorTouchAction.Up, multiMirrorSvc.BroadcastTouches[1].Action);
+
+            // Detaching the view must remove all FrameRendered subscriptions with no leaks
+            window.Content = null;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(0, view.GridTileFrameSubscriptionCount);
+            Assert.False(tile0.HasFrameRenderedSubscribers);
+            Assert.False(tile1.HasFrameRenderedSubscribers);
+        }
+        finally
+        {
+            window.Close();
+        }
     }
 }

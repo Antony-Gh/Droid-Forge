@@ -13,6 +13,7 @@ public partial class DeviceManagerView : UserControl
     private DeviceManagerViewModel? _hookedVm;
     private MirrorPopoutWindow? _popoutWindow;
     private readonly MirrorPointerSession _pointerSession = new();
+    private readonly Dictionary<Image, (MirrorGridTileViewModel Tile, EventHandler Handler)> _gridTileFrameSubscriptions = [];
     private bool _gridTilePointerDown;
     private MirrorGridTileViewModel? _activeGridTile;
     private double _lastGridNormX;
@@ -39,8 +40,11 @@ public partial class DeviceManagerView : UserControl
     private void OnAttachedToVisualTree(object? sender, VisualTreeAttachmentEventArgs e) =>
         SyncHookedViewModel(isAttached: true);
 
-    private void OnDetachedFromVisualTree(object? sender, VisualTreeAttachmentEventArgs e) =>
+    private void OnDetachedFromVisualTree(object? sender, VisualTreeAttachmentEventArgs e)
+    {
+        DetachAllGridTileFrameSubscriptions();
         SyncHookedViewModel(isAttached: false);
+    }
 
     private void SyncHookedViewModel(bool isAttached)
     {
@@ -157,6 +161,62 @@ public partial class DeviceManagerView : UserControl
     private void OnMirrorDrop(object? sender, DragEventArgs e) =>
         MirrorInputHelper.HandleViewportDrop(EmbeddedMirrorViewportFocusHost, _hookedVm, e);
 
+    internal int GridTileFrameSubscriptionCount => _gridTileFrameSubscriptions.Count;
+
+    private void OnGridTileImageAttachedToVisualTree(object? sender, VisualTreeAttachmentEventArgs e)
+    {
+        if (sender is Image img)
+        {
+            BindGridTileImage(img, isAttached: true);
+        }
+    }
+
+    private void OnGridTileImageDetachedFromVisualTree(object? sender, VisualTreeAttachmentEventArgs e)
+    {
+        if (sender is Image img)
+        {
+            BindGridTileImage(img, isAttached: false);
+        }
+    }
+
+    private void OnGridTileImageDataContextChanged(object? sender, EventArgs e)
+    {
+        if (sender is Image img)
+        {
+            BindGridTileImage(img, isAttached: TopLevel.GetTopLevel(img) is not null);
+        }
+    }
+
+    private void BindGridTileImage(Image img, bool isAttached)
+    {
+        if (_gridTileFrameSubscriptions.Remove(img, out var existing))
+        {
+            existing.Tile.FrameRendered -= existing.Handler;
+        }
+
+        if (!isAttached)
+        {
+            return;
+        }
+
+        if ((img.Tag as MirrorGridTileViewModel ?? img.DataContext as MirrorGridTileViewModel) is { } tile)
+        {
+            EventHandler handler = (_, _) => img.InvalidateVisual();
+            tile.FrameRendered += handler;
+            _gridTileFrameSubscriptions[img] = (tile, handler);
+        }
+    }
+
+    private void DetachAllGridTileFrameSubscriptions()
+    {
+        foreach (var (tile, handler) in _gridTileFrameSubscriptions.Values)
+        {
+            tile.FrameRendered -= handler;
+        }
+
+        _gridTileFrameSubscriptions.Clear();
+    }
+
     private void OnGridTilePointerPressed(object? sender, PointerPressedEventArgs e)
     {
         if (sender is not Image img || img.Tag is not MirrorGridTileViewModel tile || _hookedVm is null || !tile.IsActive)
@@ -166,7 +226,6 @@ public partial class DeviceManagerView : UserControl
 
         if (e.GetCurrentPoint(img).Properties.IsRightButtonPressed)
         {
-            _ = _hookedVm.SendGridTilePointerAsync(tile, MirrorTouchAction.Down, 0.5, 0.5, 0);
             _ = _hookedVm.BroadcastGridHardwareKeyCommand.ExecuteAsync("4");
             e.Handled = true;
             return;
