@@ -80,7 +80,8 @@ public sealed record BackupVerificationResult(
     int MissingFiles,
     int CorruptedFiles,
     int UnexpectedFiles,
-    IReadOnlyList<string> Issues);
+    IReadOnlyList<string> Issues,
+    bool CiphertextVerifiedOnly = false);
 
 public sealed record BackupRestorePreviewItem(
     string RelativePath,

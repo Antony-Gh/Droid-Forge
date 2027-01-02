@@ -288,16 +288,42 @@ public sealed class BackupService(
                     progress?.Report(new BackupProgressInfo("Scanning", 0, 0, 0, 0, "Enumerating remote files..."));
 
                     var discovered = new List<(string RemotePath, string RelativePath, long Size, DateTimeOffset? Modified)>();
+                    var scanErrors = new List<string>();
                     foreach (var source in normalizedSources)
                     {
                         ct.ThrowIfCancellationRequested();
-                        await CollectRemoteFilesRecursiveAsync(validatedSerial, source, discovered, ct).ConfigureAwait(false);
+                        await CollectRemoteFilesRecursiveAsync(validatedSerial, source, discovered, scanErrors, ct).ConfigureAwait(false);
+                    }
+
+                    if (scanErrors.Count > 0)
+                    {
+                        if (discovered.Count == 0)
+                        {
+                            TryDeleteDirectoryQuietly(backupRoot);
+                        }
+
+                        return Result<BackupRecord>.Failure(
+                            ErrorCode.CommandFailed,
+                            $"Backup scan failed on {scanErrors.Count} folder(s): {scanErrors[0]}");
                     }
 
                     if (discovered.Count == 0)
                     {
                         TryDeleteDirectoryQuietly(backupRoot);
                         return Result<BackupRecord>.Failure(ErrorCode.ValidationFailed, "No readable files were found in the selected folders.");
+                    }
+
+                    // Disambiguate any POSIX case-colliding relative paths on case-insensitive hosts (Windows/macOS)
+                    // while preserving exact original POSIX RemotePath for faithful restore.
+                    var seenRel = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    for (var idx = 0; idx < discovered.Count; idx++)
+                    {
+                        var cur = discovered[idx];
+                        if (!seenRel.Add(cur.RelativePath))
+                        {
+                            var uniqueRel = DisambiguateCaseCollidingRelativePath(cur.RelativePath, seenRel);
+                            discovered[idx] = (cur.RemotePath, uniqueRel, cur.Size, cur.Modified);
+                        }
                     }
 
                     var totalBytes = discovered.Sum(d => Math.Max(0, d.Size));
@@ -350,7 +376,9 @@ public sealed class BackupService(
                                 && baselineLookup.TryGetValue(item.RelativePath.Replace('\\', '/'), out var prevEntry)
                                 && prevEntry.SizeBytes == item.Size
                                 && prevEntry.SizeBytes >= 0
-                                && (prevEntry.ModifiedAt is null || item.Modified is null || Math.Abs((prevEntry.ModifiedAt.Value - item.Modified.Value).TotalSeconds) <= 2.0)
+                                && prevEntry.ModifiedAt is not null
+                                && item.Modified is not null
+                                && Math.Abs((prevEntry.ModifiedAt.Value - item.Modified.Value).TotalSeconds) <= 2.0
                                 && TryResolveContainedArchivePath(baselineFilesRoot, prevEntry.RelativePath, out var baselineLocal)
                                 && File.Exists(baselineLocal)
                                 && !ContainsReparsePointInChain(baselineFilesRoot, baselineLocal))
@@ -653,6 +681,8 @@ public sealed class BackupService(
                 var missing = 0;
                 var corrupted = 0;
                 var checkedCount = 0;
+                var ciphertextOnly = manifest.IsEncrypted && string.IsNullOrEmpty(decryptionPassword);
+                var anyPlaintextVerified = false;
 
                 for (var i = 0; i < manifest.Files.Count; i++)
                 {
@@ -737,11 +767,19 @@ public sealed class BackupService(
                                     issues.Add($"Decrypted plaintext verification mismatch for {rawRel}.");
                                     continue;
                                 }
+
+                                anyPlaintextVerified = true;
                             }
                             catch (System.Security.Cryptography.CryptographicException)
                             {
                                 corrupted++;
                                 issues.Add($"Wrong passphrase or GCM tag mismatch decrypting {rawRel}.");
+                                if (!anyPlaintextVerified)
+                                {
+                                    issues.Add("Encrypted verification stopped early after initial passphrase/GCM failure.");
+                                    break;
+                                }
+
                                 continue;
                             }
                             catch (InvalidDataException ex)
@@ -807,7 +845,8 @@ public sealed class BackupService(
                     MissingFiles: missing,
                     CorruptedFiles: corrupted,
                     UnexpectedFiles: unexpected,
-                    Issues: issues));
+                    Issues: issues,
+                    CiphertextVerifiedOnly: ciphertextOnly && isValid));
             },
         };
 
@@ -982,6 +1021,7 @@ public sealed class BackupService(
                 var sizeOnlyVerified = 0;
                 var skipped = 0;
                 var failed = 0;
+                var anyPlaintextDecrypted = false;
                 long restoredBytes = 0;
                 var totalBytes = toRestore.Sum(t => Math.Max(0, t.SizeBytes));
 
@@ -1026,27 +1066,33 @@ public sealed class BackupService(
                     }
 
                     string? decryptedTempPath = null;
-                    string payloadSourcePath = localSource;
-                    if (isEncryptedArchive)
-                    {
-                        decryptedTempPath = Path.Combine(Path.GetTempPath(), $"df-restore-{Guid.NewGuid():N}.tmp");
-                        try
-                        {
-                            await BackupArchiveCrypto.DecryptFileAsync(localSource, decryptedTempPath, liveManifestRes.Value.BackupId, decryptionPassword!, ct)
-                                .ConfigureAwait(false);
-                            payloadSourcePath = decryptedTempPath;
-                        }
-                        catch (Exception ex) when (ex is System.Security.Cryptography.CryptographicException or InvalidDataException)
-                        {
-                            if (File.Exists(decryptedTempPath)) { try { File.Delete(decryptedTempPath); } catch { } }
-                            failed++;
-                            warnings.Add($"Failed to decrypt {entry.RelativePath}: {ex.Message}");
-                            continue;
-                        }
-                    }
-
                     try
                     {
+                        string payloadSourcePath = localSource;
+                        if (isEncryptedArchive)
+                        {
+                            decryptedTempPath = Path.Combine(Path.GetTempPath(), $"df-restore-{Guid.NewGuid():N}.tmp");
+                            try
+                            {
+                                await BackupArchiveCrypto.DecryptFileAsync(localSource, decryptedTempPath, liveManifestRes.Value.BackupId, decryptionPassword!, ct)
+                                    .ConfigureAwait(false);
+                                anyPlaintextDecrypted = true;
+                                payloadSourcePath = decryptedTempPath;
+                            }
+                            catch (System.Security.Cryptography.CryptographicException ex) when (!anyPlaintextDecrypted)
+                            {
+                                return Result<BackupRestoreSummary>.Failure(
+                                    ErrorCode.ValidationFailed,
+                                    $"Incorrect backup passphrase or corrupted encrypted payload for '{entry.RelativePath}' ({ex.Message}). Restore aborted before modifying the device.");
+                            }
+                            catch (Exception ex) when (ex is System.Security.Cryptography.CryptographicException or InvalidDataException)
+                            {
+                                failed++;
+                                warnings.Add($"Failed to decrypt {entry.RelativePath}: {ex.Message}");
+                                continue;
+                            }
+                        }
+
                         // Single-open verification + send (FileShare.Read denies concurrent modifications on Windows)
                         await using var sourceStream = new FileStream(payloadSourcePath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, useAsync: true);
                         if (!isEncryptedArchive && ContainsReparsePointInChain(filesRoot, localSource))
@@ -1276,11 +1322,13 @@ public sealed class BackupService(
         DeviceSerial serial,
         RemotePath folder,
         List<(string RemotePath, string RelativePath, long Size, DateTimeOffset? Modified)> output,
+        List<string> scanErrors,
         CancellationToken ct)
     {
         var listRes = await syncClient.ListDirectoryAsync(serial, folder, ct).ConfigureAwait(false);
         if (!listRes.IsSuccess)
         {
+            scanErrors.Add($"{folder.Value}: {listRes.Error.Message}");
             return;
         }
 
@@ -1301,7 +1349,7 @@ public sealed class BackupService(
             {
                 if (RemotePath.TryCreate(entry.FullPath, out var childDir))
                 {
-                    await CollectRemoteFilesRecursiveAsync(serial, childDir.Value, output, ct).ConfigureAwait(false);
+                    await CollectRemoteFilesRecursiveAsync(serial, childDir.Value, output, scanErrors, ct).ConfigureAwait(false);
                 }
             }
             else if (entry.IsRegularFile)
@@ -1313,6 +1361,30 @@ public sealed class BackupService(
                 }
             }
         }
+    }
+
+    private static string DisambiguateCaseCollidingRelativePath(string relativePath, HashSet<string> seenRelative)
+    {
+        var normalized = relativePath.Replace('\\', '/');
+        var slash = normalized.LastIndexOf('/');
+        var dirPrefix = slash >= 0 ? normalized[..(slash + 1)] : string.Empty;
+        var fileName = slash >= 0 ? normalized[(slash + 1)..] : normalized;
+        var dot = fileName.LastIndexOf('.');
+        var stem = dot > 0 ? fileName[..dot] : fileName;
+        var ext = dot > 0 ? fileName[dot..] : string.Empty;
+
+        for (var i = 2; i <= 9999; i++)
+        {
+            var candidate = $"{dirPrefix}{stem} (case {i}){ext}";
+            if (seenRelative.Add(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        var fallback = $"{dirPrefix}{stem} ({Guid.NewGuid():N}){ext}";
+        seenRelative.Add(fallback);
+        return fallback;
     }
 
     private static async Task<Result<BackupManifest>> LoadManifestFromDiskAsync(string backupPath, CancellationToken ct)
@@ -1349,7 +1421,7 @@ public sealed class BackupService(
 
             var filesRoot = Path.Combine(backupPath, FilesDirectoryName);
             var seenRelative = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var seenRemote = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var seenRemote = new HashSet<string>(StringComparer.Ordinal);
             foreach (var entry in manifest.Files)
             {
                 if (!TryResolveContainedArchivePath(filesRoot, entry.RelativePath, out _))

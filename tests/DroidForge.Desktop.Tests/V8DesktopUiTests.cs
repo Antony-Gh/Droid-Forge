@@ -275,6 +275,16 @@ public sealed class V8DesktopUiTests : IDisposable
         await bkpVm.StartBackupAsync();
         Assert.Equal("bkp-base", spyBackup.LastIncrementalBaseline);
 
+        // 1b. Ciphertext-only verification badge & restore warning propagation
+        await bkpVm.VerifySelectedBackupCommand.ExecuteAsync(null);
+        Assert.Equal("Ciphertext Only", bkpVm.SelectedBackup.VerificationBadge);
+        Assert.Contains("Ciphertext Verified Only", bkpVm.VerificationHeadline, StringComparison.Ordinal);
+
+        await bkpVm.PreviewRestoreCommand.ExecuteAsync(null);
+        await bkpVm.ExecuteRestoreCommand.ExecuteAsync(null);
+        Assert.Single(bkpVm.VerificationIssues, w => w.Contains("Size-only verified", StringComparison.Ordinal));
+        Assert.Contains("warning(s)", bkpVm.FeedbackMessage, StringComparison.Ordinal);
+
         // 2. AppManagerViewModel batch Audit & Enable
         var spyApps = new SpyAppManagerService(_tempDir);
         using var appVm = new AppManagerViewModel(
@@ -520,9 +530,16 @@ public sealed class V8DesktopUiTests : IDisposable
             LastIncrementalBaseline = baseBackupIdOrPath;
             return Task.FromResult(Result<BackupRecord>.Success(new BackupRecord("bkp-v85-inc", serial, "Pixel 9", "15", destinationRootDirectory, 1, 1, 512, new string('e', 64), DateTimeOffset.UtcNow)));
         }
-        public Task<Result<BackupVerificationResult>> VerifyBackupAsync(string backupIdOrPath, IProgress<BackupProgressInfo>? progress = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<Result<BackupRestorePreview>> PreviewRestoreAsync(string serial, string backupId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<Result<BackupRestoreSummary>> RestoreBackupAsync(string serial, string backupId, IReadOnlyList<string> selectedRelativePaths, BackupRestoreConflictMode conflictMode, IProgress<BackupProgressInfo>? progress = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<BackupVerificationResult>> VerifyBackupAsync(string backupIdOrPath, IProgress<BackupProgressInfo>? progress = null, CancellationToken cancellationToken = default) =>
+            VerifyBackupAsync(backupIdOrPath, null, progress, cancellationToken);
+        public Task<Result<BackupVerificationResult>> VerifyBackupAsync(string backupIdOrPath, string? decryptionPassword, IProgress<BackupProgressInfo>? progress = null, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<BackupVerificationResult>.Success(new BackupVerificationResult(backupIdOrPath, Path.GetTempPath(), true, false, true, true, 1, 0, 0, 0, [], CiphertextVerifiedOnly: string.IsNullOrEmpty(decryptionPassword))));
+        public Task<Result<BackupRestorePreview>> PreviewRestoreAsync(string serial, string backupId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<BackupRestorePreview>.Success(new BackupRestorePreview(backupId, serial, [new BackupRestorePreviewItem("sdcard/large.bin", "/sdcard/large.bin", 64_000_000, new string('a', 64), false, null)], 0, 1, 64_000_000)));
+        public Task<Result<BackupRestoreSummary>> RestoreBackupAsync(string serial, string backupId, IReadOnlyList<string> selectedRelativePaths, BackupRestoreConflictMode conflictMode, IProgress<BackupProgressInfo>? progress = null, CancellationToken cancellationToken = default) =>
+            RestoreBackupAsync(serial, backupId, selectedRelativePaths, conflictMode, null, progress, cancellationToken);
+        public Task<Result<BackupRestoreSummary>> RestoreBackupAsync(string serial, string backupId, IReadOnlyList<string> selectedRelativePaths, BackupRestoreConflictMode conflictMode, string? decryptionPassword, IProgress<BackupProgressInfo>? progress = null, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<BackupRestoreSummary>.Success(new BackupRestoreSummary(backupId, serial, 1, 0, 0, 64_000_000, ["Size-only verified (> 32 MiB): sdcard/large.bin"], HashVerifiedFiles: 0, SizeOnlyVerifiedFiles: 1)));
         public Task<Result<BackupRecord>> ImportExistingBackupAsync(string backupFolderPath, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<Result> DeleteBackupAsync(string backupId, bool deleteFilesOnDisk, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }

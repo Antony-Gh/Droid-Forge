@@ -419,10 +419,14 @@ public sealed partial class BackupRestoreViewModel : FeedbackViewModelBase, IDis
 
                 target.IsVerifiedOk = v.IsValid;
                 target.IsVerifiedFailed = !v.IsValid;
-                target.VerificationBadge = v.IsValid ? "Verified" : (v.IsIncomplete ? "Incomplete" : "Issues Found");
-                VerificationHeadline = v.IsValid
-                    ? $"Integrity Verified — {v.CheckedFileCount} file(s) matched manifest SHA-256 with zero errors."
-                    : $"Verification Failed — {v.MissingFiles} missing, {v.CorruptedFiles} corrupted, {v.UnexpectedFiles} extra.";
+                target.VerificationBadge = !v.IsValid
+                    ? (v.IsIncomplete ? "Incomplete" : "Issues Found")
+                    : (v.CiphertextVerifiedOnly ? "Ciphertext Only" : "Verified");
+                VerificationHeadline = !v.IsValid
+                    ? $"Verification Failed — {v.MissingFiles} missing, {v.CorruptedFiles} corrupted, {v.UnexpectedFiles} extra."
+                    : v.CiphertextVerifiedOnly
+                        ? $"Ciphertext Verified Only — {v.CheckedFileCount} file(s) matched ciphertext SHA-256; enter passphrase and re-verify for plaintext/GCM validation."
+                        : $"Integrity Verified — {v.CheckedFileCount} file(s) matched manifest SHA-256 with zero errors.";
 
                 SetFeedback(VerificationHeadline, isError: !v.IsValid);
             }).ConfigureAwait(false);
@@ -514,12 +518,22 @@ public sealed partial class BackupRestoreViewModel : FeedbackViewModelBase, IDis
                 if (res.IsSuccess)
                 {
                     var s = res.Value;
+                    VerificationIssues.Clear();
+                    foreach (var warning in s.Warnings)
+                    {
+                        VerificationIssues.Add(warning);
+                    }
+
                     var verifyDetail = s.SizeOnlyVerifiedFiles > 0
                         ? $" [{s.HashVerifiedFiles} SHA-256 readback verified, {s.SizeOnlyVerifiedFiles} size-only verified >32 MiB]"
                         : $" [{s.HashVerifiedFiles} SHA-256 readback verified]";
-                    var msg = $"Restore complete: {s.RestoredFiles} restored ({BackupArchiveItemViewModel.FormatBytes(s.RestoredBytes)}){verifyDetail}, {s.SkippedFiles} skipped, {s.FailedFiles} failed.";
+                    var warningSuffix = s.Warnings.Count > 0
+                        ? $" ({s.Warnings.Count} warning(s) listed below)"
+                        : string.Empty;
+                    var msg = $"Restore complete: {s.RestoredFiles} restored ({BackupArchiveItemViewModel.FormatBytes(s.RestoredBytes)}){verifyDetail}, {s.SkippedFiles} skipped, {s.FailedFiles} failed{warningSuffix}.";
+                    var hasIssues = s.FailedFiles > 0 || s.Warnings.Count > 0;
                     SetFeedback(msg, isError: s.FailedFiles > 0);
-                    _workspace.Notify(msg, s.FailedFiles > 0 ? NotificationTone.Warning : NotificationTone.Success);
+                    _workspace.Notify(msg, hasIssues ? NotificationTone.Warning : NotificationTone.Success);
                 }
                 else
                 {

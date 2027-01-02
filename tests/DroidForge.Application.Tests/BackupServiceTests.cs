@@ -122,14 +122,17 @@ public sealed class BackupServiceTests : IDisposable
         Assert.False(File.Exists(plainPath));
         Assert.DoesNotContain("TopSecretBackupPayload", Encoding.UTF8.GetString(await File.ReadAllBytesAsync(encPath)), StringComparison.Ordinal);
 
-        // Cipher-only verify succeeds without passphrase; verify WITH correct passphrase decrypts and validates plaintext
+        // Cipher-only verify succeeds without passphrase (marked CiphertextVerifiedOnly = true);
+        // verify WITH correct passphrase decrypts and validates plaintext (CiphertextVerifiedOnly = false).
         var cipherVerify = await service.VerifyBackupAsync(createRes.Value.Id);
         Assert.True(cipherVerify.IsSuccess);
         Assert.True(cipherVerify.Value.IsValid);
+        Assert.True(cipherVerify.Value.CiphertextVerifiedOnly);
 
         var fullVerifyOk = await service.VerifyBackupAsync(createRes.Value.Id, passphrase);
         Assert.True(fullVerifyOk.IsSuccess);
         Assert.True(fullVerifyOk.Value.IsValid);
+        Assert.False(fullVerifyOk.Value.CiphertextVerifiedOnly);
 
         var wrongPassVerify = await service.VerifyBackupAsync(createRes.Value.Id, "WrongPassphrase");
         Assert.True(wrongPassVerify.IsSuccess);
@@ -276,6 +279,80 @@ public sealed class BackupServiceTests : IDisposable
         Assert.Contains("/sdcard/DCIM/shot.jpg", sync.ReceivedPaths);
     }
 
+    [Fact]
+    public async Task BackupHardening_ScanFailureAborts_CaseCollisionsSurvive_AndMissingMtimeForcesPull()
+    {
+        // 1. Subtree scan failure must fail backup rather than silently succeeding partial archive.
+        var files1 = new Dictionary<string, byte[]>(StringComparer.Ordinal)
+        {
+            ["/sdcard/Documents/ok.txt"] = "ok"u8.ToArray(),
+        };
+        var failSync = new FakeBackupSyncClient(files1)
+        {
+            FailingDirectories = { "/sdcard/Documents/LockedSub" },
+            SubDirectories = { ["/sdcard/Documents"] = ["/sdcard/Documents/LockedSub"] },
+        };
+        var repo = new InMemoryBackupRepository();
+        var svc1 = CreateService(failSync, new FakeBackupMutationClient(), repo, confirmAll: true);
+        var failedScan = await svc1.CreateBackupAsync("DEV001", _tempRoot, ["/sdcard/Documents"]);
+        Assert.False(failedScan.IsSuccess);
+        Assert.Contains("Backup scan failed", failedScan.Error.Message, StringComparison.OrdinalIgnoreCase);
+
+        // 2. Case-colliding POSIX files (Report.txt vs report.txt) disambiguate cleanly on disk and pass VerifyBackupAsync.
+        var colliding = new Dictionary<string, byte[]>(StringComparer.Ordinal)
+        {
+            ["/sdcard/Documents/Report.txt"] = "UPPER"u8.ToArray(),
+            ["/sdcard/Documents/report.txt"] = "lower"u8.ToArray(),
+        };
+        var collSync = new FakeBackupSyncClient(colliding);
+        var svc2 = CreateService(collSync, new FakeBackupMutationClient(), repo, confirmAll: true);
+        var collBackup = await svc2.CreateBackupAsync("DEV001", _tempRoot, ["/sdcard/Documents"]);
+        Assert.True(collBackup.IsSuccess);
+        Assert.Equal(2, collBackup.Value.FileCount);
+
+        var collVerify = await svc2.VerifyBackupAsync(collBackup.Value.Id);
+        Assert.True(collVerify.IsSuccess);
+        Assert.True(collVerify.Value.IsValid);
+        Assert.Equal(2, collVerify.Value.CheckedFileCount);
+
+        // 3. Incremental backup with null ModifiedAt must NOT reuse stale same-size baseline files.
+        var incFiles = new Dictionary<string, byte[]>(StringComparer.Ordinal)
+        {
+            ["/sdcard/Documents/data.bin"] = [1, 2, 3, 4],
+        };
+        var incSync = new FakeBackupSyncClient(incFiles);
+        var svc3 = CreateService(incSync, new FakeBackupMutationClient(), repo, confirmAll: true);
+        var baseRes = await svc3.CreateBackupAsync("DEV001", _tempRoot, ["/sdcard/Documents"]);
+        Assert.True(baseRes.IsSuccess);
+
+        incFiles["/sdcard/Documents/data.bin"] = [9, 8, 7, 6]; // Same 4 bytes, ModifiedAt is null!
+        incSync.ReceivedPaths.Clear();
+        var incRes = await svc3.CreateIncrementalBackupAsync("DEV001", _tempRoot, ["/sdcard/Documents"], baseRes.Value.Id);
+        Assert.True(incRes.IsSuccess);
+        Assert.Contains("/sdcard/Documents/data.bin", incSync.ReceivedPaths);
+
+        // 4. Encrypted multi-file restore fast-fails immediately on first wrong passphrase instead of retrying all files.
+        var multiEncFiles = new Dictionary<string, byte[]>(StringComparer.Ordinal)
+        {
+            ["/sdcard/Documents/a.txt"] = "alpha"u8.ToArray(),
+            ["/sdcard/Documents/b.txt"] = "beta"u8.ToArray(),
+            ["/sdcard/Documents/c.txt"] = "gamma"u8.ToArray(),
+        };
+        var encSync = new FakeBackupSyncClient(multiEncFiles);
+        var svc4 = CreateService(encSync, new FakeBackupMutationClient(), repo, confirmAll: true);
+        var encCreate = await svc4.CreateBackupAsync("DEV001", _tempRoot, ["/sdcard/Documents"], "RightPass123!");
+        Assert.True(encCreate.IsSuccess);
+
+        var wrongRestore = await svc4.RestoreBackupAsync(
+            "DEV001",
+            encCreate.Value.Id,
+            ["sdcard/Documents/a.txt", "sdcard/Documents/b.txt", "sdcard/Documents/c.txt"],
+            BackupRestoreConflictMode.OverwriteExisting,
+            decryptionPassword: "WrongPass!");
+        Assert.False(wrongRestore.IsSuccess);
+        Assert.Contains("Incorrect backup passphrase", wrongRestore.Error.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
     private static BackupService CreateService(
         IAdbSyncClient sync,
         IAdbFileMutationClient mutation,
@@ -304,6 +381,8 @@ public sealed class BackupServiceTests : IDisposable
 
     private sealed class FakeBackupSyncClient(Dictionary<string, byte[]> files) : IAdbSyncClient
     {
+        public HashSet<string> FailingDirectories { get; } = new(StringComparer.Ordinal);
+        public Dictionary<string, IReadOnlyList<string>> SubDirectories { get; } = new(StringComparer.Ordinal);
         public List<string> ReceivedPaths { get; } = [];
         public Task<Result<AdbSyncCapabilities>> GetCapabilitiesAsync(DeviceSerial serial, CancellationToken cancellationToken = default) =>
             Task.FromResult(Result<AdbSyncCapabilities>.Success(new AdbSyncCapabilities(true, true, false, new HashSet<string>())));
@@ -333,8 +412,29 @@ public sealed class BackupServiceTests : IDisposable
 
         public Task<Result<IReadOnlyList<AdbSyncEntry>>> ListDirectoryAsync(DeviceSerial serial, RemotePath path, CancellationToken cancellationToken = default)
         {
+            if (FailingDirectories.Contains(path.Value))
+            {
+                return Task.FromResult(Result<IReadOnlyList<AdbSyncEntry>>.Failure(ErrorCode.PermissionDenied, $"Permission denied reading {path.Value}"));
+            }
+
             var prefix = path.Value.TrimEnd('/') + "/";
             var list = new List<AdbSyncEntry>();
+            if (SubDirectories.TryGetValue(path.Value, out var subDirs))
+            {
+                foreach (var dir in subDirs)
+                {
+                    var trimmed = dir.TrimEnd('/');
+                    var name = trimmed[(trimmed.LastIndexOf('/') + 1)..];
+                    list.Add(new AdbSyncEntry
+                    {
+                        Name = name,
+                        FullPath = trimmed,
+                        Mode = AdbSyncEntry.DirectoryMode | 0x1FDu,
+                        IsProtocolV2 = true,
+                    });
+                }
+            }
+
             foreach (var kvp in files)
             {
                 if (!kvp.Key.StartsWith(prefix, StringComparison.Ordinal))
