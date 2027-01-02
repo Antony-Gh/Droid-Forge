@@ -130,25 +130,36 @@ public sealed class AvaloniaImageThumbnailDecoder(IFfmpegToolManager? ffmpegTool
         }
 
         var ffmpegExe = ResolveFfmpegExecutable();
-        return TryExtractWithFfmpeg(ffmpegExe, localVideoPath, targetWidth);
+        return ffmpegExe is null ? null : TryExtractWithFfmpeg(ffmpegExe, localVideoPath, targetWidth);
     }
 
-    private string ResolveFfmpegExecutable()
+    private string? ResolveFfmpegExecutable()
     {
         if (ffmpegToolManager is not null)
         {
             var status = ffmpegToolManager.DetectInstalled();
-            if (status.IsAvailable && !string.IsNullOrWhiteSpace(status.ExecutablePath) && File.Exists(status.ExecutablePath))
+            if (status.IsAvailable
+                && !string.IsNullOrWhiteSpace(status.ExecutablePath)
+                && Path.IsPathFullyQualified(status.ExecutablePath)
+                && File.Exists(status.ExecutablePath))
             {
                 return status.ExecutablePath;
             }
         }
 
-        return OperatingSystem.IsWindows() ? "ffmpeg.exe" : "ffmpeg";
+        // Security: never fall back to bare unqualified "ffmpeg" / "ffmpeg.exe" via PATH/CWD lookup.
+        return null;
     }
 
-    private static IImage? TryExtractWithFfmpeg(string ffmpegExecutable, string localVideoPath, int targetWidth)
+    internal static IImage? TryExtractWithFfmpeg(string ffmpegExecutable, string localVideoPath, int targetWidth)
     {
+        if (string.IsNullOrWhiteSpace(ffmpegExecutable)
+            || !Path.IsPathFullyQualified(ffmpegExecutable)
+            || !File.Exists(ffmpegExecutable))
+        {
+            return null;
+        }
+
         try
         {
             using var process = new Process
@@ -184,20 +195,42 @@ public sealed class AvaloniaImageThumbnailDecoder(IFfmpegToolManager? ffmpegTool
                 return null;
             }
 
-            // Drain stderr concurrently to avoid pipe deadlocks on verbose decoder warnings.
-            var stderrDrain = process.StandardError.ReadToEndAsync();
+            using var timeoutCts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
             using var ms = new MemoryStream();
-            process.StandardOutput.BaseStream.CopyTo(ms);
-            if (!process.WaitForExit(5000))
+            var completed = Task.Run(async () =>
             {
-                try { process.Kill(entireProcessTree: true); } catch { }
-                return null;
-            }
+                const int maxBytes = 16 * 1024 * 1024;
+                var stderrTask = process.StandardError.ReadToEndAsync(timeoutCts.Token);
+                var stdoutCopyTask = Task.Run(async () =>
+                {
+                    var buffer = new byte[32 * 1024];
+                    while (true)
+                    {
+                        var read = await process.StandardOutput.BaseStream.ReadAsync(buffer, timeoutCts.Token).ConfigureAwait(false);
+                        if (read <= 0)
+                        {
+                            break;
+                        }
 
-            try { stderrDrain.Wait(500); } catch { }
+                        if (ms.Length + read > maxBytes)
+                        {
+                            throw new InvalidDataException("FFmpeg thumbnail output exceeds 16 MiB safety limit.");
+                        }
 
-            if (process.ExitCode != 0 || ms.Length == 0)
+                        ms.Write(buffer, 0, read);
+                    }
+                }, timeoutCts.Token);
+
+                await Task.WhenAll(stderrTask, stdoutCopyTask, process.WaitForExitAsync(timeoutCts.Token)).ConfigureAwait(false);
+            }).ContinueWith(t => !t.IsFaulted && !t.IsCanceled, TaskScheduler.Default).GetAwaiter().GetResult();
+
+            if (!completed || process.ExitCode != 0 || ms.Length == 0)
             {
+                if (!process.HasExited)
+                {
+                    try { process.Kill(entireProcessTree: true); } catch { }
+                }
+
                 return null;
             }
 

@@ -341,29 +341,28 @@ public sealed class PimSyncService(
         if (writeCsvCompanions)
         {
             csvPaths = [];
-            var stem = Path.Combine(
-                Path.GetDirectoryName(finalPath) ?? ".",
-                Path.GetFileNameWithoutExtension(finalPath));
+            var safeParentDir = Path.GetDirectoryName(finalPath)!;
+            var stemName = Path.GetFileNameWithoutExtension(finalPath);
 
             if (includeContacts)
             {
-                var contactsCsv = $"{stem}-contacts.csv";
-                await AtomicFileWriter.WriteAllBytesAsync(contactsCsv, Encoding.UTF8.GetBytes(FormatContactsCsv(contacts)), cancellationToken).ConfigureAwait(false);
-                csvPaths.Add(contactsCsv);
+                var r = await WriteSafeCompanionCsvAsync(safeParentDir, $"{stemName}-contacts.csv", FormatContactsCsv(contacts), cancellationToken).ConfigureAwait(false);
+                if (!r.IsSuccess) return Result<PimExportSummary>.Failure(r.Error);
+                csvPaths.Add(r.Value);
             }
 
             if (includeSms)
             {
-                var smsCsv = $"{stem}-sms.csv";
-                await AtomicFileWriter.WriteAllBytesAsync(smsCsv, Encoding.UTF8.GetBytes(FormatSmsCsv(sms)), cancellationToken).ConfigureAwait(false);
-                csvPaths.Add(smsCsv);
+                var r = await WriteSafeCompanionCsvAsync(safeParentDir, $"{stemName}-sms.csv", FormatSmsCsv(sms), cancellationToken).ConfigureAwait(false);
+                if (!r.IsSuccess) return Result<PimExportSummary>.Failure(r.Error);
+                csvPaths.Add(r.Value);
             }
 
             if (includeCallLogs)
             {
-                var callsCsv = $"{stem}-calls.csv";
-                await AtomicFileWriter.WriteAllBytesAsync(callsCsv, Encoding.UTF8.GetBytes(FormatCallLogsCsv(callLogs)), cancellationToken).ConfigureAwait(false);
-                csvPaths.Add(callsCsv);
+                var r = await WriteSafeCompanionCsvAsync(safeParentDir, $"{stemName}-calls.csv", FormatCallLogsCsv(callLogs), cancellationToken).ConfigureAwait(false);
+                if (!r.IsSuccess) return Result<PimExportSummary>.Failure(r.Error);
+                csvPaths.Add(r.Value);
             }
         }
 
@@ -374,5 +373,21 @@ public sealed class PimSyncService(
             callLogs.Count,
             sha256,
             csvPaths));
+    }
+
+    private static async Task<Result<string>> WriteSafeCompanionCsvAsync(
+        string parentDirectory,
+        string csvFileName,
+        string csvContent,
+        CancellationToken cancellationToken)
+    {
+        if (!LocalDestinationGuard.TryResolveContainedPath(parentDirectory, [csvFileName], out var safeCsvPath, out var err)
+            || !LocalDestinationGuard.TryEnsureNoReparsePointEscape(parentDirectory, safeCsvPath, out err))
+        {
+            return Result<string>.Failure(ErrorCode.ValidationFailed, err ?? $"Companion CSV path '{csvFileName}' failed safety validation.");
+        }
+
+        await AtomicFileWriter.WriteAllBytesAsync(safeCsvPath, Encoding.UTF8.GetBytes(csvContent), cancellationToken).ConfigureAwait(false);
+        return Result<string>.Success(safeCsvPath);
     }
 }

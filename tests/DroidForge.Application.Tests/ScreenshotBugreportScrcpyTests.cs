@@ -64,6 +64,18 @@ public sealed class ScreenshotBugreportScrcpyTests : IDisposable
         var (_, okBug) = await service.CaptureBugreportAsync("DEV001", zipDest);
         Assert.True(okBug.IsSuccess);
         Assert.Equal(1, adbClient.BugreportCalls);
+
+        // Unsafe host artifact paths (reserved filename / relative / symlink) are blocked before touching disk or ADB
+        var reservedShot = Path.Combine(_tempDir, "CON.png");
+        var (_, badShot) = await service.CaptureScreenshotAsync("DEV001", reservedShot);
+        Assert.False(badShot.IsSuccess);
+        Assert.Equal(ErrorCode.ValidationFailed, badShot.Error.Code);
+
+        var reservedBug = Path.Combine(_tempDir, "PRN.zip");
+        var (_, badBug) = await service.CaptureBugreportAsync("DEV001", reservedBug);
+        Assert.False(badBug.IsSuccess);
+        Assert.Equal(ErrorCode.ValidationFailed, badBug.Error.Code);
+        Assert.Equal(1, adbClient.BugreportCalls);
     }
 
     [Fact]

@@ -823,4 +823,16 @@ public sealed class V8DesktopUiTests : IDisposable
             window.Close();
         }
     }
+
+    [Fact]
+    public async Task AvaloniaImageThumbnailDecoder_RefusesUnqualifiedFfmpegPath()
+    {
+        var vidPath = Path.Combine(_tempDir, "sample.mp4");
+        await File.WriteAllBytesAsync(vidPath, [0x00, 0x00, 0x00, 0x18]);
+
+        // Even with no configured FFmpeg manager, decoder must NOT execute bare "ffmpeg.exe" / "ffmpeg"
+        var decoder = new AvaloniaImageThumbnailDecoder(ffmpegToolManager: null);
+        Assert.Null(decoder.DecodeVideoThumbnail(vidPath, 96));
+        Assert.Null(AvaloniaImageThumbnailDecoder.TryExtractWithFfmpeg("ffmpeg.exe", vidPath, 96));
+    }
 }

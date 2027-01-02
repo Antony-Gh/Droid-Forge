@@ -632,35 +632,35 @@ public sealed class DeviceMaintenanceService(
             DeviceSerial = serial,
             LockMode = DeviceLockMode.Shared,
             Timeout = TimeSpan.FromSeconds(45),
-            ValidateAsync = _ =>
+            ValidateAsync = ct =>
             {
+                ct.ThrowIfCancellationRequested();
                 var ready = ValidateOnlineAdbSystemDevice(serial);
                 if (!ready.IsSuccess)
                 {
                     return Task.FromResult(ready);
                 }
 
-                if (string.IsNullOrWhiteSpace(destinationPngPath) || !Path.IsPathFullyQualified(destinationPngPath))
+                if (!TryValidateSafeArtifactDestinationPath(destinationPngPath, ".png", out var _, out var pathErr))
                 {
-                    return Task.FromResult(Result.Failure(ErrorCode.ValidationFailed, "Choose an absolute destination .png file path."));
+                    return Task.FromResult(Result.Failure(ErrorCode.ValidationFailed, pathErr ?? "Choose a safe absolute destination .png file path."));
                 }
 
                 return Task.FromResult(Result.Success());
             },
             ExecuteAsync = async ctx =>
             {
+                if (!TryValidateSafeArtifactDestinationPath(destinationPngPath, ".png", out var finalPath, out var pathErr))
+                {
+                    return Result<string>.Failure(ErrorCode.ValidationFailed, pathErr ?? "Destination screenshot path failed safety validation.");
+                }
+
                 var validatedSerial = DeviceSerial.Create(serial);
                 ctx.ReportProgress(35, "Capturing device display via adb exec-out screencap -p...");
                 var capture = await adbClient.CaptureScreenshotAsync(validatedSerial, ctx.CancellationToken).ConfigureAwait(false);
                 if (!capture.IsSuccess)
                 {
                     return Result<string>.Failure(capture.Error);
-                }
-
-                var finalPath = destinationPngPath.Trim();
-                if (!finalPath.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
-                {
-                    finalPath += ".png";
                 }
 
                 var dir = Path.GetDirectoryName(finalPath);
@@ -710,29 +710,30 @@ public sealed class DeviceMaintenanceService(
                     $"Destination: {destinationZipPath}",
                 ],
             },
-            ValidateAsync = _ =>
+            ValidateAsync = ct =>
             {
+                ct.ThrowIfCancellationRequested();
                 var ready = ValidateOnlineAdbSystemDevice(serial);
                 if (!ready.IsSuccess)
                 {
                     return Task.FromResult(ready);
                 }
 
-                if (string.IsNullOrWhiteSpace(destinationZipPath) || !Path.IsPathFullyQualified(destinationZipPath))
+                if (!TryValidateSafeArtifactDestinationPath(destinationZipPath, ".zip", out var _, out var pathErr))
                 {
-                    return Task.FromResult(Result.Failure(ErrorCode.ValidationFailed, "Choose an absolute destination .zip file path."));
+                    return Task.FromResult(Result.Failure(ErrorCode.ValidationFailed, pathErr ?? "Choose a safe absolute destination .zip file path."));
                 }
 
                 return Task.FromResult(Result.Success());
             },
             ExecuteAsync = async ctx =>
             {
-                var validatedSerial = DeviceSerial.Create(serial);
-                var finalPath = destinationZipPath.Trim();
-                if (!finalPath.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                if (!TryValidateSafeArtifactDestinationPath(destinationZipPath, ".zip", out var finalPath, out var pathErr))
                 {
-                    finalPath += ".zip";
+                    return Result<string>.Failure(ErrorCode.ValidationFailed, pathErr ?? "Destination bugreport path failed safety validation.");
                 }
+
+                var validatedSerial = DeviceSerial.Create(serial);
 
                 ctx.ReportProgress(10, "Running adb bugreport (this may take 1–3 minutes)...");
                 var progress = new Progress<string>(line =>
@@ -1117,5 +1118,39 @@ public sealed class DeviceMaintenanceService(
         }
 
         return Result.Success();
+    }
+
+    private static bool TryValidateSafeArtifactDestinationPath(
+        string? rawPath,
+        string expectedExtension,
+        out string safePath,
+        out string? error)
+    {
+        safePath = string.Empty;
+        if (string.IsNullOrWhiteSpace(rawPath) || !Path.IsPathFullyQualified(rawPath))
+        {
+            error = $"Choose an absolute destination {expectedExtension} file path.";
+            return false;
+        }
+
+        var normalized = rawPath.Trim();
+        if (!normalized.EndsWith(expectedExtension, StringComparison.OrdinalIgnoreCase))
+        {
+            normalized += expectedExtension;
+        }
+
+        var dir = Path.GetDirectoryName(normalized);
+        var fileName = Path.GetFileName(normalized);
+        if (!LocalDestinationGuard.TryValidateRootDirectory(dir, out var safeDir, out error)
+            || !LocalDestinationGuard.TryResolveContainedPath(safeDir, [fileName], out var resolved, out error)
+            || string.IsNullOrWhiteSpace(resolved)
+            || !LocalDestinationGuard.TryEnsureNoReparsePointEscape(safeDir, resolved, out error))
+        {
+            safePath = string.Empty;
+            return false;
+        }
+
+        safePath = resolved;
+        return true;
     }
 }

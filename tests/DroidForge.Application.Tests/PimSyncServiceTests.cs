@@ -146,6 +146,47 @@ public sealed class PimSyncServiceTests : IDisposable
         Assert.False(File.Exists(reservedPath));
     }
 
+    [Fact]
+    public async Task PimSyncService_BlocksCompanionCsvSymlinkEscapeBeforeWriting()
+    {
+        var usbDevice = new AndroidDevice
+        {
+            Serial = "PIX8USB",
+            Engine = DeviceEngine.Adb,
+            Status = DeviceStatus.Online,
+            Mode = DeviceMode.System,
+            ConnectionType = ConnectionType.Usb,
+        };
+
+        var outsideTarget = Path.Combine(_tempDir, "outside.csv");
+        await File.WriteAllTextAsync(outsideTarget, "ORIGINAL");
+
+        var csvDir = Path.Combine(_tempDir, "pim-out");
+        Directory.CreateDirectory(csvDir);
+        var contactsCsvSymlink = Path.Combine(csvDir, "bundle-contacts.csv");
+        var createdSymlink = false;
+        try
+        {
+            File.CreateSymbolicLink(contactsCsvSymlink, outsideTarget);
+            createdSymlink = true;
+        }
+        catch (UnauthorizedAccessException) { }
+        catch (IOException) { }
+
+        if (!createdSymlink)
+        {
+            return;
+        }
+
+        var service = new PimSyncService(new StubAdbClient(), new StubRegistry([usbDevice]), new StubConfirmation { NextApprove = true });
+        var jsonPath = Path.Combine(csvDir, "bundle.json");
+        var res = await service.ExportUsbPimBundleWithCsvAsync(usbDevice.Serial, jsonPath);
+
+        Assert.False(res.IsSuccess);
+        Assert.Equal(ErrorCode.ValidationFailed, res.Error.Code);
+        Assert.Equal("ORIGINAL", await File.ReadAllTextAsync(outsideTarget));
+    }
+
     private sealed class StubConfirmation : IConfirmationService
     {
         public bool NextApprove { get; set; }
