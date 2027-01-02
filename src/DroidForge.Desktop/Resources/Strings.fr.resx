@@ -2901,4 +2901,73 @@
   <data name="BatchPreserveUserdata" xml:space="preserve">
     <value>Conserver les données utilisateur (ignorer -w / --wipe-userdata dans flash-all)</value>
   </data>
+  <data name="ConnAutoConnectAfterPair" xml:space="preserve">
+    <value>Connexion automatique via mDNS après l'appairage</value>
+  </data>
+  <data name="ConnAutoScanMdns" xml:space="preserve">
+    <value>Analyser le mDNS LAN automatiquement à l'ouverture</value>
+  </data>
+  <data name="ConnConnectDirect" xml:space="preserve">
+    <value>Connecter</value>
+  </data>
+  <data name="RepairExtractCrashAnr" xml:space="preserve">
+    <value>Extraire Crashs / ANR</value>
+  </data>
+  <data name="RepairLogcatStructuredHint" xml:space="preserve">
+    <value>Filtre (supporte tag:, -tag:, pid:, package:, level:, -exclure)</value>
+  </data>
+  <data name="RepairPresetLabelWatermark" xml:space="preserve">
+    <value>Nom du préréglage...</value>
+  </data>
+  <data name="RepairSaveLogcatPreset" xml:space="preserve">
+    <value>Enregistrer</value>
+  </data>
+  <data name="RepairFrameJankBtn" xml:space="preserve">
+    <value>Frame Jank</value>
+  </data>
+  <data name="RepairPerfettoTitle" xml:space="preserve">
+    <value>Trace système Perfetto (Android 10+)</value>
+  </data>
+  <data name="RepairPerfettoPresetLabel" xml:space="preserve">
+    <value>Profil</value>
+  </data>
+  <data name="RepairPerfettoDurationLabel" xml:space="preserve">
+    <value>Durée (s)</value>
+  </data>
+  <data name="RepairPerfettoBufferLabel" xml:space="preserve">
+    <value>Tampon (Mo)</value>
+  </data>
+  <data name="RepairPerfettoCaptureBtn" xml:space="preserve">
+    <value>Enregistrer trace Perfetto</value>
+  </data>
+  <data name="BusyPerfettoTitle" xml:space="preserve">
+    <value>Capture Perfetto en cours</value>
+  </data>
+  <data name="BusyPerfettoDetailFormat" xml:space="preserve">
+    <value>Capture {0} pendant {1}s ({2} Mo)...</value>
+  </data>
+  <data name="SettingsPresetsTitle" xml:space="preserve">
+    <value>Préréglages et recettes de préparation</value>
+  </data>
+  <data name="SettingsPresetNameWatermark" xml:space="preserve">
+    <value>Nom du préréglage...</value>
+  </data>
+  <data name="SettingsPresetExportBtn" xml:space="preserve">
+    <value>Exporter (.json)</value>
+  </data>
+  <data name="SettingsPresetImportBtn" xml:space="preserve">
+    <value>Importer et appliquer</value>
+  </data>
+  <data name="SettingsPresetStayAwakeInclude" xml:space="preserve">
+    <value>Inclure Rester éveillé USB :</value>
+  </data>
+  <data name="SettingsPresetLayoutBoundsInclude" xml:space="preserve">
+    <value>Inclure Limites de mise en page :</value>
+  </data>
+  <data name="SettingsPresetAnimScaleInclude" xml:space="preserve">
+    <value>Échelle d'animation :</value>
+  </data>
+  <data name="SettingsPresetEnableLabel" xml:space="preserve">
+    <value>Activé</value>
+  </data>
 </root>

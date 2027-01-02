@@ -2901,4 +2901,73 @@
   <data name="BatchPreserveUserdata" xml:space="preserve">
     <value>Benutzerdaten behalten (-w / --wipe-userdata im flash-all-Skript überspringen)</value>
   </data>
+  <data name="ConnAutoConnectAfterPair" xml:space="preserve">
+    <value>Nach Kopplung automatisch per mDNS verbinden</value>
+  </data>
+  <data name="ConnAutoScanMdns" xml:space="preserve">
+    <value>LAN-mDNS bei geöffneter Ansicht automatisch suchen</value>
+  </data>
+  <data name="ConnConnectDirect" xml:space="preserve">
+    <value>Verbinden</value>
+  </data>
+  <data name="RepairExtractCrashAnr" xml:space="preserve">
+    <value>Crashes / ANRs extrahieren</value>
+  </data>
+  <data name="RepairLogcatStructuredHint" xml:space="preserve">
+    <value>Filter (unterstützt tag:, -tag:, pid:, package:, level:, -Ausschluss)</value>
+  </data>
+  <data name="RepairPresetLabelWatermark" xml:space="preserve">
+    <value>Preset-Name...</value>
+  </data>
+  <data name="RepairSaveLogcatPreset" xml:space="preserve">
+    <value>Preset speichern</value>
+  </data>
+  <data name="RepairFrameJankBtn" xml:space="preserve">
+    <value>Frame-Jank</value>
+  </data>
+  <data name="RepairPerfettoTitle" xml:space="preserve">
+    <value>Perfetto System-Trace (Android 10+)</value>
+  </data>
+  <data name="RepairPerfettoPresetLabel" xml:space="preserve">
+    <value>Trace-Preset</value>
+  </data>
+  <data name="RepairPerfettoDurationLabel" xml:space="preserve">
+    <value>Dauer (s)</value>
+  </data>
+  <data name="RepairPerfettoBufferLabel" xml:space="preserve">
+    <value>Puffer (MB)</value>
+  </data>
+  <data name="RepairPerfettoCaptureBtn" xml:space="preserve">
+    <value>Perfetto-Trace aufzeichnen</value>
+  </data>
+  <data name="BusyPerfettoTitle" xml:space="preserve">
+    <value>Perfetto-Trace wird aufgezeichnet</value>
+  </data>
+  <data name="BusyPerfettoDetailFormat" xml:space="preserve">
+    <value>{0}-Trace für {1}s ({2} MB Puffer)...</value>
+  </data>
+  <data name="SettingsPresetsTitle" xml:space="preserve">
+    <value>Workstation-Presets &amp; Onboarding-Rezepte</value>
+  </data>
+  <data name="SettingsPresetNameWatermark" xml:space="preserve">
+    <value>Preset-Name...</value>
+  </data>
+  <data name="SettingsPresetExportBtn" xml:space="preserve">
+    <value>Preset exportieren (.json)</value>
+  </data>
+  <data name="SettingsPresetImportBtn" xml:space="preserve">
+    <value>Importieren &amp; Anwenden</value>
+  </data>
+  <data name="SettingsPresetStayAwakeInclude" xml:space="preserve">
+    <value>Wach bleiben über USB:</value>
+  </data>
+  <data name="SettingsPresetLayoutBoundsInclude" xml:space="preserve">
+    <value>Layout-Grenzen:</value>
+  </data>
+  <data name="SettingsPresetAnimScaleInclude" xml:space="preserve">
+    <value>Animationsskala:</value>
+  </data>
+  <data name="SettingsPresetEnableLabel" xml:space="preserve">
+    <value>Aktiviert</value>
+  </data>
 </root>

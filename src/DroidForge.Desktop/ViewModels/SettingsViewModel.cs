@@ -35,6 +35,8 @@ public sealed partial class SettingsViewModel : ViewModelBase, IDisposable
     private readonly IEmbeddedMirrorSetupService? _embeddedMirrorSetupService;
     private readonly IDeviceRegistry? _deviceRegistry;
     private readonly ILogLevelController? _logLevelController;
+    private readonly IWorkstationPresetService? _presetService;
+    private readonly IConfirmationService? _confirmationService;
 
     [ObservableProperty]
     private string _adbPathOverride = string.Empty;
@@ -155,6 +157,34 @@ public sealed partial class SettingsViewModel : ViewModelBase, IDisposable
     [ObservableProperty]
     private string _ffmpegInstallProgressText = string.Empty;
 
+    [ObservableProperty]
+    private string _presetNameInput = "DroidForge Workstation Preset";
+
+    [ObservableProperty]
+    private bool _presetIncludeStayAwake;
+
+    [ObservableProperty]
+    private bool _presetStayAwakeValue = true;
+
+    [ObservableProperty]
+    private bool _presetIncludeLayoutBounds;
+
+    [ObservableProperty]
+    private bool _presetLayoutBoundsValue;
+
+    [ObservableProperty]
+    private bool _presetIncludeAnimationScale;
+
+    [ObservableProperty]
+    private DeveloperAnimationScale _presetAnimationScaleValue = DeveloperAnimationScale.Half;
+
+    public IReadOnlyList<DeveloperAnimationScale> AnimationScaleOptions { get; } = Enum.GetValues<DeveloperAnimationScale>();
+
+    [ObservableProperty]
+    private string _presetStatusText = "Export or import allowlisted workstation preferences and optional non-destructive device onboarding toggles.";
+
+    public bool CanManageWorkstationPresets => _presetService is not null && _filePicker is not null;
+
     public bool CanInstallFfmpeg => _ffmpegToolManager is not null && !IsInstallingFfmpeg;
 
     public bool CanPinCompanionFromApk => _localApkInspector is not null && _filePicker is not null;
@@ -174,7 +204,9 @@ public sealed partial class SettingsViewModel : ViewModelBase, IDisposable
         ICompanionApkLocator? companionApkLocator = null,
         IEmbeddedMirrorSetupService? embeddedMirrorSetupService = null,
         IDeviceRegistry? deviceRegistry = null,
-        ILogLevelController? logLevelController = null)
+        ILogLevelController? logLevelController = null,
+        IWorkstationPresetService? presetService = null,
+        IConfirmationService? confirmationService = null)
     {
         _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
         _maintenanceService = maintenanceService ?? throw new ArgumentNullException(nameof(maintenanceService));
@@ -189,6 +221,8 @@ public sealed partial class SettingsViewModel : ViewModelBase, IDisposable
         _embeddedMirrorSetupService = embeddedMirrorSetupService;
         _deviceRegistry = deviceRegistry;
         _logLevelController = logLevelController;
+        _presetService = presetService;
+        _confirmationService = confirmationService;
 
         RefreshStoragePaths();
         RefreshFfmpegStatus();
@@ -631,5 +665,137 @@ public sealed partial class SettingsViewModel : ViewModelBase, IDisposable
         CompanionExpectedSha256 = settings.CompanionProfile?.ExpectedSignerSha256 ?? string.Empty;
         CompanionMinVersionCodeText = settings.CompanionProfile?.MinVersionCode?.ToString() ?? string.Empty;
         CompanionAllowBaseApkPullFallback = settings.CompanionProfile?.AllowBaseApkPullFallback ?? false;
+    }
+
+    [RelayCommand(CanExecute = nameof(CanManageWorkstationPresets))]
+    private async Task ExportWorkstationPresetAsync()
+    {
+        if (_presetService is null || _filePicker is null)
+        {
+            return;
+        }
+
+        var suggested = $"droidforge_preset_{DateTime.Now:yyyyMMdd}.json";
+        var path = await _filePicker.PickSaveFileAsync("Export Allowlisted Workstation Preset", suggested, "json", "JSON Preset (*.json)").ConfigureAwait(true);
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return;
+        }
+
+        await ExportWorkstationPresetToFileAsync(path).ConfigureAwait(true);
+    }
+
+    public async Task<Result<string>> ExportWorkstationPresetToFileAsync(string path)
+    {
+        if (_presetService is null)
+        {
+            return Result<string>.Failure(ErrorCode.CommandFailed, "Preset service is unavailable.");
+        }
+
+        DeviceOnboardingRecipe? recipe = PresetIncludeStayAwake || PresetIncludeLayoutBounds || PresetIncludeAnimationScale
+            ? new DeviceOnboardingRecipe(
+                StayAwakeOnUsb: PresetIncludeStayAwake ? PresetStayAwakeValue : null,
+                AnimationScale: PresetIncludeAnimationScale ? PresetAnimationScaleValue : null,
+                ShowLayoutBounds: PresetIncludeLayoutBounds ? PresetLayoutBoundsValue : null)
+            : null;
+
+        var doc = _presetService.CreateFromCurrentSettings(PresetNameInput, onboardingRecipe: recipe);
+        var res = await _presetService.ExportToFileAsync(path, doc).ConfigureAwait(true);
+        if (res.IsSuccess)
+        {
+            PresetStatusText = $"Exported allowlisted preset '{doc.Name}' to {res.Value}.";
+            _workspace.Notify(PresetStatusText, NotificationTone.Success);
+        }
+        else
+        {
+            PresetStatusText = res.Error.Message;
+            _workspace.Notify(res.Error.Message, NotificationTone.Error);
+        }
+
+        return res;
+    }
+
+    [RelayCommand(CanExecute = nameof(CanManageWorkstationPresets))]
+    private async Task ImportWorkstationPresetAsync()
+    {
+        if (_presetService is null || _filePicker is null)
+        {
+            return;
+        }
+
+        var path = await _filePicker.PickFileForUploadAsync("Import Allowlisted Workstation Preset (.json)").ConfigureAwait(true);
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return;
+        }
+
+        await ImportWorkstationPresetFromFileAsync(path, applyOnboardingToSelectedDevice: true).ConfigureAwait(true);
+    }
+
+    public async Task<Result<WorkstationPresetApplyResult>> ImportWorkstationPresetFromFileAsync(
+        string path,
+        bool applyOnboardingToSelectedDevice = true)
+    {
+        if (_presetService is null)
+        {
+            return Result<WorkstationPresetApplyResult>.Failure(ErrorCode.CommandFailed, "Preset service is unavailable.");
+        }
+
+        var importRes = await _presetService.ImportFromFileAsync(path).ConfigureAwait(true);
+        if (!importRes.IsSuccess)
+        {
+            ValidationError = importRes.Error.Message;
+            HasValidationError = true;
+            PresetStatusText = importRes.Error.Message;
+            _workspace.Notify(importRes.Error.Message, NotificationTone.Error);
+            return Result<WorkstationPresetApplyResult>.Failure(importRes.Error);
+        }
+
+        var doc = importRes.Value;
+        var selectedOnline = _deviceRegistry?.SelectedDevice is { Engine: DeviceEngine.Adb, Status: DeviceStatus.Online, Mode: DeviceMode.System } d
+            ? d
+            : null;
+        var targetSerial = applyOnboardingToSelectedDevice && doc.DeviceOnboarding is not null
+            ? selectedOnline?.Serial
+            : null;
+
+        if (_confirmationService is not null)
+        {
+            var confirmed = await _confirmationService.ConfirmAsync(new ConfirmationRequest
+            {
+                Title = "Apply Allowlisted Workstation Preset?",
+                Message = $"Apply validated preset '{doc.Name}'? Host tool binary overrides and pinned Companion keys are preserved.",
+                Risk = RiskLevel.Low,
+                DataLossPossible = false,
+                ConfirmButtonText = "Apply Preset",
+                Details =
+                [
+                    $"Settings Included: {(doc.Settings is not null ? "Yes" : "No")}",
+                    $"Device Onboarding Target: {(targetSerial is not null ? $"{selectedOnline!.DisplayName}" : "Skipped / Not connected")}",
+                ],
+            }).ConfigureAwait(true);
+
+            if (!confirmed)
+            {
+                return Result<WorkstationPresetApplyResult>.Failure(ErrorCode.ConfirmationDeclined, "Preset import cancelled.");
+            }
+        }
+
+        var applyRes = await _presetService.ApplyAsync(doc, applySettings: doc.Settings is not null, targetDeviceSerial: targetSerial).ConfigureAwait(true);
+        if (applyRes.IsSuccess)
+        {
+            LoadFromCurrent(_settingsService.Current);
+            ValidationError = null;
+            HasValidationError = false;
+            PresetStatusText = applyRes.Value.Summary;
+            _workspace.Notify(applyRes.Value.Summary, NotificationTone.Success);
+        }
+        else
+        {
+            PresetStatusText = applyRes.Error.Message;
+            _workspace.Notify(applyRes.Error.Message, NotificationTone.Error);
+        }
+
+        return applyRes;
     }
 }

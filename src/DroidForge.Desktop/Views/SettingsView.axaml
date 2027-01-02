@@ -252,6 +252,43 @@
         </StackPanel>
       </Border>
 
+      <!-- Workstation Presets & Onboarding Recipes (Allowlisted JSON) -->
+      <Border Classes="card">
+        <StackPanel Spacing="12">
+          <TextBlock Classes="h2" Text="{loc:Localize SettingsPresetsTitle}" />
+          <TextBlock Classes="secondary" TextWrapping="Wrap" Text="{Binding PresetStatusText}" />
+
+          <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
+            <TextBox Text="{Binding PresetNameInput}"
+                     Watermark="{loc:Localize SettingsPresetNameWatermark}"
+                     AutomationProperties.Name="{loc:Localize SettingsPresetNameWatermark}" />
+            <Button Grid.Column="1" Classes="secondary"
+                    Content="{loc:Localize SettingsPresetExportBtn}"
+                    Command="{Binding ExportWorkstationPresetCommand}"
+                    IsEnabled="{Binding CanManageWorkstationPresets}"
+                    AutomationProperties.Name="{loc:Localize SettingsPresetExportBtn}" />
+            <Button Grid.Column="2" Classes="primary"
+                    Content="{loc:Localize SettingsPresetImportBtn}"
+                    Command="{Binding ImportWorkstationPresetCommand}"
+                    IsEnabled="{Binding CanManageWorkstationPresets}"
+                    AutomationProperties.Name="{loc:Localize SettingsPresetImportBtn}" />
+          </Grid>
+
+          <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <CheckBox Margin="0,0,14,4" IsChecked="{Binding PresetIncludeStayAwake}" Content="{loc:Localize SettingsPresetStayAwakeInclude}" />
+            <CheckBox Margin="0,0,14,4" IsChecked="{Binding PresetStayAwakeValue}" IsEnabled="{Binding PresetIncludeStayAwake}" Content="{loc:Localize SettingsPresetEnableLabel}" />
+            <CheckBox Margin="0,0,14,4" IsChecked="{Binding PresetIncludeLayoutBounds}" Content="{loc:Localize SettingsPresetLayoutBoundsInclude}" />
+            <CheckBox Margin="0,0,14,4" IsChecked="{Binding PresetLayoutBoundsValue}" IsEnabled="{Binding PresetIncludeLayoutBounds}" Content="{loc:Localize SettingsPresetEnableLabel}" />
+            <CheckBox Margin="0,0,10,4" IsChecked="{Binding PresetIncludeAnimationScale}" Content="{loc:Localize SettingsPresetAnimScaleInclude}" />
+            <ComboBox Width="110" Margin="0,0,0,4"
+                      ItemsSource="{Binding AnimationScaleOptions}"
+                      SelectedItem="{Binding PresetAnimationScaleValue}"
+                      IsEnabled="{Binding PresetIncludeAnimationScale}"
+                      AutomationProperties.Name="{loc:Localize SettingsPresetAnimScaleInclude}" />
+          </WrapPanel>
+        </StackPanel>
+      </Border>
+
       <!-- Storage Locations -->
       <Border Classes="card">
         <StackPanel Spacing="6">

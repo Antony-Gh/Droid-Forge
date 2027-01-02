@@ -45,6 +45,7 @@ public static class DependencyInjection
         services.AddSingleton<ISamsungOdinService, SamsungOdinService>();
         services.AddSingleton<IRecoveryCenterService, RecoveryCenterService>();
         services.AddSingleton<IUnlockCenterService, UnlockCenterService>();
+        services.AddSingleton<IWorkstationPresetService, WorkstationPresetService>();
         services.AddSingleton<IAutoRefreshCoordinator, AutoRefreshCoordinator>();
 
         return services;

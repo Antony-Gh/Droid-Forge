@@ -2947,4 +2947,73 @@
   <data name="BatchPreserveUserdata" xml:space="preserve">
     <value>Preserve Userdata (skip -w / --wipe-userdata in flash-all scripts)</value>
   </data>
+  <data name="ConnAutoConnectAfterPair" xml:space="preserve">
+    <value>Auto-connect via mDNS after pairing</value>
+  </data>
+  <data name="ConnAutoScanMdns" xml:space="preserve">
+    <value>Auto-scan LAN mDNS while open</value>
+  </data>
+  <data name="ConnConnectDirect" xml:space="preserve">
+    <value>Connect</value>
+  </data>
+  <data name="RepairExtractCrashAnr" xml:space="preserve">
+    <value>Extract Crashes / ANRs</value>
+  </data>
+  <data name="RepairLogcatStructuredHint" xml:space="preserve">
+    <value>Filter (supports tag:, -tag:, pid:, package:, level:, -exclude, keywords)</value>
+  </data>
+  <data name="RepairPresetLabelWatermark" xml:space="preserve">
+    <value>Preset label...</value>
+  </data>
+  <data name="RepairSaveLogcatPreset" xml:space="preserve">
+    <value>Save Preset</value>
+  </data>
+  <data name="RepairFrameJankBtn" xml:space="preserve">
+    <value>Frame Jank</value>
+  </data>
+  <data name="RepairPerfettoTitle" xml:space="preserve">
+    <value>Perfetto System Trace (Android 10+)</value>
+  </data>
+  <data name="RepairPerfettoPresetLabel" xml:space="preserve">
+    <value>Trace Preset</value>
+  </data>
+  <data name="RepairPerfettoDurationLabel" xml:space="preserve">
+    <value>Duration (s)</value>
+  </data>
+  <data name="RepairPerfettoBufferLabel" xml:space="preserve">
+    <value>Buffer (MB)</value>
+  </data>
+  <data name="RepairPerfettoCaptureBtn" xml:space="preserve">
+    <value>Record Perfetto Trace</value>
+  </data>
+  <data name="BusyPerfettoTitle" xml:space="preserve">
+    <value>Recording Perfetto System Trace</value>
+  </data>
+  <data name="BusyPerfettoDetailFormat" xml:space="preserve">
+    <value>Capturing {0} trace for {1}s ({2} MB buffer)...</value>
+  </data>
+  <data name="SettingsPresetsTitle" xml:space="preserve">
+    <value>Workstation Presets &amp; Onboarding Recipes</value>
+  </data>
+  <data name="SettingsPresetNameWatermark" xml:space="preserve">
+    <value>Preset display name...</value>
+  </data>
+  <data name="SettingsPresetExportBtn" xml:space="preserve">
+    <value>Export Preset (.json)</value>
+  </data>
+  <data name="SettingsPresetImportBtn" xml:space="preserve">
+    <value>Import &amp; Apply (.json)</value>
+  </data>
+  <data name="SettingsPresetStayAwakeInclude" xml:space="preserve">
+    <value>Include Stay Awake on USB:</value>
+  </data>
+  <data name="SettingsPresetLayoutBoundsInclude" xml:space="preserve">
+    <value>Include Layout Bounds:</value>
+  </data>
+  <data name="SettingsPresetAnimScaleInclude" xml:space="preserve">
+    <value>Animation Scale:</value>
+  </data>
+  <data name="SettingsPresetEnableLabel" xml:space="preserve">
+    <value>Enabled</value>
+  </data>
 </root>

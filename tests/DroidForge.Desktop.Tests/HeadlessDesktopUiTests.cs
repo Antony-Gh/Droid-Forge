@@ -381,6 +381,39 @@ public sealed class HeadlessDesktopUiTests : IDisposable
         Assert.True(app.Resources.TryGetResource("MainBgColor", Avalonia.Styling.ThemeVariant.Light, out var lightBgColor));
         Assert.IsType<Avalonia.Media.Color>(lightBgColor);
 
+        // 5. Workstation Preset export/import round-trip in SettingsViewModel (gated by confirmation)
+        settingsVm.PresetNameInput = "UI Headless Preset";
+        settingsVm.PresetIncludeStayAwake = true;
+        settingsVm.PresetStayAwakeValue = true;
+        var presetFile = Path.Combine(Path.GetTempPath(), "df-ui-preset-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            var exportRes = await settingsVm.ExportWorkstationPresetToFileAsync(presetFile);
+            Assert.True(exportRes.IsSuccess);
+            Assert.True(File.Exists(presetFile));
+
+            settingsVm.CommandTimeoutSeconds = 99;
+            await settingsVm.SaveSettingsCommand.ExecuteAsync(null);
+            Dispatcher.UIThread.RunJobs();
+
+            var importTask = settingsVm.ImportWorkstationPresetFromFileAsync(presetFile, applyOnboardingToSelectedDevice: false);
+            for (var i = 0; i < 60 && !mainVm.HasActiveConfirmation && !importTask.IsCompleted; i++)
+            {
+                await Task.Delay(15);
+                Dispatcher.UIThread.RunJobs();
+            }
+            Assert.True(mainVm.HasActiveConfirmation);
+            mainVm.ActiveConfirmation!.ConfirmCommand.Execute(null);
+            var importRes = await importTask;
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(importRes.IsSuccess);
+            Assert.True(importRes.Value.SettingsUpdated);
+        }
+        finally
+        {
+            try { if (File.Exists(presetFile)) File.Delete(presetFile); } catch { }
+        }
+
         window.Close();
     }
 

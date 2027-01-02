@@ -57,7 +57,8 @@ namespace DroidForge.Cli
                 sp.GetRequiredService<IUnlockCenterService>(),
                 sp.GetRequiredService<ISettingsService>(),
                 sp.GetRequiredService<IPimSyncService>(),
-                sp.GetRequiredService<ILiveLogBuffer>()));
+                sp.GetRequiredService<ILiveLogBuffer>(),
+                sp.GetRequiredService<IWorkstationPresetService>()));
 
             configureOverrides?.Invoke(services);
             return services.BuildServiceProvider();
