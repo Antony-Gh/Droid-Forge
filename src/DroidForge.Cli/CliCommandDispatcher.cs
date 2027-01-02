@@ -77,6 +77,7 @@ public sealed partial class CliCommandDispatcher(
             "firmware-avb" => await RunFirmwareAvbAsync(rest, HasFlag(rest, "--json"), cancellationToken).ConfigureAwait(false),
             "profile" => await RunProfileAppAsync(rest, HasFlag(rest, "--json"), cancellationToken).ConfigureAwait(false),
             "ui-dump" => await RunUiDumpAsync(rest, HasFlag(rest, "--json"), cancellationToken).ConfigureAwait(false),
+            "ui-tap" => await RunUiTapAsync(rest, yes, HasFlag(rest, "--json"), cancellationToken).ConfigureAwait(false),
             "deep-link" => await RunDeepLinkAsync(rest, yes, HasFlag(rest, "--json"), cancellationToken).ConfigureAwait(false),
             "root" => await RunRootAsync(rest, yes, cancellationToken).ConfigureAwait(false),
             "odin" => await RunOdinAsync(rest, yes, cancellationToken).ConfigureAwait(false),
@@ -958,6 +959,7 @@ public sealed partial class CliCommandDispatcher(
         stdout.WriteLine("  firmware-avb --file <IMG> [--json]                             Inspect AVB0/AVBf vbmeta & rollback safety metadata");
         stdout.WriteLine("  profile --serial <SERIAL> --package <PKG> [--json]             Profile app Java/Native heap, PSS, CPU & Net stats");
         stdout.WriteLine("  ui-dump --serial <SERIAL> [--clickable-only] [--json]          Dump foreground Android UI Automator view hierarchy");
+        stdout.WriteLine("  ui-tap --serial <SERIAL> --x <INT> --y <INT> --yes [--json]    Inject touchscreen tap at UI node center coordinates");
         stdout.WriteLine("  deep-link --serial <SERIAL> --uri <URI> [--package <PKG>] --yes [--json]  Launch validated ACTION_VIEW deep link");
         stdout.WriteLine("  root <probe|verify|security|modules|module-enable|module-disable|dump-boot|backup-app|restore-app|app-inspect|read-pref|sqlite-schema|ls|dmesg> [options]");
         stdout.WriteLine("  odin <info|detect|pit|inspect|validate|flash|wrap-boot> [options]");

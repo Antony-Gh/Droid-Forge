@@ -69,4 +69,14 @@ public interface IAdbDiagnosticsClient
         Task.FromResult(Result<string>.Failure(
             Enums.ErrorCode.CommandFailed,
             "LaunchDeepLinkAsync is not implemented by this diagnostics client."));
+
+    /// <summary>Injects an explicit touchscreen tap coordinate via allowlisted <c>input tap X Y</c>.</summary>
+    Task<Result<string>> InjectTapAsync(
+        DeviceSerial serial,
+        int x,
+        int y,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result<string>.Failure(
+            Enums.ErrorCode.CommandFailed,
+            "InjectTapAsync is not implemented by this diagnostics client."));
 }

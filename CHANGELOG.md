@@ -2,6 +2,13 @@
 
 All notable changes to **DroidForge** are documented in this file.
 
+## [8.3.0] — 2027-01-02 (Interactive UI Automator Click-to-Tap Bridge & Clean-Room Virtual Display Mirroring)
+
+- **Interactive UI Automator Click-to-Tap Bridge (`AppProfilerAndUiParser`, `AdbDiagnosticsClient`, `RepairCenterService`, `RepairCenterViewModel.DeveloperV2`, `RepairCenterView`, `CliCommandDispatcher`)**:
+  - Added pure-.NET `AppProfilerAndUiParser.TryParseBoundsCenter` computing exact tap coordinates from `[x1,y1][x2,y2]` UI bounds with malformed/inverted rect rejection, allowlisted `IAdbDiagnosticsClient.InjectTapAsync` (`input tap X Y`), `RepairCenterService.TapUiNodeAsync`/`TapUiCoordinateAsync`, inline **Tap** buttons per inspected UI node row in Repair Center v2 (`Strings.*.resx`), and `droidforge-cli ui-tap --serial <SERIAL> --x <INT> --y <INT> --yes`.
+- **Clean-Room Headless Virtual Display Mirroring (`CleanMirrorStartOptions`, `AdbMirrorSessionClient`, `MirrorServerMain.kt`, `DeviceManagerViewModel`, `DeviceManagerView`)**:
+  - Added `CleanMirrorStartOptions.VirtualDisplaySpec` (`auto` or `WxH[/dpi]`), safe regex validation in `AdbMirrorSessionClient`, independent Android `VirtualDisplay` provisioning (`VIRTUAL_DISPLAY_FLAG_PUBLIC | OWN_CONTENT_ONLY | DESTROY_CONTENT_ON_REMOVAL`) with `InputEvent.setDisplayId` targeting in `MirrorServerMain.kt`, compact **Virtual Display** toggle & resolution input in Device Manager, JUnit + Desktop + CLI unit tests, and version promotion (`versionCode = 80300`, `versionName = "8.3.0"`).
+
 ## [8.2.0] — 2027-01-02 (Pure-.NET OTA `payload.bin` `REPLACE_ZSTD`, Incremental `SOURCE_COPY` & AVB `vbmeta` Inspector)
 
 - **Pure-.NET RFC 8878 Zstandard Decoder & Incremental `SOURCE_COPY` Support (`PureZstdDecoder`, `PayloadBinExtractor`, `FirmwareModels`, `FirmwareCenterService`)**:

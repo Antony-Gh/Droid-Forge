@@ -249,6 +249,35 @@ public sealed partial class AdbDiagnosticsClient(
             : exec.Value.StandardOutput.Trim());
     }
 
+    public async Task<Result<string>> InjectTapAsync(
+        DeviceSerial serial,
+        int x,
+        int y,
+        CancellationToken cancellationToken = default)
+    {
+        if (x is < 0 or > 10_000 || y is < 0 or > 10_000)
+        {
+            return Result<string>.Failure(ErrorCode.ValidationFailed, $"Tap coordinates ({x}, {y}) are outside supported bounds [0..10000].");
+        }
+
+        var exec = await RunAdbAsync(
+            ["-s", serial.Value, "shell", "input", "tap", x.ToString(), y.ToString()],
+            $"adb shell input tap {x} {y}",
+            cancellationToken).ConfigureAwait(false);
+        if (!exec.IsSuccess)
+        {
+            return Result<string>.Failure(exec.Error);
+        }
+
+        if (exec.Value.ExitCode != 0)
+        {
+            var errText = string.IsNullOrWhiteSpace(exec.Value.StandardError) ? exec.Value.StandardOutput : exec.Value.StandardError;
+            return Result<string>.Failure(ErrorCode.CommandFailed, $"Touch tap failed: {errText.Trim()}", LogSanitizer.Sanitize(errText));
+        }
+
+        return Result<string>.Success($"Injected tap at ({x}, {y}).");
+    }
+
     private static string MapBufferArgument(LogcatBuffer buffer) => buffer switch
     {
         LogcatBuffer.Crash => "crash",

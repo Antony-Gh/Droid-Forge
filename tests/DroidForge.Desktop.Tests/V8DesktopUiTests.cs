@@ -78,8 +78,11 @@ public sealed class V8DesktopUiTests : IDisposable
         Assert.True(devVm.HasMultipleMirrorTargets);
         Assert.Equal(2, devVm.OnlineMirrorTargets.Count);
 
+        devVm.EmbeddedMirrorUseVirtualDisplay = true;
+        devVm.EmbeddedMirrorVirtualDisplaySpec = "1600x900/240";
         await devVm.StartEmbeddedMirrorAsync();
         Assert.Equal("PIX9A", mirrorSvc.LastStartedSerial);
+        Assert.Equal("1600x900/240", mirrorSvc.LastStartOptions?.VirtualDisplaySpec);
 
         await devVm.SwitchEmbeddedMirrorTargetAsync(devVm.OnlineMirrorTargets[1]);
         Assert.Equal("SAMS24", registry.SelectedDevice?.Serial);
@@ -181,7 +184,8 @@ public sealed class V8DesktopUiTests : IDisposable
 
         // 4. RepairCenterViewModel Profiler, Deep-Link & UI Hierarchy v2
         registry.ReplaceDevices([adbDev]);
-        using var repairVm = new RepairCenterViewModel(new FakeRepairServiceV8(), registry, workspace, picker, new FakeClipboard(), dispatcher);
+        var repairServiceRef = new FakeRepairServiceV8();
+        using var repairVm = new RepairCenterViewModel(repairServiceRef, registry, workspace, picker, new FakeClipboard(), dispatcher);
         repairVm.SelectRightInspectorTab("dev");
         Assert.True(repairVm.IsDeveloperToolsTab);
 
@@ -196,7 +200,11 @@ public sealed class V8DesktopUiTests : IDisposable
         await repairVm.DumpUiHierarchyAsync();
         Assert.True(repairVm.HasUiHierarchyNodes);
         repairVm.FilterClickableUiOnly = true;
-        Assert.Single(repairVm.UiHierarchyNodes);
+        var clickableNode = Assert.Single(repairVm.UiHierarchyNodes);
+
+        await repairVm.TapUiNodeAsync(clickableNode);
+        Assert.Contains("Tapped", repairVm.FeedbackMessage, StringComparison.Ordinal);
+        Assert.Equal((105, 45), ((FakeRepairServiceV8)repairServiceRef).LastTapCoord);
     }
 
     private static AndroidDevice MakeAdbDevice(string serial, string model, string mfg, int battPct, double tempC) => new()
@@ -314,6 +322,7 @@ public sealed class V8DesktopUiTests : IDisposable
     private sealed class FakeCleanMirrorService : ICleanMirrorService
     {
         public string? LastStartedSerial { get; private set; }
+        public CleanMirrorStartOptions? LastStartOptions { get; private set; }
         public int StopCalls { get; private set; }
         public bool IsActive { get; private set; }
         public string? ActiveDeviceSerial { get; private set; }
@@ -332,6 +341,7 @@ public sealed class V8DesktopUiTests : IDisposable
         public Task<Result> StartAsync(string serial, CleanMirrorStartOptions? options = null, CompanionHelperProfile? profileOverride = null, CancellationToken cancellationToken = default)
         {
             LastStartedSerial = serial;
+            LastStartOptions = options;
             ActiveDeviceSerial = serial;
             IsActive = true;
             return Task.FromResult(Result.Success());
@@ -418,6 +428,7 @@ public sealed class V8DesktopUiTests : IDisposable
 
     private sealed class FakeRepairServiceV8 : IRepairCenterService
     {
+        public (int X, int Y)? LastTapCoord { get; private set; }
         public IReadOnlyList<MaintenanceWorkflowDescriptor> MaintenanceWorkflows => [];
         public Task<Result<DeviceHealthReport>> RunHealthReportAsync(string serial, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<Result<IReadOnlyList<DeviceHealthReport>>> GetReportHistoryAsync(int limit = 25, CancellationToken cancellationToken = default) => Task.FromResult(Result<IReadOnlyList<DeviceHealthReport>>.Success([]));
@@ -433,6 +444,19 @@ public sealed class V8DesktopUiTests : IDisposable
             ], "<hierarchy/>", DateTimeOffset.UtcNow, "Captured 2 UI node(s)")));
         public Task<Result<string>> LaunchDeepLinkAsync(string serial, string rawUri, string? targetPackage = null, CancellationToken cancellationToken = default) =>
             Task.FromResult(Result<string>.Success($"Starting: Intent {{ act=android.intent.action.VIEW dat={rawUri} }}"));
+        public Task<Result<string>> TapUiCoordinateAsync(string serial, int x, int y, CancellationToken cancellationToken = default)
+        {
+            LastTapCoord = (x, y);
+            return Task.FromResult(Result<string>.Success($"Tapped ({x}, {y})."));
+        }
+        public Task<Result<string>> TapUiNodeAsync(string serial, UiHierarchyNode node, CancellationToken cancellationToken = default)
+        {
+            if (AppProfilerAndUiParser.TryParseBoundsCenter(node.Bounds, out var cx, out var cy, out _, out _))
+            {
+                return TapUiCoordinateAsync(serial, cx, cy, cancellationToken);
+            }
+            return Task.FromResult(Result<string>.Failure(ErrorCode.ValidationFailed, "Invalid bounds"));
+        }
     }
 
     private sealed record FakePicker(string Folder) : IHostFilePicker

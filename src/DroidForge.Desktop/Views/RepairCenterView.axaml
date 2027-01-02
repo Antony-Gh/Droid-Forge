@@ -303,7 +303,13 @@
                         <ItemsControl ItemsSource="{Binding UiHierarchyNodes}">
                           <ItemsControl.ItemTemplate>
                             <DataTemplate x:DataType="models:UiHierarchyNode">
-                              <TextBlock Classes="mono secondary" FontSize="10.5" Text="{Binding DisplaySummary}" Margin="0,1.5" />
+                              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6" Margin="0,1.5">
+                                <TextBlock Grid.Column="0" Classes="mono secondary" FontSize="10.5" Text="{Binding DisplaySummary}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                <Button Grid.Column="1" Classes="secondary" Padding="7,1.5" FontSize="10"
+                                        Content="{loc:Localize RepairUiTapBtn}"
+                                        Command="{Binding $parent[UserControl].((vm:RepairCenterViewModel)DataContext).TapUiNodeCommand}"
+                                        CommandParameter="{Binding}" />
+                              </Grid>
                             </DataTemplate>
                           </ItemsControl.ItemTemplate>
                         </ItemsControl>

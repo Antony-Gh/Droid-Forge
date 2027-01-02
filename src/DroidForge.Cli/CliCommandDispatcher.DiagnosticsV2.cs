@@ -235,4 +235,45 @@ public sealed partial class CliCommandDispatcher
             return await EmitCommandErrorAsync(jsonMode, "firmware-avb", nameof(ErrorCode.MalformedOutput), ex.Message, 4, $"Error: {ex.Message}").ConfigureAwait(false);
         }
     }
+
+    private async Task<int> RunUiTapAsync(string[] args, bool yes, bool jsonMode, CancellationToken cancellationToken)
+    {
+        if (repairCenterService is null)
+        {
+            return await EmitCommandErrorAsync(jsonMode, "ui-tap", "Unavailable", "Repair center service is not configured.", 3, "Repair center service is not configured.").ConfigureAwait(false);
+        }
+
+        var serial = GetOptionValue(args, "--serial", "-s");
+        var xRaw = GetOptionValue(args, "--x");
+        var yRaw = GetOptionValue(args, "--y");
+        if (string.IsNullOrWhiteSpace(serial)
+            || !int.TryParse(xRaw, out var x)
+            || !int.TryParse(yRaw, out var y))
+        {
+            return await EmitCommandErrorAsync(jsonMode, "ui-tap", "InvalidUsage", "--serial, --x <INT>, and --y <INT> are required.", 2, "Usage: droidforge-cli ui-tap --serial <SERIAL> --x <INT> --y <INT> --yes [--json]", serial).ConfigureAwait(false);
+        }
+
+        if (!yes)
+        {
+            return await EmitCommandErrorAsync(jsonMode, "ui-tap", "ConfirmationRequired", "Injecting touch coordinates via CLI requires '--yes'.", 2, "Re-run 'ui-tap' with '--yes' to authorize.", serial).ConfigureAwait(false);
+        }
+
+        await PrepareDeviceListAsync(cancellationToken).ConfigureAwait(false);
+        var res = await repairCenterService.TapUiCoordinateAsync(serial, x, y, cancellationToken).ConfigureAwait(false);
+        if (!res.IsSuccess)
+        {
+            return await EmitCommandErrorAsync(jsonMode, "ui-tap", res.Error.Code.ToString(), res.Error.Message, MapResultExitCode(res.Error.Code), $"Error: {res.Error.Message}", serial).ConfigureAwait(false);
+        }
+
+        if (jsonMode)
+        {
+            await stdout.WriteLineAsync(JsonSerializer.Serialize(new { Serial = serial, X = x, Y = y, Output = res.Value }, JsonOptions)).ConfigureAwait(false);
+        }
+        else
+        {
+            await stdout.WriteLineAsync(res.Value).ConfigureAwait(false);
+        }
+
+        return 0;
+    }
 }

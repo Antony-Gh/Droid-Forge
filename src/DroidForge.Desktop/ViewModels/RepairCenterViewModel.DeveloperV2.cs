@@ -157,6 +157,37 @@ public sealed partial class RepairCenterViewModel
         }
     }
 
+    [RelayCommand(CanExecute = nameof(CanRunDeviceChecks))]
+    public async Task TapUiNodeAsync(UiHierarchyNode? node)
+    {
+        if (node is null || string.IsNullOrWhiteSpace(_activeSerial) || IsBusy)
+        {
+            return;
+        }
+
+        IsBusy = true;
+        try
+        {
+            var res = await _repairService.TapUiNodeAsync(_activeSerial, node).ConfigureAwait(false);
+            await DispatchAsync(() =>
+            {
+                if (res.IsSuccess)
+                {
+                    SetFeedback($"{res.Value} ({node.DisplaySummary})", NotificationTone.Success);
+                    _workspace.Notify(res.Value, NotificationTone.Success);
+                }
+                else
+                {
+                    SetFeedback(res.Error.Message, NotificationTone.Error);
+                }
+            }).ConfigureAwait(false);
+        }
+        finally
+        {
+            _dispatcher.Post(() => IsBusy = false);
+        }
+    }
+
     private void RebuildFilteredUiNodes()
     {
         UiHierarchyNodes.Clear();

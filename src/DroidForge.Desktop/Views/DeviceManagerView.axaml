@@ -368,6 +368,16 @@
                                      Value="{Binding EmbeddedMirrorBitrateMbps}"
                                      AutomationProperties.Name="{loc:Localize DevMgrEmbeddedMbps}" />
                     </StackPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,10,4" VerticalAlignment="Center" IsVisible="{Binding !IsEmbeddedMirrorActive}"
+                                ToolTip.Tip="{loc:Localize DevMgrEmbeddedVirtualDisplayTip}">
+                      <CheckBox IsChecked="{Binding EmbeddedMirrorUseVirtualDisplay, Mode=TwoWay}"
+                                Content="{loc:Localize DevMgrEmbeddedVirtualDisplay}" FontSize="11.5" />
+                      <TextBox Classes="mono" Width="108" FontSize="11.5"
+                               IsEnabled="{Binding EmbeddedMirrorUseVirtualDisplay}"
+                               Text="{Binding EmbeddedMirrorVirtualDisplaySpec, Mode=TwoWay}"
+                               Watermark="{loc:Localize DevMgrEmbeddedVirtualDisplayWatermark}"
+                               AutomationProperties.Name="{loc:Localize DevMgrEmbeddedVirtualDisplayWatermark}" />
+                    </StackPanel>
                     <StackPanel Orientation="Horizontal" Spacing="4" Margin="0,0,10,4" VerticalAlignment="Center" ToolTip.Tip="{loc:Localize DevMgrAudioOutputTip}">
                       <TextBlock Classes="muted" FontSize="11.5" Text="{loc:Localize DevMgrAudioOutputLabel}" VerticalAlignment="Center" Margin="0,0,2,0" />
                       <Button Classes="secondary"

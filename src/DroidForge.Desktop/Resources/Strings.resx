@@ -2800,4 +2800,16 @@
   <data name="FirmwareBaseImagesTip" xml:space="preserve">
     <value>Optional folder of extracted base partition .img files used to satisfy SOURCE_COPY incremental OTA operations.</value>
   </data>
+  <data name="RepairUiTapBtn" xml:space="preserve">
+    <value>Tap</value>
+  </data>
+  <data name="DevMgrEmbeddedVirtualDisplay" xml:space="preserve">
+    <value>Virtual Display</value>
+  </data>
+  <data name="DevMgrEmbeddedVirtualDisplayWatermark" xml:space="preserve">
+    <value>1280x720</value>
+  </data>
+  <data name="DevMgrEmbeddedVirtualDisplayTip" xml:space="preserve">
+    <value>Create a headless Android VirtualDisplay (WxH or WxH/dpi) inside Companion Mirror without altering the physical phone display.</value>
+  </data>
 </root>

@@ -315,6 +315,14 @@ public static class Strings
 
     public static string FirmwareBaseImagesTip => GetOrDefault(nameof(FirmwareBaseImagesTip), "Optional folder of extracted base partition .img files used to satisfy SOURCE_COPY incremental OTA operations.");
 
+    public static string RepairUiTapBtn => GetOrDefault(nameof(RepairUiTapBtn), "Tap");
+
+    public static string DevMgrEmbeddedVirtualDisplay => GetOrDefault(nameof(DevMgrEmbeddedVirtualDisplay), "Virtual Display");
+
+    public static string DevMgrEmbeddedVirtualDisplayWatermark => GetOrDefault(nameof(DevMgrEmbeddedVirtualDisplayWatermark), "1280x720");
+
+    public static string DevMgrEmbeddedVirtualDisplayTip => GetOrDefault(nameof(DevMgrEmbeddedVirtualDisplayTip), "Create a headless Android VirtualDisplay (WxH or WxH/dpi) inside Companion Mirror without altering the physical phone display.");
+
     public static string BusyExtractingPartitionDetailFormat => GetOrDefault(nameof(BusyExtractingPartitionDetailFormat), "Pulling {0} image from {1} & verifying SHA-256...");
 
     public static string BusyRootAppBackupTitle => GetOrDefault(nameof(BusyRootAppBackupTitle), "Root App + Private Data Backup");

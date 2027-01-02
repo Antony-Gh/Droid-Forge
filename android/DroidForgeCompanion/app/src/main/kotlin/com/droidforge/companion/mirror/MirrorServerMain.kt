@@ -232,7 +232,7 @@ class MirrorServerMain private constructor(
                     }
 
                     val nowMs = SystemClock.uptimeMillis()
-                    if (nowMs - lastRotationPollMs >= 250L) {
+                    if (options.virtualDisplaySpec == null && nowMs - lastRotationPollMs >= 250L) {
                         lastRotationPollMs = nowMs
                         val observedSize = displayController.tryQueryLogicalDisplaySize()
                         if (observedSize != null && (observedSize.width != activeSourceSize.width || observedSize.height != activeSourceSize.height)) {
@@ -558,6 +558,8 @@ class MirrorServerMain private constructor(
 
     data class Size(val width: Int, val height: Int)
 
+    data class VirtualDisplaySpec(val width: Int, val height: Int, val densityDpi: Int)
+
     data class MirrorOptions(
         val maxSize: Int,
         val maxFps: Int,
@@ -565,6 +567,7 @@ class MirrorServerMain private constructor(
         val codec: String,
         val includeAudio: Boolean = true,
         val audioCodec: String = CompanionProtocol.AUDIO_CODEC_AAC,
+        val virtualDisplaySpec: VirtualDisplaySpec? = null,
     ) {
         companion object {
             fun parse(args: Array<String>?): MirrorOptions {
@@ -574,6 +577,7 @@ class MirrorServerMain private constructor(
                 var codec = "h264"
                 var includeAudio = true
                 var audioCodec = CompanionProtocol.AUDIO_CODEC_AAC
+                var virtualDisplaySpec: VirtualDisplaySpec? = null
                 args?.forEach { arg ->
                     when {
                         arg.startsWith("--max-size=") -> maxSize = clampInt(arg.substring(11), 320, 4096, 1280)
@@ -595,9 +599,26 @@ class MirrorServerMain private constructor(
                                 CompanionProtocol.AUDIO_CODEC_AAC
                             }
                         }
+                        arg == "--new-display" -> virtualDisplaySpec = parseNewDisplaySpec("auto")
+                        arg.startsWith("--new-display=") -> virtualDisplaySpec = parseNewDisplaySpec(arg.substring(14))
                     }
                 }
-                return MirrorOptions(maxSize, maxFps, bitrate, codec, includeAudio, audioCodec)
+                return MirrorOptions(maxSize, maxFps, bitrate, codec, includeAudio, audioCodec, virtualDisplaySpec)
+            }
+
+            fun parseNewDisplaySpec(raw: String?): VirtualDisplaySpec? {
+                val trimmed = raw?.trim()?.lowercase() ?: return null
+                if (trimmed.isEmpty()) return null
+                if (trimmed == "auto") return VirtualDisplaySpec(1280, 720, 240)
+                val slashIdx = trimmed.indexOf('/')
+                val resPart = if (slashIdx >= 0) trimmed.substring(0, slashIdx) else trimmed
+                val dpiPart = if (slashIdx >= 0) trimmed.substring(slashIdx + 1) else null
+                val xIdx = resPart.indexOf('x')
+                if (xIdx <= 0 || xIdx >= resPart.length - 1) return null
+                val w = resPart.substring(0, xIdx).toIntOrNull()?.coerceIn(320, 3840) ?: return null
+                val h = resPart.substring(xIdx + 1).toIntOrNull()?.coerceIn(320, 3840) ?: return null
+                val dpi = dpiPart?.toIntOrNull()?.coerceIn(120, 640) ?: 240
+                return VirtualDisplaySpec(w and 7.inv(), h and 7.inv(), dpi)
             }
 
             private fun clampInt(text: String, min: Int, max: Int, fallback: Int): Int =
@@ -730,6 +751,8 @@ class MirrorServerMain private constructor(
         @Volatile
         private var cachedLogicalSize: Size? = null
         private var lastLogicalQueryMs: Long = 0L
+        @Volatile
+        private var activeVirtualDisplayId: Int = 0
 
         inner class MirrorDisplayHandle(
             private val onRelease: () -> Unit,
@@ -782,15 +805,24 @@ class MirrorServerMain private constructor(
             return null
         }
 
-        fun tryQueryLogicalDisplaySize(): Size? =
-            tryQueryDisplaySizeViaDisplayManagerGlobal()
+        fun tryQueryLogicalDisplaySize(): Size? {
+            val vd = options.virtualDisplaySpec
+            if (vd != null) {
+                return Size(vd.width, vd.height)
+            }
+            return tryQueryDisplaySizeViaDisplayManagerGlobal()
                 ?: tryQueryDisplaySizeViaWindowManager()
                 ?: cachedLogicalSize
+        }
 
         fun queryDisplaySize(): Size =
             tryQueryLogicalDisplaySize() ?: Size(1080, 2400)
 
         private fun resolveInputTargetSize(fallbackWidth: Int, fallbackHeight: Int): Size {
+            val vd = options.virtualDisplaySpec
+            if (vd != null) {
+                return Size(vd.width, vd.height)
+            }
             val now = SystemClock.uptimeMillis()
             val cached = cachedLogicalSize
             if (cached != null && now - lastLogicalQueryMs < 150L) {
@@ -804,6 +836,11 @@ class MirrorServerMain private constructor(
         }
 
         fun createMirrorDisplay(name: String, source: Size, target: Size, surface: Surface): MirrorDisplayHandle {
+            val vdSpec = options.virtualDisplaySpec
+            if (vdSpec != null) {
+                return createIndependentVirtualDisplay("droidforge-virtual", vdSpec, surface)
+            }
+
             var firstError: Throwable? = null
             for (strategy in resolveDisplayStrategyOrder(Build.VERSION.SDK_INT)) {
                 try {
@@ -857,6 +894,52 @@ class MirrorServerMain private constructor(
                 surfaceControl.getMethod("closeTransaction").invoke(null)
             }
             return MirrorDisplayHandle { destroyDisplay(token) }
+        }
+
+        private fun createIndependentVirtualDisplay(
+            name: String,
+            spec: VirtualDisplaySpec,
+            surface: Surface,
+        ): MirrorDisplayHandle {
+            val sysContext = resolveSystemContextBestEffort()
+                ?: throw IllegalStateException("System Context is unavailable for VirtualDisplay creation.")
+            val shellContext = try {
+                sysContext.createPackageContext("com.android.shell", Context.CONTEXT_IGNORE_SECURITY)
+            } catch (_: Throwable) {
+                sysContext
+            }
+            val displayManager = shellContext.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+                ?: sysContext.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+                ?: throw IllegalStateException("DisplayManager service unavailable.")
+
+            val destroyContentFlag = try {
+                DisplayManager::class.java.getField("VIRTUAL_DISPLAY_FLAG_DESTROY_CONTENT_ON_REMOVAL").getInt(null)
+            } catch (_: Throwable) {
+                0
+            }
+            val flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC or
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY or
+                destroyContentFlag
+            val virtualDisplay: VirtualDisplay = displayManager.createVirtualDisplay(
+                name,
+                spec.width,
+                spec.height,
+                spec.densityDpi,
+                surface,
+                flags,
+            ) ?: throw IllegalStateException("DisplayManager.createVirtualDisplay returned null.")
+
+            activeVirtualDisplayId = try {
+                virtualDisplay.display?.displayId ?: 0
+            } catch (_: Throwable) {
+                0
+            }
+            logInfo("Created headless virtual display id=$activeVirtualDisplayId (${spec.width}x${spec.height}@${spec.densityDpi}dpi).")
+
+            return MirrorDisplayHandle {
+                activeVirtualDisplayId = 0
+                virtualDisplay.release()
+            }
         }
 
         private fun createVirtualDisplayViaDisplayManager(
@@ -1059,6 +1142,15 @@ class MirrorServerMain private constructor(
 
         private fun injectInputEvent(event: InputEvent, mode: Int = 0) {
             try {
+                val targetDisplayId = activeVirtualDisplayId
+                if (targetDisplayId > 0) {
+                    try {
+                        InputEvent::class.java
+                            .getMethod("setDisplayId", Int::class.javaPrimitiveType)
+                            .invoke(event, targetDisplayId)
+                    } catch (_: Throwable) {
+                    }
+                }
                 val imClass = Class.forName("android.hardware.input.InputManager")
                 val im = imClass.getMethod("getInstance").invoke(null)
                 val injectMethod = imClass.getMethod("injectInputEvent", InputEvent::class.java, Int::class.javaPrimitiveType)

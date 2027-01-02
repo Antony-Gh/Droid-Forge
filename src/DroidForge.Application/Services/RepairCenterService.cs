@@ -82,6 +82,23 @@ public interface IRepairCenterService
         Task.FromResult(Result<string>.Failure(
             ErrorCode.CommandFailed,
             "LaunchDeepLinkAsync is not implemented by this service."));
+
+    Task<Result<string>> TapUiCoordinateAsync(
+        string serial,
+        int x,
+        int y,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result<string>.Failure(
+            ErrorCode.CommandFailed,
+            "TapUiCoordinateAsync is not implemented by this service."));
+
+    Task<Result<string>> TapUiNodeAsync(
+        string serial,
+        UiHierarchyNode node,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result<string>.Failure(
+            ErrorCode.CommandFailed,
+            "TapUiNodeAsync is not implemented by this service."));
 }
 
 public sealed class RepairCenterService(
@@ -327,6 +344,54 @@ public sealed class RepairCenterService(
 
         var (_, outcome) = await operationEngine.RunAsync(def, cancellationToken).ConfigureAwait(false);
         return outcome;
+    }
+
+    public async Task<Result<string>> TapUiCoordinateAsync(
+        string serial,
+        int x,
+        int y,
+        CancellationToken cancellationToken = default)
+    {
+        var validated = ValidateOnlineAdbDevice(serial);
+        if (!validated.IsSuccess)
+        {
+            return Result<string>.Failure(validated.Error);
+        }
+
+        if (x is < 0 or > 10_000 || y is < 0 or > 10_000)
+        {
+            return Result<string>.Failure(ErrorCode.ValidationFailed, $"Tap coordinates ({x}, {y}) are outside supported bounds [0..10000].");
+        }
+
+        var (device, validatedSerial) = validated.Value;
+        var def = new OperationDefinition<string>
+        {
+            Name = $"Tap UI ({x}, {y}) on {device.DisplayName}",
+            Category = OperationCategory.Diagnostics,
+            Risk = RiskLevel.Low,
+            DeviceSerial = validatedSerial.Value,
+            LockMode = DeviceLockMode.Exclusive,
+            ExecuteAsync = ctx => diagnosticsClient.InjectTapAsync(validatedSerial, x, y, ctx.CancellationToken),
+        };
+
+        var (_, outcome) = await operationEngine.RunAsync(def, cancellationToken).ConfigureAwait(false);
+        return outcome;
+    }
+
+    public Task<Result<string>> TapUiNodeAsync(
+        string serial,
+        UiHierarchyNode node,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(node);
+        if (!AppProfilerAndUiParser.TryParseBoundsCenter(node.Bounds, out var cx, out var cy, out _, out _))
+        {
+            return Task.FromResult(Result<string>.Failure(
+                ErrorCode.ValidationFailed,
+                $"UI node '{node.DisplaySummary}' does not expose valid tappable pixel bounds ({node.Bounds})."));
+        }
+
+        return TapUiCoordinateAsync(serial, cx, cy, cancellationToken);
     }
 
     public async Task<Result<IReadOnlyList<DeviceHealthReport>>> GetReportHistoryAsync(

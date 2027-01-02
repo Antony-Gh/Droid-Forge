@@ -184,6 +184,12 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
     private decimal? _embeddedMirrorBitrateMbps = 8;
 
     [ObservableProperty]
+    private bool _embeddedMirrorUseVirtualDisplay;
+
+    [ObservableProperty]
+    private string _embeddedMirrorVirtualDisplaySpec = "1280x720";
+
+    [ObservableProperty]
     private string _embeddedMirrorTelemetryText = string.Empty;
 
     [ObservableProperty]
@@ -1452,12 +1458,16 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
             string.Format(Strings.BusyCheckingCompanionDetailFormat, selected.DisplayName));
 
         var bitrateMbps = Math.Clamp(EmbeddedMirrorBitrateMbps ?? 8m, 1m, 50m);
+        var virtualSpec = EmbeddedMirrorUseVirtualDisplay
+            ? (string.IsNullOrWhiteSpace(EmbeddedMirrorVirtualDisplaySpec) ? "auto" : EmbeddedMirrorVirtualDisplaySpec.Trim())
+            : null;
         var opts = new CleanMirrorStartOptions(
             MaxSize: ScrcpyMaxSize is > 0 ? (int)ScrcpyMaxSize.Value : 1280,
             MaxFps: ScrcpyMaxFps is > 0 ? (int)ScrcpyMaxFps.Value : 60,
             VideoBitrateBps: (int)(bitrateMbps * 1_000_000m),
             VideoCodec: string.Equals(EmbeddedMirrorCodec, "h265", StringComparison.OrdinalIgnoreCase) ? "h265" : "h264",
-            IncludeAudio: MirrorAudioOutputToPc);
+            IncludeAudio: MirrorAudioOutputToPc,
+            VirtualDisplaySpec: virtualSpec);
 
         _cleanMirrorService.SetAudioMuted(IsEmbeddedAudioMuted);
         _cleanMirrorService.SetAudioVolume((float)Math.Clamp(EmbeddedAudioVolume / 100.0, 0.0, 1.0));

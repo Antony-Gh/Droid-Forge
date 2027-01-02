@@ -2754,4 +2754,16 @@
   <data name="FirmwareBaseImagesTip" xml:space="preserve">
     <value>Dossier optionnel d'images .img de base pour résoudre les opérations SOURCE_COPY.</value>
   </data>
+  <data name="RepairUiTapBtn" xml:space="preserve">
+    <value>Appuyer</value>
+  </data>
+  <data name="DevMgrEmbeddedVirtualDisplay" xml:space="preserve">
+    <value>Écran Virtuel</value>
+  </data>
+  <data name="DevMgrEmbeddedVirtualDisplayWatermark" xml:space="preserve">
+    <value>1280x720</value>
+  </data>
+  <data name="DevMgrEmbeddedVirtualDisplayTip" xml:space="preserve">
+    <value>Crée un écran virtuel Android autonome (WxH ou WxH/dpi) sans modifier l'écran physique.</value>
+  </data>
 </root>

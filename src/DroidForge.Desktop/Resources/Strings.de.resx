@@ -2754,4 +2754,16 @@
   <data name="FirmwareBaseImagesTip" xml:space="preserve">
     <value>Optionaler Ordner mit Basis-.img-Partitionen für inkrementelle SOURCE_COPY-Operationen.</value>
   </data>
+  <data name="RepairUiTapBtn" xml:space="preserve">
+    <value>Tippen</value>
+  </data>
+  <data name="DevMgrEmbeddedVirtualDisplay" xml:space="preserve">
+    <value>Virtuelles Display</value>
+  </data>
+  <data name="DevMgrEmbeddedVirtualDisplayWatermark" xml:space="preserve">
+    <value>1280x720</value>
+  </data>
+  <data name="DevMgrEmbeddedVirtualDisplayTip" xml:space="preserve">
+    <value>Erzeugt ein unabhängiges VirtualDisplay (BxH oder BxH/dpi) ohne das physische Gerätedisplay zu ändern.</value>
+  </data>
 </root>

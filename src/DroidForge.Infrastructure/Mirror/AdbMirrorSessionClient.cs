@@ -78,6 +78,17 @@ public sealed class AdbMirrorSessionClient(
         var maxFps = Math.Clamp(opts.MaxFps, 15, 120);
         var bitrate = Math.Clamp(opts.VideoBitrateBps, 500_000, 50_000_000);
         var codec = opts.VideoCodec.ToLowerInvariant();
+        string? newDisplayArg = null;
+        if (!string.IsNullOrWhiteSpace(opts.VirtualDisplaySpec))
+        {
+            var spec = opts.VirtualDisplaySpec.Trim();
+            if (!System.Text.RegularExpressions.Regex.IsMatch(spec, @"^(auto|\d{3,4}x\d{3,4}(/\d{2,3})?)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+            {
+                return Result<IMirrorSession>.Failure(ErrorCode.ValidationFailed, "Virtual display spec must be 'auto', 'WxH', or 'WxH/dpi' (e.g. 1280x720 or 1920x1080/320).");
+            }
+
+            newDisplayArg = spec.ToLowerInvariant();
+        }
 
         _logger.LogInformation(
             "Starting DFCP/1 mirror session for {Serial} (Codec={Codec}, MaxSize={MaxSize}, MaxFps={MaxFps}, Audio={IncludeAudio}/{AudioCodec})...",
@@ -132,6 +143,11 @@ public sealed class AdbMirrorSessionClient(
         else
         {
             serverArgs.Add("--no-audio");
+        }
+
+        if (newDisplayArg is not null)
+        {
+            serverArgs.Add($"--new-display={newDisplayArg}");
         }
 
         var recentStderr = new ConcurrentQueue<string>();

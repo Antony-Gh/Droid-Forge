@@ -192,7 +192,7 @@ def get_default_version() -> str:
         if match:
             return match.group(1).strip().lstrip("v")
 
-    return "8.2.0"
+    return "8.3.0"
 
 
 def _compute_numeric_four_part(version: str) -> str:
@@ -1201,7 +1201,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         description="One-click Build, Packaging, and GitHub Release Publisher for DroidForge"
     )
-    parser.add_argument("-v", "--version", default=None, help="Release version (e.g. 8.2.0 or v8.2.0)")
+    parser.add_argument("-v", "--version", default=None, help="Release version (e.g. 8.3.0 or v8.3.0)")
     parser.add_argument("--no-publish", action="store_true", help="Build local packages without publishing to GitHub")
     parser.add_argument("--publish-only", action="store_true", help="Skip building and publish existing files from releases/")
     parser.add_argument("--token", default=None, help="GitHub Personal Access Token for REST API publishing")

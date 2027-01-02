@@ -309,4 +309,22 @@ class MirrorServerMainTest {
         assertEquals(MirrorServerMain.TextInjectionSegment("! ", true), segments[2])
         assertEquals(MirrorServerMain.TextInjectionSegment("😀", false), segments[3])
     }
+
+    @Test
+    fun mirrorOptionsParseVirtualDisplaySpecClampsAndRejectsMalformedSpecs() {
+        val autoOpts = MirrorServerMain.MirrorOptions.parse(arrayOf("--new-display=auto"))
+        assertNotNull(autoOpts.virtualDisplaySpec)
+        assertEquals(1280, autoOpts.virtualDisplaySpec!!.width)
+        assertEquals(720, autoOpts.virtualDisplaySpec!!.height)
+        assertEquals(240, autoOpts.virtualDisplaySpec!!.densityDpi)
+
+        val customOpts = MirrorServerMain.MirrorOptions.parse(arrayOf("--new-display=1920x1080/320"))
+        assertNotNull(customOpts.virtualDisplaySpec)
+        assertEquals(1920, customOpts.virtualDisplaySpec!!.width)
+        assertEquals(1080, customOpts.virtualDisplaySpec!!.height)
+        assertEquals(320, customOpts.virtualDisplaySpec!!.densityDpi)
+
+        assertNull(MirrorServerMain.MirrorOptions.parseNewDisplaySpec("bad;rm"))
+        assertNull(MirrorServerMain.MirrorOptions.parseNewDisplaySpec(""))
+    }
 }

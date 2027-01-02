@@ -2754,4 +2754,16 @@
   <data name="FirmwareBaseImagesTip" xml:space="preserve">
     <value>Carpeta opcional con imágenes base .img para operaciones incrementales SOURCE_COPY.</value>
   </data>
+  <data name="RepairUiTapBtn" xml:space="preserve">
+    <value>Tocar</value>
+  </data>
+  <data name="DevMgrEmbeddedVirtualDisplay" xml:space="preserve">
+    <value>Pantalla Virtual</value>
+  </data>
+  <data name="DevMgrEmbeddedVirtualDisplayWatermark" xml:space="preserve">
+    <value>1280x720</value>
+  </data>
+  <data name="DevMgrEmbeddedVirtualDisplayTip" xml:space="preserve">
+    <value>Crea una pantalla virtual independiente (WxH o WxH/dpi) en el Companion sin encender la pantalla física.</value>
+  </data>
 </root>

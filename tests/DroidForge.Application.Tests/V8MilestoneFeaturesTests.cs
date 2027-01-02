@@ -204,5 +204,14 @@ public sealed class V8MilestoneFeaturesTests : IDisposable
         Assert.Equal("myapp", okUri!.Scheme);
         Assert.False(AppProfilerAndUiParser.ValidateDeepLinkUri("https://evil.com;rm -rf /", out _, out _));
         Assert.False(AppProfilerAndUiParser.ValidateDeepLinkUri("not a uri", out _, out _));
+
+        // Bounds center parser computes exact tap point and rejects inverted/malformed rects
+        Assert.True(AppProfilerAndUiParser.TryParseBoundsCenter("[48,1800][1032,1940]", out var cx, out var cy, out var bw, out var bh));
+        Assert.Equal(540, cx);
+        Assert.Equal(1870, cy);
+        Assert.Equal(984, bw);
+        Assert.Equal(140, bh);
+        Assert.False(AppProfilerAndUiParser.TryParseBoundsCenter("[200,200][100,100]", out _, out _, out _, out _));
+        Assert.False(AppProfilerAndUiParser.TryParseBoundsCenter("[0,0][200,100];whoami", out _, out _, out _, out _));
     }
 }

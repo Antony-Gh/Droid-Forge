@@ -780,6 +780,15 @@ public sealed class CliCommandDispatcherTests : IDisposable
             Assert.Equal("SHA256RSA4096", doc.RootElement.GetProperty("algorithmName").GetString());
             Assert.Equal(9UL, doc.RootElement.GetProperty("rollbackIndex").GetUInt64());
         }
+
+        // ui-tap requires --yes and succeeds when authorized
+        var (dTapNoYes, _, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(2, await dTapNoYes.ExecuteAsync(["ui-tap", "--serial", "PIX9CLI", "--x", "540", "--y", "1870"]));
+
+        var (dTap, outTap, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(0, await dTap.ExecuteAsync(["ui-tap", "--serial", "PIX9CLI", "--x", "540", "--y", "1870", "--yes", "--json"]));
+        Assert.Contains("540", outTap.ToString());
+        Assert.Contains("1870", outTap.ToString());
     }
 
     private static (CliCommandDispatcher Dispatcher, StringWriter Stdout, StringWriter Stderr) CreateDispatcher(
@@ -997,6 +1006,9 @@ public sealed class CliCommandDispatcherTests : IDisposable
 
         public Task<Result<string>> LaunchDeepLinkAsync(string serial, string rawUri, string? targetPackage = null, CancellationToken cancellationToken = default) =>
             Task.FromResult(Result<string>.Success($"Starting: Intent {{ act=android.intent.action.VIEW dat={rawUri} }}"));
+
+        public Task<Result<string>> TapUiCoordinateAsync(string serial, int x, int y, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<string>.Success($"Injected tap at ({x}, {y})."));
     }
 
     private static OperationRecord MakeCliOp() => new()

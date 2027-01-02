@@ -2,13 +2,13 @@
 .SYNOPSIS
     Publishes and packages DroidForge for Windows (portable ZIP + optional WiX v5 MSI + optional Authenticode signing).
 .EXAMPLE
-    .\scripts\package-windows.ps1 -Runtime win-x64 -Version 8.2.0
+    .\scripts\package-windows.ps1 -Runtime win-x64 -Version 8.3.0
 #>
 [CmdletBinding()]
 param(
     [ValidateSet("win-x64", "win-arm64")]
     [string]$Runtime = "win-x64",
-    [string]$Version = "8.2.0",
+    [string]$Version = "8.3.0",
     [switch]$SelfContained = $true,
     [switch]$NoRestore = $false
 )

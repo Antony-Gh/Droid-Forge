@@ -200,6 +200,44 @@ public static partial class AppProfilerAndUiParser
         }
     }
 
+    public static bool TryParseBoundsCenter(
+        string? bounds,
+        out int centerX,
+        out int centerY,
+        out int width,
+        out int height)
+    {
+        centerX = 0;
+        centerY = 0;
+        width = 0;
+        height = 0;
+        if (string.IsNullOrWhiteSpace(bounds))
+        {
+            return false;
+        }
+
+        var match = UiBoundsPattern().Match(bounds.Trim());
+        if (!match.Success
+            || !int.TryParse(match.Groups[1].Value, out var left)
+            || !int.TryParse(match.Groups[2].Value, out var top)
+            || !int.TryParse(match.Groups[3].Value, out var right)
+            || !int.TryParse(match.Groups[4].Value, out var bottom))
+        {
+            return false;
+        }
+
+        width = right - left;
+        height = bottom - top;
+        if (width <= 0 || height <= 0 || left < 0 || top < 0)
+        {
+            return false;
+        }
+
+        centerX = left + (width / 2);
+        centerY = top + (height / 2);
+        return true;
+    }
+
     public static bool ValidateDeepLinkUri(string? rawUri, out Uri? parsed, out string? error)
     {
         parsed = null;
@@ -253,6 +291,9 @@ public static partial class AppProfilerAndUiParser
 
     [GeneratedRegex(@"Activities:\s*(\d+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex ActivitiesPattern();
+
+    [GeneratedRegex(@"^\[(\d+),(\d+)\]\[(\d+),(\d+)\]$", RegexOptions.CultureInvariant)]
+    private static partial Regex UiBoundsPattern();
 
     [GeneratedRegex(@"^[A-Za-z][A-Za-z0-9+.-]{0,24}$", RegexOptions.CultureInvariant)]
     private static partial Regex SchemePattern();
