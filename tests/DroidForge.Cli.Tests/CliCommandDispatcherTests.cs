@@ -824,6 +824,30 @@ public sealed class CliCommandDispatcherTests : IDisposable
         Assert.Contains("\"succeeded\": 1", outPkgEn.ToString());
     }
 
+    [Fact]
+    public async Task CliBootstrapper_WiresFastbootBatchServiceAndExecutesInspectEndToEnd()
+    {
+        var batchDir = Path.Combine(_tempDir, "real-di-fb-batch");
+        Directory.CreateDirectory(batchDir);
+        await File.WriteAllBytesAsync(Path.Combine(batchDir, "boot.img"), [0x01, 0x02, 0x03, 0x04]);
+        await File.WriteAllTextAsync(Path.Combine(batchDir, "flash-all.bat"), "fastboot flash boot boot.img\r\n");
+
+        using var stdout = new StringWriter();
+        using var stderr = new StringWriter();
+        await using var provider = CliBootstrapper.BuildServiceProvider(stdout, stderr);
+        var dispatcher = (CliCommandDispatcher)provider.GetService(typeof(CliCommandDispatcher))!;
+
+        var exitCode = await dispatcher.ExecuteAsync(["fastboot-batch", "inspect", "--dir", batchDir, "--json"]);
+        Assert.Equal(0, exitCode);
+        Assert.Equal(string.Empty, stderr.ToString());
+
+        using var doc = JsonDocument.Parse(stdout.ToString());
+        Assert.Equal(JsonValueKind.Array, doc.RootElement.GetProperty("steps").ValueKind);
+        var step0 = doc.RootElement.GetProperty("steps")[0];
+        Assert.Equal("boot", step0.GetProperty("partitionName").GetString());
+        Assert.Equal("boot.img", step0.GetProperty("imageRelativePath").GetString());
+    }
+
     private static (CliCommandDispatcher Dispatcher, StringWriter Stdout, StringWriter Stderr) CreateDispatcher(
         bool adbAvailable,
         IReadOnlyList<AndroidDevice> devices,
