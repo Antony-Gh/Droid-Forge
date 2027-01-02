@@ -41,6 +41,20 @@ public interface IDeviceMaintenanceService
         string endpointText,
         CancellationToken cancellationToken = default);
 
+    Task<(OperationRecord Record, Result<string> Outcome)> TryConnectDiscoveredHostAsync(
+        string pairedEndpointText,
+        TimeSpan? timeout = null,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult((new OperationRecord
+        {
+            Id = Guid.NewGuid(),
+            Name = "Auto-Connect Paired Wireless Device",
+            Category = OperationCategory.Connection,
+            Risk = RiskLevel.Low,
+            State = OperationState.Failed,
+            CreatedAt = DateTimeOffset.UtcNow,
+        }, Result<string>.Failure(ErrorCode.DeviceNotFound, "Auto-connect via mDNS is not implemented by this maintenance service.")));
+
     Task<(OperationRecord Record, Result<string> Outcome)> DisconnectWirelessDeviceAsync(
         string endpointText,
         CancellationToken cancellationToken = default);
@@ -576,6 +590,104 @@ public sealed class DeviceMaintenanceService(
         };
 
         return operationEngine.RunAsync(definition, cancellationToken);
+    }
+
+    public Task<(OperationRecord Record, Result<string> Outcome)> TryConnectDiscoveredHostAsync(
+        string pairedEndpointText,
+        TimeSpan? timeout = null,
+        CancellationToken cancellationToken = default)
+    {
+        var boundedTimeout = timeout is { } t
+            ? TimeSpan.FromMilliseconds(Math.Clamp(t.TotalMilliseconds, 500, 15_000))
+            : TimeSpan.FromSeconds(6);
+
+        var definition = new OperationDefinition<string>
+        {
+            Name = "Auto-Connect Paired Wireless Device",
+            Category = OperationCategory.Connection,
+            Risk = RiskLevel.Low,
+            Timeout = boundedTimeout + TimeSpan.FromSeconds(10),
+            ValidateAsync = _ =>
+            {
+                if (!NetworkEndpoint.TryCreate(pairedEndpointText, allowDefaultPort: false, out NetworkEndpoint? _))
+                {
+                    return Task.FromResult(Result.Failure(
+                        ErrorCode.ValidationFailed,
+                        "Auto-connect requires a valid paired IP:port endpoint."));
+                }
+
+                return Task.FromResult(Result.Success());
+            },
+            ExecuteAsync = async ctx =>
+            {
+                ctx.ReportProgress(15, "Scanning mDNS for Wireless Debugging connect port...");
+                var match = TryFindMatchingConnectEndpoint(pairedEndpointText, deviceRegistry.DiscoveredWirelessServices);
+                var deadline = DateTimeOffset.UtcNow + boundedTimeout;
+
+                while (match is null && DateTimeOffset.UtcNow < deadline && !ctx.CancellationToken.IsCancellationRequested)
+                {
+                    var discRes = await deviceRegistry.RefreshWirelessServicesAsync(ctx.CancellationToken).ConfigureAwait(false);
+                    if (discRes.IsSuccess)
+                    {
+                        match = TryFindMatchingConnectEndpoint(pairedEndpointText, discRes.Value);
+                    }
+
+                    if (match is not null || DateTimeOffset.UtcNow >= deadline)
+                    {
+                        break;
+                    }
+
+                    await Task.Delay(750, ctx.CancellationToken).ConfigureAwait(false);
+                }
+
+                if (match is null || !NetworkEndpoint.TryCreate(match.Endpoint, allowDefaultPort: false, out var connectEndpoint))
+                {
+                    return Result<string>.Failure(
+                        ErrorCode.DeviceNotFound,
+                        "Device paired, but no matching _adb-tls-connect._tcp mDNS endpoint was advertised yet. Ensure Wireless Debugging stays enabled on the phone and click Scan LAN (mDNS) or Connect manually.");
+                }
+
+                ctx.ReportProgress(60, $"Connecting to {connectEndpoint.Value}...");
+                var connRes = await adbClient.ConnectWirelessAsync(connectEndpoint.Value, ctx.CancellationToken).ConfigureAwait(false);
+                if (!connRes.IsSuccess)
+                {
+                    return connRes;
+                }
+
+                ctx.LogInfo(connRes.Value);
+                ctx.ReportProgress(90, "Refreshing connected device inventory...");
+                await deviceRegistry.RefreshAsync(ctx.CancellationToken).ConfigureAwait(false);
+                return Result<string>.Success($"Auto-connected to {connectEndpoint.Value}: {connRes.Value}");
+            },
+        };
+
+        return operationEngine.RunAsync(definition, cancellationToken);
+    }
+
+    public static MdnsWirelessService? TryFindMatchingConnectEndpoint(
+        string pairedEndpointText,
+        IReadOnlyList<MdnsWirelessService> services)
+    {
+        if (services.Count == 0 || !NetworkEndpoint.TryCreate(pairedEndpointText, allowDefaultPort: false, out var pairedEndpoint))
+        {
+            return null;
+        }
+
+        foreach (var service in services)
+        {
+            if (service.Kind != WirelessServiceKind.TlsConnect)
+            {
+                continue;
+            }
+
+            if (NetworkEndpoint.TryCreate(service.Endpoint, allowDefaultPort: false, out var candidate)
+                && string.Equals(candidate.Value.Host, pairedEndpoint.Value.Host, StringComparison.OrdinalIgnoreCase))
+            {
+                return service;
+            }
+        }
+
+        return null;
     }
 
     public Task<(OperationRecord Record, Result<string> Outcome)> DisconnectWirelessDeviceAsync(

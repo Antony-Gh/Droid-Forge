@@ -946,6 +946,51 @@ public sealed class CliCommandDispatcherTests : IDisposable
         var pimOut = Path.Combine(_tempDir, "pim-export.json");
         Assert.Equal(0, await dispatcher.ExecuteAsync(["pim", "export", "--serial", "PIX9", "--out", pimOut, "--yes", "--json"]));
         Assert.Contains("12", stdout.ToString());
+        stdout.GetStringBuilder().Clear();
+
+        // 5. wireless mdns / pair / connect / disconnect parity & --yes enforcement
+        Assert.Equal(0, await dispatcher.ExecuteAsync(["wireless", "mdns", "--json"]));
+        Assert.Contains("192.168.1.55:42119", stdout.ToString());
+        stdout.GetStringBuilder().Clear();
+
+        Assert.Equal(2, await dispatcher.ExecuteAsync(["wireless", "pair", "--endpoint", "192.168.1.55:39123", "--code", "123456", "--json"]));
+        stdout.GetStringBuilder().Clear();
+        Assert.Equal(0, await dispatcher.ExecuteAsync(["wireless", "pair", "--endpoint", "192.168.1.55:39123", "--code", "123456", "--auto-connect", "--yes", "--json"]));
+        Assert.Contains("192.168.1.55:42119", stdout.ToString());
+        stdout.GetStringBuilder().Clear();
+
+        Assert.Equal(0, await dispatcher.ExecuteAsync(["wireless", "connect", "--endpoint", "192.168.1.55:42119", "--yes", "--json"]));
+        Assert.Contains("connected", stdout.ToString(), StringComparison.OrdinalIgnoreCase);
+        stdout.GetStringBuilder().Clear();
+
+        // 6. logs crashes extraction
+        Assert.Equal(0, await dispatcher.ExecuteAsync(["logs", "crashes", "--serial", "PIX9", "--json"]));
+        Assert.Contains("com.example.crash", stdout.ToString());
+        stdout.GetStringBuilder().Clear();
+
+        // 7. frame-jank (--jank) & perfetto trace commands
+        Assert.Equal(0, await dispatcher.ExecuteAsync(["profile", "--serial", "PIX9", "--package", "com.example.shop", "--jank", "--json"]));
+        Assert.Contains("jankyFrames", stdout.ToString());
+        stdout.GetStringBuilder().Clear();
+
+        var traceOut = Path.Combine(_tempDir, "capture.perfetto-trace");
+        Assert.Equal(0, await dispatcher.ExecuteAsync(["perfetto", "--serial", "PIX9", "--out", traceOut, "--preset", "ui", "--duration", "8", "--buffer-mb", "16", "--json"]));
+        Assert.Contains("UiRendering", stdout.ToString());
+        stdout.GetStringBuilder().Clear();
+        Assert.Equal(2, await dispatcher.ExecuteAsync(["perfetto", "--serial", "PIX9", "--out", traceOut, "--preset", "invalid;rm", "--json"]));
+        stdout.GetStringBuilder().Clear();
+
+        // 8. preset export / import / apply parity
+        var presetOut = Path.Combine(_tempDir, "bench-preset.json");
+        Assert.Equal(0, await dispatcher.ExecuteAsync(["preset", "export", "--file", presetOut, "--name", "CI Bench", "--stay-awake", "true", "--animation-scale", "Off", "--json"]));
+        Assert.True(File.Exists(presetOut));
+        stdout.GetStringBuilder().Clear();
+
+        Assert.Equal(2, await dispatcher.ExecuteAsync(["preset", "apply", "--file", presetOut, "--json"]));
+        stdout.GetStringBuilder().Clear();
+        Assert.Equal(0, await dispatcher.ExecuteAsync(["preset", "apply", "--file", presetOut, "--serial", "PIX9", "--yes", "--json"]));
+        Assert.Contains("settingsUpdated", stdout.ToString());
+        stdout.GetStringBuilder().Clear();
     }
 
     private static (CliCommandDispatcher Dispatcher, StringWriter Stdout, StringWriter Stderr) CreateDispatcher(
@@ -963,6 +1008,8 @@ public sealed class CliCommandDispatcherTests : IDisposable
         var registry = new StubRegistry(adbAvailable, devices, refreshFailure);
         var logBuffer = new LiveLogBuffer(50);
         logBuffer.Append(new LiveLogEntry(DateTimeOffset.UtcNow, LiveLogSeverity.Information, "CLI", "BootReady"));
+        var settingsSvc = new StubCliSettingsService();
+        var presetSvc = new WorkstationPresetService(settingsSvc, new StubMaintenance(bugreportFailure, forwardRulesOverride), TimeProvider.System);
         var dispatcher = new CliCommandDispatcher(
             new StubToolRegistry(adbAvailable),
             registry,
@@ -984,9 +1031,10 @@ public sealed class CliCommandDispatcherTests : IDisposable
             new StubFastbootBatchService(),
             new StubRecoveryCenter(),
             new StubUnlockCenter(),
-            new StubCliSettingsService(),
+            settingsSvc,
             new StubPimSyncService(),
-            logBuffer);
+            logBuffer,
+            presetSvc);
         return (dispatcher, stdout, stderr);
     }
 
@@ -1046,13 +1094,17 @@ public sealed class CliCommandDispatcherTests : IDisposable
         public Task<(OperationRecord Record, Result Outcome)> RebootDeviceAsync(string serial, RebootMode mode, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
         public Task<(OperationRecord Record, Result<IReadOnlyList<MdnsWirelessService>> Outcome)> DiscoverWirelessServicesAsync(CancellationToken cancellationToken = default) =>
-            throw new NotSupportedException();
+            Task.FromResult((MakeCliOp(), Result<IReadOnlyList<MdnsWirelessService>>.Success([
+                new MdnsWirelessService { InstanceName = "pix9", ServiceType = "_adb-tls-connect._tcp.", Kind = WirelessServiceKind.TlsConnect, Endpoint = "192.168.1.55:42119" },
+            ])));
         public Task<(OperationRecord Record, Result<string> Outcome)> PairWirelessDeviceAsync(string endpointText, string pairingCodeText, CancellationToken cancellationToken = default) =>
-            throw new NotSupportedException();
+            Task.FromResult((MakeCliOp(), Result<string>.Success($"Successfully paired to {endpointText}")));
+        public Task<(OperationRecord Record, Result<string> Outcome)> TryConnectDiscoveredHostAsync(string pairedEndpointText, TimeSpan? timeout = null, CancellationToken cancellationToken = default) =>
+            Task.FromResult((MakeCliOp(), Result<string>.Success("Auto-connected to 192.168.1.55:42119")));
         public Task<(OperationRecord Record, Result<string> Outcome)> ConnectWirelessDeviceAsync(string endpointText, CancellationToken cancellationToken = default) =>
-            throw new NotSupportedException();
+            Task.FromResult((MakeCliOp(), Result<string>.Success($"connected to {endpointText}")));
         public Task<(OperationRecord Record, Result<string> Outcome)> DisconnectWirelessDeviceAsync(string endpointText, CancellationToken cancellationToken = default) =>
-            throw new NotSupportedException();
+            Task.FromResult((MakeCliOp(), Result<string>.Success($"disconnected {endpointText}")));
 
         public async Task<(OperationRecord Record, Result<string> Outcome)> CaptureScreenshotAsync(string serial, string destinationPngPath, CancellationToken cancellationToken = default)
         {
@@ -1076,6 +1128,15 @@ public sealed class CliCommandDispatcherTests : IDisposable
             [
                 new AdbPortForwardRule(AdbForwardDirection.Forward, 8080, 8081, "tcp:8080", "tcp:8081"),
             ]));
+
+        public Task<(OperationRecord Record, Result Outcome)> SetStayAwakeAsync(string serial, bool enabled, CancellationToken cancellationToken = default) =>
+            Task.FromResult((MakeCliOp(), Result.Success()));
+
+        public Task<(OperationRecord Record, Result Outcome)> SetAnimationScaleAsync(string serial, DeveloperAnimationScale scale, CancellationToken cancellationToken = default) =>
+            Task.FromResult((MakeCliOp(), Result.Success()));
+
+        public Task<(OperationRecord Record, Result Outcome)> SetLayoutBoundsAsync(string serial, bool enabled, CancellationToken cancellationToken = default) =>
+            Task.FromResult((MakeCliOp(), Result.Success()));
     }
 
     private sealed class StubAppManager : IAppManagerService
@@ -1141,6 +1202,21 @@ public sealed class CliCommandDispatcherTests : IDisposable
                     [new MemoryProcessUsage("com.android.systemui", 450_000L)],
                     "Total RAM: 8,388,608K")));
 
+        public Task<Result<CrashAnrDiagnosticsReport>> ExtractCrashAnrDiagnosticsAsync(
+            string serial,
+            string? packageName = null,
+            bool applyPrivacyRedaction = true,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<CrashAnrDiagnosticsReport>.Success(new CrashAnrDiagnosticsReport(
+                serial,
+                packageName,
+                applyPrivacyRedaction,
+                0,
+                DateTimeOffset.UtcNow,
+                [new CrashAnrEventSummary(CrashAnrEventKind.AppCrash, "com.example.crash", "dropbox", "NPE", "trace")],
+                "Extracted 1 Crash/ANR event.",
+                "trace")));
+
         public Task<Result<AppRuntimeProfile>> ProfileAppAsync(string serial, string packageName, CancellationToken cancellationToken = default) =>
             Task.FromResult(Result<AppRuntimeProfile>.Success(new AppRuntimeProfile(
                 PackageName: packageName,
@@ -1154,6 +1230,14 @@ public sealed class CliCommandDispatcherTests : IDisposable
                 RawMeminfoExcerpt: "TOTAL PSS: 120000",
                 CapturedAt: DateTimeOffset.UtcNow,
                 Summary: $"{packageName} — Total PSS: 120,000 KiB")));
+
+        public Task<Result<FrameJankReport>> CaptureFrameJankAsync(string serial, string packageName, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<FrameJankReport>.Success(new FrameJankReport(
+                packageName, 100, 5, 5.0, 6, 12, 18, 25, 1, 0, 2, 0, 2, "Total frames rendered: 100", DateTimeOffset.UtcNow, $"{packageName}: 5/100 janky frames (5.0%)")));
+
+        public Task<Result<PerfettoTraceResult>> CapturePerfettoTraceAsync(string serial, PerfettoTracePreset preset, int durationSeconds, int bufferSizeMb, string destinationTracePath, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<PerfettoTraceResult>.Success(new PerfettoTraceResult(
+                serial, preset, durationSeconds, bufferSizeMb, destinationTracePath, 4096, DateTimeOffset.UtcNow, $"Captured {preset} Perfetto trace")));
 
         public Task<Result<UiHierarchyDumpResult>> DumpUiHierarchyAsync(string serial, CancellationToken cancellationToken = default) =>
             Task.FromResult(Result<UiHierarchyDumpResult>.Success(new UiHierarchyDumpResult(

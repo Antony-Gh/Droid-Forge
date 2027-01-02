@@ -328,9 +328,45 @@ public sealed partial class CliCommandDispatcher
             return 0;
         }
 
+        if (sub == "crashes")
+        {
+            if (repairCenterService is null)
+            {
+                return await EmitCommandErrorAsync(jsonMode, "logs crashes", "ServiceUnavailable", "Repair Center service is unavailable.", 4, "Repair Center service is unavailable.").ConfigureAwait(false);
+            }
+
+            var crashSerial = GetOptionValue(args, "--serial", "-s");
+            var pkgFilter = GetOptionValue(args, "--package", "-p");
+            var redactCrashes = !HasFlag(args, "--no-redact");
+            if (string.IsNullOrWhiteSpace(crashSerial))
+            {
+                return await EmitCommandErrorAsync(jsonMode, "logs crashes", "InvalidUsage", "--serial <SERIAL> is required.", 2, "Usage: droidforge-cli logs crashes --serial <SERIAL> [--package <PKG>] [--no-redact] [--json]").ConfigureAwait(false);
+            }
+
+            await toolRegistry.DetectAsync(cancellationToken).ConfigureAwait(false);
+            _ = await deviceRegistry.RefreshAsync(cancellationToken).ConfigureAwait(false);
+            var crashRes = await repairCenterService.ExtractCrashAnrDiagnosticsAsync(crashSerial, pkgFilter, redactCrashes, cancellationToken).ConfigureAwait(false);
+            if (!crashRes.IsSuccess)
+            {
+                return await EmitCommandErrorAsync(jsonMode, "logs crashes", crashRes.Error.Code.ToString(), crashRes.Error.Message, MapResultExitCode(crashRes.Error.Code), $"Error: {crashRes.Error.Message}", crashSerial).ConfigureAwait(false);
+            }
+
+            if (jsonMode)
+            {
+                await stdout.WriteLineAsync(JsonSerializer.Serialize(new { Command = "logs crashes", Report = crashRes.Value }, JsonOptions)).ConfigureAwait(false);
+            }
+            else
+            {
+                await stdout.WriteLineAsync(crashRes.Value.Summary).ConfigureAwait(false);
+                await stdout.WriteLineAsync(crashRes.Value.RawReport).ConfigureAwait(false);
+            }
+
+            return 0;
+        }
+
         if (sub != "logcat")
         {
-            return await EmitCommandErrorAsync(jsonMode, "logs", "InvalidUsage", "Specify subcommand: logcat | app.", 2, "Usage: droidforge-cli logs <logcat|app> [options]").ConfigureAwait(false);
+            return await EmitCommandErrorAsync(jsonMode, "logs", "InvalidUsage", "Specify subcommand: logcat | app | crashes.", 2, "Usage: droidforge-cli logs <logcat|app|crashes> [options]").ConfigureAwait(false);
         }
 
         if (repairCenterService is null)
@@ -519,5 +555,249 @@ public sealed partial class CliCommandDispatcher
         }
 
         return 0;
+    }
+
+    private async Task<int> RunWirelessAsync(string[] args, bool yes, CancellationToken cancellationToken)
+    {
+        var jsonMode = HasFlag(args, "--json");
+        var sub = args.FirstOrDefault(a => !a.StartsWith('-'))?.Trim().ToLowerInvariant();
+        if (string.IsNullOrWhiteSpace(sub))
+        {
+            return await EmitCommandErrorAsync(jsonMode, "wireless", "InvalidUsage", "Specify subcommand: mdns | pair | connect | disconnect.", 2, "Usage: droidforge-cli wireless <mdns|pair|connect|disconnect> [options]").ConfigureAwait(false);
+        }
+
+        await toolRegistry.DetectAsync(cancellationToken).ConfigureAwait(false);
+
+        switch (sub)
+        {
+            case "mdns":
+            {
+                var (_, res) = await maintenanceService.DiscoverWirelessServicesAsync(cancellationToken).ConfigureAwait(false);
+                if (!res.IsSuccess)
+                {
+                    return await EmitCommandErrorAsync(jsonMode, "wireless mdns", res.Error.Code.ToString(), res.Error.Message, MapResultExitCode(res.Error.Code), $"Error: {res.Error.Message}").ConfigureAwait(false);
+                }
+
+                if (jsonMode)
+                {
+                    await stdout.WriteLineAsync(JsonSerializer.Serialize(new { Command = "wireless mdns", Count = res.Value.Count, Services = res.Value }, JsonOptions)).ConfigureAwait(false);
+                }
+                else if (res.Value.Count == 0)
+                {
+                    await stdout.WriteLineAsync("No Wireless Debugging mDNS services discovered.").ConfigureAwait(false);
+                }
+                else
+                {
+                    foreach (var s in res.Value)
+                    {
+                        await stdout.WriteLineAsync($"{s.Kind}\t{s.Endpoint}\t{s.InstanceName}").ConfigureAwait(false);
+                    }
+                }
+
+                return 0;
+            }
+            case "pair":
+            {
+                var endpoint = GetOptionValue(args, "--endpoint", "-e");
+                var code = GetOptionValue(args, "--code", "-c");
+                var autoConnect = HasFlag(args, "--auto-connect");
+                if (string.IsNullOrWhiteSpace(endpoint) || string.IsNullOrWhiteSpace(code))
+                {
+                    return await EmitCommandErrorAsync(jsonMode, "wireless pair", "InvalidUsage", "--endpoint <IP:PORT> and --code <CODE> are required.", 2, "Usage: droidforge-cli wireless pair --endpoint <IP:PORT> --code <CODE> [--auto-connect] --yes [--json]").ConfigureAwait(false);
+                }
+
+                if (!yes)
+                {
+                    return await EmitCommandErrorAsync(jsonMode, "wireless pair", "ConfirmationRequired", "Wireless pairing requires '--yes'.", 2, "Refused 'wireless pair': re-run with '--yes'.").ConfigureAwait(false);
+                }
+
+                var (_, pairRes) = await maintenanceService.PairWirelessDeviceAsync(endpoint, code, cancellationToken).ConfigureAwait(false);
+                if (!pairRes.IsSuccess)
+                {
+                    return await EmitCommandErrorAsync(jsonMode, "wireless pair", pairRes.Error.Code.ToString(), pairRes.Error.Message, pairRes.Error.Code == ErrorCode.ValidationFailed ? 2 : MapResultExitCode(pairRes.Error.Code), $"Error: {pairRes.Error.Message}").ConfigureAwait(false);
+                }
+
+                string? connectSummary = null;
+                if (autoConnect)
+                {
+                    var (_, connRes) = await maintenanceService.TryConnectDiscoveredHostAsync(endpoint, TimeSpan.FromSeconds(5), cancellationToken).ConfigureAwait(false);
+                    if (connRes.IsSuccess)
+                    {
+                        connectSummary = connRes.Value;
+                    }
+                }
+
+                if (jsonMode)
+                {
+                    await stdout.WriteLineAsync(JsonSerializer.Serialize(new { Command = "wireless pair", Endpoint = endpoint, Summary = pairRes.Value, AutoConnectedSummary = connectSummary }, JsonOptions)).ConfigureAwait(false);
+                }
+                else
+                {
+                    await stdout.WriteLineAsync(connectSummary is not null ? $"{pairRes.Value}\n{connectSummary}" : pairRes.Value).ConfigureAwait(false);
+                }
+
+                return 0;
+            }
+            case "connect":
+            case "disconnect":
+            {
+                var endpoint = GetOptionValue(args, "--endpoint", "-e");
+                if (string.IsNullOrWhiteSpace(endpoint))
+                {
+                    return await EmitCommandErrorAsync(jsonMode, $"wireless {sub}", "InvalidUsage", "--endpoint <HOST:PORT> is required.", 2, $"Usage: droidforge-cli wireless {sub} --endpoint <HOST:PORT> --yes [--json]").ConfigureAwait(false);
+                }
+
+                if (!yes)
+                {
+                    return await EmitCommandErrorAsync(jsonMode, $"wireless {sub}", "ConfirmationRequired", $"Wireless {sub} requires '--yes'.", 2, $"Refused 'wireless {sub}': re-run with '--yes'.").ConfigureAwait(false);
+                }
+
+                var (_, res) = sub == "connect"
+                    ? await maintenanceService.ConnectWirelessDeviceAsync(endpoint, cancellationToken).ConfigureAwait(false)
+                    : await maintenanceService.DisconnectWirelessDeviceAsync(endpoint, cancellationToken).ConfigureAwait(false);
+
+                if (!res.IsSuccess)
+                {
+                    return await EmitCommandErrorAsync(jsonMode, $"wireless {sub}", res.Error.Code.ToString(), res.Error.Message, res.Error.Code == ErrorCode.ValidationFailed ? 2 : MapResultExitCode(res.Error.Code), $"Error: {res.Error.Message}").ConfigureAwait(false);
+                }
+
+                if (jsonMode)
+                {
+                    await stdout.WriteLineAsync(JsonSerializer.Serialize(new { Command = $"wireless {sub}", Endpoint = endpoint, Summary = res.Value }, JsonOptions)).ConfigureAwait(false);
+                }
+                else
+                {
+                    await stdout.WriteLineAsync(res.Value).ConfigureAwait(false);
+                }
+
+                return 0;
+            }
+            default:
+                return await EmitCommandErrorAsync(jsonMode, "wireless", "UnknownSubcommand", $"Unknown wireless subcommand '{sub}'.", 2, $"Unknown wireless subcommand '{sub}'.").ConfigureAwait(false);
+        }
+    }
+
+    private async Task<int> RunPresetAsync(string[] args, bool yes, CancellationToken cancellationToken)
+    {
+        var jsonMode = HasFlag(args, "--json");
+        var sub = args.FirstOrDefault(a => !a.StartsWith('-'))?.Trim().ToLowerInvariant();
+        if (presetService is null)
+        {
+            return await EmitCommandErrorAsync(jsonMode, "preset", "ServiceUnavailable", "Workstation preset service is unavailable.", 4, "Workstation preset service is unavailable.").ConfigureAwait(false);
+        }
+
+        var filePath = GetOptionValue(args, "--file", "-f");
+        if (string.IsNullOrWhiteSpace(sub) || string.IsNullOrWhiteSpace(filePath))
+        {
+            return await EmitCommandErrorAsync(jsonMode, "preset", "InvalidUsage", "Specify <export|import|apply> and --file <PATH.json>.", 2, "Usage: droidforge-cli preset <export|import|apply> --file <PATH.json> [--name <NAME>] [--serial <SERIAL>] [--yes] [--json]").ConfigureAwait(false);
+        }
+
+        switch (sub)
+        {
+            case "export":
+            {
+                if (!TryValidateHostOutputPath(filePath, out var validatedOutPath, out var pathErr))
+                {
+                    return await EmitCommandErrorAsync(jsonMode, "preset export", nameof(ErrorCode.ValidationFailed), pathErr ?? "Invalid preset file path.", 2, $"Error: {pathErr}").ConfigureAwait(false);
+                }
+
+                var presetName = GetOptionValue(args, "--name", "-n") ?? "DroidForge Workstation Preset";
+                bool? stayAwake = null;
+                if (GetOptionValue(args, "--stay-awake") is { } stayRaw && bool.TryParse(stayRaw, out var parsedStay))
+                {
+                    stayAwake = parsedStay;
+                }
+
+                bool? layoutBounds = null;
+                if (GetOptionValue(args, "--layout-bounds") is { } lbRaw && bool.TryParse(lbRaw, out var parsedLb))
+                {
+                    layoutBounds = parsedLb;
+                }
+
+                DeveloperAnimationScale? animScale = null;
+                if (GetOptionValue(args, "--animation-scale") is { } animRaw
+                    && Enum.TryParse<DeveloperAnimationScale>(animRaw, ignoreCase: true, out var parsedAnim))
+                {
+                    animScale = parsedAnim;
+                }
+
+                DeviceOnboardingRecipe? recipe = stayAwake.HasValue || layoutBounds.HasValue || animScale.HasValue
+                    ? new DeviceOnboardingRecipe(stayAwake, animScale, layoutBounds)
+                    : null;
+
+                var doc = presetService.CreateFromCurrentSettings(presetName, onboardingRecipe: recipe);
+                var exportRes = await presetService.ExportToFileAsync(validatedOutPath, doc, cancellationToken).ConfigureAwait(false);
+                if (!exportRes.IsSuccess)
+                {
+                    return await EmitCommandErrorAsync(jsonMode, "preset export", exportRes.Error.Code.ToString(), exportRes.Error.Message, MapResultExitCode(exportRes.Error.Code), $"Error: {exportRes.Error.Message}").ConfigureAwait(false);
+                }
+
+                if (jsonMode)
+                {
+                    await stdout.WriteLineAsync(JsonSerializer.Serialize(new { Command = "preset export", File = exportRes.Value, Preset = doc }, JsonOptions)).ConfigureAwait(false);
+                }
+                else
+                {
+                    await stdout.WriteLineAsync($"Exported workstation preset '{doc.Name}' -> {exportRes.Value}").ConfigureAwait(false);
+                }
+
+                return 0;
+            }
+            case "import":
+            case "apply":
+            {
+                if (!yes)
+                {
+                    return await EmitCommandErrorAsync(jsonMode, $"preset {sub}", "ConfirmationRequired", $"Applying a workstation preset requires '--yes'.", 2, $"Refused 'preset {sub}': re-run with '--yes'.").ConfigureAwait(false);
+                }
+
+                string fullInPath;
+                try
+                {
+                    fullInPath = Path.GetFullPath(filePath);
+                }
+                catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+                {
+                    return await EmitCommandErrorAsync(jsonMode, $"preset {sub}", nameof(ErrorCode.ValidationFailed), $"Invalid preset file path: {ex.Message}", 2, $"Invalid preset file path: {ex.Message}").ConfigureAwait(false);
+                }
+
+                var importRes = await presetService.ImportFromFileAsync(fullInPath, cancellationToken).ConfigureAwait(false);
+                if (!importRes.IsSuccess)
+                {
+                    return await EmitCommandErrorAsync(jsonMode, $"preset {sub}", importRes.Error.Code.ToString(), importRes.Error.Message, importRes.Error.Code == ErrorCode.ValidationFailed ? 2 : MapResultExitCode(importRes.Error.Code), $"Error: {importRes.Error.Message}").ConfigureAwait(false);
+                }
+
+                var serial = GetOptionValue(args, "--serial", "-s");
+                if (!string.IsNullOrWhiteSpace(serial))
+                {
+                    await toolRegistry.DetectAsync(cancellationToken).ConfigureAwait(false);
+                    _ = await deviceRegistry.RefreshAsync(cancellationToken).ConfigureAwait(false);
+                }
+
+                var applyRes = await presetService.ApplyAsync(
+                    importRes.Value,
+                    applySettings: !HasFlag(args, "--no-settings"),
+                    targetDeviceSerial: serial,
+                    cancellationToken).ConfigureAwait(false);
+
+                if (!applyRes.IsSuccess)
+                {
+                    return await EmitCommandErrorAsync(jsonMode, $"preset {sub}", applyRes.Error.Code.ToString(), applyRes.Error.Message, MapResultExitCode(applyRes.Error.Code), $"Error: {applyRes.Error.Message}", serial).ConfigureAwait(false);
+                }
+
+                if (jsonMode)
+                {
+                    await stdout.WriteLineAsync(JsonSerializer.Serialize(new { Command = $"preset {sub}", Result = applyRes.Value }, JsonOptions)).ConfigureAwait(false);
+                }
+                else
+                {
+                    await stdout.WriteLineAsync(applyRes.Value.Summary).ConfigureAwait(false);
+                }
+
+                return 0;
+            }
+            default:
+                return await EmitCommandErrorAsync(jsonMode, "preset", "UnknownSubcommand", $"Unknown preset subcommand '{sub}'.", 2, $"Unknown preset subcommand '{sub}'.").ConfigureAwait(false);
+        }
     }
 }

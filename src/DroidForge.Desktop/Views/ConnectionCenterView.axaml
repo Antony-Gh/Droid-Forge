@@ -101,6 +101,18 @@
             </WrapPanel>
           </Grid>
 
+          <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <CheckBox Margin="0,0,16,0"
+                      IsChecked="{Binding AutoConnectAfterPair, Mode=TwoWay}"
+                      Content="{loc:Localize ConnAutoConnectAfterPair}"
+                      AutomationProperties.Name="{loc:Localize ConnAutoConnectAfterPair}"
+                      FontSize="12" />
+            <CheckBox IsChecked="{Binding AutoScanMdnsWhileOpen, Mode=TwoWay}"
+                      Content="{loc:Localize ConnAutoScanMdns}"
+                      AutomationProperties.Name="{loc:Localize ConnAutoScanMdns}"
+                      FontSize="12" />
+          </WrapPanel>
+
           <!-- Interactive Ephemeral QR Pairing Panel -->
           <Border Classes="elevated-card fm-slide-in" IsVisible="{Binding IsQrPairingActive}">
             <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="16">
@@ -228,7 +240,7 @@
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="vm:MdnsServiceItemViewModel">
                   <Border Classes="elevated-card" Margin="0,0,0,6">
-                    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12">
+                    <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="8">
                       <StackPanel Spacing="2">
                         <TextBlock Classes="h3" Text="{Binding InstanceName}" />
                         <TextBlock Classes="mono muted" Text="{Binding Endpoint}" />
@@ -236,7 +248,13 @@
                       <Border Grid.Column="1" Classes="badge" VerticalAlignment="Center">
                         <TextBlock FontSize="11" Text="{Binding KindLabel}" />
                       </Border>
-                      <Button Grid.Column="2" Classes="secondary" Content="{loc:Localize ConnUseEndpoint}" Command="{Binding UseEndpointCommand}" VerticalAlignment="Center" AutomationProperties.Name="{loc:Localize ConnUseEndpoint}" />
+                      <Button Grid.Column="2" Classes="primary"
+                              Content="{loc:Localize ConnConnectDirect}"
+                              Command="{Binding ConnectDirectCommand}"
+                              IsVisible="{Binding CanDirectConnect}"
+                              VerticalAlignment="Center"
+                              AutomationProperties.Name="{loc:Localize ConnConnectDirect}" />
+                      <Button Grid.Column="3" Classes="secondary" Content="{loc:Localize ConnUseEndpoint}" Command="{Binding UseEndpointCommand}" VerticalAlignment="Center" AutomationProperties.Name="{loc:Localize ConnUseEndpoint}" />
                     </Grid>
                   </Border>
                 </DataTemplate>

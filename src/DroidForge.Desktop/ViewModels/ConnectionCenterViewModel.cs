@@ -16,7 +16,8 @@ namespace DroidForge.Desktop.ViewModels;
 
 public sealed partial class MdnsServiceItemViewModel(
     MdnsWirelessService service,
-    Action<MdnsWirelessService> applyEndpoint) : ViewModelBase
+    Action<MdnsWirelessService> applyEndpoint,
+    Func<MdnsWirelessService, Task>? connectEndpoint = null) : ViewModelBase
 {
     public MdnsWirelessService Service { get; } = service;
 
@@ -31,8 +32,13 @@ public sealed partial class MdnsServiceItemViewModel(
         _ => Service.ServiceType,
     };
 
+    public bool CanDirectConnect => Service.Kind == WirelessServiceKind.TlsConnect && connectEndpoint is not null;
+
     [RelayCommand]
     private void UseEndpoint() => applyEndpoint(Service);
+
+    [RelayCommand(CanExecute = nameof(CanDirectConnect))]
+    private Task ConnectDirectAsync() => connectEndpoint is not null ? connectEndpoint(Service) : Task.CompletedTask;
 }
 
 public sealed partial class ConnectionCenterViewModel : ViewModelBase, IDisposable
@@ -53,6 +59,7 @@ public sealed partial class ConnectionCenterViewModel : ViewModelBase, IDisposab
     private readonly IHostFilePicker? _filePicker;
     private readonly IEmbeddedMirrorSetupService? _embeddedMirrorSetupService;
     private CancellationTokenSource? _qrPairingCts;
+    private CancellationTokenSource? _autoMdnsCts;
     private string? _lastCompanionInspectionKey;
     private string _lastMdnsSignature = string.Empty;
     private string _lastWirelessSignature = string.Empty;
@@ -138,6 +145,12 @@ public sealed partial class ConnectionCenterViewModel : ViewModelBase, IDisposab
 
     [ObservableProperty]
     private bool _hasActiveWirelessDevices;
+
+    [ObservableProperty]
+    private bool _autoConnectAfterPair = true;
+
+    [ObservableProperty]
+    private bool _autoScanMdnsWhileOpen = true;
 
     [ObservableProperty]
     private bool _isAdvancedMode;
@@ -233,12 +246,14 @@ public sealed partial class ConnectionCenterViewModel : ViewModelBase, IDisposab
         _deviceRegistry.StateChanged += OnExternalChanged;
         _workspace.ModeChanged += OnExternalChanged;
         _workspace.PrivacyChanged += OnExternalChanged;
+        _workspace.SectionChanged += OnWorkspaceSectionChanged;
         if (_settingsService is not null)
         {
             _settingsService.SettingsChanged += OnSettingsChanged;
         }
 
         Synchronize();
+        EnsureAutoMdnsMonitorState();
     }
 
     public IReadOnlyList<string> TroubleshootingHints { get; }
@@ -451,6 +466,10 @@ public sealed partial class ConnectionCenterViewModel : ViewModelBase, IDisposab
                 // Clear ephemeral pairing code once pairing succeeds so secrets do not linger in UI state.
                 PairingCodeInput = string.Empty;
                 _workspace.Notify(outcome.Value, NotificationTone.Success);
+                if (AutoConnectAfterPair)
+                {
+                    await TryAutoConnectPairedHostAsync(endpoint).ConfigureAwait(true);
+                }
             }
             else
             {
@@ -921,8 +940,14 @@ public sealed partial class ConnectionCenterViewModel : ViewModelBase, IDisposab
                                 StopQrPairingCore();
                                 if (pairRes.IsSuccess)
                                 {
-                                    QrPairingStatusText = $"Paired cleanly with {match.Endpoint}. Use Connect below or wait for mDNS discovery.";
+                                    QrPairingStatusText = AutoConnectAfterPair
+                                        ? $"Paired cleanly with {match.Endpoint}. Searching mDNS connect endpoint..."
+                                        : $"Paired cleanly with {match.Endpoint}. Use Connect below or wait for mDNS discovery.";
                                     _workspace.Notify(pairRes.Value, NotificationTone.Success);
+                                    if (AutoConnectAfterPair && !_disposed)
+                                    {
+                                        _ = TryAutoConnectPairedHostFromBackgroundAsync(match.Endpoint);
+                                    }
                                 }
                                 else
                                 {
@@ -964,13 +989,113 @@ public sealed partial class ConnectionCenterViewModel : ViewModelBase, IDisposab
         if (_disposed) return;
         _disposed = true;
         StopQrPairingCore();
+        StopAutoMdnsMonitor();
         _deviceRegistry.StateChanged -= OnExternalChanged;
         _workspace.ModeChanged -= OnExternalChanged;
         _workspace.PrivacyChanged -= OnExternalChanged;
+        _workspace.SectionChanged -= OnWorkspaceSectionChanged;
         if (_settingsService is not null)
         {
             _settingsService.SettingsChanged -= OnSettingsChanged;
         }
+    }
+
+    partial void OnAutoScanMdnsWhileOpenChanged(bool value) => EnsureAutoMdnsMonitorState();
+
+    private void OnWorkspaceSectionChanged(object? sender, Modules.NavigationSectionId section) =>
+        _dispatcher.Post(EnsureAutoMdnsMonitorState);
+
+    private void EnsureAutoMdnsMonitorState()
+    {
+        if (_disposed || !AutoScanMdnsWhileOpen || _workspace.CurrentSection != Modules.NavigationSectionId.ConnectionCenter)
+        {
+            StopAutoMdnsMonitor();
+            return;
+        }
+
+        if (_autoMdnsCts is not null)
+        {
+            return;
+        }
+
+        var cts = new CancellationTokenSource();
+        _autoMdnsCts = cts;
+        var token = cts.Token;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                while (!token.IsCancellationRequested && !_disposed)
+                {
+                    if (IsAdbAvailable && !IsWirelessBusy && !IsQrPairingActive
+                        && _workspace.CurrentSection == Modules.NavigationSectionId.ConnectionCenter)
+                    {
+                        await _maintenanceService.DiscoverWirelessServicesAsync(token).ConfigureAwait(false);
+                    }
+
+                    await Task.Delay(TimeSpan.FromSeconds(4.5), token).ConfigureAwait(false);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        }, CancellationToken.None);
+    }
+
+    private void StopAutoMdnsMonitor()
+    {
+        var prev = Interlocked.Exchange(ref _autoMdnsCts, null);
+        if (prev is not null)
+        {
+            try { prev.Cancel(); } catch (ObjectDisposedException) { } finally { prev.Dispose(); }
+        }
+    }
+
+    private async Task TryAutoConnectPairedHostFromBackgroundAsync(string pairedEndpoint)
+    {
+        var (_, connRes) = await _maintenanceService.TryConnectDiscoveredHostAsync(pairedEndpoint, TimeSpan.FromSeconds(6)).ConfigureAwait(false);
+        if (_disposed)
+        {
+            return;
+        }
+
+        _dispatcher.Post(() =>
+        {
+            if (connRes.IsSuccess)
+            {
+                QrPairingStatusText = connRes.Value;
+                _workspace.Notify(connRes.Value, NotificationTone.Success);
+            }
+            else if (connRes.Error.Code == ErrorCode.DeviceNotFound)
+            {
+                QrPairingStatusText = "Paired cleanly. Waiting for device's Wireless Debugging connect port on mDNS — click Connect or Scan LAN (mDNS).";
+            }
+        });
+    }
+
+    private async Task TryAutoConnectPairedHostAsync(string pairedEndpoint)
+    {
+        var (_, connRes) = await _maintenanceService.TryConnectDiscoveredHostAsync(pairedEndpoint, TimeSpan.FromSeconds(6)).ConfigureAwait(true);
+        if (connRes.IsSuccess)
+        {
+            _workspace.Notify(connRes.Value, NotificationTone.Success);
+        }
+        else if (connRes.Error.Code != ErrorCode.DeviceNotFound)
+        {
+            _workspace.Notify(connRes.Error.Message, NotificationTone.Warning);
+        }
+    }
+
+    private async Task ConnectDiscoveredServiceAsync(MdnsWirelessService service)
+    {
+        if (IsWirelessBusy || service.Kind != WirelessServiceKind.TlsConnect)
+        {
+            return;
+        }
+
+        ConnectEndpointInput = service.Endpoint;
+        await ConnectWirelessAsync().ConfigureAwait(true);
     }
 
     private void StopQrPairingCore()
@@ -1061,7 +1186,7 @@ public sealed partial class ConnectionCenterViewModel : ViewModelBase, IDisposab
             DiscoveredServices.Clear();
             foreach (var svc in _deviceRegistry.DiscoveredWirelessServices)
             {
-                DiscoveredServices.Add(new MdnsServiceItemViewModel(svc, ApplyDiscoveredService));
+                DiscoveredServices.Add(new MdnsServiceItemViewModel(svc, ApplyDiscoveredService, ConnectDiscoveredServiceAsync));
             }
         }
 

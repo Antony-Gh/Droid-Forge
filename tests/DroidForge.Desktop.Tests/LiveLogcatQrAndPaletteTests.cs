@@ -101,6 +101,31 @@ public sealed class LiveLogcatQrAndPaletteTests
         await vm.ExportDiagnosticsCommand.ExecuteAsync(null);
         Assert.NotNull(repairService.LastExportedMemory);
         Assert.Equal(8_388_608L, repairService.LastExportedMemory!.TotalRamKilobytes);
+
+        // Crash / ANR diagnostic extraction populates structured event list
+        await vm.ExtractCrashAnrCommand.ExecuteAsync(null);
+        Assert.True(vm.HasCrashAnrEvents);
+        var crashEv = Assert.Single(vm.CrashAnrEvents);
+        Assert.Equal("com.example.shop", crashEv.ProcessOrPackage);
+
+        // Built-in Logcat preset applies buffer, level, and structured query cleanly
+        Assert.True(vm.LogcatPresets.Count >= 4);
+        var anrPreset = vm.LogcatPresets.First(p => p.Label.Contains("ANR", StringComparison.Ordinal));
+        vm.ApplyLogcatPresetCommand.Execute(anrPreset);
+        Assert.Equal(LogcatBuffer.System, vm.SelectedBuffer);
+        Assert.Equal(LogcatSeverityLevel.Warning, vm.SelectedMinLevel);
+        Assert.Contains("tag:ActivityManager", vm.LogcatFilterQuery, StringComparison.Ordinal);
+
+        // Developer V2: Frame Jank + Perfetto capture
+        vm.ProfilePackageInput = "com.example.shop";
+        await vm.CaptureFrameJankCommand.ExecuteAsync(null);
+        Assert.True(vm.HasFrameJankDetail);
+        Assert.Contains("12/120 janky frames", vm.FrameJankSummary, StringComparison.Ordinal);
+
+        var traceFile = Path.Combine(Path.GetTempPath(), "ui-test-" + Guid.NewGuid().ToString("N") + ".perfetto-trace");
+        picker.NextSaveFile = traceFile;
+        await vm.CapturePerfettoTraceCommand.ExecuteAsync(null);
+        Assert.Contains("Captured", vm.PerfettoStatusText, StringComparison.Ordinal);
     }
 
     [AvaloniaFact]
@@ -146,6 +171,22 @@ public sealed class LiveLogcatQrAndPaletteTests
         Assert.False(vm.IsQrPairingActive);
         Assert.Null(vm.QrCodeGeometry);
         Assert.Equal(("192.168.1.55:39123", true), (maintenance.LastPairedEndpoint, !string.IsNullOrEmpty(maintenance.LastPairedCode)));
+
+        // Direct mDNS connect command enabled only for TlsConnect endpoints
+        var pairingItem = new MdnsServiceItemViewModel(
+            new MdnsWirelessService { InstanceName = "p", ServiceType = "_adb-tls-pairing._tcp.", Kind = WirelessServiceKind.TlsPairing, Endpoint = "192.168.1.55:39123" },
+            _ => { },
+            _ => Task.CompletedTask);
+        Assert.False(pairingItem.CanDirectConnect);
+
+        string? connectedEndpoint = null;
+        var connectItem = new MdnsServiceItemViewModel(
+            new MdnsWirelessService { InstanceName = "c", ServiceType = "_adb-tls-connect._tcp.", Kind = WirelessServiceKind.TlsConnect, Endpoint = "192.168.1.55:42119" },
+            _ => { },
+            svc => { connectedEndpoint = svc.Endpoint; return Task.CompletedTask; });
+        Assert.True(connectItem.CanDirectConnect);
+        await connectItem.ConnectDirectCommand.ExecuteAsync(null);
+        Assert.Equal("192.168.1.55:42119", connectedEndpoint);
     }
 
     [AvaloniaFact]
@@ -223,7 +264,9 @@ public sealed class LiveLogcatQrAndPaletteTests
     private sealed class NullPicker : IHostFilePicker
     {
         public string? NextFolder { get; set; }
+        public string? NextSaveFile { get; set; }
         public Task<string?> PickFileForUploadAsync(string t, CancellationToken ct = default) => Task.FromResult<string?>(null);
+        public Task<string?> PickSaveFileAsync(string t, string s, string e, string f, CancellationToken ct = default) => Task.FromResult(NextSaveFile);
         public Task<string?> PickDestinationFolderAsync(string t, CancellationToken ct = default) => Task.FromResult(NextFolder);
     }
 
@@ -290,6 +333,29 @@ public sealed class LiveLogcatQrAndPaletteTests
 
             return Result.Success();
         }
+
+        public Task<Result<CrashAnrDiagnosticsReport>> ExtractCrashAnrDiagnosticsAsync(
+            string serial,
+            string? packageName = null,
+            bool applyPrivacyRedaction = true,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<CrashAnrDiagnosticsReport>.Success(new CrashAnrDiagnosticsReport(
+                serial,
+                packageName,
+                applyPrivacyRedaction,
+                1,
+                DateTimeOffset.UtcNow,
+                [new CrashAnrEventSummary(CrashAnrEventKind.AppCrash, "com.example.shop", "dropbox", "NullPointerException", "stack...")],
+                "Extracted 1 Crash/ANR event(s).",
+                "--- [AppCrash] com.example.shop ---\nstack...")));
+
+        public Task<Result<FrameJankReport>> CaptureFrameJankAsync(string serial, string packageName, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<FrameJankReport>.Success(new FrameJankReport(
+                packageName, 120, 12, 10.0, 6, 11, 18, 28, 2, 0, 3, 1, 2, "Total frames rendered: 120", DateTimeOffset.UtcNow, $"{packageName}: 12/120 janky frames (10.0%)")));
+
+        public Task<Result<PerfettoTraceResult>> CapturePerfettoTraceAsync(string serial, PerfettoTracePreset preset, int durationSeconds, int bufferSizeMb, string destinationTracePath, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<PerfettoTraceResult>.Success(new PerfettoTraceResult(
+                serial, preset, durationSeconds, bufferSizeMb, destinationTracePath, 2048, DateTimeOffset.UtcNow, $"Captured {preset} Perfetto trace")));
     }
 
     private sealed class AdbAvailableRegistry : IDeviceRegistry

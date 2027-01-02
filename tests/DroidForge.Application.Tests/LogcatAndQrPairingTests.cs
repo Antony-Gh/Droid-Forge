@@ -1,4 +1,6 @@
 using DroidForge.Application.Services;
+using DroidForge.Application.UseCases;
+using DroidForge.Core.Enums;
 using DroidForge.Core.Models;
 using Xunit;
 
@@ -104,5 +106,74 @@ public sealed class LogcatAndQrPairingTests
         var pathData = QrCodeMatrixEncoder.ToPathGeometryData(matrix, quietZone: 2);
         Assert.StartsWith("M", pathData, StringComparison.Ordinal);
         Assert.Contains("v1h-", pathData, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TryFindMatchingConnectEndpoint_MatchesOnlyTlsConnectForPairedHost()
+    {
+        var services = new List<MdnsWirelessService>
+        {
+            new()
+            {
+                InstanceName = "ADB_WIFI_999",
+                ServiceType = "_adb-tls-pairing._tcp.",
+                Kind = WirelessServiceKind.TlsPairing,
+                Endpoint = "192.168.1.55:39123",
+            },
+            new()
+            {
+                InstanceName = "other-phone",
+                ServiceType = "_adb-tls-connect._tcp.",
+                Kind = WirelessServiceKind.TlsConnect,
+                Endpoint = "192.168.1.99:41001",
+            },
+            new()
+            {
+                InstanceName = "target-phone",
+                ServiceType = "_adb-tls-connect._tcp.",
+                Kind = WirelessServiceKind.TlsConnect,
+                Endpoint = "192.168.1.55:42119",
+            },
+        };
+
+        var matched = DeviceMaintenanceService.TryFindMatchingConnectEndpoint("192.168.1.55:39123", services);
+        Assert.NotNull(matched);
+        Assert.Equal("192.168.1.55:42119", matched!.Endpoint);
+
+        // No connect match on mismatched host
+        var noMatch = DeviceMaintenanceService.TryFindMatchingConnectEndpoint("10.0.0.8:37000", services);
+        Assert.Null(noMatch);
+    }
+
+    [Fact]
+    public void LogcatRingBuffer_StructuredTokensAndCrashAnrParser_WorkCleanly()
+    {
+        var buffer = new LogcatRingBuffer(capacity: 20);
+        buffer.AppendLine("12-07 01:30:00.001  1201  1202 E ActivityManager: ANR in com.example.shop reason=Broadcast timeout", false);
+        buffer.AppendLine("12-07 01:30:00.002  1201  1202 D ActivityManager: minor debug noise", false);
+        buffer.AppendLine("12-07 01:30:00.003  5555  5556 E NoisyVendor: spurious error", false);
+
+        var (text, matched, _, _) = buffer.QueryFiltered(
+            LogcatSeverityLevel.Verbose,
+            "tag:ActivityManager -tag:Noisy pid:1201 package:com.example.shop level:W");
+        Assert.Equal(1, matched);
+        Assert.Contains("ANR in com.example.shop", text, StringComparison.Ordinal);
+
+        var report = AppProfilerAndUiParser.ParseCrashAnrDiagnostics(
+            serial: "RF8SER999",
+            filterPackage: "com.example.shop",
+            dropboxOutput: "2026-12-07 01:30:00 data_app_anr\nProcess: com.example.shop\nSubject: Input dispatching timed out user=bob@example.com serial=RF8SER999\n========================================",
+            exitInfoOutput: "proc=com.example.shop reason=REASON_ANR description=Input timeout",
+            crashLogOutput: "12-07 01:30:01.000  1201  1202 E AndroidRuntime: FATAL EXCEPTION: main\nProcess: com.example.shop, PID: 1201\nBearer secret_jwt_token_value_1234",
+            applyPrivacyRedaction: true,
+            capturedAt: DateTimeOffset.UtcNow);
+
+        Assert.Equal(3, report.Events.Count);
+        Assert.True(report.PrivacyRedacted);
+        Assert.True(report.RedactedMatches >= 2);
+        Assert.DoesNotContain("bob@example.com", report.RawReport, StringComparison.Ordinal);
+        Assert.DoesNotContain("RF8SER999", report.RawReport, StringComparison.Ordinal);
+        Assert.Contains("[REDACTED_EMAIL]", report.RawReport, StringComparison.Ordinal);
+        Assert.Contains("[REDACTED_SERIAL]", report.RawReport, StringComparison.Ordinal);
     }
 }

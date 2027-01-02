@@ -37,7 +37,8 @@ public sealed partial class CliCommandDispatcher(
     IUnlockCenterService? unlockCenterService = null,
     ISettingsService? settingsService = null,
     IPimSyncService? pimSyncService = null,
-    ILiveLogBuffer? liveLogBuffer = null)
+    ILiveLogBuffer? liveLogBuffer = null,
+    IWorkstationPresetService? presetService = null)
 {
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -82,6 +83,8 @@ public sealed partial class CliCommandDispatcher(
             "logs" => await RunLogsAsync(rest, cancellationToken).ConfigureAwait(false),
             "settings" => await RunSettingsAsync(rest, yes, cancellationToken).ConfigureAwait(false),
             "pim" => await RunPimAsync(rest, yes, cancellationToken).ConfigureAwait(false),
+            "wireless" => await RunWirelessAsync(rest, yes, cancellationToken).ConfigureAwait(false),
+            "preset" => await RunPresetAsync(rest, yes, cancellationToken).ConfigureAwait(false),
             "files" => await RunFilesAsync(rest, yes, cancellationToken).ConfigureAwait(false),
             "backup" => await RunBackupAsync(rest, yes, cancellationToken).ConfigureAwait(false),
             "payload" => await RunPayloadAsync(rest, yes, cancellationToken).ConfigureAwait(false),
@@ -91,6 +94,7 @@ public sealed partial class CliCommandDispatcher(
             "firmware-hash" => await RunFirmwareHashAsync(rest, HasFlag(rest, "--json"), cancellationToken).ConfigureAwait(false),
             "firmware-avb" => await RunFirmwareAvbAsync(rest, HasFlag(rest, "--json"), cancellationToken).ConfigureAwait(false),
             "profile" => await RunProfileAppAsync(rest, HasFlag(rest, "--json"), cancellationToken).ConfigureAwait(false),
+            "perfetto" => await RunPerfettoTraceAsync(rest, HasFlag(rest, "--json"), cancellationToken).ConfigureAwait(false),
             "ui-dump" => await RunUiDumpAsync(rest, HasFlag(rest, "--json"), cancellationToken).ConfigureAwait(false),
             "ui-tap" => await RunUiTapAsync(rest, yes, HasFlag(rest, "--json"), cancellationToken).ConfigureAwait(false),
             "deep-link" => await RunDeepLinkAsync(rest, yes, HasFlag(rest, "--json"), cancellationToken).ConfigureAwait(false),
@@ -1025,7 +1029,8 @@ public sealed partial class CliCommandDispatcher(
         stdout.WriteLine("  fastboot-batch <inspect|run> [options] [--yes --confirm-destructive]  Inspect or execute allowlisted flash-all profiles");
         stdout.WriteLine("  firmware-hash --file <ARCHIVE> --checksum <HEX|FILE> [--json]  Verify firmware image against SHA-256/SHA-512");
         stdout.WriteLine("  firmware-avb --file <IMG> [--json]                             Inspect AVB0/AVBf vbmeta & rollback safety metadata");
-        stdout.WriteLine("  profile --serial <SERIAL> --package <PKG> [--json]             Profile app Java/Native heap, PSS, CPU & Net stats");
+        stdout.WriteLine("  profile --serial <SERIAL> --package <PKG> [--jank] [--json]   Profile app CPU/RAM/Net or frame-jank stats");
+        stdout.WriteLine("  perfetto --serial <SERIAL> --out <PATH.pftrace> [--preset ui|cpu|startup|memory] [--duration 10] [--buffer-mb 16] [--json]");
         stdout.WriteLine("  ui-dump --serial <SERIAL> [--clickable-only] [--json]          Dump foreground Android UI Automator view hierarchy");
         stdout.WriteLine("  ui-tap --serial <SERIAL> --x <INT> --y <INT> --yes [--json]    Inject touchscreen tap at UI node center coordinates");
         stdout.WriteLine("  deep-link --serial <SERIAL> --uri <URI> [--package <PKG>] --yes [--json]  Launch validated ACTION_VIEW deep link");
@@ -1033,9 +1038,11 @@ public sealed partial class CliCommandDispatcher(
         stdout.WriteLine("  odin <info|detect|pit|inspect|validate|flash|wrap-boot> [options] (flash requires --yes --confirm-destructive)");
         stdout.WriteLine("  recovery <guides|validate|log|reboot|sideload> [options] (sideload requires --yes --confirm-destructive)");
         stdout.WriteLine("  unlock <guides|status|execute> [options] (execute requires --ack-wipe --yes --confirm-destructive)");
-        stdout.WriteLine("  logs <logcat|app> [options]                                    Capture privacy-redacted logcat or inspect app log buffer");
+        stdout.WriteLine("  logs <logcat|app|crashes> [options]                            Capture privacy-redacted logcat, inspect app logs, or extract Crash/ANR events");
         stdout.WriteLine("  settings <show|set> [options] (--yes)                          Inspect or persist workstation preferences");
         stdout.WriteLine("  pim export --serial <SERIAL> --out <PATH.json> --yes [--json]  Export consent-gated Contacts, SMS & Call Logs");
+        stdout.WriteLine("  wireless <mdns|pair|connect|disconnect> [options] (--yes)     Discover mDNS services, pair, connect or disconnect wireless ADB");
+        stdout.WriteLine("  preset <export|import|apply> --file <PATH.json> [--serial <SERIAL>] [--yes] [--json]  Export or apply allowlisted workstation presets");
         stdout.WriteLine();
         stdout.WriteLine("Safety Tiers: Ordinary mutations require '--yes'. Critical operations with possible data loss require BOTH '--yes' and '--confirm-destructive'.");
     }
