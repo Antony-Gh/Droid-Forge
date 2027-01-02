@@ -2766,4 +2766,85 @@
   <data name="DevMgrEmbeddedVirtualDisplayTip" xml:space="preserve">
     <value>إنشاء شاشة افتراضية مستقلة (عرض×ارتفاع أو مع dpi) داخل المرآة المدمجة دون تغيير شاشة الهاتف الفعلية.</value>
   </data>
+  <data name="BusyStartingMirrorGridTitle" xml:space="preserve">
+    <value>تشغيل شبكة عرض الأجهزة المتعددة</value>
+  </data>
+  <data name="BusyStartingMirrorGridDetailFormat" xml:space="preserve">
+    <value>جاري تشغيل {0} شاشة عرض متزامنة...</value>
+  </data>
+  <data name="BusyInspectingBatchTitle" xml:space="preserve">
+    <value>فحص ملف Fastboot المجمّع</value>
+  </data>
+  <data name="BusyInspectingBatchDetailFormat" xml:space="preserve">
+    <value>جاري تحليل وحساب SHA-256 للمجلد '{0}'...</value>
+  </data>
+  <data name="BusyExecutingBatchTitle" xml:space="preserve">
+    <value>تنفيذ خطة Fastboot المجمّعة</value>
+  </data>
+  <data name="BusyExecutingBatchDetailFormat" xml:space="preserve">
+    <value>جاري تنفيذ تسلسل Fastboot '{0}'...</value>
+  </data>
+  <data name="DevMgrGridTitle" xml:space="preserve">
+    <value>شبكة عرض الأجهزة المتعددة والتحكم المتزامن</value>
+  </data>
+  <data name="DevMgrGridStartAll" xml:space="preserve">
+    <value>تشغيل الكل</value>
+  </data>
+  <data name="DevMgrGridStopAll" xml:space="preserve">
+    <value>إيقاف الكل</value>
+  </data>
+  <data name="DevMgrGridToggleExpand" xml:space="preserve">
+    <value>إظهار / إخفاء الشبكة</value>
+  </data>
+  <data name="DevMgrGridStartTile" xml:space="preserve">
+    <value>تشغيل</value>
+  </data>
+  <data name="DevMgrGridStopTile" xml:space="preserve">
+    <value>إيقاف</value>
+  </data>
+  <data name="DevMgrGridBroadcastToggle" xml:space="preserve">
+    <value>بث الإدخال إلى الأجهزة المحددة</value>
+  </data>
+  <data name="DevMgrGridBroadcastWatermark" xml:space="preserve">
+    <value>نص للبث إلى جميع الأجهزة النشطة...</value>
+  </data>
+  <data name="DevMgrGridBroadcastTextBtn" xml:space="preserve">
+    <value>بث النص</value>
+  </data>
+  <data name="DevMgrGridBroadcastPasteBtn" xml:space="preserve">
+    <value>بث اللصق</value>
+  </data>
+  <data name="DevMgrGridEmpty" xml:space="preserve">
+    <value>قم بتوصيل جهازين أو أكثر في وضع ADB النظام لتفعيل الشبكة المتزامنة.</value>
+  </data>
+  <data name="FirmwareModeBatchFlashAll" xml:space="preserve">
+    <value>تفليش مجمّع</value>
+  </data>
+  <data name="BatchDirectoryTitle" xml:space="preserve">
+    <value>محلل ملفات Flash-All المجمّعة</value>
+  </data>
+  <data name="BatchPolicyNote" xml:space="preserve">
+    <value>يحلل flash-all.{bat,sh} أو ملفات .img بأمان دون تشغيل الصدفة؛ ويمنع المسح -w والأقسام غير المصرح بها.</value>
+  </data>
+  <data name="BatchDirWatermark" xml:space="preserve">
+    <value>مجلد الروم الذي يحتوي على flash-all أو ملفات .img...</value>
+  </data>
+  <data name="BatchInspectBtn" xml:space="preserve">
+    <value>فحص المجلد</value>
+  </data>
+  <data name="BatchLoadJsonBtn" xml:space="preserve">
+    <value>تحميل ملف JSON</value>
+  </data>
+  <data name="BatchSaveJsonBtn" xml:space="preserve">
+    <value>حفظ ملف JSON</value>
+  </data>
+  <data name="BatchIssuesTitle" xml:space="preserve">
+    <value>عوائق وتنبيهات التحقق</value>
+  </data>
+  <data name="BatchPlanTitle" xml:space="preserve">
+    <value>خطة تنفيذ Fastboot المرتبة</value>
+  </data>
+  <data name="BatchExecuteBtn" xml:space="preserve">
+    <value>تنفيذ الخطة المجمّعة</value>
+  </data>
 </root>

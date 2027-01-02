@@ -20,6 +20,9 @@
           <Button Classes="secondary" Classes.primary="{Binding IsStandardFirmwareMode}"
                   Padding="11,6" Command="{Binding SetFirmwareModeCommand}" CommandParameter="standard"
                   Content="{loc:Localize FirmwareModeStandard}" AutomationProperties.Name="{loc:Localize FirmwareModeStandard}" />
+          <Button Classes="secondary" Classes.primary="{Binding IsBatchProfileMode}"
+                  Padding="11,6" Command="{Binding SetFirmwareModeCommand}" CommandParameter="batch"
+                  Content="{loc:Localize FirmwareModeBatchFlashAll}" AutomationProperties.Name="{loc:Localize FirmwareModeBatchFlashAll}" />
           <Button Classes="secondary" Classes.primary="{Binding IsSamsungOdinMode}"
                   Padding="11,6" Command="{Binding SetFirmwareModeCommand}" CommandParameter="odin"
                   Content="{loc:Localize FirmwareModeSamsungOdin}" AutomationProperties.Name="{loc:Localize FirmwareModeSamsungOdin}" />
@@ -403,6 +406,105 @@
           <Border Grid.Row="3" Classes="elevated-card" Padding="10,7" MaxHeight="110">
             <ScrollViewer>
               <SelectableTextBlock Classes="mono muted" FontSize="10.5" Text="{Binding SamsungPitOutputText}" TextWrapping="Wrap" />
+            </ScrollViewer>
+          </Border>
+        </Grid>
+      </Border>
+    </Grid>
+
+    <!-- Batch Fastboot flash-all Profile Orchestrator (v8.4.0) -->
+    <Grid IsVisible="{Binding IsBatchProfileMode}" ColumnDefinitions="0.95*,1.35*" ColumnSpacing="10">
+
+      <!-- Left Column: Directory / JSON Loader + Blocking & Advisory Issues -->
+      <Grid Grid.Column="0" RowDefinitions="Auto,*" RowSpacing="10">
+        <Border Grid.Row="0" Classes="card" Padding="14">
+          <StackPanel Spacing="8">
+            <TextBlock Classes="h2" Text="{loc:Localize BatchDirectoryTitle}" TextWrapping="Wrap" />
+            <TextBlock Classes="muted" FontSize="11.5" Text="{loc:Localize BatchPolicyNote}" TextWrapping="Wrap" />
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+              <TextBox Classes="mono" Text="{Binding BatchDirectoryPath, Mode=TwoWay}"
+                       Watermark="{loc:Localize BatchDirWatermark}" FontSize="11"
+                       AutomationProperties.Name="{loc:Localize BatchDirWatermark}" />
+              <Button Grid.Column="1" Classes="secondary" Padding="10,5" Command="{Binding BrowseBatchDirectoryCommand}"
+                      Content="{loc:Localize ActionBrowse}" AutomationProperties.Name="{loc:Localize ActionBrowse}" />
+            </Grid>
+            <WrapPanel Orientation="Horizontal">
+              <Button Classes="primary" Margin="0,2,6,2" Padding="10,5" Command="{Binding InspectBatchDirectoryCommand}" IsEnabled="{Binding CanInspectBatchDirectory}"
+                      Content="{loc:Localize BatchInspectBtn}" AutomationProperties.Name="{loc:Localize BatchInspectBtn}" />
+              <Button Classes="secondary" Margin="0,2,6,2" Padding="10,5" Command="{Binding LoadBatchProfileJsonCommand}" IsEnabled="{Binding !IsBusy}"
+                      Content="{loc:Localize BatchLoadJsonBtn}" AutomationProperties.Name="{loc:Localize BatchLoadJsonBtn}" />
+              <Button Classes="secondary" Margin="0,2,0,2" Padding="10,5" Command="{Binding SaveBatchProfileJsonCommand}" IsEnabled="{Binding CanSaveBatchProfile}"
+                      Content="{loc:Localize BatchSaveJsonBtn}" AutomationProperties.Name="{loc:Localize BatchSaveJsonBtn}" />
+            </WrapPanel>
+            <TextBlock Classes="mono secondary" FontSize="11" Text="{Binding BatchProfileSummary}" TextWrapping="Wrap" />
+          </StackPanel>
+        </Border>
+
+        <Border Grid.Row="1" Classes="card" Padding="14">
+          <Grid RowDefinitions="Auto,*" RowSpacing="8">
+            <TextBlock Classes="h3" Text="{loc:Localize BatchIssuesTitle}" />
+            <ScrollViewer Grid.Row="1">
+              <ItemsControl ItemsSource="{Binding BatchIssues}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="models:FastbootBatchIssue">
+                    <Border Background="{DynamicResource ElevatedBgBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="6" Padding="8,6" Margin="0,0,0,5">
+                      <StackPanel Spacing="2">
+                        <TextBlock Classes="mono" FontSize="11" FontWeight="SemiBold" Text="{Binding Code}" />
+                        <TextBlock FontSize="11.5" Text="{Binding Message}" TextWrapping="Wrap" />
+                      </StackPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+          </Grid>
+        </Border>
+      </Grid>
+
+      <!-- Right Column: Step Plan Checklist & Execution Audit -->
+      <Border Grid.Column="1" Classes="card" Padding="14">
+        <Grid RowDefinitions="Auto,*,Auto" RowSpacing="10">
+          <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+            <TextBlock Grid.Column="0" Classes="h2" Text="{loc:Localize BatchPlanTitle}" VerticalAlignment="Center" TextWrapping="Wrap" />
+            <Button Grid.Column="1" Classes="danger" Padding="11,6" Command="{Binding ExecuteBatchProfileCommand}" IsEnabled="{Binding CanExecuteBatchProfile}"
+                    Content="{loc:Localize BatchExecuteBtn}" AutomationProperties.Name="{loc:Localize BatchExecuteBtn}" />
+          </Grid>
+
+          <ScrollViewer Grid.Row="1">
+            <ItemsControl ItemsSource="{Binding BatchSteps}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:FastbootBatchStepViewModel">
+                  <Border Background="{DynamicResource ElevatedBgBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="7" Padding="10,7" Margin="0,0,0,6">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                      <StackPanel Grid.Column="0" Spacing="2">
+                        <CheckBox IsChecked="{Binding IsEnabled, Mode=TwoWay}" Content="{Binding StepTitle}" FontWeight="SemiBold" FontSize="12" />
+                        <TextBlock Classes="muted" FontSize="11" Text="{Binding NotesDisplay}" TextWrapping="Wrap" />
+                      </StackPanel>
+                      <Border Grid.Column="1" Padding="8,2" CornerRadius="8" VerticalAlignment="Center"
+                              Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1">
+                        <TextBlock Classes="mono" FontSize="10.5" Text="{Binding StepBadge}" />
+                      </Border>
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+
+          <Border Grid.Row="2" Classes="elevated-card" Padding="10,7" IsVisible="{Binding HasBatchStepResults}" MaxHeight="130">
+            <ScrollViewer>
+              <ItemsControl ItemsSource="{Binding BatchStepResults}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="models:FastbootBatchStepResult">
+                    <TextBlock Classes="mono muted" FontSize="10.5">
+                      <Run Text="{Binding Order, StringFormat='#{0} '}" />
+                      <Run Text="{Binding TargetLabel}" />
+                      <Run Text=" — " />
+                      <Run Text="{Binding OutputOrError}" />
+                    </TextBlock>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
             </ScrollViewer>
           </Border>
         </Grid>

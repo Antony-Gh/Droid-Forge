@@ -31,7 +31,8 @@ public sealed partial class CliCommandDispatcher(
     IBackupService? backupService = null,
     IFileManagerService? fileManagerService = null,
     ITransferQueueService? transferQueueService = null,
-    ICompanionSessionService? companionSessionService = null)
+    ICompanionSessionService? companionSessionService = null,
+    IFastbootBatchService? fastbootBatchService = null)
 {
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -73,6 +74,7 @@ public sealed partial class CliCommandDispatcher(
             "payload" => await RunPayloadAsync(rest, yes, cancellationToken).ConfigureAwait(false),
             "companion" => await RunCompanionAsync(rest, yes, cancellationToken).ConfigureAwait(false),
             "fastboot-layout" => await RunFastbootLayoutAsync(rest, HasFlag(rest, "--json"), cancellationToken).ConfigureAwait(false),
+            "fastboot-batch" => await RunFastbootBatchAsync(rest, yes, HasFlag(rest, "--json"), cancellationToken).ConfigureAwait(false),
             "firmware-hash" => await RunFirmwareHashAsync(rest, HasFlag(rest, "--json"), cancellationToken).ConfigureAwait(false),
             "firmware-avb" => await RunFirmwareAvbAsync(rest, HasFlag(rest, "--json"), cancellationToken).ConfigureAwait(false),
             "profile" => await RunProfileAppAsync(rest, HasFlag(rest, "--json"), cancellationToken).ConfigureAwait(false),
@@ -955,6 +957,7 @@ public sealed partial class CliCommandDispatcher(
         stdout.WriteLine("  payload <inspect|extract> [options]               Inspect & extract pure-.NET AOSP payload.bin partitions (--base-dir for incremental)");
         stdout.WriteLine("  companion <telemetry|clipboard-get|clipboard-set> [options]    Query DFCP/1 telemetry & sync clipboard");
         stdout.WriteLine("  fastboot-layout --serial <SERIAL> [--json]                     Inspect Fastboot dynamic super & A/B slot layout");
+        stdout.WriteLine("  fastboot-batch <inspect|run> [options]                         Inspect or execute allowlisted flash-all profiles");
         stdout.WriteLine("  firmware-hash --file <ARCHIVE> --checksum <HEX|FILE> [--json]  Verify firmware image against SHA-256/SHA-512");
         stdout.WriteLine("  firmware-avb --file <IMG> [--json]                             Inspect AVB0/AVBf vbmeta & rollback safety metadata");
         stdout.WriteLine("  profile --serial <SERIAL> --package <PKG> [--json]             Profile app Java/Native heap, PSS, CPU & Net stats");

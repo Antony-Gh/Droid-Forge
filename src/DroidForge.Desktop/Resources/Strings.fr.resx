@@ -2766,4 +2766,85 @@
   <data name="DevMgrEmbeddedVirtualDisplayTip" xml:space="preserve">
     <value>Crée un écran virtuel Android autonome (WxH ou WxH/dpi) sans modifier l'écran physique.</value>
   </data>
+  <data name="BusyStartingMirrorGridTitle" xml:space="preserve">
+    <value>Démarrage de la grille multi-appareils</value>
+  </data>
+  <data name="BusyStartingMirrorGridDetailFormat" xml:space="preserve">
+    <value>Lancement de {0} flux miroir simultanés...</value>
+  </data>
+  <data name="BusyInspectingBatchTitle" xml:space="preserve">
+    <value>Inspection du profil Fastboot par lots</value>
+  </data>
+  <data name="BusyInspectingBatchDetailFormat" xml:space="preserve">
+    <value>Analyse et calcul SHA-256 pour '{0}'...</value>
+  </data>
+  <data name="BusyExecutingBatchTitle" xml:space="preserve">
+    <value>Exécution du profil Fastboot par lots</value>
+  </data>
+  <data name="BusyExecutingBatchDetailFormat" xml:space="preserve">
+    <value>Exécution de la séquence Fastboot '{0}'...</value>
+  </data>
+  <data name="DevMgrGridTitle" xml:space="preserve">
+    <value>Grille miroir multi-appareils et diffusion synchronisée</value>
+  </data>
+  <data name="DevMgrGridStartAll" xml:space="preserve">
+    <value>Tout démarrer</value>
+  </data>
+  <data name="DevMgrGridStopAll" xml:space="preserve">
+    <value>Tout arrêter</value>
+  </data>
+  <data name="DevMgrGridToggleExpand" xml:space="preserve">
+    <value>Afficher / masquer la grille</value>
+  </data>
+  <data name="DevMgrGridStartTile" xml:space="preserve">
+    <value>Démarrer</value>
+  </data>
+  <data name="DevMgrGridStopTile" xml:space="preserve">
+    <value>Arrêter</value>
+  </data>
+  <data name="DevMgrGridBroadcastToggle" xml:space="preserve">
+    <value>Diffuser l'entrée aux tuiles cochées</value>
+  </data>
+  <data name="DevMgrGridBroadcastWatermark" xml:space="preserve">
+    <value>Texte à diffuser vers les appareils actifs...</value>
+  </data>
+  <data name="DevMgrGridBroadcastTextBtn" xml:space="preserve">
+    <value>Diffuser le texte</value>
+  </data>
+  <data name="DevMgrGridBroadcastPasteBtn" xml:space="preserve">
+    <value>Diffuser le presse-papiers</value>
+  </data>
+  <data name="DevMgrGridEmpty" xml:space="preserve">
+    <value>Connectez au moins deux appareils ADB en mode Système pour activer la grille miroir.</value>
+  </data>
+  <data name="FirmwareModeBatchFlashAll" xml:space="preserve">
+    <value>Lot Flash-All</value>
+  </data>
+  <data name="BatchDirectoryTitle" xml:space="preserve">
+    <value>Inspecteur de profil Fastboot par lots</value>
+  </data>
+  <data name="BatchPolicyNote" xml:space="preserve">
+    <value>Analyse flash-all.{bat,sh} ou fichiers .img sans shell ; bloque partitions non autorisées et -w.</value>
+  </data>
+  <data name="BatchDirWatermark" xml:space="preserve">
+    <value>Dossier avec flash-all ou images .img...</value>
+  </data>
+  <data name="BatchInspectBtn" xml:space="preserve">
+    <value>Inspecter le dossier</value>
+  </data>
+  <data name="BatchLoadJsonBtn" xml:space="preserve">
+    <value>Charger profil JSON</value>
+  </data>
+  <data name="BatchSaveJsonBtn" xml:space="preserve">
+    <value>Enregistrer profil JSON</value>
+  </data>
+  <data name="BatchIssuesTitle" xml:space="preserve">
+    <value>Blocages et avertissements</value>
+  </data>
+  <data name="BatchPlanTitle" xml:space="preserve">
+    <value>Plan d'exécution Fastboot ordonné</value>
+  </data>
+  <data name="BatchExecuteBtn" xml:space="preserve">
+    <value>Exécuter le profil</value>
+  </data>
 </root>

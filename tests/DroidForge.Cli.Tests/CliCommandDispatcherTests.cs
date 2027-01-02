@@ -789,6 +789,20 @@ public sealed class CliCommandDispatcherTests : IDisposable
         Assert.Equal(0, await dTap.ExecuteAsync(["ui-tap", "--serial", "PIX9CLI", "--x", "540", "--y", "1870", "--yes", "--json"]));
         Assert.Contains("540", outTap.ToString());
         Assert.Contains("1870", outTap.ToString());
+
+        // fastboot-batch inspect & run (--yes gated)
+        var batchDir = Path.Combine(_tempDir, "fb-batch");
+        Directory.CreateDirectory(batchDir);
+        var (dBatchInspect, outBatchInspect, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(0, await dBatchInspect.ExecuteAsync(["fastboot-batch", "inspect", "--dir", batchDir, "--json"]));
+        Assert.Contains("boot.img", outBatchInspect.ToString());
+
+        var (dBatchNoYes, _, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(2, await dBatchNoYes.ExecuteAsync(["fastboot-batch", "run", "--serial", "FB_CLI", "--dir", batchDir]));
+
+        var (dBatchRun, outBatchRun, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(0, await dBatchRun.ExecuteAsync(["fastboot-batch", "run", "--serial", "FB_CLI", "--dir", batchDir, "--yes", "--json"]));
+        Assert.Contains("Completed 1/1", outBatchRun.ToString());
     }
 
     private static (CliCommandDispatcher Dispatcher, StringWriter Stdout, StringWriter Stderr) CreateDispatcher(
@@ -821,7 +835,8 @@ public sealed class CliCommandDispatcherTests : IDisposable
             new StubBackupService(),
             new StubFileManagerService(),
             new StubTransferQueueService(Path.GetTempPath()),
-            new StubCompanionSessionService());
+            new StubCompanionSessionService(),
+            new StubFastbootBatchService());
         return (dispatcher, stdout, stderr);
     }
 
@@ -1277,5 +1292,32 @@ public sealed class CliCommandDispatcherTests : IDisposable
         public Task<Result<IReadOnlyList<CompanionBackupRoot>>> GetBackupRootsAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<Result<long>> StreamBackupFileAsync(string remotePath, Stream destination, IProgress<long>? bytesProgress = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private sealed class StubFastbootBatchService : IFastbootBatchService
+    {
+        public Task<Result<FastbootBatchProfile>> InspectDirectoryAsync(string directoryPath, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<FastbootBatchProfile>.Success(new FastbootBatchProfile(
+                "cli-batch",
+                directoryPath,
+                null,
+                "komodo",
+                null,
+                "cli-v84",
+                [new FastbootBatchStep(1, "step-1", FastbootBatchStepKind.FlashPartition, "boot", "boot.img", Path.Combine(directoryPath, "boot.img"), new string('a', 64), true, true, "OK")],
+                [],
+                DateTimeOffset.UtcNow)));
+        public string SerializeProfileJson(FastbootBatchProfile profile) => "{}";
+        public Result<FastbootBatchProfile> DeserializeProfileJson(string json) => throw new NotSupportedException();
+        public Task<Result<FastbootBatchExecutionReport>> ExecuteBatchAsync(string serial, FastbootBatchProfile profile, bool isAdvancedMode, IProgress<string>? statusProgress = null, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<FastbootBatchExecutionReport>.Success(new FastbootBatchExecutionReport(
+                profile.Name,
+                serial,
+                true,
+                1,
+                1,
+                [new FastbootBatchStepResult(1, FastbootBatchStepKind.FlashPartition, "flash boot", true, "OK", TimeSpan.FromMilliseconds(12))],
+                $"Completed 1/1 step(s) for '{profile.Name}'.",
+                DateTimeOffset.UtcNow)));
     }
 }

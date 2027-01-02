@@ -2812,4 +2812,85 @@
   <data name="DevMgrEmbeddedVirtualDisplayTip" xml:space="preserve">
     <value>Create a headless Android VirtualDisplay (WxH or WxH/dpi) inside Companion Mirror without altering the physical phone display.</value>
   </data>
+  <data name="BusyStartingMirrorGridTitle" xml:space="preserve">
+    <value>Starting Multi-Device Mirror Grid</value>
+  </data>
+  <data name="BusyStartingMirrorGridDetailFormat" xml:space="preserve">
+    <value>Launching {0} simultaneous clean-room mirror tile(s)...</value>
+  </data>
+  <data name="BusyInspectingBatchTitle" xml:space="preserve">
+    <value>Inspecting Batch Fastboot Profile</value>
+  </data>
+  <data name="BusyInspectingBatchDetailFormat" xml:space="preserve">
+    <value>Parsing and SHA-256 hashing '{0}'...</value>
+  </data>
+  <data name="BusyExecutingBatchTitle" xml:space="preserve">
+    <value>Executing Batch Fastboot Profile</value>
+  </data>
+  <data name="BusyExecutingBatchDetailFormat" xml:space="preserve">
+    <value>Running audited Fastboot sequence '{0}'...</value>
+  </data>
+  <data name="DevMgrGridTitle" xml:space="preserve">
+    <value>Multi-Device Mirror Grid &amp; Broadcast Control</value>
+  </data>
+  <data name="DevMgrGridStartAll" xml:space="preserve">
+    <value>Start All Online</value>
+  </data>
+  <data name="DevMgrGridStopAll" xml:space="preserve">
+    <value>Stop All</value>
+  </data>
+  <data name="DevMgrGridToggleExpand" xml:space="preserve">
+    <value>Show / Hide Grid</value>
+  </data>
+  <data name="DevMgrGridStartTile" xml:space="preserve">
+    <value>Start</value>
+  </data>
+  <data name="DevMgrGridStopTile" xml:space="preserve">
+    <value>Stop</value>
+  </data>
+  <data name="DevMgrGridBroadcastToggle" xml:space="preserve">
+    <value>Broadcast Input to Checked Tiles</value>
+  </data>
+  <data name="DevMgrGridBroadcastWatermark" xml:space="preserve">
+    <value>Broadcast text to all active tiles...</value>
+  </data>
+  <data name="DevMgrGridBroadcastTextBtn" xml:space="preserve">
+    <value>Broadcast Text</value>
+  </data>
+  <data name="DevMgrGridBroadcastPasteBtn" xml:space="preserve">
+    <value>Broadcast Paste</value>
+  </data>
+  <data name="DevMgrGridEmpty" xml:space="preserve">
+    <value>Connect two or more online ADB devices in System mode to mirror and broadcast inputs simultaneously.</value>
+  </data>
+  <data name="FirmwareModeBatchFlashAll" xml:space="preserve">
+    <value>Batch Flash-All</value>
+  </data>
+  <data name="BatchDirectoryTitle" xml:space="preserve">
+    <value>Batch Fastboot Profile &amp; flash-all Inspector</value>
+  </data>
+  <data name="BatchPolicyNote" xml:space="preserve">
+    <value>Safely parses flash-all.{bat,sh} or discovered .img files without invoking a shell; blocks non-allowlisted partitions and wipe flags (-w).</value>
+  </data>
+  <data name="BatchDirWatermark" xml:space="preserve">
+    <value>Extracted factory folder with flash-all or .img files...</value>
+  </data>
+  <data name="BatchInspectBtn" xml:space="preserve">
+    <value>Inspect Folder</value>
+  </data>
+  <data name="BatchLoadJsonBtn" xml:space="preserve">
+    <value>Load Profile JSON</value>
+  </data>
+  <data name="BatchSaveJsonBtn" xml:space="preserve">
+    <value>Save Profile JSON</value>
+  </data>
+  <data name="BatchIssuesTitle" xml:space="preserve">
+    <value>Validation Blockers &amp; Advisories</value>
+  </data>
+  <data name="BatchPlanTitle" xml:space="preserve">
+    <value>Ordered Fastboot Execution Plan</value>
+  </data>
+  <data name="BatchExecuteBtn" xml:space="preserve">
+    <value>Execute Batch Profile</value>
+  </data>
 </root>

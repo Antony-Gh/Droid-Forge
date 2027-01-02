@@ -2,6 +2,15 @@
 
 All notable changes to **DroidForge** are documented in this file.
 
+## [8.4.0] — 2027-01-02 (Simultaneous Multi-Device Mirror Grid, Synchronized Broadcast Input & Batch Fastboot `flash-all` Orchestrator)
+
+- **Simultaneous Multi-Device Mirror Grid & Synchronized Broadcast Input (`IMultiDeviceMirrorService`, `MultiDeviceMirrorService`, `DeviceManagerViewModel.MirrorGrid.cs`, `DeviceManagerView`)**:
+  - Added `MultiDeviceMirrorService` managing up to 6 concurrent DFCP/1 video+input sessions with independent H.264/H.265 `IMirrorVideoDecoder` pipelines, plus `BroadcastControlAsync`, proportional resolution-scaled `BroadcastNormalizedTouchAsync`, and 4-step interpolated `BroadcastNormalizedScrollAsync` across heterogeneous phone resolutions.
+  - Added collapsible **Multi-Device Mirror Grid & Broadcast Control** panel in Device Manager with per-tile Start/Stop & Sync selection checkboxes, batch Start All / Stop All, broadcast hardware keys, text/paste injection, display power controls, live tile resolution/frame HUDs, and responsive 5-culture localization (`Strings.*.resx`).
+- **Batch Fastboot `flash-all` Profile Orchestrator (`FastbootBatchModels`, `IFastbootBatchService`, `FastbootBatchProfileService`, `FirmwareCenterViewModel.Batch.cs`, `FirmwareCenterView`, `CliCommandDispatcher.BatchFlash.cs`)**:
+  - Added `FastbootBatchProfileService` safely parsing `flash-all.bat` / `flash-all.sh` and multi-partition `.img` folders without invoking a host shell, enforcing `FirmwareArchiveInspector.IsAllowlistedPartitionName` + `LocalDestinationGuard` path containment, blocking `-w`/wipe flags and non-allowlisted partitions, supporting JSON profile save/load, and executing `IOperationEngine` sequences with live unlocked/board/SHA-256 anti-TOCTOU checks and immediate halt on first failure.
+  - Added **Batch Flash-All** mode in Firmware Center alongside `droidforge-cli fastboot-batch inspect` and `--yes`-gated `fastboot-batch run`, comprehensive unit/Desktop/CLI tests, and version promotion (`versionCode = 80400`, `versionName = "8.4.0"`).
+
 ## [8.3.0] — 2027-01-02 (Interactive UI Automator Click-to-Tap Bridge & Clean-Room Virtual Display Mirroring)
 
 - **Interactive UI Automator Click-to-Tap Bridge (`AppProfilerAndUiParser`, `AdbDiagnosticsClient`, `RepairCenterService`, `RepairCenterViewModel.DeveloperV2`, `RepairCenterView`, `CliCommandDispatcher`)**:

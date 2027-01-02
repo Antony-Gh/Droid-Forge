@@ -88,6 +88,27 @@ public sealed class V8DesktopUiTests : IDisposable
         Assert.Equal("SAMS24", registry.SelectedDevice?.Serial);
         Assert.Equal("SAMS24", mirrorSvc.LastStartedSerial);
         Assert.True(mirrorSvc.StopCalls >= 1);
+
+        // Multi-Device Mirror Grid & Broadcast Input (v8.4.0)
+        var multiMirrorSvc = new FakeMultiMirrorService();
+        using var gridVm = new DeviceManagerViewModel(
+            registry,
+            new StubMaintenanceService(),
+            workspace,
+            dispatcher,
+            multiDeviceMirrorService: multiMirrorSvc);
+        Assert.Equal(2, gridVm.MirrorGridTiles.Count);
+        await gridVm.StartAllMirrorGridCommand.ExecuteAsync(null);
+        Assert.Equal(2, gridVm.ActiveMirrorGridCount);
+        Assert.True(gridVm.CanBroadcastToGrid);
+        gridVm.BroadcastInputText = "hello grid";
+        await gridVm.BroadcastGridTextCommand.ExecuteAsync(null);
+        Assert.Single(multiMirrorSvc.BroadcastControls);
+        Assert.Equal(string.Empty, gridVm.BroadcastInputText);
+        await gridVm.SendGridTilePointerAsync(gridVm.MirrorGridTiles[0], MirrorTouchAction.Down, 0.5, 0.5, 1);
+        Assert.Single(multiMirrorSvc.BroadcastTouches);
+        await gridVm.StopAllMirrorGridCommand.ExecuteAsync(null);
+        Assert.Equal(0, gridVm.ActiveMirrorGridCount);
     }
 
     [AvaloniaFact]
@@ -155,7 +176,16 @@ public sealed class V8DesktopUiTests : IDisposable
         await File.WriteAllTextAsync(sidecarFile, $"{expectedSha}  factory.zip\n");
 
         registry.ReplaceDevices([fbDev]);
-        using var fwVm = new FirmwareCenterViewModel(new StubFirmwareService(), registry, workspace, picker with { NextFile = sidecarFile }, dispatcher);
+        var batchDir = Path.Combine(_tempDir, "batch-rom");
+        Directory.CreateDirectory(batchDir);
+        await File.WriteAllBytesAsync(Path.Combine(batchDir, "boot.img"), [1, 2, 3, 4]);
+        using var fwVm = new FirmwareCenterViewModel(
+            new StubFirmwareService(),
+            registry,
+            workspace,
+            picker with { NextFile = sidecarFile },
+            dispatcher,
+            fastbootBatchService: new FakeFastbootBatchService());
         fwVm.ImportArchivePath = fwFile;
         await fwVm.BrowseHashSidecarAsync();
         Assert.Equal(expectedSha, fwVm.ImportExpectedSha256);
@@ -181,6 +211,17 @@ public sealed class V8DesktopUiTests : IDisposable
         Assert.Equal(_tempDir, fwVm.PayloadBaseImagesDirectory);
         fwVm.ClearPayloadBaseDirectory();
         Assert.Equal(string.Empty, fwVm.PayloadBaseImagesDirectory);
+
+        fwVm.SetFirmwareMode("batch");
+        Assert.True(fwVm.IsBatchProfileMode);
+        Assert.False(fwVm.IsStandardFirmwareMode);
+        fwVm.BatchDirectoryPath = batchDir;
+        await fwVm.InspectBatchDirectoryCommand.ExecuteAsync(null);
+        Assert.True(fwVm.HasLoadedBatchProfile);
+        Assert.True(fwVm.CanExecuteBatchProfile);
+        await fwVm.ExecuteBatchProfileCommand.ExecuteAsync(null);
+        Assert.True(fwVm.HasBatchStepResults);
+        Assert.Contains("Completed", fwVm.FeedbackMessage, StringComparison.Ordinal);
 
         // 4. RepairCenterViewModel Profiler, Deep-Link & UI Hierarchy v2
         registry.ReplaceDevices([adbDev]);
@@ -471,6 +512,66 @@ public sealed class V8DesktopUiTests : IDisposable
     private sealed class FakeOpener : IHostFileOpener
     {
         public Task<Result> OpenFileAsync(string localFilePath, CancellationToken cancellationToken = default) => Task.FromResult(Result.Success());
+    }
+
+    private sealed class FakeMultiMirrorService : IMultiDeviceMirrorService
+    {
+        private readonly HashSet<string> _active = new(StringComparer.Ordinal);
+        public List<MirrorControlMessage> BroadcastControls { get; } = [];
+        public List<(IReadOnlyCollection<string> Serials, MirrorTouchAction Action, double Nx, double Ny)> BroadcastTouches { get; } = [];
+        public IReadOnlyCollection<string> ActiveSerials => _active.ToList();
+        public bool IsTileActive(string serial) => _active.Contains(serial);
+        public MultiDeviceTileState? GetTileState(string serial) => null;
+        public event EventHandler<CleanMirrorFrameEventArgs>? TileFrameReceived { add { } remove { } }
+        public event EventHandler<MultiDeviceTileStatusChangedEventArgs>? TileStateChanged { add { } remove { } }
+        public Task<Result> StartTileAsync(string serial, CleanMirrorStartOptions? options = null, CancellationToken cancellationToken = default)
+        {
+            _active.Add(serial);
+            return Task.FromResult(Result.Success());
+        }
+        public Task StopTileAsync(string serial) { _active.Remove(serial); return Task.CompletedTask; }
+        public Task StopAllAsync() { _active.Clear(); return Task.CompletedTask; }
+        public Task<Result<MultiDeviceBroadcastResult>> BroadcastControlAsync(IReadOnlyCollection<string> targetSerials, MirrorControlMessage message, CancellationToken cancellationToken = default)
+        {
+            BroadcastControls.Add(message);
+            return Task.FromResult(Result<MultiDeviceBroadcastResult>.Success(new MultiDeviceBroadcastResult(targetSerials.Count, targetSerials.Count, [])));
+        }
+        public Task<Result<MultiDeviceBroadcastResult>> BroadcastNormalizedTouchAsync(IReadOnlyCollection<string> targetSerials, MirrorTouchAction action, double normalizedX, double normalizedY, ushort buttons = 0, long pointerId = 0, CancellationToken cancellationToken = default)
+        {
+            BroadcastTouches.Add((targetSerials, action, normalizedX, normalizedY));
+            return Task.FromResult(Result<MultiDeviceBroadcastResult>.Success(new MultiDeviceBroadcastResult(targetSerials.Count, targetSerials.Count, [])));
+        }
+        public Task<Result<MultiDeviceBroadcastResult>> BroadcastNormalizedScrollAsync(IReadOnlyCollection<string> targetSerials, double normalizedX, double normalizedY, double wheelDeltaY, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<MultiDeviceBroadcastResult>.Success(new MultiDeviceBroadcastResult(targetSerials.Count, targetSerials.Count, [])));
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        public void Dispose() { }
+    }
+
+    private sealed class FakeFastbootBatchService : IFastbootBatchService
+    {
+        public Task<Result<FastbootBatchProfile>> InspectDirectoryAsync(string directoryPath, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<FastbootBatchProfile>.Success(new FastbootBatchProfile(
+                "tokay-batch",
+                directoryPath,
+                null,
+                "tokay",
+                null,
+                "tokay-v84",
+                [new FastbootBatchStep(1, "step-1", FastbootBatchStepKind.FlashPartition, "boot", "boot.img", Path.Combine(directoryPath, "boot.img"), new string('a', 64), true, true, "OK")],
+                [],
+                DateTimeOffset.UtcNow)));
+        public string SerializeProfileJson(FastbootBatchProfile profile) => "{}";
+        public Result<FastbootBatchProfile> DeserializeProfileJson(string json) => throw new NotSupportedException();
+        public Task<Result<FastbootBatchExecutionReport>> ExecuteBatchAsync(string serial, FastbootBatchProfile profile, bool isAdvancedMode, IProgress<string>? statusProgress = null, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<FastbootBatchExecutionReport>.Success(new FastbootBatchExecutionReport(
+                profile.Name,
+                serial,
+                true,
+                1,
+                1,
+                [new FastbootBatchStepResult(1, FastbootBatchStepKind.FlashPartition, "flash boot", true, "OK", TimeSpan.FromMilliseconds(15))],
+                $"Completed 1/1 batch step(s) for '{profile.Name}'.",
+                DateTimeOffset.UtcNow)));
     }
 
     private sealed class FakeClipboard : IClipboardService

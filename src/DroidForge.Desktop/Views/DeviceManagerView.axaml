@@ -544,6 +544,143 @@
                   </Border>
                 </StackPanel>
               </Border>
+
+              <!-- Simultaneous Multi-Device Mirror Grid & Synchronized Broadcast Input (v8.4.0) -->
+              <Border Classes="elevated-card" Padding="10" Margin="0,6,0,0">
+                <StackPanel Spacing="8">
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                    <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                      <TextBlock FontWeight="SemiBold" FontSize="12.5" Text="{loc:Localize DevMgrGridTitle}" TextWrapping="Wrap" />
+                      <TextBlock Classes="mono muted" FontSize="11" Text="{Binding MirrorGridSummary}" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                      <Button Classes="primary"
+                              Padding="9,4"
+                              FontSize="11.5"
+                              Content="{loc:Localize DevMgrGridStartAll}"
+                              Command="{Binding StartAllMirrorGridCommand}"
+                              IsEnabled="{Binding CanStartAllMirrorGrid}"
+                              AutomationProperties.Name="{loc:Localize DevMgrGridStartAll}" />
+                      <Button Classes="danger"
+                              Padding="9,4"
+                              FontSize="11.5"
+                              Content="{loc:Localize DevMgrGridStopAll}"
+                              Command="{Binding StopAllMirrorGridCommand}"
+                              IsEnabled="{Binding CanStopAllMirrorGrid}"
+                              AutomationProperties.Name="{loc:Localize DevMgrGridStopAll}" />
+                      <Button Classes="secondary"
+                              Padding="8,4"
+                              FontSize="11.5"
+                              Content="{loc:Localize DevMgrGridToggleExpand}"
+                              Command="{Binding ToggleMultiMirrorGridCommand}"
+                              AutomationProperties.Name="{loc:Localize DevMgrGridToggleExpand}" />
+                    </StackPanel>
+                  </Grid>
+
+                  <StackPanel Spacing="8" IsVisible="{Binding IsMultiMirrorGridExpanded}">
+                    <WrapPanel Orientation="Horizontal">
+                      <CheckBox IsChecked="{Binding IsBroadcastInputEnabled, Mode=TwoWay}"
+                                Content="{loc:Localize DevMgrGridBroadcastToggle}"
+                                FontSize="11.5"
+                                Margin="0,0,10,4"
+                                VerticalAlignment="Center"
+                                AutomationProperties.Name="{loc:Localize DevMgrGridBroadcastToggle}" />
+                      <Button Classes="secondary" Padding="8,4" FontSize="11" Content="{loc:Localize DevMgrKeyBack}" Margin="0,0,5,4"
+                              Command="{Binding BroadcastGridHardwareKeyCommand}" CommandParameter="4" IsEnabled="{Binding CanBroadcastToGrid}" />
+                      <Button Classes="secondary" Padding="8,4" FontSize="11" Content="{loc:Localize DevMgrKeyHome}" Margin="0,0,5,4"
+                              Command="{Binding BroadcastGridHardwareKeyCommand}" CommandParameter="3" IsEnabled="{Binding CanBroadcastToGrid}" />
+                      <Button Classes="secondary" Padding="8,4" FontSize="11" Content="{loc:Localize DevMgrKeyRecents}" Margin="0,0,5,4"
+                              Command="{Binding BroadcastGridHardwareKeyCommand}" CommandParameter="187" IsEnabled="{Binding CanBroadcastToGrid}" />
+                      <Button Classes="secondary" Padding="8,4" FontSize="11" Content="{loc:Localize DevMgrKeyPower}" Margin="0,0,5,4"
+                              Command="{Binding BroadcastGridHardwareKeyCommand}" CommandParameter="26" IsEnabled="{Binding CanBroadcastToGrid}" />
+                      <Button Classes="secondary" Padding="8,4" FontSize="11" Content="{loc:Localize DevMgrScreenOff}" Margin="0,0,5,4"
+                              Command="{Binding BroadcastGridDisplayPowerCommand}" CommandParameter="off" IsEnabled="{Binding CanBroadcastToGrid}" />
+                      <Button Classes="secondary" Padding="8,4" FontSize="11" Content="{loc:Localize DevMgrScreenOn}" Margin="0,0,8,4"
+                              Command="{Binding BroadcastGridDisplayPowerCommand}" CommandParameter="on" IsEnabled="{Binding CanBroadcastToGrid}" />
+                      <TextBox Width="150"
+                               FontSize="11.5"
+                               Watermark="{loc:Localize DevMgrGridBroadcastWatermark}"
+                               Text="{Binding BroadcastInputText, Mode=TwoWay}"
+                               Margin="0,0,5,4"
+                               AutomationProperties.Name="{loc:Localize DevMgrGridBroadcastWatermark}" />
+                      <Button Classes="secondary" Padding="8,4" FontSize="11" Content="{loc:Localize DevMgrGridBroadcastTextBtn}" Margin="0,0,5,4"
+                              Command="{Binding BroadcastGridTextCommand}" IsEnabled="{Binding CanBroadcastToGrid}" />
+                      <Button Classes="secondary" Padding="8,4" FontSize="11" Content="{loc:Localize DevMgrGridBroadcastPasteBtn}" Margin="0,0,0,4"
+                              Command="{Binding BroadcastGridClipboardPasteCommand}" IsEnabled="{Binding CanBroadcastToGrid}" />
+                    </WrapPanel>
+
+                    <TextBlock Classes="muted"
+                               FontSize="11.5"
+                               IsVisible="{Binding !HasMirrorGridTargets}"
+                               Text="{loc:Localize DevMgrGridEmpty}" />
+
+                    <ItemsControl ItemsSource="{Binding MirrorGridTiles}" IsVisible="{Binding HasMirrorGridTargets}">
+                      <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                          <WrapPanel Orientation="Horizontal" />
+                        </ItemsPanelTemplate>
+                      </ItemsControl.ItemsPanel>
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:MirrorGridTileViewModel">
+                          <Border Classes="card"
+                                  Width="248"
+                                  Padding="8"
+                                  Margin="0,0,8,8"
+                                  BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                  BorderThickness="1">
+                            <StackPanel Spacing="6">
+                              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                                <CheckBox Grid.Column="0"
+                                          IsChecked="{Binding IsSelectedForBroadcast, Mode=TwoWay}"
+                                          Content="{Binding DisplayName}"
+                                          FontSize="11.5"
+                                          FontWeight="SemiBold"
+                                          VerticalAlignment="Center" />
+                                <Button Grid.Column="1"
+                                        Classes="secondary"
+                                        Classes.primary="{Binding !IsActive}"
+                                        Classes.danger="{Binding IsActive}"
+                                        Padding="8,3"
+                                        FontSize="11"
+                                        Content="{Binding ActionButtonLabel}"
+                                        Command="{Binding $parent[UserControl].((vm:DeviceManagerViewModel)DataContext).ToggleMirrorGridTileCommand}"
+                                        CommandParameter="{Binding}"
+                                        IsEnabled="{Binding !IsBusy}" />
+                              </Grid>
+                              <Border CornerRadius="6"
+                                      Background="{DynamicResource MirrorViewportBgBrush}"
+                                      FlowDirection="LeftToRight"
+                                      Height="250"
+                                      ClipToBounds="True">
+                                <Image Tag="{Binding}"
+                                       Source="{Binding Bitmap}"
+                                       Stretch="Uniform"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center"
+                                       PointerPressed="OnGridTilePointerPressed"
+                                       PointerMoved="OnGridTilePointerMoved"
+                                       PointerReleased="OnGridTilePointerReleased"
+                                       PointerCaptureLost="OnGridTilePointerCaptureLost"
+                                       PointerWheelChanged="OnGridTilePointerWheelChanged" />
+                              </Border>
+                              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                                <TextBlock Grid.Column="0" Classes="muted" FontSize="10.5" Text="{Binding StatusText}" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Grid.Column="1" Classes="mono muted" FontSize="10" Text="{Binding TelemetryText}" />
+                              </Grid>
+                              <TextBlock Classes="caption"
+                                         Foreground="#EF4444"
+                                         FontSize="10.5"
+                                         IsVisible="{Binding HasError}"
+                                         Text="{Binding ErrorText}"
+                                         TextWrapping="Wrap" />
+                            </StackPanel>
+                          </Border>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </StackPanel>
+                </StackPanel>
+              </Border>
             </StackPanel>
           </Border>
 

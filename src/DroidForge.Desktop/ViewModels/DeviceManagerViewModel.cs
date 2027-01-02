@@ -48,6 +48,7 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
     private readonly IRootAccessService? _rootAccessService;
     private readonly IBootPatchStagingService? _bootPatchStagingService;
     private readonly ICompanionSessionService? _companionSessionService;
+    private readonly IMultiDeviceMirrorService? _multiDeviceMirrorService;
     private readonly ILogger<DeviceManagerViewModel> _logger;
 
     private IReadOnlyList<DeviceProperty> _allProperties = [];
@@ -310,7 +311,8 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         ILocalApkInspector? localApkInspector = null,
         IRootAccessService? rootAccessService = null,
         IBootPatchStagingService? bootPatchStagingService = null,
-        ICompanionSessionService? companionSessionService = null)
+        ICompanionSessionService? companionSessionService = null,
+        IMultiDeviceMirrorService? multiDeviceMirrorService = null)
     {
         _deviceRegistry = deviceRegistry ?? throw new ArgumentNullException(nameof(deviceRegistry));
         _maintenanceService = maintenanceService ?? throw new ArgumentNullException(nameof(maintenanceService));
@@ -332,7 +334,10 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         _rootAccessService = rootAccessService;
         _bootPatchStagingService = bootPatchStagingService;
         _companionSessionService = companionSessionService;
+        _multiDeviceMirrorService = multiDeviceMirrorService;
         _logger = logger ?? NullLogger<DeviceManagerViewModel>.Instance;
+
+        InitializeMirrorGrid();
 
         _deviceRegistry.StateChanged += OnExternalChanged;
         _workspace.ModeChanged += OnExternalChanged;
@@ -2580,6 +2585,7 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
             _cleanMirrorService.AudioStatusChanged -= OnCleanMirrorAudioStatusChanged;
             _cleanMirrorService.RecordingStatusChanged -= OnCleanMirrorRecordingStatusChanged;
         }
+        DisposeMirrorGrid();
         EmbeddedMirrorBitmap?.Dispose();
         EmbeddedMirrorBitmap = null;
         if (_settingsService is not null)
@@ -2741,6 +2747,8 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
                 ? new DeviceCardViewModel(selected, true, mask, adv, _deviceRegistry.SelectDevice)
                 : null;
         }
+
+        SynchronizeMirrorGrid(all);
 
         HasDevices = Devices.Count > 0;
 
@@ -3055,6 +3063,7 @@ public sealed partial class DeviceManagerViewModel : ViewModelBase, IDisposable
         DeletePortForwardPresetCommand.NotifyCanExecuteChanged();
         NotifyCompanionBridgeCommandsChanged();
         NotifyRootCommandsChanged();
+        NotifyMirrorGridCommandsChanged();
     }
 
     private static string SanitizeFileToken(string? input)

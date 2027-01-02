@@ -19,6 +19,7 @@ public sealed partial class FirmwareCenterViewModel : FeedbackViewModelBase, IDi
     private readonly IHostFilePicker _filePicker;
     private readonly IUiDispatcher _dispatcher;
     private readonly ISamsungOdinService? _samsungOdinService;
+    private readonly IFastbootBatchService? _fastbootBatchService;
     private string? _activeSerial;
     private DeviceMode? _lastObservedMode;
     private bool _disposed;
@@ -29,7 +30,8 @@ public sealed partial class FirmwareCenterViewModel : FeedbackViewModelBase, IDi
         IWorkspaceContext workspace,
         IHostFilePicker filePicker,
         IUiDispatcher dispatcher,
-        ISamsungOdinService? samsungOdinService = null)
+        ISamsungOdinService? samsungOdinService = null,
+        IFastbootBatchService? fastbootBatchService = null)
     {
         _firmwareService = firmwareService ?? throw new ArgumentNullException(nameof(firmwareService));
         _deviceRegistry = deviceRegistry ?? throw new ArgumentNullException(nameof(deviceRegistry));
@@ -37,6 +39,7 @@ public sealed partial class FirmwareCenterViewModel : FeedbackViewModelBase, IDi
         _filePicker = filePicker ?? throw new ArgumentNullException(nameof(filePicker));
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         _samsungOdinService = samsungOdinService;
+        _fastbootBatchService = fastbootBatchService;
 
         _isAdvancedMode = _workspace.IsAdvancedMode;
         _deviceRegistry.StateChanged += OnRegistryChanged;
@@ -129,7 +132,7 @@ public sealed partial class FirmwareCenterViewModel : FeedbackViewModelBase, IDi
     [ObservableProperty]
     private string _odinValidationSummary = "Load BL, AP, CP, CSC/HOME_CSC (.tar / .tar.md5) slots and run pre-flash validation.";
 
-    public bool IsStandardFirmwareMode => !IsSamsungOdinMode;
+    public bool IsStandardFirmwareMode => !IsSamsungOdinMode && !IsBatchProfileMode;
     public bool HasAnyOdinSlot => GetLoadedOdinSlots().Count > 0;
     public bool CanReadSamsungAdb => !IsBusy && HasTargetDevice && _samsungOdinService is not null;
     public bool CanDetectDownloadMode => !IsBusy && _samsungOdinService is not null;
@@ -152,6 +155,12 @@ public sealed partial class FirmwareCenterViewModel : FeedbackViewModelBase, IDi
         : $"{SamsungDownloadInfo.Description} (Heimdall: {(SamsungDownloadInfo.HeimdallAvailable ? SamsungDownloadInfo.HeimdallVersion ?? "Ready" : "Missing")})";
 
     partial void OnIsSamsungOdinModeChanged(bool value)
+    {
+        OnPropertyChanged(nameof(IsStandardFirmwareMode));
+        NotifyCommands();
+    }
+
+    partial void OnIsBatchProfileModeChanged(bool value)
     {
         OnPropertyChanged(nameof(IsStandardFirmwareMode));
         NotifyCommands();
@@ -205,8 +214,11 @@ public sealed partial class FirmwareCenterViewModel : FeedbackViewModelBase, IDi
     }
 
     [RelayCommand]
-    public void SetFirmwareMode(string? mode) =>
+    public void SetFirmwareMode(string? mode)
+    {
         IsSamsungOdinMode = string.Equals(mode, "odin", StringComparison.OrdinalIgnoreCase);
+        IsBatchProfileMode = string.Equals(mode, "batch", StringComparison.OrdinalIgnoreCase);
+    }
 
     [RelayCommand]
     public async Task BrowseOdinSlotAsync(string? slotName)
@@ -1087,6 +1099,7 @@ public sealed partial class FirmwareCenterViewModel : FeedbackViewModelBase, IDi
         PrintPitCommand.NotifyCanExecuteChanged();
         ValidateOdinPlanCommand.NotifyCanExecuteChanged();
         FlashOdinFirmwareCommand.NotifyCanExecuteChanged();
+        NotifyBatchCommandsChanged();
     }
 
     private Task DispatchAsync(Action action)

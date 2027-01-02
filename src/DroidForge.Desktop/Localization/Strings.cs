@@ -499,6 +499,60 @@ public static class Strings
 
     public static string RepairUiTreeClickableOnly => GetOrDefault(nameof(RepairUiTreeClickableOnly), "Show Clickable Nodes Only");
 
+    public static string BusyStartingMirrorGridTitle => GetOrDefault(nameof(BusyStartingMirrorGridTitle), "Starting Multi-Device Mirror Grid");
+
+    public static string BusyStartingMirrorGridDetailFormat => GetOrDefault(nameof(BusyStartingMirrorGridDetailFormat), "Launching {0} simultaneous clean-room mirror tile(s)...");
+
+    public static string BusyInspectingBatchTitle => GetOrDefault(nameof(BusyInspectingBatchTitle), "Inspecting Batch Fastboot Profile");
+
+    public static string BusyInspectingBatchDetailFormat => GetOrDefault(nameof(BusyInspectingBatchDetailFormat), "Parsing and SHA-256 hashing '{0}'...");
+
+    public static string BusyExecutingBatchTitle => GetOrDefault(nameof(BusyExecutingBatchTitle), "Executing Batch Fastboot Profile");
+
+    public static string BusyExecutingBatchDetailFormat => GetOrDefault(nameof(BusyExecutingBatchDetailFormat), "Running audited Fastboot sequence '{0}'...");
+
+    public static string DevMgrGridTitle => GetOrDefault(nameof(DevMgrGridTitle), "Multi-Device Mirror Grid & Broadcast Control");
+
+    public static string DevMgrGridStartAll => GetOrDefault(nameof(DevMgrGridStartAll), "Start All Online");
+
+    public static string DevMgrGridStopAll => GetOrDefault(nameof(DevMgrGridStopAll), "Stop All");
+
+    public static string DevMgrGridToggleExpand => GetOrDefault(nameof(DevMgrGridToggleExpand), "Show / Hide Grid");
+
+    public static string DevMgrGridStartTile => GetOrDefault(nameof(DevMgrGridStartTile), "Start");
+
+    public static string DevMgrGridStopTile => GetOrDefault(nameof(DevMgrGridStopTile), "Stop");
+
+    public static string DevMgrGridBroadcastToggle => GetOrDefault(nameof(DevMgrGridBroadcastToggle), "Broadcast Input to Checked Tiles");
+
+    public static string DevMgrGridBroadcastWatermark => GetOrDefault(nameof(DevMgrGridBroadcastWatermark), "Broadcast text to all active tiles...");
+
+    public static string DevMgrGridBroadcastTextBtn => GetOrDefault(nameof(DevMgrGridBroadcastTextBtn), "Broadcast Text");
+
+    public static string DevMgrGridBroadcastPasteBtn => GetOrDefault(nameof(DevMgrGridBroadcastPasteBtn), "Broadcast Paste");
+
+    public static string DevMgrGridEmpty => GetOrDefault(nameof(DevMgrGridEmpty), "Connect two or more online ADB devices in System mode to mirror and broadcast inputs simultaneously.");
+
+    public static string FirmwareModeBatchFlashAll => GetOrDefault(nameof(FirmwareModeBatchFlashAll), "Batch Flash-All");
+
+    public static string BatchDirectoryTitle => GetOrDefault(nameof(BatchDirectoryTitle), "Batch Fastboot Profile & flash-all Inspector");
+
+    public static string BatchPolicyNote => GetOrDefault(nameof(BatchPolicyNote), "Safely parses flash-all.{bat,sh} or discovered .img files without invoking a shell; blocks non-allowlisted partitions and wipe flags (-w).");
+
+    public static string BatchDirWatermark => GetOrDefault(nameof(BatchDirWatermark), "Extracted factory folder with flash-all or .img files...");
+
+    public static string BatchInspectBtn => GetOrDefault(nameof(BatchInspectBtn), "Inspect Folder");
+
+    public static string BatchLoadJsonBtn => GetOrDefault(nameof(BatchLoadJsonBtn), "Load Profile JSON");
+
+    public static string BatchSaveJsonBtn => GetOrDefault(nameof(BatchSaveJsonBtn), "Save Profile JSON");
+
+    public static string BatchIssuesTitle => GetOrDefault(nameof(BatchIssuesTitle), "Validation Blockers & Advisories");
+
+    public static string BatchPlanTitle => GetOrDefault(nameof(BatchPlanTitle), "Ordered Fastboot Execution Plan");
+
+    public static string BatchExecuteBtn => GetOrDefault(nameof(BatchExecuteBtn), "Execute Batch Profile");
+
     public static string GetModuleTitle(NavigationSectionId id, string fallback) =>
         GetOrDefault($"ModuleTitle{id}", fallback);
 

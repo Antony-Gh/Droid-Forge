@@ -28,6 +28,7 @@ public static class DependencyInjection
         services.AddSingleton<ICompanionSessionService, CompanionSessionService>();
         services.AddSingleton<IEmbeddedMirrorSetupService, EmbeddedMirrorSetupService>();
         services.AddSingleton<ICleanMirrorService, CleanMirrorService>();
+        services.AddSingleton<IMultiDeviceMirrorService, MultiDeviceMirrorService>();
         services.AddSingleton<IScrcpyService, ScrcpyService>();
         services.AddSingleton<IOemCatalogService, OemCatalogService>();
         services.AddSingleton<IDeviceQuirkAdvisor, DeviceQuirkAdvisor>();
@@ -37,6 +38,7 @@ public static class DependencyInjection
         services.AddSingleton<IPimSyncService, PimSyncService>();
         services.AddSingleton<IRepairCenterService, RepairCenterService>();
         services.AddSingleton<IFirmwareCenterService, FirmwareCenterService>();
+        services.AddSingleton<IFastbootBatchService, FastbootBatchProfileService>();
         services.AddSingleton<IRootAccessService, RootAccessService>();
         services.AddSingleton<IBootPatchStagingService, BootPatchStagingService>();
         services.AddSingleton<ISamsungOdinService, SamsungOdinService>();

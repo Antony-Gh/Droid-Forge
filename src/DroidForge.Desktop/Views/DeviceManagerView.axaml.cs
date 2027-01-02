@@ -13,6 +13,10 @@ public partial class DeviceManagerView : UserControl
     private DeviceManagerViewModel? _hookedVm;
     private MirrorPopoutWindow? _popoutWindow;
     private readonly MirrorPointerSession _pointerSession = new();
+    private bool _gridTilePointerDown;
+    private MirrorGridTileViewModel? _activeGridTile;
+    private double _lastGridNormX;
+    private double _lastGridNormY;
 
     public DeviceManagerView()
     {
@@ -152,4 +156,112 @@ public partial class DeviceManagerView : UserControl
 
     private void OnMirrorDrop(object? sender, DragEventArgs e) =>
         MirrorInputHelper.HandleViewportDrop(EmbeddedMirrorViewportFocusHost, _hookedVm, e);
+
+    private void OnGridTilePointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (sender is not Image img || img.Tag is not MirrorGridTileViewModel tile || _hookedVm is null || !tile.IsActive)
+        {
+            return;
+        }
+
+        if (e.GetCurrentPoint(img).Properties.IsRightButtonPressed)
+        {
+            _ = _hookedVm.SendGridTilePointerAsync(tile, MirrorTouchAction.Down, 0.5, 0.5, 0);
+            _ = _hookedVm.BroadcastGridHardwareKeyCommand.ExecuteAsync("4");
+            e.Handled = true;
+            return;
+        }
+
+        var pos = e.GetPosition(img);
+        if (MirrorInputHelper.TryNormalizePointerPosition(img.Bounds.Size, tile.Bitmap?.PixelSize, pos, clampOutside: false, out var nx, out var ny))
+        {
+            _gridTilePointerDown = true;
+            _activeGridTile = tile;
+            _lastGridNormX = nx;
+            _lastGridNormY = ny;
+            var buttons = e.GetCurrentPoint(img).Properties.IsLeftButtonPressed ? (ushort)1 : (ushort)0;
+            _ = _hookedVm.SendGridTilePointerAsync(tile, MirrorTouchAction.Down, nx, ny, buttons);
+            e.Pointer.Capture(img);
+            e.Handled = true;
+        }
+    }
+
+    private void OnGridTilePointerMoved(object? sender, PointerEventArgs e)
+    {
+        if (!_gridTilePointerDown || sender is not Image img || img.Tag is not MirrorGridTileViewModel tile || !ReferenceEquals(tile, _activeGridTile) || _hookedVm is null)
+        {
+            return;
+        }
+
+        var pos = e.GetPosition(img);
+        if (MirrorInputHelper.TryNormalizePointerPosition(img.Bounds.Size, tile.Bitmap?.PixelSize, pos, clampOutside: true, out var nx, out var ny))
+        {
+            _lastGridNormX = nx;
+            _lastGridNormY = ny;
+            var buttons = e.GetCurrentPoint(img).Properties.IsLeftButtonPressed ? (ushort)1 : (ushort)0;
+            _ = _hookedVm.SendGridTilePointerAsync(tile, MirrorTouchAction.Move, nx, ny, buttons);
+            e.Handled = true;
+        }
+    }
+
+    private void OnGridTilePointerReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        if (!_gridTilePointerDown || sender is not Image img)
+        {
+            return;
+        }
+
+        var tile = _activeGridTile;
+        _gridTilePointerDown = false;
+        _activeGridTile = null;
+        if (tile is not null && _hookedVm is not null)
+        {
+            var pos = e.GetPosition(img);
+            if (MirrorInputHelper.TryNormalizePointerPosition(img.Bounds.Size, tile.Bitmap?.PixelSize, pos, clampOutside: true, out var nx, out var ny))
+            {
+                _lastGridNormX = nx;
+                _lastGridNormY = ny;
+            }
+
+            _ = _hookedVm.SendGridTilePointerAsync(tile, MirrorTouchAction.Up, _lastGridNormX, _lastGridNormY, buttons: 0);
+        }
+
+        if (Equals(e.Pointer.Captured, img))
+        {
+            e.Pointer.Capture(null);
+        }
+
+        e.Handled = true;
+    }
+
+    private void OnGridTilePointerCaptureLost(object? sender, PointerCaptureLostEventArgs e)
+    {
+        if (!_gridTilePointerDown)
+        {
+            return;
+        }
+
+        var tile = _activeGridTile;
+        _gridTilePointerDown = false;
+        _activeGridTile = null;
+        if (tile is not null && _hookedVm is not null)
+        {
+            _ = _hookedVm.SendGridTilePointerAsync(tile, MirrorTouchAction.Up, _lastGridNormX, _lastGridNormY, buttons: 0);
+        }
+    }
+
+    private void OnGridTilePointerWheelChanged(object? sender, PointerWheelEventArgs e)
+    {
+        if (sender is not Image img || img.Tag is not MirrorGridTileViewModel tile || _hookedVm is null || !tile.IsActive)
+        {
+            return;
+        }
+
+        var pos = e.GetPosition(img);
+        if (MirrorInputHelper.TryNormalizePointerPosition(img.Bounds.Size, tile.Bitmap?.PixelSize, pos, clampOutside: false, out var nx, out var ny))
+        {
+            _ = _hookedVm.SendGridTileScrollAsync(tile, nx, ny, e.Delta.Y);
+            e.Handled = true;
+        }
+    }
 }
