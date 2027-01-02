@@ -780,6 +780,53 @@ public sealed class CleanMirrorServiceTests
         await sut2.StopAsync();
     }
 
+    [Fact]
+    public async Task StartAsync_RespectsSocketCoordinatorConflict_AndPropagatesVideoDecoderFeedFailure()
+    {
+        var coordinator = new MirrorSocketCoordinator();
+        Assert.True(coordinator.TryAcquire("DEV_MIR", "Multi-Device Grid", out _));
+
+        var registry = new OnlineRegistry();
+        var verifier = new FakeVerifier();
+        var pkgClient = new FakePackageClient();
+        var settings = CreateDefaultSettings();
+        var ffmpeg = new FakeFfmpegToolManager { Available = true };
+        var decoder = new FakeDecoder();
+        var mirrorClient = new FakeMirrorSessionClient();
+
+        await using var sut = new CleanMirrorService(
+            registry,
+            verifier,
+            pkgClient,
+            settings,
+            ffmpeg,
+            new FixedDecoderFactory(decoder),
+            mirrorClient,
+            socketCoordinator: coordinator);
+
+        var conflict = await sut.StartAsync("DEV_MIR");
+        Assert.False(conflict.IsSuccess);
+        Assert.Equal(ErrorCode.OperationConflict, conflict.Error.Code);
+
+        // Once released, Single Mirror acquires lock, and mid-stream FeedEncodedPacketAsync failure ends session cleanly + releases lock
+        coordinator.Release("DEV_MIR", "Multi-Device Grid");
+        decoder.NextFeedResult = Result.Failure(ErrorCode.CommandFailed, "FFmpeg decoder exited with code 1.");
+
+        var endedReason = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        sut.SessionEnded += (_, reason) => endedReason.TrySetResult(reason);
+
+        var started = await sut.StartAsync("DEV_MIR");
+        Assert.True(started.IsSuccess, started.IsSuccess ? "" : started.Error.Message);
+
+        var reasonText = await endedReason.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Contains("FFmpeg decoder exited with code 1", reasonText, StringComparison.Ordinal);
+        Assert.False(sut.IsActive);
+
+        // Socket lock was released when session terminated
+        Assert.True(coordinator.TryAcquire("DEV_MIR", "Multi-Device Grid", out _));
+        coordinator.Release("DEV_MIR", "Multi-Device Grid");
+    }
+
     private static FakeSettingsService CreateDefaultSettings() => new()
     {
         Current = new AppSettings
@@ -918,6 +965,7 @@ public sealed class CleanMirrorServiceTests
     {
         private Func<DecodedVideoFrame, ValueTask>? _callback;
         public bool Disposed { get; private set; }
+        public Result? NextFeedResult { get; set; }
 
         public Task<Result> StartAsync(string ffmpegExecutablePath, string codec, Func<DecodedVideoFrame, ValueTask> onFrameDecoded, CancellationToken cancellationToken = default)
         {
@@ -927,6 +975,11 @@ public sealed class CleanMirrorServiceTests
 
         public async Task<Result> FeedEncodedPacketAsync(ReadOnlyMemory<byte> encodedBytes, CancellationToken cancellationToken = default)
         {
+            if (NextFeedResult is { IsSuccess: false } failure)
+            {
+                return failure;
+            }
+
             if (_callback is not null)
             {
                 await _callback(new DecodedVideoFrame(1080, 1920, 4320, new byte[1080 * 1920 * 4]));

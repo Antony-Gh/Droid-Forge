@@ -27,6 +27,7 @@ public static class DependencyInjection
         services.AddSingleton<ICompanionVerificationService, CompanionVerificationService>();
         services.AddSingleton<ICompanionSessionService, CompanionSessionService>();
         services.AddSingleton<IEmbeddedMirrorSetupService, EmbeddedMirrorSetupService>();
+        services.AddSingleton<IMirrorSocketCoordinator, MirrorSocketCoordinator>();
         services.AddSingleton<ICleanMirrorService, CleanMirrorService>();
         services.AddSingleton<IMultiDeviceMirrorService, MultiDeviceMirrorService>();
         services.AddSingleton<IScrcpyService, ScrcpyService>();

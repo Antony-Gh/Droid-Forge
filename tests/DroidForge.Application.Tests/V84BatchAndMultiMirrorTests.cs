@@ -45,6 +45,7 @@ public sealed class V84BatchAndMultiMirrorTests : IDisposable
         });
         var decoderFactory = new StubDecoderFactory();
         var sessionClient = new StubMirrorSessionClient();
+        var socketCoordinator = new MirrorSocketCoordinator();
 
         await using var service = new MultiDeviceMirrorService(
             registry,
@@ -54,13 +55,25 @@ public sealed class V84BatchAndMultiMirrorTests : IDisposable
             new StubFfmpegManager(),
             decoderFactory,
             sessionClient,
-            NullLogger<MultiDeviceMirrorService>.Instance);
+            NullLogger<MultiDeviceMirrorService>.Instance,
+            socketCoordinator);
+
+        // If Single Mirror already owns a device socket, Grid must fail fast with OperationConflict
+        Assert.True(socketCoordinator.TryAcquire("DEV_GRID_1", "Single Mirror", out _));
+        var preConflict = await service.StartTileAsync("DEV_GRID_1");
+        Assert.False(preConflict.IsSuccess);
+        Assert.Equal(ErrorCode.OperationConflict, preConflict.Error.Code);
+        socketCoordinator.Release("DEV_GRID_1", "Single Mirror");
 
         var r1 = await service.StartTileAsync("DEV_GRID_1");
         var r2 = await service.StartTileAsync("DEV_GRID_2");
         Assert.True(r1.IsSuccess);
         Assert.True(r2.IsSuccess);
         Assert.Equal(2, service.ActiveSerials.Count);
+
+        // Single Mirror cannot steal active grid tile socket
+        Assert.False(socketCoordinator.TryAcquire("DEV_GRID_1", "Single Mirror", out var owner));
+        Assert.Equal("Multi-Device Grid", owner);
 
         // Duplicate tile start returns OperationConflict
         var dup = await service.StartTileAsync("DEV_GRID_1");

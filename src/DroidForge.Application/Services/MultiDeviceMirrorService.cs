@@ -90,9 +90,11 @@ public sealed class MultiDeviceMirrorService(
     IFfmpegToolManager ffmpegToolManager,
     IMirrorVideoDecoderFactory decoderFactory,
     IMirrorSessionClient mirrorSessionClient,
-    ILogger<MultiDeviceMirrorService>? logger = null) : IMultiDeviceMirrorService
+    ILogger<MultiDeviceMirrorService>? logger = null,
+    IMirrorSocketCoordinator? socketCoordinator = null) : IMultiDeviceMirrorService
 {
     public const int MaxConcurrentTiles = 6;
+    private const string SocketOwner = "Multi-Device Grid";
     private const ushort DefaultTouchWidth = 1080;
     private const ushort DefaultTouchHeight = 1920;
 
@@ -234,41 +236,65 @@ public sealed class MultiDeviceMirrorService(
                 }
             }
 
+            if (socketCoordinator is not null && !socketCoordinator.TryAcquire(serialKey, SocketOwner, out var activeOwner))
+            {
+                return Result.Failure(
+                    ErrorCode.OperationConflict,
+                    $"Cannot start mirror tile: '{serialKey}' is already mirrored by {activeOwner ?? "another session"}.");
+            }
+
             var tile = new TileRuntime(serialKey);
-            var decoder = decoderFactory.Create();
-            var decStartRes = await decoder.StartAsync(
-                ffmpegStatus.ExecutablePath,
-                opts.VideoCodec,
-                frame =>
+            IMirrorVideoDecoder? decoder = null;
+            try
+            {
+                decoder = decoderFactory.Create();
+                var decStartRes = await decoder.StartAsync(
+                    ffmpegStatus.ExecutablePath,
+                    opts.VideoCodec,
+                    frame =>
+                    {
+                        var seq = tile.RecordFrame(frame.Width, frame.Height);
+                        TileFrameReceived?.Invoke(this, new CleanMirrorFrameEventArgs(serialKey, frame, seq));
+                        return ValueTask.CompletedTask;
+                    },
+                    cancellationToken).ConfigureAwait(false);
+
+                if (!decStartRes.IsSuccess)
                 {
-                    var seq = tile.RecordFrame(frame.Width, frame.Height);
-                    TileFrameReceived?.Invoke(this, new CleanMirrorFrameEventArgs(serialKey, frame, seq));
-                    return ValueTask.CompletedTask;
-                },
-                cancellationToken).ConfigureAwait(false);
+                    await decoder.DisposeAsync().ConfigureAwait(false);
+                    socketCoordinator?.Release(serialKey, SocketOwner);
+                    return decStartRes;
+                }
 
-            if (!decStartRes.IsSuccess)
-            {
-                await decoder.DisposeAsync().ConfigureAwait(false);
-                return decStartRes;
+                var token = CompanionToken.Generate();
+                var sessionRes = await mirrorSessionClient.OpenSessionAsync(
+                    validatedSerial.Value,
+                    detailsRes.Value.BaseApkPath,
+                    token,
+                    opts,
+                    cancellationToken).ConfigureAwait(false);
+
+                if (!sessionRes.IsSuccess)
+                {
+                    await decoder.DisposeAsync().ConfigureAwait(false);
+                    socketCoordinator?.Release(serialKey, SocketOwner);
+                    return Result.Failure(sessionRes.Error);
+                }
+
+                var cts = new CancellationTokenSource();
+                tile.Attach(sessionRes.Value, decoder, cts);
+                decoder = null;
             }
-
-            var token = CompanionToken.Generate();
-            var sessionRes = await mirrorSessionClient.OpenSessionAsync(
-                validatedSerial.Value,
-                detailsRes.Value.BaseApkPath,
-                token,
-                opts,
-                cancellationToken).ConfigureAwait(false);
-
-            if (!sessionRes.IsSuccess)
+            catch
             {
-                await decoder.DisposeAsync().ConfigureAwait(false);
-                return Result.Failure(sessionRes.Error);
-            }
+                if (decoder is not null)
+                {
+                    try { await decoder.DisposeAsync().ConfigureAwait(false); } catch { }
+                }
 
-            var cts = new CancellationTokenSource();
-            tile.Attach(sessionRes.Value, decoder, cts);
+                socketCoordinator?.Release(serialKey, SocketOwner);
+                throw;
+            }
 
             lock (_tilesLock)
             {
@@ -285,15 +311,26 @@ public sealed class MultiDeviceMirrorService(
                 string? errorMessage = null;
                 try
                 {
-                    var readRes = await sessionRes.Value.ReadMediaPacketsAsync(
+                    var sessionSnapshot = tile.SessionSnapshot;
+                    var decoderSnapshot = tile.DecoderSnapshot;
+                    if (sessionSnapshot is null || decoderSnapshot is null)
+                    {
+                        return;
+                    }
+
+                    var readRes = await sessionSnapshot.ReadMediaPacketsAsync(
                         async (packet, ct) =>
                         {
                             if (packet.Kind == MirrorMediaKind.Video && !packet.Payload.IsEmpty)
                             {
-                                await decoder.FeedEncodedPacketAsync(packet.Payload, ct).ConfigureAwait(false);
+                                var feedRes = await decoderSnapshot.FeedEncodedPacketAsync(packet.Payload, ct).ConfigureAwait(false);
+                                if (!feedRes.IsSuccess && !ct.IsCancellationRequested)
+                                {
+                                    throw new InvalidOperationException(feedRes.Error.Message);
+                                }
                             }
                         },
-                        cts.Token).ConfigureAwait(false);
+                        tile.TokenSnapshot).ConfigureAwait(false);
 
                     if (!readRes.IsSuccess && readRes.Error.Code != ErrorCode.Cancelled)
                     {
@@ -375,7 +412,7 @@ public sealed class MultiDeviceMirrorService(
 
         var itemResults = await Task.WhenAll(targets.Select(async tile =>
         {
-            var res = await tile.Session!.SendControlAsync(message, cancellationToken).ConfigureAwait(false);
+            var res = await tile.SendControlSafelyAsync(message, cancellationToken).ConfigureAwait(false);
             return new MultiDeviceBroadcastItemResult(
                 tile.Serial,
                 res.IsSuccess,
@@ -410,7 +447,7 @@ public sealed class MultiDeviceMirrorService(
         {
             var (w, h) = tile.ResolveTouchDimensions();
             var msg = new MirrorTouchControlMessage(action, pointerId, nx, ny, w, h, pressure, buttons);
-            var res = await tile.Session!.SendControlAsync(msg, cancellationToken).ConfigureAwait(false);
+            var res = await tile.SendControlSafelyAsync(msg, cancellationToken).ConfigureAwait(false);
             return new MultiDeviceBroadcastItemResult(
                 tile.Serial,
                 res.IsSuccess,
@@ -484,7 +521,7 @@ public sealed class MultiDeviceMirrorService(
         Task.WhenAll(targets.Select(async tile =>
         {
             var (w, h) = tile.ResolveTouchDimensions();
-            var res = await tile.Session!.SendControlAsync(
+            var res = await tile.SendControlSafelyAsync(
                 new MirrorTouchControlMessage(action, 0L, nx, ny, w, h, pressure, buttons),
                 ct).ConfigureAwait(false);
             return new MultiDeviceBroadcastItemResult(tile.Serial, res.IsSuccess, res.IsSuccess ? null : res.Error.Message);
@@ -496,12 +533,12 @@ public sealed class MultiDeviceMirrorService(
         {
             if (targetSerials is null || targetSerials.Count == 0)
             {
-                return _tiles.Values.Where(t => t.Session is not null).ToList();
+                return _tiles.Values.Where(t => t.HasActiveSession).ToList();
             }
 
             var requested = targetSerials.ToHashSet(StringComparer.Ordinal);
             return _tiles.Values
-                .Where(t => t.Session is not null && requested.Contains(t.Serial))
+                .Where(t => t.HasActiveSession && requested.Contains(t.Serial))
                 .ToList();
         }
     }
@@ -522,6 +559,7 @@ public sealed class MultiDeviceMirrorService(
         }
 
         await tile.DisposeResourcesAsync().ConfigureAwait(false);
+        socketCoordinator?.Release(serial, SocketOwner);
         TileStateChanged?.Invoke(
             this,
             new MultiDeviceTileStatusChangedEventArgs(serial, IsActive: false, statusText, tile.Width, tile.Height, errorMessage));
@@ -561,6 +599,10 @@ public sealed class MultiDeviceMirrorService(
             catch
             {
             }
+            finally
+            {
+                socketCoordinator?.Release(tile.Serial, SocketOwner);
+            }
         }
 
         _lifecycleGate.Dispose();
@@ -569,6 +611,9 @@ public sealed class MultiDeviceMirrorService(
     private sealed class TileRuntime(string serial)
     {
         private readonly Lock _stateLock = new();
+        private IMirrorSession? _session;
+        private IMirrorVideoDecoder? _decoder;
+        private CancellationTokenSource? _cts;
         private int _cleaningUp;
         private int _width;
         private int _height;
@@ -576,13 +621,51 @@ public sealed class MultiDeviceMirrorService(
 
         public string Serial { get; } = serial;
 
-        public IMirrorSession? Session { get; private set; }
-
-        public IMirrorVideoDecoder? Decoder { get; private set; }
-
-        public CancellationTokenSource? Cts { get; private set; }
-
         public Task? PumpTask { get; set; }
+
+        public bool HasActiveSession
+        {
+            get
+            {
+                lock (_stateLock)
+                {
+                    return _session is not null;
+                }
+            }
+        }
+
+        public IMirrorSession? SessionSnapshot
+        {
+            get
+            {
+                lock (_stateLock)
+                {
+                    return _session;
+                }
+            }
+        }
+
+        public IMirrorVideoDecoder? DecoderSnapshot
+        {
+            get
+            {
+                lock (_stateLock)
+                {
+                    return _decoder;
+                }
+            }
+        }
+
+        public CancellationToken TokenSnapshot
+        {
+            get
+            {
+                lock (_stateLock)
+                {
+                    return _cts?.Token ?? CancellationToken.None;
+                }
+            }
+        }
 
         public int? Width
         {
@@ -608,9 +691,25 @@ public sealed class MultiDeviceMirrorService(
 
         public void Attach(IMirrorSession session, IMirrorVideoDecoder decoder, CancellationTokenSource cts)
         {
-            Session = session;
-            Decoder = decoder;
-            Cts = cts;
+            lock (_stateLock)
+            {
+                _session = session;
+                _decoder = decoder;
+                _cts = cts;
+            }
+        }
+
+        public Task<Result> SendControlSafelyAsync(MirrorControlMessage message, CancellationToken cancellationToken)
+        {
+            IMirrorSession? session;
+            lock (_stateLock)
+            {
+                session = _session;
+            }
+
+            return session is null
+                ? Task.FromResult(Result.Failure(ErrorCode.Cancelled, "Mirror tile session has stopped."))
+                : session.SendControlAsync(message, cancellationToken);
         }
 
         public long RecordFrame(int width, int height)
@@ -648,11 +747,11 @@ public sealed class MultiDeviceMirrorService(
             {
                 return new MultiDeviceTileState(
                     Serial,
-                    Session is not null,
+                    _session is not null,
                     _width > 0 ? _width : null,
                     _height > 0 ? _height : null,
                     _sequence,
-                    Session is not null ? "Streaming" : "Stopped",
+                    _session is not null ? "Streaming" : "Stopped",
                     null);
             }
         }
@@ -661,48 +760,89 @@ public sealed class MultiDeviceMirrorService(
 
         public async Task CancelAndWaitAsync()
         {
-            try { Cts?.Cancel(); } catch (ObjectDisposedException) { }
+            CancellationTokenSource? cts;
+            lock (_stateLock)
+            {
+                cts = _cts;
+            }
+
+            if (cts is not null)
+            {
+                try { await cts.CancelAsync().ConfigureAwait(false); } catch (ObjectDisposedException) { }
+            }
+
             if (PumpTask is not null)
             {
-                try { await PumpTask.ConfigureAwait(false); } catch { }
+                try { await PumpTask.WaitAsync(TimeSpan.FromMilliseconds(500)).ConfigureAwait(false); } catch { }
             }
         }
 
         public async Task DisposeResourcesAsync()
         {
-            if (Session is not null)
+            IMirrorSession? session;
+            IMirrorVideoDecoder? decoder;
+            CancellationTokenSource? cts;
+
+            lock (_stateLock)
             {
-                try { await Session.DisposeAsync().ConfigureAwait(false); } catch { }
-                Session = null;
+                session = _session;
+                decoder = _decoder;
+                cts = _cts;
+                _session = null;
+                _decoder = null;
+                _cts = null;
             }
 
-            if (Decoder is not null)
+            if (session is not null)
             {
-                try { await Decoder.DisposeAsync().ConfigureAwait(false); } catch { }
-                Decoder = null;
+                try { await session.DisposeAsync().ConfigureAwait(false); } catch { }
             }
 
-            Cts?.Dispose();
-            Cts = null;
+            if (decoder is not null)
+            {
+                try { await decoder.DisposeAsync().ConfigureAwait(false); } catch { }
+            }
+
+            cts?.Dispose();
         }
 
         public void DisposeSync()
         {
-            try { Cts?.Cancel(); } catch (ObjectDisposedException) { }
-            if (Session is not null)
+            CancellationTokenSource? cts;
+            lock (_stateLock)
             {
-                try { Session.DisposeAsync().AsTask().GetAwaiter().GetResult(); } catch { }
-                Session = null;
+                cts = _cts;
             }
 
-            if (Decoder is not null)
+            try { cts?.Cancel(); } catch (ObjectDisposedException) { }
+
+            IMirrorSession? session;
+            IMirrorVideoDecoder? decoder;
+            lock (_stateLock)
             {
-                try { Decoder.DisposeAsync().AsTask().GetAwaiter().GetResult(); } catch { }
-                Decoder = null;
+                session = _session;
+                decoder = _decoder;
+                _session = null;
+                _decoder = null;
+                _cts = null;
             }
 
-            Cts?.Dispose();
-            Cts = null;
+            if (session is not null)
+            {
+                try { session.DisposeAsync().AsTask().GetAwaiter().GetResult(); } catch { }
+            }
+
+            if (decoder is not null)
+            {
+                try { decoder.DisposeAsync().AsTask().GetAwaiter().GetResult(); } catch { }
+            }
+
+            if (PumpTask is not null && !PumpTask.IsCompleted)
+            {
+                try { PumpTask.Wait(250); } catch { }
+            }
+
+            cts?.Dispose();
         }
     }
 }

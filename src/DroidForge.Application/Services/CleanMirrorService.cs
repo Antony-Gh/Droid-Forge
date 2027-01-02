@@ -90,8 +90,10 @@ public sealed class CleanMirrorService(
     IMirrorAudioDecoderFactory? audioDecoderFactory = null,
     IMirrorAudioSinkFactory? audioSinkFactory = null,
     ILogger<CleanMirrorService>? logger = null,
-    IMirrorVideoRecorderFactory? videoRecorderFactory = null) : ICleanMirrorService
+    IMirrorVideoRecorderFactory? videoRecorderFactory = null,
+    IMirrorSocketCoordinator? socketCoordinator = null) : ICleanMirrorService
 {
+    private const string SocketOwner = "Single Mirror";
     private const int AudioChannelCapacityChunks = 12; // ~240 ms @ 20 ms/chunk to isolate video from sink stalls
 
     private readonly SemaphoreSlim _lifecycleGate = new(1, 1);
@@ -297,54 +299,79 @@ public sealed class CleanMirrorService(
                 return Result.Failure(ErrorCode.OperationConflict, "An embedded clean-room mirroring session is already active.");
             }
 
-            var decoder = decoderFactory.Create();
-            var decStartRes = await decoder.StartAsync(
-                ffmpegStatus.ExecutablePath,
-                opts.VideoCodec,
-                frame =>
+            var serialKey = validatedSerial.Value.Value;
+            if (socketCoordinator is not null && !socketCoordinator.TryAcquire(serialKey, SocketOwner, out var activeOwner))
+            {
+                return Result.Failure(
+                    ErrorCode.OperationConflict,
+                    $"Cannot start Single Mirror: '{serialKey}' is already mirrored by {activeOwner ?? "another session"}.");
+            }
+
+            IMirrorVideoDecoder? decoder = null;
+            try
+            {
+                decoder = decoderFactory.Create();
+                var decStartRes = await decoder.StartAsync(
+                    ffmpegStatus.ExecutablePath,
+                    opts.VideoCodec,
+                    frame =>
+                    {
+                        var seq = Interlocked.Increment(ref _frameSequence);
+                        FrameReceived?.Invoke(this, new CleanMirrorFrameEventArgs(serialKey, frame, seq));
+                        return ValueTask.CompletedTask;
+                    },
+                    cancellationToken).ConfigureAwait(false);
+
+                if (!decStartRes.IsSuccess)
                 {
-                    var seq = Interlocked.Increment(ref _frameSequence);
-                    FrameReceived?.Invoke(this, new CleanMirrorFrameEventArgs(validatedSerial.Value.Value, frame, seq));
-                    return ValueTask.CompletedTask;
-                },
-                cancellationToken).ConfigureAwait(false);
+                    logger?.LogWarning(
+                        "Mirror decoder failed to start for {Serial}: {Reason}",
+                        SerialMasker.Mask(serialKey),
+                        decStartRes.Error.Message);
+                    await decoder.DisposeAsync().ConfigureAwait(false);
+                    socketCoordinator?.Release(serialKey, SocketOwner);
+                    return decStartRes;
+                }
 
-            if (!decStartRes.IsSuccess)
-            {
-                logger?.LogWarning(
-                    "Mirror decoder failed to start for {Serial}: {Reason}",
-                    SerialMasker.Mask(validatedSerial.Value.Value),
-                    decStartRes.Error.Message);
-                await decoder.DisposeAsync().ConfigureAwait(false);
-                return decStartRes;
+                var sessionToken = CompanionToken.Generate();
+                var sessionRes = await mirrorSessionClient.OpenSessionAsync(
+                    validatedSerial.Value,
+                    detailsRes.Value.BaseApkPath,
+                    sessionToken,
+                    opts,
+                    cancellationToken).ConfigureAwait(false);
+
+                if (!sessionRes.IsSuccess)
+                {
+                    logger?.LogWarning(
+                        "Mirror DFCP session failed to open for {Serial}: {Reason}",
+                        SerialMasker.Mask(serialKey),
+                        sessionRes.Error.Message);
+                    await decoder.DisposeAsync().ConfigureAwait(false);
+                    socketCoordinator?.Release(serialKey, SocketOwner);
+                    return Result.Failure(sessionRes.Error);
+                }
+
+                logger?.LogInformation(
+                    "Clean-room mirroring started for {Serial} (Codec={Codec}, AudioEnabled={Audio}).",
+                    SerialMasker.Mask(serialKey),
+                    opts.VideoCodec,
+                    opts.IncludeAudio && audioDecoderFactory is not null && audioSinkFactory is not null);
+
+                _activeDecoder = decoder;
+                _activeSession = sessionRes.Value;
+                decoder = null;
             }
-
-            var sessionToken = CompanionToken.Generate();
-            var sessionRes = await mirrorSessionClient.OpenSessionAsync(
-                validatedSerial.Value,
-                detailsRes.Value.BaseApkPath,
-                sessionToken,
-                opts,
-                cancellationToken).ConfigureAwait(false);
-
-            if (!sessionRes.IsSuccess)
+            catch
             {
-                logger?.LogWarning(
-                    "Mirror DFCP session failed to open for {Serial}: {Reason}",
-                    SerialMasker.Mask(validatedSerial.Value.Value),
-                    sessionRes.Error.Message);
-                await decoder.DisposeAsync().ConfigureAwait(false);
-                return Result.Failure(sessionRes.Error);
+                if (decoder is not null)
+                {
+                    try { await decoder.DisposeAsync().ConfigureAwait(false); } catch { }
+                }
+
+                socketCoordinator?.Release(serialKey, SocketOwner);
+                throw;
             }
-
-            logger?.LogInformation(
-                "Clean-room mirroring started for {Serial} (Codec={Codec}, AudioEnabled={Audio}).",
-                SerialMasker.Mask(validatedSerial.Value.Value),
-                opts.VideoCodec,
-                opts.IncludeAudio && audioDecoderFactory is not null && audioSinkFactory is not null);
-
-            _activeDecoder = decoder;
-            _activeSession = sessionRes.Value;
             _activeFfmpegPath = ffmpegStatus.ExecutablePath;
             _activeVideoCodec = opts.VideoCodec;
             _lastVideoConfigPacket = null;
@@ -384,6 +411,7 @@ public sealed class CleanMirrorService(
 
             var pumpToken = _pumpCts.Token;
             var activeSession = _activeSession;
+            var activeDecoder = _activeDecoder!;
             _pumpTask = Task.Run(async () =>
             {
                 var endReason = "Mirroring stopped.";
@@ -399,7 +427,12 @@ public sealed class CleanMirrorService(
                                     _lastVideoConfigPacket = packet.Payload.ToArray();
                                 }
 
-                                await decoder.FeedEncodedPacketAsync(packet.Payload, ct).ConfigureAwait(false);
+                                var feedRes = await activeDecoder.FeedEncodedPacketAsync(packet.Payload, ct).ConfigureAwait(false);
+                                if (!feedRes.IsSuccess && !ct.IsCancellationRequested)
+                                {
+                                    throw new InvalidOperationException(feedRes.Error.Message);
+                                }
+
                                 await FeedActiveRecorderNonFatalAsync(packet.Payload, ct).ConfigureAwait(false);
                             }
                             else if (packet.Kind == MirrorMediaKind.Audio && _audioSessionEnabled)
@@ -1179,16 +1212,14 @@ public sealed class CleanMirrorService(
 
         await TeardownAudioPipelineAsync(resetStatusToDisabled: true, waitPumpTask: true).ConfigureAwait(false);
 
-        if (_activeRecorder is not null)
-        {
-            await StopRecordingAsync(CancellationToken.None).ConfigureAwait(false);
-        }
+        await StopRecordingAsync(CancellationToken.None).ConfigureAwait(false);
         _lastVideoConfigPacket = null;
         _activeFfmpegPath = null;
 
         cts?.Dispose();
         if (endedSerial is not null)
         {
+            socketCoordinator?.Release(endedSerial, SocketOwner);
             var endedMessage = notifyReason is not null
                 ? SanitizeMirrorText(notifyReason, endedSerial)
                 : $"Ended clean-room mirroring for {SerialMasker.Mask(endedSerial)}.";

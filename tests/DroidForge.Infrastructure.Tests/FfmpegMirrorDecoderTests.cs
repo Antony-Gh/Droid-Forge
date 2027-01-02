@@ -115,6 +115,46 @@ public sealed class FfmpegMirrorDecoderTests : IDisposable
     }
 
     [Fact]
+    public async Task ReadBmpStreamAsync_FlipsOddHeightBottomUpInPlace_AndDisposePreventsPostDisposeStartOrFeed()
+    {
+        // 1x3 image (odd height tests middle-row invariance in in-place bottom-up swap)
+        byte[] top = [10, 20, 30, 255];
+        byte[] mid = [40, 50, 60, 255];
+        byte[] bot = [70, 80, 90, 255];
+
+        var bottomUp = BuildBgraBmp(1, 3, topDown: false, [.. bot, .. mid, .. top]);
+        await using var stream = new MemoryStream(bottomUp);
+        DecodedVideoFrame? decoded = null;
+        await FfmpegPipeVideoDecoder.ReadBmpStreamAsync(
+            stream,
+            frame =>
+            {
+                decoded = frame;
+                return ValueTask.CompletedTask;
+            },
+            CancellationToken.None);
+
+        Assert.NotNull(decoded);
+        Assert.Equal((1, 3, 4), (decoded.Value.Width, decoded.Value.Height, decoded.Value.StrideBytes));
+        Assert.Equal([.. top, .. mid, .. bot], decoded.Value.BgraPixels.ToArray());
+
+        var fakeFfmpeg = Path.Combine(_tempDir, OperatingSystem.IsWindows() ? "ffmpeg-dummy.exe" : "ffmpeg-dummy");
+        await File.WriteAllTextAsync(fakeFfmpeg, "stub");
+
+        var videoDecoder = new FfmpegPipeVideoDecoderFactory(NullLoggerFactory.Instance).Create();
+        await videoDecoder.DisposeAsync();
+        await videoDecoder.DisposeAsync();
+
+        var postStart = await videoDecoder.StartAsync(fakeFfmpeg, "h264", _ => ValueTask.CompletedTask);
+        Assert.False(postStart.IsSuccess);
+        Assert.Equal(ErrorCode.Cancelled, postStart.Error.Code);
+
+        var postFeed = await videoDecoder.FeedEncodedPacketAsync(new byte[] { 0, 0, 0, 1, 0x65 });
+        Assert.False(postFeed.IsSuccess);
+        Assert.Equal(ErrorCode.Cancelled, postFeed.Error.Code);
+    }
+
+    [Fact]
     public void BuildFfmpegArguments_OmitsNobufferWhichDropsRawAnnexBFramesOnPipe_AndEnablesLowDelayFlushing()
     {
         var args = FfmpegPipeVideoDecoder.BuildFfmpegArguments("h264");

@@ -1,8 +1,12 @@
+using System.Buffers;
 using System.Buffers.Binary;
 using System.Diagnostics;
+using DroidForge.Application.Services;
 using DroidForge.Core.Enums;
 using DroidForge.Core.Interfaces;
 using DroidForge.Core.Results;
+using DroidForge.Infrastructure.Processes;
+using DroidForge.Infrastructure.Security;
 using Microsoft.Extensions.Logging;
 
 namespace DroidForge.Infrastructure.Mirror;
@@ -10,20 +14,28 @@ namespace DroidForge.Infrastructure.Mirror;
 /// <summary>
 /// Out-of-process FFmpeg H.264/H.265 video decoder reading self-describing uncompressed BGRA32 BMP
 /// frames from <c>stdout</c>. Avoids C-struct ABI coupling across FFmpeg versions and isolates untrusted
-/// device media streams from the desktop host process.
+/// device media streams from the desktop host process, tracked by <see cref="ChildProcessRegistry"/> when provided.
 /// </summary>
-public sealed class FfmpegPipeVideoDecoder(ILogger<FfmpegPipeVideoDecoder> logger) : IMirrorVideoDecoder
+public sealed class FfmpegPipeVideoDecoder(
+    ILogger<FfmpegPipeVideoDecoder> logger,
+    IChildProcessRegistry? childProcessRegistry = null) : IMirrorVideoDecoder
 {
     public const int MaxFrameWidth = 4096;
     public const int MaxFrameHeight = 4096;
 
+    private static readonly TimeSpan ShutdownWaitTimeout = TimeSpan.FromMilliseconds(500);
+
     private readonly ILogger<FfmpegPipeVideoDecoder> _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+    private readonly ChildProcessRegistry? _registry = childProcessRegistry as ChildProcessRegistry;
     private readonly SemaphoreSlim _writeGate = new(1, 1);
+    private readonly Lock _lifecycleLock = new();
 
     private Process? _process;
+    private IDisposable? _trackingHandle;
     private Task? _stdoutLoop;
+    private Task? _stderrLoop;
     private CancellationTokenSource? _loopCts;
-    private bool _disposed;
+    private int _disposed;
 
     public Task<Result> StartAsync(
         string ffmpegExecutablePath,
@@ -33,12 +45,20 @@ public sealed class FfmpegPipeVideoDecoder(ILogger<FfmpegPipeVideoDecoder> logge
     {
         ArgumentNullException.ThrowIfNull(onFrameDecoded);
 
-        if (string.IsNullOrWhiteSpace(ffmpegExecutablePath) || !Path.IsPathFullyQualified(ffmpegExecutablePath) || !File.Exists(ffmpegExecutablePath))
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            return Task.FromResult(Result.Failure(ErrorCode.Cancelled, "Mirror video decoder has been disposed."));
+        }
+
+        if (string.IsNullOrWhiteSpace(ffmpegExecutablePath)
+            || ffmpegExecutablePath.Contains('\0', StringComparison.Ordinal)
+            || !Path.IsPathFullyQualified(ffmpegExecutablePath)
+            || !File.Exists(ffmpegExecutablePath))
         {
             return Task.FromResult(Result.Failure(ErrorCode.ToolNotFound, "Fully-qualified FFmpeg executable path was not found."));
         }
 
-        var inputFormat = codec.ToLowerInvariant() switch
+        var inputFormat = codec?.Trim().ToLowerInvariant() switch
         {
             "h264" => "h264",
             "h265" => "hevc",
@@ -49,14 +69,21 @@ public sealed class FfmpegPipeVideoDecoder(ILogger<FfmpegPipeVideoDecoder> logge
             return Task.FromResult(Result.Failure(ErrorCode.ValidationFailed, "Mirror decoder supports 'h264' or 'h265' codecs."));
         }
 
-        if (_process is not null)
+        if (cancellationToken.IsCancellationRequested)
         {
-            return Task.FromResult(Result.Failure(ErrorCode.OperationConflict, "Video decoder is already running."));
+            return Task.FromResult(Result.Failure(ErrorCode.Cancelled, "Mirror video decoder start cancelled."));
+        }
+
+        var workingDir = Path.GetDirectoryName(ffmpegExecutablePath);
+        if (string.IsNullOrWhiteSpace(workingDir) || !Directory.Exists(workingDir))
+        {
+            workingDir = AppContext.BaseDirectory;
         }
 
         var psi = new ProcessStartInfo
         {
             FileName = ffmpegExecutablePath,
+            WorkingDirectory = workingDir,
             UseShellExecute = false,
             CreateNoWindow = true,
             RedirectStandardInput = true,
@@ -64,57 +91,97 @@ public sealed class FfmpegPipeVideoDecoder(ILogger<FfmpegPipeVideoDecoder> logge
             RedirectStandardError = true,
         };
 
-        string[] args = [.. BuildFfmpegArguments(inputFormat)];
-        foreach (var arg in args)
+        foreach (var arg in BuildFfmpegArguments(inputFormat))
         {
             psi.ArgumentList.Add(arg);
         }
 
-        var proc = new Process { StartInfo = psi };
-        if (!proc.Start())
+        lock (_lifecycleLock)
         {
-            proc.Dispose();
-            return Task.FromResult(Result.Failure(ErrorCode.ToolStartFailed, "Could not start FFmpeg decoder process."));
-        }
+            if (Volatile.Read(ref _disposed) != 0)
+            {
+                return Task.FromResult(Result.Failure(ErrorCode.Cancelled, "Mirror video decoder has been disposed."));
+            }
 
-        _process = proc;
-        _loopCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var loopToken = _loopCts.Token;
+            if (cancellationToken.IsCancellationRequested)
+            {
+                return Task.FromResult(Result.Failure(ErrorCode.Cancelled, "Mirror video decoder start cancelled."));
+            }
 
-        _ = Task.Run(async () =>
-        {
+            if (_process is not null)
+            {
+                return Task.FromResult(Result.Failure(ErrorCode.OperationConflict, "Video decoder is already running."));
+            }
+
+            var proc = new Process { StartInfo = psi };
             try
             {
-                while (!loopToken.IsCancellationRequested)
+                if (!proc.Start())
                 {
-                    var line = await proc.StandardError.ReadLineAsync(loopToken).ConfigureAwait(false);
-                    if (line is null)
-                    {
-                        break;
-                    }
-
-                    _logger.LogDebug("FFmpeg decoder stderr: {Line}", line);
+                    proc.Dispose();
+                    return Task.FromResult(Result.Failure(ErrorCode.ToolStartFailed, "Could not start FFmpeg decoder process."));
                 }
-            }
-            catch
-            {
-            }
-        }, CancellationToken.None);
-
-        _stdoutLoop = Task.Run(async () =>
-        {
-            try
-            {
-                await ReadBmpStreamAsync(proc.StandardOutput.BaseStream, onFrameDecoded, loopToken).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (loopToken.IsCancellationRequested)
-            {
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "FFmpeg video stdout decoder loop ended with {ExceptionType}.", ex.GetType().Name);
+                proc.Dispose();
+                return Task.FromResult(
+                    Result.Failure(ErrorCode.ToolStartFailed, $"Could not start FFmpeg decoder process: {SanitizeAndRedact(ex.Message)}"));
             }
-        }, CancellationToken.None);
+
+            var loopCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            var loopToken = loopCts.Token;
+
+            _process = proc;
+            _loopCts = loopCts;
+            _trackingHandle = _registry?.Track(
+                proc,
+                Path.GetFileName(ffmpegExecutablePath),
+                $"ffmpeg-video-decoder ({inputFormat})",
+                killEntireProcessTree: true);
+
+            _stderrLoop = Task.Run(async () =>
+            {
+                try
+                {
+                    while (!loopToken.IsCancellationRequested)
+                    {
+                        var line = await proc.StandardError.ReadLineAsync(loopToken).ConfigureAwait(false);
+                        if (line is null)
+                        {
+                            break;
+                        }
+
+                        _logger.LogDebug("FFmpeg decoder stderr: {Line}", SanitizeAndRedact(line));
+                    }
+                }
+                catch
+                {
+                }
+            }, CancellationToken.None);
+
+            _stdoutLoop = Task.Run(async () =>
+            {
+                try
+                {
+                    await ReadBmpStreamAsync(proc.StandardOutput.BaseStream, onFrameDecoded, loopToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (loopToken.IsCancellationRequested)
+                {
+                }
+                catch (Exception ex)
+                {
+                    if (!loopToken.IsCancellationRequested && Volatile.Read(ref _disposed) == 0)
+                    {
+                        _logger.LogWarning(
+                            "FFmpeg video stdout decoder loop ended with {ExceptionType}: {Reason}.",
+                            ex.GetType().Name,
+                            SanitizeAndRedact(ex.Message));
+                    }
+                }
+            }, CancellationToken.None);
+        }
+
         return Task.FromResult(Result.Success());
     }
 
@@ -137,7 +204,14 @@ public sealed class FfmpegPipeVideoDecoder(ILogger<FfmpegPipeVideoDecoder> logge
 
     public async Task<Result> FeedEncodedPacketAsync(ReadOnlyMemory<byte> encodedBytes, CancellationToken cancellationToken = default)
     {
-        if (_disposed || _process is null)
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            return Result.Failure(ErrorCode.Cancelled, "Mirror video decoder is not active.");
+        }
+
+        var proc = Volatile.Read(ref _process);
+        var loopCts = Volatile.Read(ref _loopCts);
+        if (proc is null || loopCts is null)
         {
             return Result.Failure(ErrorCode.Cancelled, "Mirror video decoder is not active.");
         }
@@ -147,29 +221,58 @@ public sealed class FfmpegPipeVideoDecoder(ILogger<FfmpegPipeVideoDecoder> logge
             return Result.Success();
         }
 
-        await _writeGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        CancellationTokenSource? linkedCts = null;
+        var gateEntered = false;
         try
         {
-            if (_process.HasExited)
+            linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, loopCts.Token);
+            await _writeGate.WaitAsync(linkedCts.Token).ConfigureAwait(false);
+            gateEntered = true;
+
+            if (Volatile.Read(ref _disposed) != 0 || Volatile.Read(ref _process) is null)
             {
-                return Result.Failure(ErrorCode.CommandFailed, $"FFmpeg decoder exited with code {_process.ExitCode}.");
+                return Result.Failure(ErrorCode.Cancelled, "Mirror video decoder is not active.");
             }
 
-            await _process.StandardInput.BaseStream.WriteAsync(encodedBytes, cancellationToken).ConfigureAwait(false);
-            await _process.StandardInput.BaseStream.FlushAsync(cancellationToken).ConfigureAwait(false);
+            if (proc.HasExited)
+            {
+                return Result.Failure(ErrorCode.CommandFailed, $"FFmpeg decoder exited with code {proc.ExitCode}.");
+            }
+
+            await proc.StandardInput.BaseStream.WriteAsync(encodedBytes, linkedCts.Token).ConfigureAwait(false);
+            await proc.StandardInput.BaseStream.FlushAsync(linkedCts.Token).ConfigureAwait(false);
             return Result.Success();
         }
         catch (OperationCanceledException)
         {
             return Result.Failure(ErrorCode.Cancelled, "Decoder feed cancelled.");
         }
+        catch (ObjectDisposedException)
+        {
+            return Result.Failure(ErrorCode.Cancelled, "Mirror video decoder has been disposed.");
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Result.Failure(ErrorCode.CommandFailed, $"FFmpeg decoder process unavailable: {SanitizeAndRedact(ex.Message)}");
+        }
         catch (IOException ex)
         {
-            return Result.Failure(ErrorCode.ConnectionRefused, $"FFmpeg decoder pipe closed: {ex.Message}");
+            return Result.Failure(ErrorCode.ConnectionRefused, $"FFmpeg decoder pipe closed: {SanitizeAndRedact(ex.Message)}");
         }
         finally
         {
-            _writeGate.Release();
+            if (gateEntered)
+            {
+                try
+                {
+                    _writeGate.Release();
+                }
+                catch (ObjectDisposedException)
+                {
+                }
+            }
+
+            linkedCts?.Dispose();
         }
     }
 
@@ -187,7 +290,7 @@ public sealed class FfmpegPipeVideoDecoder(ILogger<FfmpegPipeVideoDecoder> logge
 
         while (!cancellationToken.IsCancellationRequested)
         {
-            if (!await ReadExactOrEofAsync(stdout, fileHeader, cancellationToken).ConfigureAwait(false))
+            if (!await ReadExactOrEofAsync(stdout, fileHeader.AsMemory(), cancellationToken).ConfigureAwait(false))
             {
                 break;
             }
@@ -204,7 +307,7 @@ public sealed class FfmpegPipeVideoDecoder(ILogger<FfmpegPipeVideoDecoder> logge
                 throw new InvalidDataException($"Invalid BMP header offsets (size={totalFileSize}, offset={pixelOffset}).");
             }
 
-            if (!await ReadExactOrEofAsync(stdout, dibPrefix, cancellationToken).ConfigureAwait(false))
+            if (!await ReadExactOrEofAsync(stdout, dibPrefix.AsMemory(), cancellationToken).ConfigureAwait(false))
             {
                 break;
             }
@@ -229,17 +332,24 @@ public sealed class FfmpegPipeVideoDecoder(ILogger<FfmpegPipeVideoDecoder> logge
             var extraHeaderBytes = checked((int)(pixelOffset - 54));
             if (extraHeaderBytes > 0)
             {
-                var skip = new byte[extraHeaderBytes];
-                if (!await ReadExactOrEofAsync(stdout, skip, cancellationToken).ConfigureAwait(false))
+                var skip = ArrayPool<byte>.Shared.Rent(extraHeaderBytes);
+                try
                 {
-                    break;
+                    if (!await ReadExactOrEofAsync(stdout, skip.AsMemory(0, extraHeaderBytes), cancellationToken).ConfigureAwait(false))
+                    {
+                        break;
+                    }
+                }
+                finally
+                {
+                    ArrayPool<byte>.Shared.Return(skip);
                 }
             }
 
             var stride = checked(width * 4);
             var pixelByteCount = checked(stride * absHeight);
-            var rawPixels = new byte[pixelByteCount];
-            if (!await ReadExactOrEofAsync(stdout, rawPixels, cancellationToken).ConfigureAwait(false))
+            var pixels = new byte[pixelByteCount];
+            if (!await ReadExactOrEofAsync(stdout, pixels.AsMemory(), cancellationToken).ConfigureAwait(false))
             {
                 break;
             }
@@ -247,40 +357,52 @@ public sealed class FfmpegPipeVideoDecoder(ILogger<FfmpegPipeVideoDecoder> logge
             var trailing = checked((int)(totalFileSize - pixelOffset - (uint)pixelByteCount));
             if (trailing > 0)
             {
-                var pad = new byte[trailing];
-                if (!await ReadExactOrEofAsync(stdout, pad, cancellationToken).ConfigureAwait(false))
+                var pad = ArrayPool<byte>.Shared.Rent(trailing);
+                try
                 {
-                    break;
+                    if (!await ReadExactOrEofAsync(stdout, pad.AsMemory(0, trailing), cancellationToken).ConfigureAwait(false))
+                    {
+                        break;
+                    }
+                }
+                finally
+                {
+                    ArrayPool<byte>.Shared.Return(pad);
                 }
             }
 
-            byte[] topDownPixels;
-            if (rawHeight > 0)
+            if (rawHeight > 0 && absHeight > 1)
             {
-                // Standard BMP stores rows bottom-up when biHeight > 0; flip into top-down BGRA32.
-                topDownPixels = new byte[pixelByteCount];
-                for (var y = 0; y < absHeight; y++)
+                // Standard BMP stores rows bottom-up when biHeight > 0; flip in-place to halve per-frame allocations.
+                var rowScratch = ArrayPool<byte>.Shared.Rent(stride);
+                try
                 {
-                    var srcOffset = (absHeight - 1 - y) * stride;
-                    var dstOffset = y * stride;
-                    Buffer.BlockCopy(rawPixels, srcOffset, topDownPixels, dstOffset, stride);
+                    var halfHeight = absHeight / 2;
+                    for (var y = 0; y < halfHeight; y++)
+                    {
+                        var topOffset = y * stride;
+                        var bottomOffset = (absHeight - 1 - y) * stride;
+                        Buffer.BlockCopy(pixels, topOffset, rowScratch, 0, stride);
+                        Buffer.BlockCopy(pixels, bottomOffset, pixels, topOffset, stride);
+                        Buffer.BlockCopy(rowScratch, 0, pixels, bottomOffset, stride);
+                    }
+                }
+                finally
+                {
+                    ArrayPool<byte>.Shared.Return(rowScratch);
                 }
             }
-            else
-            {
-                topDownPixels = rawPixels;
-            }
 
-            await onFrameDecoded(new DecodedVideoFrame(width, absHeight, stride, topDownPixels)).ConfigureAwait(false);
+            await onFrameDecoded(new DecodedVideoFrame(width, absHeight, stride, pixels)).ConfigureAwait(false);
         }
     }
 
-    private static async Task<bool> ReadExactOrEofAsync(Stream stream, byte[] buffer, CancellationToken cancellationToken)
+    private static async Task<bool> ReadExactOrEofAsync(Stream stream, Memory<byte> buffer, CancellationToken cancellationToken)
     {
         var offset = 0;
         while (offset < buffer.Length)
         {
-            var read = await stream.ReadAsync(buffer.AsMemory(offset), cancellationToken).ConfigureAwait(false);
+            var read = await stream.ReadAsync(buffer[offset..], cancellationToken).ConfigureAwait(false);
             if (read == 0)
             {
                 return false;
@@ -294,25 +416,46 @@ public sealed class FfmpegPipeVideoDecoder(ILogger<FfmpegPipeVideoDecoder> logge
 
     public async ValueTask DisposeAsync()
     {
-        if (_disposed)
+        Process? proc;
+        IDisposable? trackingHandle;
+        CancellationTokenSource? loopCts;
+        Task? stdoutLoop;
+        Task? stderrLoop;
+
+        lock (_lifecycleLock)
         {
-            return;
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            {
+                return;
+            }
+
+            proc = _process;
+            _process = null;
+
+            trackingHandle = _trackingHandle;
+            _trackingHandle = null;
+
+            loopCts = _loopCts;
+            _loopCts = null;
+
+            stdoutLoop = _stdoutLoop;
+            _stdoutLoop = null;
+
+            stderrLoop = _stderrLoop;
+            _stderrLoop = null;
         }
 
-        _disposed = true;
-        if (_loopCts is not null)
+        if (loopCts is not null)
         {
             try
             {
-                await _loopCts.CancelAsync().ConfigureAwait(false);
+                await loopCts.CancelAsync().ConfigureAwait(false);
             }
             catch
             {
             }
         }
 
-        var proc = _process;
-        _process = null;
         if (proc is not null)
         {
             try
@@ -333,30 +476,86 @@ public sealed class FfmpegPipeVideoDecoder(ILogger<FfmpegPipeVideoDecoder> logge
             catch
             {
             }
-
-            proc.Dispose();
         }
 
-        if (_stdoutLoop is not null)
+        var writeGateAcquired = false;
+        try
+        {
+            writeGateAcquired = await _writeGate.WaitAsync(ShutdownWaitTimeout).ConfigureAwait(false);
+        }
+        catch
+        {
+        }
+
+        if (stdoutLoop is not null)
         {
             try
             {
-                await _stdoutLoop.WaitAsync(TimeSpan.FromMilliseconds(500)).ConfigureAwait(false);
+                await stdoutLoop.WaitAsync(ShutdownWaitTimeout).ConfigureAwait(false);
             }
             catch
             {
             }
         }
 
-        _loopCts?.Dispose();
+        if (stderrLoop is not null)
+        {
+            try
+            {
+                await stderrLoop.WaitAsync(ShutdownWaitTimeout).ConfigureAwait(false);
+            }
+            catch
+            {
+            }
+        }
+
+        try
+        {
+            trackingHandle?.Dispose();
+        }
+        catch
+        {
+        }
+
+        if (proc is not null)
+        {
+            try
+            {
+                proc.Dispose();
+            }
+            catch
+            {
+            }
+        }
+
+        if (writeGateAcquired)
+        {
+            try
+            {
+                _writeGate.Release();
+            }
+            catch
+            {
+            }
+        }
+
+        loopCts?.Dispose();
         _writeGate.Dispose();
     }
+
+    private static string SanitizeAndRedact(string? raw) =>
+        LogcatPrivacyRedactor.Redact(LogSanitizer.Sanitize(raw)).RedactedText;
 }
 
-public sealed class FfmpegPipeVideoDecoderFactory(ILoggerFactory loggerFactory) : IMirrorVideoDecoderFactory
+public sealed class FfmpegPipeVideoDecoderFactory(
+    ILoggerFactory loggerFactory,
+    IChildProcessRegistry? childProcessRegistry = null) : IMirrorVideoDecoderFactory
 {
     private readonly ILoggerFactory _loggerFactory = loggerFactory ?? throw new ArgumentNullException(nameof(loggerFactory));
+    private readonly IChildProcessRegistry? _childProcessRegistry = childProcessRegistry;
 
     public IMirrorVideoDecoder Create() =>
-        new FfmpegPipeVideoDecoder(_loggerFactory.CreateLogger<FfmpegPipeVideoDecoder>());
+        new FfmpegPipeVideoDecoder(
+            _loggerFactory.CreateLogger<FfmpegPipeVideoDecoder>(),
+            _childProcessRegistry);
 }
