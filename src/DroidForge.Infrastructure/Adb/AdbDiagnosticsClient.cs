@@ -278,6 +278,174 @@ public sealed partial class AdbDiagnosticsClient(
         return Result<string>.Success($"Injected tap at ({x}, {y}).");
     }
 
+    public async Task<Result<CrashAnrDiagnosticsReport>> CaptureCrashAnrDiagnosticsAsync(
+        DeviceSerial serial,
+        AndroidPackageName? packageName = null,
+        bool applyPrivacyRedaction = true,
+        CancellationToken cancellationToken = default)
+    {
+        var dropboxExec = await RunAdbAsync(
+            ["-s", serial.Value, "shell", "dumpsys", "dropbox", "--print", "data_app_crash", "data_app_anr", "system_app_crash", "system_app_anr"],
+            "adb shell dumpsys dropbox --print",
+            cancellationToken).ConfigureAwait(false);
+        if (!dropboxExec.IsSuccess)
+        {
+            return Result<CrashAnrDiagnosticsReport>.Failure(dropboxExec.Error);
+        }
+
+        IReadOnlyList<string> exitArgs = packageName is { } pkg
+            ? ["-s", serial.Value, "shell", "dumpsys", "activity", "exit-info", pkg.Value]
+            : ["-s", serial.Value, "shell", "dumpsys", "activity", "exit-info"];
+        var exitExec = await RunAdbAsync(exitArgs, "adb shell dumpsys activity exit-info", cancellationToken).ConfigureAwait(false);
+
+        var crashLogRes = await CaptureLogcatAsync(serial, LogcatBuffer.Crash, 500, cancellationToken).ConfigureAwait(false);
+
+        return Result<CrashAnrDiagnosticsReport>.Success(AppProfilerAndUiParser.ParseCrashAnrDiagnostics(
+            serial.Value,
+            packageName?.Value,
+            dropboxExec.Value.ExitCode == 0 ? dropboxExec.Value.StandardOutput : null,
+            exitExec.IsSuccess && exitExec.Value.ExitCode == 0 ? exitExec.Value.StandardOutput : null,
+            crashLogRes.IsSuccess ? crashLogRes.Value : null,
+            applyPrivacyRedaction,
+            DateTimeOffset.UtcNow));
+    }
+
+    public async Task<Result<FrameJankReport>> CaptureFrameJankAsync(
+        DeviceSerial serial,
+        AndroidPackageName packageName,
+        CancellationToken cancellationToken = default)
+    {
+        var exec = await RunAdbAsync(
+            ["-s", serial.Value, "shell", "dumpsys", "gfxinfo", packageName.Value, "framestats"],
+            $"adb shell dumpsys gfxinfo {packageName.Value} framestats",
+            cancellationToken).ConfigureAwait(false);
+        if (!exec.IsSuccess)
+        {
+            return Result<FrameJankReport>.Failure(exec.Error);
+        }
+
+        if (exec.Value.ExitCode != 0)
+        {
+            var err = string.IsNullOrWhiteSpace(exec.Value.StandardError) ? exec.Value.StandardOutput : exec.Value.StandardError;
+            return Result<FrameJankReport>.Failure(ErrorCode.CommandFailed, $"Frame-jank capture failed: {err.Trim()}", LogSanitizer.Sanitize(err));
+        }
+
+        return Result<FrameJankReport>.Success(AppProfilerAndUiParser.ParseFrameJankReport(
+            packageName.Value,
+            exec.Value.StandardOutput,
+            DateTimeOffset.UtcNow));
+    }
+
+    public async Task<Result<PerfettoTraceResult>> CapturePerfettoTraceAsync(
+        DeviceSerial serial,
+        PerfettoTracePreset preset,
+        int durationSeconds,
+        int bufferSizeMb,
+        string destinationTracePath,
+        CancellationToken cancellationToken = default)
+    {
+        var safeDuration = Math.Clamp(durationSeconds, 5, 30);
+        var safeBufferMb = Math.Clamp(bufferSizeMb, 4, 64);
+
+        if (!AppProfilerAndUiParser.ValidateLocalTraceDestination(destinationTracePath, out var prePath, out var pathErr)
+            || string.IsNullOrWhiteSpace(prePath))
+        {
+            return Result<PerfettoTraceResult>.Failure(ErrorCode.ValidationFailed, pathErr ?? "Invalid Perfetto trace destination path.");
+        }
+
+        var preDir = Path.GetDirectoryName(prePath)!;
+        var preFile = Path.GetFileName(prePath);
+        if (!LocalDestinationGuard.TryResolveContainedPath(preDir, [preFile], out var validatedOutPath, out var guardErr)
+            || string.IsNullOrWhiteSpace(validatedOutPath))
+        {
+            return Result<PerfettoTraceResult>.Failure(ErrorCode.ValidationFailed, guardErr ?? "Invalid Perfetto trace destination path.");
+        }
+
+        if (!LocalDestinationGuard.TryEnsureNoReparsePointEscape(preDir, validatedOutPath, out var reparseErr))
+        {
+            return Result<PerfettoTraceResult>.Failure(ErrorCode.ValidationFailed, reparseErr ?? "Unsafe reparse point in trace destination directory.");
+        }
+
+        var parentDir = Path.GetDirectoryName(validatedOutPath);
+        if (!string.IsNullOrWhiteSpace(parentDir))
+        {
+            Directory.CreateDirectory(parentDir);
+        }
+
+        var remotePath = $"/data/misc/perfetto-traces/droidforge_{Guid.NewGuid():N}.pftrace";
+        var categories = AppProfilerAndUiParser.GetAllowlistedPerfettoCategories(preset);
+        var perfettoArgs = new List<string>
+        {
+            "-s", serial.Value, "shell", "perfetto",
+            "-t", $"{safeDuration}s",
+            "-b", $"{safeBufferMb}mb",
+            "-o", remotePath,
+        };
+        perfettoArgs.AddRange(categories);
+
+        try
+        {
+            var traceTimeout = TimeSpan.FromSeconds(safeDuration + 45);
+            var traceExec = await RunAdbWithTimeoutAsync(
+                perfettoArgs,
+                $"adb shell perfetto ({preset}, {safeDuration}s)",
+                traceTimeout,
+                cancellationToken).ConfigureAwait(false);
+            if (!traceExec.IsSuccess)
+            {
+                return Result<PerfettoTraceResult>.Failure(traceExec.Error);
+            }
+
+            if (traceExec.Value.ExitCode != 0)
+            {
+                var err = string.IsNullOrWhiteSpace(traceExec.Value.StandardError) ? traceExec.Value.StandardOutput : traceExec.Value.StandardError;
+                return Result<PerfettoTraceResult>.Failure(
+                    ErrorCode.CommandFailed,
+                    $"Perfetto trace capture failed (ensure Android 10+ and Tracing enabled): {err.Trim()}",
+                    LogSanitizer.Sanitize(err));
+            }
+
+            var pullExec = await RunAdbWithTimeoutAsync(
+                ["-s", serial.Value, "pull", remotePath, validatedOutPath],
+                "adb pull perfetto trace",
+                TimeSpan.FromSeconds(90),
+                cancellationToken).ConfigureAwait(false);
+            if (!pullExec.IsSuccess)
+            {
+                return Result<PerfettoTraceResult>.Failure(pullExec.Error);
+            }
+
+            if (pullExec.Value.ExitCode != 0 || !File.Exists(validatedOutPath))
+            {
+                var err = string.IsNullOrWhiteSpace(pullExec.Value.StandardError) ? pullExec.Value.StandardOutput : pullExec.Value.StandardError;
+                return Result<PerfettoTraceResult>.Failure(
+                    ErrorCode.CommandFailed,
+                    $"Failed pulling Perfetto trace to host: {err.Trim()}",
+                    LogSanitizer.Sanitize(err));
+            }
+
+            var bytes = new FileInfo(validatedOutPath).Length;
+            var summary = $"Captured {preset} Perfetto trace ({safeDuration}s, {safeBufferMb} MB buffer, {bytes / 1024.0:F1} KB) -> {validatedOutPath}";
+            return Result<PerfettoTraceResult>.Success(new PerfettoTraceResult(
+                serial.Value,
+                preset,
+                safeDuration,
+                safeBufferMb,
+                validatedOutPath,
+                bytes,
+                DateTimeOffset.UtcNow,
+                summary));
+        }
+        finally
+        {
+            _ = await RunAdbWithTimeoutAsync(
+                ["-s", serial.Value, "shell", "rm", "-f", remotePath],
+                "cleanup remote perfetto trace",
+                TimeSpan.FromSeconds(15),
+                CancellationToken.None).ConfigureAwait(false);
+        }
+    }
+
     private static string MapBufferArgument(LogcatBuffer buffer) => buffer switch
     {
         LogcatBuffer.Crash => "crash",
@@ -288,9 +456,19 @@ public sealed partial class AdbDiagnosticsClient(
         _ => "crash",
     };
 
-    private async Task<Result<ProcessResult>> RunAdbAsync(
+    private Task<Result<ProcessResult>> RunAdbAsync(
         IReadOnlyList<string> args,
         string description,
+        CancellationToken cancellationToken)
+    {
+        var timeoutSeconds = Math.Clamp(settingsService.Current.CommandTimeoutSeconds, 5, 300);
+        return RunAdbWithTimeoutAsync(args, description, TimeSpan.FromSeconds(timeoutSeconds), cancellationToken);
+    }
+
+    private async Task<Result<ProcessResult>> RunAdbWithTimeoutAsync(
+        IReadOnlyList<string> args,
+        string description,
+        TimeSpan timeout,
         CancellationToken cancellationToken)
     {
         var adb = toolRegistry.Get(ToolKind.Adb);
@@ -301,13 +479,12 @@ public sealed partial class AdbDiagnosticsClient(
                 adb.Message ?? "ADB executable is not available.");
         }
 
-        var timeoutSeconds = Math.Clamp(settingsService.Current.CommandTimeoutSeconds, 5, 300);
         var result = await processRunner.RunAsync(
             new ProcessRequest
             {
                 FileName = adb.Path,
                 Arguments = args,
-                Timeout = TimeSpan.FromSeconds(timeoutSeconds),
+                Timeout = timeout,
                 MaxOutputChars = 4 * 1024 * 1024,
                 KillEntireProcessTree = false,
                 Environment = AdbEnvironmentHelper.BuildOptionalEnvironment(),

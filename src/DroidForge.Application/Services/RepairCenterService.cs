@@ -99,6 +99,34 @@ public interface IRepairCenterService
         Task.FromResult(Result<string>.Failure(
             ErrorCode.CommandFailed,
             "TapUiNodeAsync is not implemented by this service."));
+
+    Task<Result<CrashAnrDiagnosticsReport>> ExtractCrashAnrDiagnosticsAsync(
+        string serial,
+        string? packageName = null,
+        bool applyPrivacyRedaction = true,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result<CrashAnrDiagnosticsReport>.Failure(
+            ErrorCode.CommandFailed,
+            "ExtractCrashAnrDiagnosticsAsync is not implemented by this service."));
+
+    Task<Result<FrameJankReport>> CaptureFrameJankAsync(
+        string serial,
+        string packageName,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result<FrameJankReport>.Failure(
+            ErrorCode.CommandFailed,
+            "CaptureFrameJankAsync is not implemented by this service."));
+
+    Task<Result<PerfettoTraceResult>> CapturePerfettoTraceAsync(
+        string serial,
+        PerfettoTracePreset preset,
+        int durationSeconds,
+        int bufferSizeMb,
+        string destinationTracePath,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result<PerfettoTraceResult>.Failure(
+            ErrorCode.CommandFailed,
+            "CapturePerfettoTraceAsync is not implemented by this service."));
 }
 
 public sealed class RepairCenterService(
@@ -262,6 +290,149 @@ public sealed class RepairCenterService(
             DeviceSerial = validatedSerial.Value,
             LockMode = DeviceLockMode.Shared,
             ExecuteAsync = ctx => diagnosticsClient.ProfileAppAsync(validatedSerial, validPkg, ctx.CancellationToken),
+        };
+
+        var (_, outcome) = await operationEngine.RunAsync(def, cancellationToken).ConfigureAwait(false);
+        return outcome;
+    }
+
+    public async Task<Result<CrashAnrDiagnosticsReport>> ExtractCrashAnrDiagnosticsAsync(
+        string serial,
+        string? packageName = null,
+        bool applyPrivacyRedaction = true,
+        CancellationToken cancellationToken = default)
+    {
+        var validated = ValidateOnlineAdbDevice(serial);
+        if (!validated.IsSuccess)
+        {
+            return Result<CrashAnrDiagnosticsReport>.Failure(validated.Error);
+        }
+
+        AndroidPackageName? pkgObj = null;
+        if (!string.IsNullOrWhiteSpace(packageName))
+        {
+            if (!AndroidPackageName.TryCreate(packageName, out var parsedPkg, out var pkgErr) || parsedPkg is not { } validPkg)
+            {
+                return Result<CrashAnrDiagnosticsReport>.Failure(ErrorCode.ValidationFailed, pkgErr ?? $"Invalid Android package name '{packageName}'.");
+            }
+
+            pkgObj = validPkg;
+        }
+
+        var (device, validatedSerial) = validated.Value;
+        var def = new OperationDefinition<CrashAnrDiagnosticsReport>
+        {
+            Name = $"Extract Crash & ANR diagnostics on {device.DisplayName}",
+            Category = OperationCategory.Diagnostics,
+            Risk = RiskLevel.None,
+            DeviceSerial = validatedSerial.Value,
+            LockMode = DeviceLockMode.Shared,
+            ExecuteAsync = async ctx =>
+            {
+                ctx.ReportProgress(0.30, "Collecting DropBox crash/ANR, exit-info & crash buffer...");
+                var res = await diagnosticsClient.CaptureCrashAnrDiagnosticsAsync(
+                    validatedSerial,
+                    pkgObj,
+                    applyPrivacyRedaction,
+                    ctx.CancellationToken).ConfigureAwait(false);
+                if (res.IsSuccess)
+                {
+                    ctx.ReportProgress(1.0, res.Value.Summary);
+                }
+
+                return res;
+            },
+        };
+
+        var (_, outcome) = await operationEngine.RunAsync(def, cancellationToken).ConfigureAwait(false);
+        return outcome;
+    }
+
+    public async Task<Result<FrameJankReport>> CaptureFrameJankAsync(
+        string serial,
+        string packageName,
+        CancellationToken cancellationToken = default)
+    {
+        var validated = ValidateOnlineAdbDevice(serial);
+        if (!validated.IsSuccess)
+        {
+            return Result<FrameJankReport>.Failure(validated.Error);
+        }
+
+        if (!AndroidPackageName.TryCreate(packageName, out var pkg, out var pkgErr) || pkg is not { } validPkg)
+        {
+            return Result<FrameJankReport>.Failure(ErrorCode.ValidationFailed, pkgErr ?? "Enter a valid Android application package name.");
+        }
+
+        var (device, validatedSerial) = validated.Value;
+        var def = new OperationDefinition<FrameJankReport>
+        {
+            Name = $"Capture frame-jank stats '{validPkg.Value}' on {device.DisplayName}",
+            Category = OperationCategory.Diagnostics,
+            Risk = RiskLevel.None,
+            DeviceSerial = validatedSerial.Value,
+            LockMode = DeviceLockMode.Shared,
+            ExecuteAsync = ctx => diagnosticsClient.CaptureFrameJankAsync(validatedSerial, validPkg, ctx.CancellationToken),
+        };
+
+        var (_, outcome) = await operationEngine.RunAsync(def, cancellationToken).ConfigureAwait(false);
+        return outcome;
+    }
+
+    public async Task<Result<PerfettoTraceResult>> CapturePerfettoTraceAsync(
+        string serial,
+        PerfettoTracePreset preset,
+        int durationSeconds,
+        int bufferSizeMb,
+        string destinationTracePath,
+        CancellationToken cancellationToken = default)
+    {
+        var validated = ValidateOnlineAdbDevice(serial);
+        if (!validated.IsSuccess)
+        {
+            return Result<PerfettoTraceResult>.Failure(validated.Error);
+        }
+
+        if (!Enum.IsDefined(preset))
+        {
+            return Result<PerfettoTraceResult>.Failure(ErrorCode.ValidationFailed, "Unsupported Perfetto trace preset.");
+        }
+
+        if (!AppProfilerAndUiParser.ValidateLocalTraceDestination(destinationTracePath, out var safeOutPath, out var pathErr)
+            || string.IsNullOrWhiteSpace(safeOutPath))
+        {
+            return Result<PerfettoTraceResult>.Failure(ErrorCode.ValidationFailed, pathErr ?? "Invalid Perfetto trace output path.");
+        }
+
+        var safeDuration = Math.Clamp(durationSeconds, 5, 30);
+        var safeBufferMb = Math.Clamp(bufferSizeMb, 4, 64);
+        var (device, validatedSerial) = validated.Value;
+
+        var def = new OperationDefinition<PerfettoTraceResult>
+        {
+            Name = $"Capture {preset} Perfetto trace ({safeDuration}s) on {device.DisplayName}",
+            Category = OperationCategory.Diagnostics,
+            Risk = RiskLevel.Low,
+            Timeout = TimeSpan.FromSeconds(safeDuration + 150),
+            DeviceSerial = validatedSerial.Value,
+            LockMode = DeviceLockMode.Shared,
+            ExecuteAsync = async ctx =>
+            {
+                ctx.ReportProgress(0.20, $"Recording {preset} Perfetto trace for {safeDuration}s...");
+                var res = await diagnosticsClient.CapturePerfettoTraceAsync(
+                    validatedSerial,
+                    preset,
+                    safeDuration,
+                    safeBufferMb,
+                    safeOutPath,
+                    ctx.CancellationToken).ConfigureAwait(false);
+                if (res.IsSuccess)
+                {
+                    ctx.ReportProgress(1.0, res.Value.Summary);
+                }
+
+                return res;
+            },
         };
 
         var (_, outcome) = await operationEngine.RunAsync(def, cancellationToken).ConfigureAwait(false);

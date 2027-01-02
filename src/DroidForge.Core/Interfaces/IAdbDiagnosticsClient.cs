@@ -79,4 +79,35 @@ public interface IAdbDiagnosticsClient
         Task.FromResult(Result<string>.Failure(
             Enums.ErrorCode.CommandFailed,
             "InjectTapAsync is not implemented by this diagnostics client."));
+
+    /// <summary>Extracts non-privileged Crash/ANR events from DropBox, exit-info, and crash logcat buffers.</summary>
+    Task<Result<CrashAnrDiagnosticsReport>> CaptureCrashAnrDiagnosticsAsync(
+        DeviceSerial serial,
+        AndroidPackageName? packageName = null,
+        bool applyPrivacyRedaction = true,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result<CrashAnrDiagnosticsReport>.Failure(
+            Enums.ErrorCode.CommandFailed,
+            "CaptureCrashAnrDiagnosticsAsync is not implemented by this diagnostics client."));
+
+    /// <summary>Captures per-app rendering &amp; frame-jank percentiles via allowlisted <c>dumpsys gfxinfo &lt;pkg&gt; framestats</c>.</summary>
+    Task<Result<FrameJankReport>> CaptureFrameJankAsync(
+        DeviceSerial serial,
+        AndroidPackageName packageName,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result<FrameJankReport>.Failure(
+            Enums.ErrorCode.CommandFailed,
+            "CaptureFrameJankAsync is not implemented by this diagnostics client."));
+
+    /// <summary>Captures a bounded Android 10+ <c>perfetto</c> trace for an allowlisted preset and pulls it to <paramref name="destinationTracePath"/>.</summary>
+    Task<Result<PerfettoTraceResult>> CapturePerfettoTraceAsync(
+        DeviceSerial serial,
+        PerfettoTracePreset preset,
+        int durationSeconds,
+        int bufferSizeMb,
+        string destinationTracePath,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result<PerfettoTraceResult>.Failure(
+            Enums.ErrorCode.CommandFailed,
+            "CapturePerfettoTraceAsync is not implemented by this diagnostics client."));
 }

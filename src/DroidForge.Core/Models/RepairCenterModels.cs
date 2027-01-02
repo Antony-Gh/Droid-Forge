@@ -115,3 +115,33 @@ public sealed record MemoryDiagnosticsSummary(
             ? $"{kb / (1024.0 * 1024.0):F2} GB"
             : $"{kb / 1024.0:F0} MB";
 }
+
+public enum CrashAnrEventKind
+{
+    AppCrash = 0,
+    AppAnr,
+    SystemCrash,
+    SystemAnr,
+    ProcessExit,
+    FatalException,
+}
+
+public sealed record CrashAnrEventSummary(
+    CrashAnrEventKind Kind,
+    string ProcessOrPackage,
+    string TimestampLabel,
+    string ReasonSummary,
+    string RawExcerpt)
+{
+    public string DisplayHeadline => $"[{Kind}] {ProcessOrPackage} ({TimestampLabel}): {ReasonSummary}";
+}
+
+public sealed record CrashAnrDiagnosticsReport(
+    string DeviceSerial,
+    string? FilterPackage,
+    bool PrivacyRedacted,
+    int RedactedMatches,
+    DateTimeOffset CapturedAt,
+    IReadOnlyList<CrashAnrEventSummary> Events,
+    string Summary,
+    string RawReport);

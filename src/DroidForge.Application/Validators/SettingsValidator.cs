@@ -143,6 +143,40 @@ public static class SettingsValidator
             }
         }
 
+        if (settings.LogcatFilterPresets is { } logPresets)
+        {
+            if (logPresets.Count > 50)
+            {
+                return Result.Failure(
+                    ErrorCode.ValidationFailed,
+                    "At most 50 saved Logcat filter presets may be stored.");
+            }
+
+            foreach (var lp in logPresets)
+            {
+                if (!Enum.IsDefined(lp.Buffer) || !Enum.IsDefined(lp.MinLevel))
+                {
+                    return Result.Failure(
+                        ErrorCode.ValidationFailed,
+                        "Saved Logcat filter presets must specify a valid buffer and minimum severity level.");
+                }
+
+                if ((lp.Label ?? string.Empty).Trim().Length > 60)
+                {
+                    return Result.Failure(
+                        ErrorCode.ValidationFailed,
+                        "Saved Logcat filter preset labels must be 60 characters or fewer.");
+                }
+
+                if ((lp.Query ?? string.Empty).Length > 300)
+                {
+                    return Result.Failure(
+                        ErrorCode.ValidationFailed,
+                        "Saved Logcat filter preset query must be 300 characters or fewer.");
+                }
+            }
+        }
+
         return Result.Success();
     }
 
@@ -173,6 +207,19 @@ public static class SettingsValidator
             })
             .ToArray();
 
+        var normalizedLogPresets = (settings.LogcatFilterPresets ?? [])
+            .Select(lp =>
+            {
+                var trimmedLabel = (lp.Label ?? string.Empty).Trim();
+                var trimmedQuery = (lp.Query ?? string.Empty).Trim();
+                return new SavedLogcatFilterPreset(
+                    string.IsNullOrWhiteSpace(trimmedLabel) ? $"{lp.Buffer} [{lp.MinLevel}+]" : trimmedLabel,
+                    lp.Buffer,
+                    lp.MinLevel,
+                    trimmedQuery);
+            })
+            .ToArray();
+
         return settings with
         {
             SchemaVersion = AppSettings.CurrentSchemaVersion,
@@ -184,6 +231,7 @@ public static class SettingsValidator
             HeimdallPathOverride = string.IsNullOrWhiteSpace(settings.HeimdallPathOverride) ? null : settings.HeimdallPathOverride.Trim(),
             CompanionProfile = normalizedCompanion,
             PortForwardPresets = normalizedPresets,
+            LogcatFilterPresets = normalizedLogPresets,
         };
     }
 

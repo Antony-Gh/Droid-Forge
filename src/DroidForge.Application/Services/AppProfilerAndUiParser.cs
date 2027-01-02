@@ -275,7 +275,392 @@ public static partial class AppProfilerAndUiParser
         return true;
     }
 
+    public static FrameJankReport ParseFrameJankReport(
+        string packageName,
+        string gfxInfoOutput,
+        DateTimeOffset capturedAt)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(packageName);
+        var pkg = packageName.Trim();
+        var raw = gfxInfoOutput ?? string.Empty;
+
+        int totalFrames = 0;
+        int jankyFrames = 0;
+        double jankyPct = 0;
+        int? p50 = null;
+        int? p90 = null;
+        int? p95 = null;
+        int? p99 = null;
+        int? missedVsync = null;
+        int? highInput = null;
+        int? slowUi = null;
+        int? slowBitmap = null;
+        int? slowDraw = null;
+
+        var excerpt = new List<string>();
+        foreach (var rawLine in raw.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (excerpt.Count < 16 && (rawLine.Contains("Total frames", StringComparison.OrdinalIgnoreCase)
+                || rawLine.Contains("Janky frames", StringComparison.OrdinalIgnoreCase)
+                || rawLine.Contains("percentile", StringComparison.OrdinalIgnoreCase)
+                || rawLine.Contains("Number ", StringComparison.OrdinalIgnoreCase)
+                || rawLine.StartsWith("Stats since:", StringComparison.OrdinalIgnoreCase)))
+            {
+                excerpt.Add(rawLine);
+            }
+
+            if (totalFrames == 0 && TotalFramesPattern().Match(rawLine) is { Success: true } tm
+                && int.TryParse(tm.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var tf))
+            {
+                totalFrames = tf;
+            }
+
+            if (jankyFrames == 0 && JankyFramesPattern().Match(rawLine) is { Success: true } jm
+                && int.TryParse(jm.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var jf))
+            {
+                jankyFrames = jf;
+                if (double.TryParse(jm.Groups[2].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var jp))
+                {
+                    jankyPct = jp;
+                }
+            }
+
+            p50 ??= TryMatchInt(Percentile50Pattern(), rawLine);
+            p90 ??= TryMatchInt(Percentile90Pattern(), rawLine);
+            p95 ??= TryMatchInt(Percentile95Pattern(), rawLine);
+            p99 ??= TryMatchInt(Percentile99Pattern(), rawLine);
+            missedVsync ??= TryMatchInt(MissedVsyncPattern(), rawLine);
+            highInput ??= TryMatchInt(HighInputPattern(), rawLine);
+            slowUi ??= TryMatchInt(SlowUiPattern(), rawLine);
+            slowBitmap ??= TryMatchInt(SlowBitmapPattern(), rawLine);
+            slowDraw ??= TryMatchInt(SlowDrawPattern(), rawLine);
+        }
+
+        if (jankyPct == 0 && totalFrames > 0 && jankyFrames > 0)
+        {
+            jankyPct = Math.Round(jankyFrames * 100.0 / totalFrames, 2);
+        }
+
+        var pctText = p95 is { } v95 ? $", P95={v95}ms" : (p90 is { } v90 ? $", P90={v90}ms" : string.Empty);
+        var summary = totalFrames == 0
+            ? $"{pkg}: 0 frames sampled yet (interact with the app on-screen and retry)."
+            : $"{pkg}: {jankyFrames}/{totalFrames} janky frames ({jankyPct:0.0}%){pctText}"
+              + (p99 is { } v99 ? $", P99={v99}ms" : string.Empty)
+              + (missedVsync is { } mv ? $", MissedVsync={mv}" : string.Empty);
+
+        return new FrameJankReport(
+            pkg,
+            totalFrames,
+            jankyFrames,
+            jankyPct,
+            p50,
+            p90,
+            p95,
+            p99,
+            missedVsync,
+            highInput,
+            slowUi,
+            slowBitmap,
+            slowDraw,
+            string.Join('\n', excerpt),
+            capturedAt,
+            summary);
+    }
+
+    public static IReadOnlyList<string> GetAllowlistedPerfettoCategories(PerfettoTracePreset preset) => preset switch
+    {
+        PerfettoTracePreset.UiRendering => ["gfx", "view", "wm", "am", "input", "sched"],
+        PerfettoTracePreset.CpuScheduling => ["sched", "freq", "idle", "power", "workq"],
+        PerfettoTracePreset.AppStartup => ["am", "wm", "dalvik", "binder_driver", "view", "sched", "disk"],
+        PerfettoTracePreset.MemoryAndBinder => ["memory", "rss", "binder_driver", "binder_lock", "pagecache", "sched"],
+        _ => ["gfx", "view", "wm", "am", "sched"],
+    };
+
+    private static int? TryMatchInt(Regex pattern, string line)
+    {
+        var m = pattern.Match(line);
+        return m.Success && int.TryParse(m.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var val)
+            ? val
+            : null;
+    }
+
+    public static bool ValidateLocalTraceDestination(
+        string? rawPath,
+        out string? validatedPath,
+        out string? error)
+    {
+        validatedPath = null;
+        if (string.IsNullOrWhiteSpace(rawPath))
+        {
+            error = "Enter a valid local output path for the Perfetto trace.";
+            return false;
+        }
+
+        try
+        {
+            var trimmed = rawPath.Trim();
+            if (trimmed.IndexOfAny(Path.GetInvalidPathChars()) >= 0)
+            {
+                error = "Trace destination path contains invalid path characters.";
+                return false;
+            }
+
+            var full = Path.GetFullPath(trimmed);
+            var dir = Path.GetDirectoryName(full);
+            var fileName = Path.GetFileName(full);
+            if (string.IsNullOrWhiteSpace(dir) || string.IsNullOrWhiteSpace(fileName))
+            {
+                error = "Trace destination must include a parent directory and file name.";
+                return false;
+            }
+
+            validatedPath = full;
+            error = null;
+            return true;
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            error = $"Invalid trace output path: {ex.Message}";
+            return false;
+        }
+    }
+
     private static string? EmptyToNull(string? val) => string.IsNullOrWhiteSpace(val) ? null : val;
+
+    public static CrashAnrDiagnosticsReport ParseCrashAnrDiagnostics(
+        string serial,
+        string? filterPackage,
+        string? dropboxOutput,
+        string? exitInfoOutput,
+        string? crashLogOutput,
+        bool applyPrivacyRedaction,
+        DateTimeOffset capturedAt)
+    {
+        var events = new List<CrashAnrEventSummary>();
+        var pkgFilter = string.IsNullOrWhiteSpace(filterPackage) ? null : filterPackage.Trim();
+
+        // 1. Parse dumpsys dropbox --print sections
+        if (!string.IsNullOrWhiteSpace(dropboxOutput))
+        {
+            var sections = DropboxDividerPattern().Split(dropboxOutput);
+            foreach (var rawSection in sections)
+            {
+                var trimmed = rawSection.Trim();
+                if (string.IsNullOrWhiteSpace(trimmed))
+                {
+                    continue;
+                }
+
+                var lower = trimmed.ToLowerInvariant();
+                if (!lower.Contains("crash", StringComparison.Ordinal)
+                    && !lower.Contains("anr", StringComparison.Ordinal)
+                    && !lower.Contains("watchdog", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                var kind = lower.Contains("system_app_anr", StringComparison.Ordinal) || lower.Contains("system_server_anr", StringComparison.Ordinal)
+                    ? CrashAnrEventKind.SystemAnr
+                    : lower.Contains("anr", StringComparison.Ordinal)
+                        ? CrashAnrEventKind.AppAnr
+                        : lower.Contains("system_app_crash", StringComparison.Ordinal) || lower.Contains("system_server_crash", StringComparison.Ordinal)
+                            ? CrashAnrEventKind.SystemCrash
+                            : CrashAnrEventKind.AppCrash;
+
+                var lines = trimmed.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                var process = ExtractFieldValue(lines, "Process:") ?? ExtractFieldValue(lines, "Package:") ?? "unknown";
+                var ts = DropboxTimestampPattern().Match(lines.FirstOrDefault() ?? string.Empty);
+                var tsLabel = ts.Success ? ts.Value : "dropbox";
+                var reason = ExtractFieldValue(lines, "Subject:")
+                             ?? lines.FirstOrDefault(l => l.Contains("Exception", StringComparison.Ordinal) || l.Contains("ANR in", StringComparison.Ordinal))
+                             ?? lines.Skip(1).FirstOrDefault()
+                             ?? "DropBox event recorded";
+
+                if (pkgFilter is not null && !trimmed.Contains(pkgFilter, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                var excerpt = trimmed.Length > 1800 ? trimmed[..1800] : trimmed;
+                events.Add(new CrashAnrEventSummary(kind, process, tsLabel, TruncateLine(reason, 180), excerpt));
+            }
+        }
+
+        // 2. Parse dumpsys activity exit-info (Android 11+)
+        if (!string.IsNullOrWhiteSpace(exitInfoOutput))
+        {
+            var lines = exitInfoOutput.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            foreach (var line in lines)
+            {
+                if (!line.Contains("REASON_ANR", StringComparison.OrdinalIgnoreCase)
+                    && !line.Contains("REASON_CRASH", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                if (pkgFilter is not null && !line.Contains(pkgFilter, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                var kind = line.Contains("ANR", StringComparison.OrdinalIgnoreCase)
+                    ? CrashAnrEventKind.AppAnr
+                    : CrashAnrEventKind.ProcessExit;
+                var procMatch = ExitProcessPattern().Match(line);
+                var proc = procMatch.Success ? procMatch.Groups[1].Value : (pkgFilter ?? "process");
+                var reason = line.Contains("description=", StringComparison.OrdinalIgnoreCase)
+                    ? line[(line.IndexOf("description=", StringComparison.OrdinalIgnoreCase) + 12)..].Trim()
+                    : TruncateLine(line, 160);
+                events.Add(new CrashAnrEventSummary(kind, proc, "exit-info", TruncateLine(reason, 180), line));
+            }
+        }
+
+        // 3. Parse fatal / ANR markers from crash logcat buffer
+        if (!string.IsNullOrWhiteSpace(crashLogOutput))
+        {
+            var lines = crashLogOutput.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            for (var i = 0; i < lines.Length && events.Count < 60; i++)
+            {
+                var line = lines[i];
+                var isFatal = line.Contains("FATAL EXCEPTION:", StringComparison.OrdinalIgnoreCase)
+                              || line.Contains("Fatal signal ", StringComparison.OrdinalIgnoreCase);
+                var isAnr = line.Contains("ANR in ", StringComparison.OrdinalIgnoreCase);
+                if (!isFatal && !isAnr)
+                {
+                    continue;
+                }
+
+                var block = string.Join('\n', lines.Skip(i).Take(12));
+                if (pkgFilter is not null && !block.Contains(pkgFilter, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                var procMatch = CrashProcPattern().Match(block);
+                var proc = procMatch.Success ? procMatch.Groups[1].Value.Trim() : (pkgFilter ?? "process");
+                var ts = line.Length >= 18 ? line[..18].Trim() : "logcat";
+                events.Add(new CrashAnrEventSummary(
+                    isAnr ? CrashAnrEventKind.AppAnr : CrashAnrEventKind.FatalException,
+                    proc,
+                    ts,
+                    TruncateLine(line, 180),
+                    block));
+            }
+        }
+
+        var rawCombined = string.Join(
+            "\n\n",
+            events.Select(e => $"--- {e.DisplayHeadline} ---\n{e.RawExcerpt}"));
+        if (string.IsNullOrWhiteSpace(rawCombined))
+        {
+            rawCombined = "No Crash or ANR records matched in DropBox, exit-info, or crash logcat buffers.";
+        }
+
+        var totalRedacted = 0;
+        var finalEvents = new List<CrashAnrEventSummary>(events.Count);
+        foreach (var ev in events.Take(60))
+        {
+            if (applyPrivacyRedaction)
+            {
+                var (safeReason, r1) = LogcatPrivacyRedactor.Redact(ev.ReasonSummary, serial);
+                var (safeExcerpt, r2) = LogcatPrivacyRedactor.Redact(ev.RawExcerpt, serial);
+                var (safeProc, r3) = LogcatPrivacyRedactor.Redact(ev.ProcessOrPackage, serial);
+                totalRedacted += r1 + r2 + r3;
+                finalEvents.Add(ev with { ProcessOrPackage = safeProc, ReasonSummary = safeReason, RawExcerpt = safeExcerpt });
+            }
+            else
+            {
+                finalEvents.Add(ev);
+            }
+        }
+
+        var finalRaw = rawCombined;
+        if (applyPrivacyRedaction)
+        {
+            var (redactedRaw, rRaw) = LogcatPrivacyRedactor.Redact(rawCombined, serial);
+            finalRaw = redactedRaw;
+            totalRedacted += rRaw;
+        }
+
+        var anrCount = finalEvents.Count(e => e.Kind is CrashAnrEventKind.AppAnr or CrashAnrEventKind.SystemAnr);
+        var crashCount = finalEvents.Count - anrCount;
+        var scopeLabel = pkgFilter is null ? "all apps" : $"package '{pkgFilter}'";
+        var summary = finalEvents.Count == 0
+            ? $"No crashes or ANRs found ({scopeLabel})."
+            : $"Extracted {finalEvents.Count} Crash/ANR event(s) ({crashCount} crash, {anrCount} ANR) for {scopeLabel}"
+              + (applyPrivacyRedaction ? $" • {totalRedacted} sensitive match(es) redacted." : " • Raw unredacted.");
+
+        return new CrashAnrDiagnosticsReport(
+            serial,
+            pkgFilter,
+            applyPrivacyRedaction,
+            totalRedacted,
+            capturedAt,
+            finalEvents,
+            summary,
+            finalRaw);
+    }
+
+    private static string? ExtractFieldValue(string[] lines, string prefix)
+    {
+        foreach (var line in lines)
+        {
+            if (line.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                return line[prefix.Length..].Trim();
+            }
+        }
+
+        return null;
+    }
+
+    private static string TruncateLine(string text, int maxLen) =>
+        text.Length <= maxLen ? text : text[..(maxLen - 1)] + "…";
+
+    [GeneratedRegex(@"^={12,}$", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
+    private static partial Regex DropboxDividerPattern();
+
+    [GeneratedRegex(@"\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}", RegexOptions.CultureInvariant)]
+    private static partial Regex DropboxTimestampPattern();
+
+    [GeneratedRegex(@"(?:process|proc)=([^\s,]+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex ExitProcessPattern();
+
+    [GeneratedRegex(@"^(?:Process:|ANR in)\s+([A-Za-z0-9_.:-]+)", RegexOptions.IgnoreCase | RegexOptions.Multiline | RegexOptions.CultureInvariant)]
+    private static partial Regex CrashProcPattern();
+
+    [GeneratedRegex(@"Total frames rendered:\s*(\d+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex TotalFramesPattern();
+
+    [GeneratedRegex(@"Janky frames:\s*(\d+)\s*\(([\d.]+)%", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex JankyFramesPattern();
+
+    [GeneratedRegex(@"50th percentile:\s*(\d+)ms", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex Percentile50Pattern();
+
+    [GeneratedRegex(@"90th percentile:\s*(\d+)ms", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex Percentile90Pattern();
+
+    [GeneratedRegex(@"95th percentile:\s*(\d+)ms", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex Percentile95Pattern();
+
+    [GeneratedRegex(@"99th percentile:\s*(\d+)ms", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex Percentile99Pattern();
+
+    [GeneratedRegex(@"Number Missed Vsync:\s*(\d+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex MissedVsyncPattern();
+
+    [GeneratedRegex(@"Number High input latency:\s*(\d+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex HighInputPattern();
+
+    [GeneratedRegex(@"Number Slow UI thread:\s*(\d+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex SlowUiPattern();
+
+    [GeneratedRegex(@"Number Slow bitmap uploads:\s*(\d+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex SlowBitmapPattern();
+
+    [GeneratedRegex(@"Number Slow issue draw commands:\s*(\d+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex SlowDrawPattern();
 
     [GeneratedRegex(@"TOTAL\s+PSS:\s*(\d+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex TotalPssPattern();

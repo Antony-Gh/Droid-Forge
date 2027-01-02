@@ -22,12 +22,21 @@ public sealed partial class RepairCenterViewModel : FeedbackViewModelBase, IDisp
     private readonly IUiDispatcher _dispatcher;
     private readonly IDeviceMaintenanceService? _maintenanceService;
     private readonly IRootAccessService? _rootAccessService;
+    private readonly ISettingsService? _settingsService;
     private readonly LogcatRingBuffer _liveBuffer = new(10_000);
     private CancellationTokenSource? _streamCts;
     private string? _activeSerial;
     private bool _disposed;
     private string _rawCapturedLogcat = string.Empty;
     private volatile bool _streamDirty;
+
+    public static IReadOnlyList<SavedLogcatFilterPreset> BuiltInLogcatPresets { get; } =
+    [
+        new("All Logs", LogcatBuffer.All, LogcatSeverityLevel.Verbose, string.Empty),
+        new("Crashes & Fatal", LogcatBuffer.Crash, LogcatSeverityLevel.Error, string.Empty),
+        new("ANR & Watchdog", LogcatBuffer.System, LogcatSeverityLevel.Warning, "tag:ActivityManager ANR"),
+        new("Companion & Mirror", LogcatBuffer.Main, LogcatSeverityLevel.Info, "DroidForge"),
+    ];
 
     public RepairCenterViewModel(
         IRepairCenterService repairService,
@@ -37,7 +46,8 @@ public sealed partial class RepairCenterViewModel : FeedbackViewModelBase, IDisp
         IClipboardService clipboardService,
         IUiDispatcher dispatcher,
         IDeviceMaintenanceService? maintenanceService = null,
-        IRootAccessService? rootAccessService = null)
+        IRootAccessService? rootAccessService = null,
+        ISettingsService? settingsService = null)
     {
         _repairService = repairService ?? throw new ArgumentNullException(nameof(repairService));
         _deviceRegistry = deviceRegistry ?? throw new ArgumentNullException(nameof(deviceRegistry));
@@ -47,17 +57,24 @@ public sealed partial class RepairCenterViewModel : FeedbackViewModelBase, IDisp
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         _maintenanceService = maintenanceService;
         _rootAccessService = rootAccessService;
+        _settingsService = settingsService;
 
         foreach (var wf in _repairService.MaintenanceWorkflows)
         {
             Workflows.Add(wf);
         }
 
+        ReloadLogcatPresets();
+
         _deviceRegistry.StateChanged += OnRegistryChanged;
         _workspace.SectionChanged += OnSectionChanged;
         if (_rootAccessService is not null)
         {
             _rootAccessService.CapabilitiesChanged += OnRootCapabilitiesChanged;
+        }
+        if (_settingsService is not null)
+        {
+            _settingsService.SettingsChanged += OnSettingsChanged;
         }
 
         SynchronizeDeviceState();
@@ -68,6 +85,8 @@ public sealed partial class RepairCenterViewModel : FeedbackViewModelBase, IDisp
     public ObservableCollection<DeviceHealthReport> ReportHistory { get; } = [];
     public ObservableCollection<MaintenanceWorkflowDescriptor> Workflows { get; } = [];
     public ObservableCollection<MemoryProcessUsage> TopMemoryProcesses { get; } = [];
+    public ObservableCollection<SavedLogcatFilterPreset> LogcatPresets { get; } = [];
+    public ObservableCollection<CrashAnrEventSummary> CrashAnrEvents { get; } = [];
 
     [ObservableProperty]
     private string _memorySummaryText = "Click 'Memory Info' to inspect RAM & top processes (dumpsys meminfo).";
@@ -128,12 +147,26 @@ public sealed partial class RepairCenterViewModel : FeedbackViewModelBase, IDisp
     [ObservableProperty]
     private bool _isRootVerified;
 
+    [ObservableProperty]
+    private string _newPresetLabel = string.Empty;
+
+    [ObservableProperty]
+    private string _crashAnrPackageFilter = string.Empty;
+
+    [ObservableProperty]
+    private string _crashAnrSummaryText = "Extract DropBox, exit-info & crash buffer summaries with privacy redaction.";
+
+    [ObservableProperty]
+    private bool _hasCrashAnrEvents;
+
     private KernelDmesgCaptureResult? _lastDmesg;
+    private CrashAnrDiagnosticsReport? _lastCrashAnr;
 
     public bool CanRunDeviceChecks => IsDeviceAvailable && !IsBusy;
+    public bool CanSaveLogcatPreset => _settingsService is not null && !IsBusy;
     public bool CanCaptureDmesg => IsDeviceAvailable && !IsBusy && _rootAccessService is not null && IsRootVerified;
     public bool CanToggleLiveStream => IsDeviceAvailable || IsStreamingLogcat;
-    public bool CanExport => (CurrentReport is not null || LastLogcat is not null || _lastMemoryDiagnostics is not null || _lastDmesg is not null || _liveBuffer.Count > 0) && !IsBusy;
+    public bool CanExport => (CurrentReport is not null || LastLogcat is not null || _lastMemoryDiagnostics is not null || _lastDmesg is not null || _lastCrashAnr is not null || _lastFrameJank is not null || _liveBuffer.Count > 0) && !IsBusy;
     public bool IsBufferCrash => SelectedBuffer == LogcatBuffer.Crash;
     public bool IsBufferMain => SelectedBuffer == LogcatBuffer.Main;
     public bool IsBufferSystem => SelectedBuffer == LogcatBuffer.System;
@@ -256,6 +289,100 @@ public sealed partial class RepairCenterViewModel : FeedbackViewModelBase, IDisp
             ? $"Live streaming '{SelectedBuffer}' buffer (cleared)."
             : "Capture crash, main, or system buffers or start live streaming with automatic privacy redaction.";
         NotifyCommandStates();
+    }
+
+    [RelayCommand]
+    public void ApplyLogcatPreset(SavedLogcatFilterPreset? preset)
+    {
+        if (preset is null)
+        {
+            return;
+        }
+
+        var bufferChanged = SelectedBuffer != preset.Buffer;
+        SelectedBuffer = preset.Buffer;
+        SelectedMinLevel = preset.MinLevel;
+        LogcatFilterQuery = preset.Query;
+        ApplyLogcatFilter();
+        if (bufferChanged && IsStreamingLogcat && !string.IsNullOrWhiteSpace(_activeSerial))
+        {
+            StartLiveStream(_activeSerial);
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanSaveLogcatPreset))]
+    public async Task SaveCurrentLogcatPresetAsync()
+    {
+        if (_settingsService is null)
+        {
+            return;
+        }
+
+        var label = string.IsNullOrWhiteSpace(NewPresetLabel)
+            ? $"{SelectedBuffer} [{SelectedMinLevel}+]"
+            : NewPresetLabel.Trim();
+        var preset = new SavedLogcatFilterPreset(label, SelectedBuffer, SelectedMinLevel, (LogcatFilterQuery ?? string.Empty).Trim());
+        var existing = _settingsService.Current.LogcatFilterPresets ?? [];
+        var updatedList = existing
+            .Where(p => !string.Equals(p.Label, preset.Label, StringComparison.OrdinalIgnoreCase))
+            .Prepend(preset)
+            .Take(25)
+            .ToArray();
+
+        var res = await _settingsService.UpdateAsync(_settingsService.Current with { LogcatFilterPresets = updatedList }).ConfigureAwait(true);
+        if (res.IsSuccess)
+        {
+            NewPresetLabel = string.Empty;
+            ReloadLogcatPresets();
+            SetFeedback($"Saved Logcat preset '{preset.Label}'.", NotificationTone.Success);
+        }
+        else
+        {
+            SetFeedback(res.Error.Message, NotificationTone.Error);
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanRunDeviceChecks))]
+    public async Task ExtractCrashAnrAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_activeSerial) || IsBusy)
+        {
+            return;
+        }
+
+        IsBusy = true;
+        try
+        {
+            var pkg = string.IsNullOrWhiteSpace(CrashAnrPackageFilter) ? null : CrashAnrPackageFilter.Trim();
+            var res = await _repairService.ExtractCrashAnrDiagnosticsAsync(_activeSerial, pkg, PrivacyRedactionEnabled).ConfigureAwait(false);
+            await DispatchAsync(() =>
+            {
+                if (res.IsSuccess)
+                {
+                    _lastCrashAnr = res.Value;
+                    CrashAnrEvents.Clear();
+                    foreach (var ev in res.Value.Events)
+                    {
+                        CrashAnrEvents.Add(ev);
+                    }
+
+                    HasCrashAnrEvents = CrashAnrEvents.Count > 0;
+                    CrashAnrSummaryText = res.Value.Summary;
+                    FilteredLogcatText = res.Value.RawReport;
+                    LogcatSummaryText = res.Value.Summary;
+                    SetFeedback(res.Value.Summary, res.Value.Events.Count > 0 ? NotificationTone.Warning : NotificationTone.Info);
+                    NotifyCommandStates();
+                }
+                else
+                {
+                    SetFeedback(res.Error.Message, NotificationTone.Error);
+                }
+            }).ConfigureAwait(false);
+        }
+        finally
+        {
+            _dispatcher.Post(() => IsBusy = false);
+        }
     }
 
     [RelayCommand(CanExecute = nameof(CanRunDeviceChecks))]
@@ -453,6 +580,31 @@ public sealed partial class RepairCenterViewModel : FeedbackViewModelBase, IDisp
                     var dmesgPath = Path.Combine(res.Value, "kernel-dmesg.txt");
                     var header = $"# DroidForge Root Kernel dmesg Capture (PrivacyRedacted={_lastDmesg.PrivacyRedacted}, RedactedMatches={_lastDmesg.RedactedMatches})\n";
                     await File.WriteAllTextAsync(dmesgPath, header + _lastDmesg.Content).ConfigureAwait(false);
+                }
+                catch
+                {
+                    // Best-effort attachment alongside diagnostics bundle.
+                }
+            }
+            if (res.IsSuccess && _lastCrashAnr is not null)
+            {
+                try
+                {
+                    var (safeCrashReport, _) = LogcatPrivacyRedactor.Redact(_lastCrashAnr.RawReport, _lastCrashAnr.DeviceSerial);
+                    var crashPath = Path.Combine(res.Value, "crash-anr-diagnostics.txt");
+                    await File.WriteAllTextAsync(crashPath, $"# {_lastCrashAnr.Summary}\n\n{safeCrashReport}").ConfigureAwait(false);
+                }
+                catch
+                {
+                    // Best-effort attachment alongside diagnostics bundle.
+                }
+            }
+            if (res.IsSuccess && _lastFrameJank is not null)
+            {
+                try
+                {
+                    var jankPath = Path.Combine(res.Value, "frame-jank.txt");
+                    await File.WriteAllTextAsync(jankPath, $"# {_lastFrameJank.Summary}\n\n{_lastFrameJank.RawExcerpt}").ConfigureAwait(false);
                 }
                 catch
                 {
@@ -758,6 +910,11 @@ public sealed partial class RepairCenterViewModel : FeedbackViewModelBase, IDisp
         if (!ok)
         {
             _lastDmesg = null;
+            _lastCrashAnr = null;
+            CrashAnrEvents.Clear();
+            HasCrashAnrEvents = false;
+            _lastFrameJank = null;
+            FrameJankDetail = string.Empty;
             _lastMemoryDiagnostics = null;
             TopMemoryProcesses.Clear();
             HasMemoryDiagnostics = false;
@@ -769,14 +926,36 @@ public sealed partial class RepairCenterViewModel : FeedbackViewModelBase, IDisp
         NotifyCommandStates();
     }
 
+    private void OnSettingsChanged(object? sender, AppSettings e) => _dispatcher.Post(ReloadLogcatPresets);
+
+    private void ReloadLogcatPresets()
+    {
+        LogcatPresets.Clear();
+        foreach (var builtIn in BuiltInLogcatPresets)
+        {
+            LogcatPresets.Add(builtIn);
+        }
+
+        if (_settingsService?.Current.LogcatFilterPresets is { } custom)
+        {
+            foreach (var p in custom)
+            {
+                LogcatPresets.Add(p);
+            }
+        }
+    }
+
     private void NotifyCommandStates()
     {
         OnPropertyChanged(nameof(CanRunDeviceChecks));
+        OnPropertyChanged(nameof(CanSaveLogcatPreset));
         OnPropertyChanged(nameof(CanCaptureDmesg));
         OnPropertyChanged(nameof(CanToggleLiveStream));
         OnPropertyChanged(nameof(CanExport));
         RunHealthCheckCommand.NotifyCanExecuteChanged();
         InspectMemoryCommand.NotifyCanExecuteChanged();
+        ExtractCrashAnrCommand.NotifyCanExecuteChanged();
+        SaveCurrentLogcatPresetCommand.NotifyCanExecuteChanged();
         CaptureLogcatCommand.NotifyCanExecuteChanged();
         CaptureDmesgCommand.NotifyCanExecuteChanged();
         ToggleLiveLogcatCommand.NotifyCanExecuteChanged();
@@ -811,6 +990,10 @@ public sealed partial class RepairCenterViewModel : FeedbackViewModelBase, IDisp
         if (_rootAccessService is not null)
         {
             _rootAccessService.CapabilitiesChanged -= OnRootCapabilitiesChanged;
+        }
+        if (_settingsService is not null)
+        {
+            _settingsService.SettingsChanged -= OnSettingsChanged;
         }
     }
 }

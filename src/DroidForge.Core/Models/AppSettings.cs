@@ -47,6 +47,9 @@ public sealed record AppSettings
 
     /// <summary>Optional user-saved ADB port-forwarding presets (localhost/device TCP pairs 1–65535).</summary>
     public IReadOnlyList<SavedPortForwardPreset> PortForwardPresets { get; init; } = [];
+
+    /// <summary>Optional user-saved Logcat filter presets for Repair Center.</summary>
+    public IReadOnlyList<SavedLogcatFilterPreset> LogcatFilterPresets { get; init; } = [];
 }
 
 /// <summary>Saved reusable ADB forward/reverse rule preset persisted in <see cref="AppSettings"/>.</summary>
@@ -59,4 +62,16 @@ public sealed record SavedPortForwardPreset(
     public string DisplayLabel => string.IsNullOrWhiteSpace(Label)
         ? $"{Direction}: {HostPort} ↔ {DevicePort}"
         : $"{Label} ({Direction} {HostPort}↔{DevicePort})";
+}
+
+/// <summary>Saved reusable Repair Center Logcat filter preset persisted in <see cref="AppSettings"/>.</summary>
+public sealed record SavedLogcatFilterPreset(
+    string Label,
+    LogcatBuffer Buffer,
+    LogcatSeverityLevel MinLevel,
+    string Query)
+{
+    public string DisplayLabel => string.IsNullOrWhiteSpace(Label)
+        ? $"{Buffer} [{MinLevel}+] {Query}".Trim()
+        : Label;
 }

@@ -95,19 +95,19 @@ public sealed partial class LogcatRingBuffer
             }
         }
 
-        var query = filterQuery?.Trim();
-        var hasQuery = !string.IsNullOrEmpty(query);
+        var structured = ParseStructuredQuery(filterQuery);
+        var effectiveMinLevel = (LogcatSeverityLevel)Math.Max((int)minLevel, (int)(structured.MinLevelOverride ?? minLevel));
         var matched = new List<string>(Math.Min(snapshot.Count, maxRenderedLines));
 
         for (var i = 0; i < snapshot.Count; i++)
         {
             var e = snapshot[i];
-            if (e.Level < minLevel)
+            if (e.Level < effectiveMinLevel)
             {
                 continue;
             }
 
-            if (hasQuery && !e.RawLine.Contains(query!, StringComparison.OrdinalIgnoreCase))
+            if (!MatchesStructuredQuery(e, structured))
             {
                 continue;
             }
@@ -130,6 +130,172 @@ public sealed partial class LogcatRingBuffer
         }
 
         return (string.Join('\n', matched), totalMatched, totalCount, redacted);
+    }
+
+    internal sealed record StructuredLogcatQuery(
+        IReadOnlyList<string> IncludeTags,
+        IReadOnlyList<string> ExcludeTags,
+        IReadOnlyList<int> Pids,
+        IReadOnlyList<string> Packages,
+        IReadOnlyList<string> IncludeTerms,
+        IReadOnlyList<string> ExcludeTerms,
+        LogcatSeverityLevel? MinLevelOverride);
+
+    internal static StructuredLogcatQuery ParseStructuredQuery(string? rawQuery)
+    {
+        var includeTags = new List<string>();
+        var excludeTags = new List<string>();
+        var pids = new List<int>();
+        var packages = new List<string>();
+        var includeTerms = new List<string>();
+        var excludeTerms = new List<string>();
+        LogcatSeverityLevel? minLevelOverride = null;
+
+        if (string.IsNullOrWhiteSpace(rawQuery))
+        {
+            return new StructuredLogcatQuery(includeTags, excludeTags, pids, packages, includeTerms, excludeTerms, null);
+        }
+
+        foreach (var token in SplitQueryTokens(rawQuery))
+        {
+            if (token.StartsWith("tag:", StringComparison.OrdinalIgnoreCase) && token.Length > 4)
+            {
+                includeTags.Add(token[4..]);
+            }
+            else if (token.StartsWith("-tag:", StringComparison.OrdinalIgnoreCase) && token.Length > 5)
+            {
+                excludeTags.Add(token[5..]);
+            }
+            else if (token.StartsWith("pid:", StringComparison.OrdinalIgnoreCase)
+                     && int.TryParse(token[4..], NumberStyles.Integer, CultureInfo.InvariantCulture, out var pid))
+            {
+                pids.Add(pid);
+            }
+            else if ((token.StartsWith("package:", StringComparison.OrdinalIgnoreCase) && token.Length > 8)
+                     || (token.StartsWith("pkg:", StringComparison.OrdinalIgnoreCase) && token.Length > 4))
+            {
+                var value = token.StartsWith("package:", StringComparison.OrdinalIgnoreCase) ? token[8..] : token[4..];
+                if (!string.IsNullOrWhiteSpace(value))
+                {
+                    packages.Add(value);
+                }
+            }
+            else if (token.StartsWith("level:", StringComparison.OrdinalIgnoreCase) && token.Length > 6)
+            {
+                var parsedLevel = ParseLevelToken(token[6..]);
+                if (parsedLevel is { } lvl && (minLevelOverride is null || lvl > minLevelOverride))
+                {
+                    minLevelOverride = lvl;
+                }
+            }
+            else if (token.StartsWith('-') && token.Length > 1)
+            {
+                excludeTerms.Add(token[1..]);
+            }
+            else
+            {
+                includeTerms.Add(token);
+            }
+        }
+
+        return new StructuredLogcatQuery(includeTags, excludeTags, pids, packages, includeTerms, excludeTerms, minLevelOverride);
+    }
+
+    internal static bool MatchesStructuredQuery(LogcatEntry entry, StructuredLogcatQuery query)
+    {
+        if (query.Pids.Count > 0 && (entry.ProcessId is null || !query.Pids.Contains(entry.ProcessId.Value)))
+        {
+            return false;
+        }
+
+        foreach (var tag in query.IncludeTags)
+        {
+            if (!entry.Tag.Contains(tag, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+        }
+
+        foreach (var exclTag in query.ExcludeTags)
+        {
+            if (entry.Tag.Contains(exclTag, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+        }
+
+        foreach (var pkg in query.Packages)
+        {
+            if (!entry.RawLine.Contains(pkg, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+        }
+
+        foreach (var term in query.IncludeTerms)
+        {
+            if (!entry.RawLine.Contains(term, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+        }
+
+        foreach (var excl in query.ExcludeTerms)
+        {
+            if (entry.RawLine.Contains(excl, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static LogcatSeverityLevel? ParseLevelToken(string token) => token.Trim().ToUpperInvariant() switch
+    {
+        "V" or "VERBOSE" => LogcatSeverityLevel.Verbose,
+        "D" or "DEBUG" => LogcatSeverityLevel.Debug,
+        "I" or "INFO" => LogcatSeverityLevel.Info,
+        "W" or "WARN" or "WARNING" => LogcatSeverityLevel.Warning,
+        "E" or "ERR" or "ERROR" => LogcatSeverityLevel.Error,
+        "F" or "FATAL" or "A" or "ASSERT" => LogcatSeverityLevel.Fatal,
+        _ => null,
+    };
+
+    private static IReadOnlyList<string> SplitQueryTokens(string raw)
+    {
+        var tokens = new List<string>();
+        var current = new StringBuilder();
+        var inQuotes = false;
+
+        foreach (var ch in raw.Trim())
+        {
+            if (ch == '"')
+            {
+                inQuotes = !inQuotes;
+                continue;
+            }
+
+            if (char.IsWhiteSpace(ch) && !inQuotes)
+            {
+                if (current.Length > 0)
+                {
+                    tokens.Add(current.ToString());
+                    current.Clear();
+                }
+            }
+            else
+            {
+                current.Append(ch);
+            }
+        }
+
+        if (current.Length > 0)
+        {
+            tokens.Add(current.ToString());
+        }
+
+        return tokens;
     }
 
     public static LogcatEntry ParseThreadtimeLine(string line)
