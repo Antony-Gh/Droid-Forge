@@ -827,6 +827,61 @@ public sealed class RootAndSamsungClientTests : IDisposable
         Assert.Contains(res.Value, e => e.Name == "subdir" && e.IsDirectory);
     }
 
+    [Fact]
+    public async Task AdbDiagnosticsClient_CapturePerfettoTraceAsync_UsesAllowlistedArgsAndAlwaysCleansUpRemoteFile()
+    {
+        var invocations = new List<IReadOnlyList<string>>();
+        var outPath = Path.Combine(_tempDir, "out.perfetto-trace");
+        var runner = new CapturingProcessRunner
+        {
+            Handler = req =>
+            {
+                invocations.Add([.. req.Arguments]);
+                if (req.Arguments.Contains("pull", StringComparer.Ordinal))
+                {
+                    File.WriteAllBytes(outPath, [1, 2, 3, 4, 5, 6]);
+                }
+
+                return new ProcessResult { ExitCode = 0, Duration = TimeSpan.FromMilliseconds(2) };
+            },
+        };
+
+        var diagClient = new AdbDiagnosticsClient(new ReadyAdbRegistry(), runner, new StubSettingsService());
+        var ok = await diagClient.CapturePerfettoTraceAsync(
+            DeviceSerial.Create("PERF01"),
+            PerfettoTracePreset.UiRendering,
+            durationSeconds: 99, // clamped to 30
+            bufferSizeMb: 2,     // clamped to 4
+            outPath);
+
+        Assert.True(ok.IsSuccess);
+        Assert.Equal(30, ok.Value.DurationSeconds);
+        Assert.Equal(4, ok.Value.BufferSizeMb);
+        Assert.Equal(6L, ok.Value.FileSizeBytes);
+        Assert.Contains(invocations, args => args.Contains("perfetto") && args.Contains("30s") && args.Contains("4mb") && args.Contains("gfx"));
+        Assert.Contains(invocations, args => args.Contains("rm") && args.Contains("-f") && args.Any(a => a.StartsWith("/data/misc/perfetto-traces/droidforge_", StringComparison.Ordinal)));
+
+        // Even when perfetto fails, remote cleanup rm -f still runs in finally
+        invocations.Clear();
+        var failingRunner = new CapturingProcessRunner
+        {
+            Handler = req =>
+            {
+                invocations.Add([.. req.Arguments]);
+                return new ProcessResult
+                {
+                    ExitCode = req.Arguments.Contains("perfetto") ? 1 : 0,
+                    StandardError = "selinux denied",
+                    Duration = TimeSpan.FromMilliseconds(2),
+                };
+            },
+        };
+        var failClient = new AdbDiagnosticsClient(new ReadyAdbRegistry(), failingRunner, new StubSettingsService());
+        var failRes = await failClient.CapturePerfettoTraceAsync(DeviceSerial.Create("PERF01"), PerfettoTracePreset.CpuScheduling, 10, 16, outPath);
+        Assert.False(failRes.IsSuccess);
+        Assert.Contains(invocations, args => args.Contains("rm") && args.Contains("-f"));
+    }
+
     private static async Task WriteTestTarAsync(string tarPath, Action<TarWriter> populate)
     {
         await using var fs = new FileStream(tarPath, FileMode.Create, FileAccess.Write, FileShare.None);

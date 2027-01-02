@@ -48,3 +48,42 @@ public sealed record UiHierarchyDumpResult(
     string RawXmlPreview,
     DateTimeOffset CapturedAt,
     string Summary);
+
+/// <summary>Parsed frame rendering &amp; jank statistics from <c>dumpsys gfxinfo &lt;pkg&gt; framestats</c>.</summary>
+public sealed record FrameJankReport(
+    string PackageName,
+    int TotalFrames,
+    int JankyFrames,
+    double JankyPercent,
+    int? Percentile50Ms,
+    int? Percentile90Ms,
+    int? Percentile95Ms,
+    int? Percentile99Ms,
+    int? MissedVsyncCount,
+    int? HighInputLatencyCount,
+    int? SlowUiThreadCount,
+    int? SlowBitmapUploadCount,
+    int? SlowIssueDrawCommandsCount,
+    string RawExcerpt,
+    DateTimeOffset CapturedAt,
+    string Summary);
+
+/// <summary>Allowlisted system trace preset categories for Android 10+ <c>perfetto</c> capture.</summary>
+public enum PerfettoTracePreset
+{
+    UiRendering = 0,
+    CpuScheduling,
+    AppStartup,
+    MemoryAndBinder,
+}
+
+/// <summary>Result metadata for a captured &amp; pulled <c>.perfetto-trace</c> file.</summary>
+public sealed record PerfettoTraceResult(
+    string DeviceSerial,
+    PerfettoTracePreset Preset,
+    int DurationSeconds,
+    int BufferSizeMb,
+    string OutputPath,
+    long FileSizeBytes,
+    DateTimeOffset CapturedAt,
+    string Summary);

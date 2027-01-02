@@ -1,6 +1,7 @@
 using System.Text.Json;
 using DroidForge.Application.Services;
 using DroidForge.Core.Enums;
+using DroidForge.Core.Models;
 
 namespace DroidForge.Cli;
 
@@ -87,16 +88,94 @@ public sealed partial class CliCommandDispatcher
 
         var serial = GetOptionValue(args, "--serial", "-s");
         var package = GetOptionValue(args, "--package", "-p");
+        var includeJank = HasFlag(args, "--jank");
         if (string.IsNullOrWhiteSpace(serial) || string.IsNullOrWhiteSpace(package))
         {
-            return await EmitCommandErrorAsync(jsonMode, "profile", "InvalidUsage", "Both --serial and --package are required.", 2, "Usage: droidforge-cli profile --serial <SERIAL> --package <PKG> [--json]", serial).ConfigureAwait(false);
+            return await EmitCommandErrorAsync(jsonMode, "profile", "InvalidUsage", "Both --serial and --package are required.", 2, "Usage: droidforge-cli profile --serial <SERIAL> --package <PKG> [--jank] [--json]", serial).ConfigureAwait(false);
         }
 
         await PrepareDeviceListAsync(cancellationToken).ConfigureAwait(false);
+        if (includeJank)
+        {
+            var jankRes = await repairCenterService.CaptureFrameJankAsync(serial, package, cancellationToken).ConfigureAwait(false);
+            if (!jankRes.IsSuccess)
+            {
+                return await EmitCommandErrorAsync(jsonMode, "profile", jankRes.Error.Code.ToString(), jankRes.Error.Message, MapResultExitCode(jankRes.Error.Code), $"Error: {jankRes.Error.Message}", serial).ConfigureAwait(false);
+            }
+
+            if (jsonMode)
+            {
+                await stdout.WriteLineAsync(JsonSerializer.Serialize(jankRes.Value, JsonOptions)).ConfigureAwait(false);
+            }
+            else
+            {
+                await stdout.WriteLineAsync(jankRes.Value.Summary).ConfigureAwait(false);
+            }
+
+            return 0;
+        }
+
         var res = await repairCenterService.ProfileAppAsync(serial, package, cancellationToken).ConfigureAwait(false);
         if (!res.IsSuccess)
         {
             return await EmitCommandErrorAsync(jsonMode, "profile", res.Error.Code.ToString(), res.Error.Message, MapResultExitCode(res.Error.Code), $"Error: {res.Error.Message}", serial).ConfigureAwait(false);
+        }
+
+        if (jsonMode)
+        {
+            await stdout.WriteLineAsync(JsonSerializer.Serialize(res.Value, JsonOptions)).ConfigureAwait(false);
+        }
+        else
+        {
+            await stdout.WriteLineAsync(res.Value.Summary).ConfigureAwait(false);
+        }
+
+        return 0;
+    }
+
+    private async Task<int> RunPerfettoTraceAsync(string[] args, bool jsonMode, CancellationToken cancellationToken)
+    {
+        if (repairCenterService is null)
+        {
+            return await EmitCommandErrorAsync(jsonMode, "perfetto", "Unavailable", "Repair center service is not configured.", 3, "Repair center service is not configured.").ConfigureAwait(false);
+        }
+
+        var serial = GetOptionValue(args, "--serial", "-s");
+        var outPath = GetOptionValue(args, "--out", "-o");
+        if (string.IsNullOrWhiteSpace(serial) || string.IsNullOrWhiteSpace(outPath))
+        {
+            return await EmitCommandErrorAsync(jsonMode, "perfetto", "InvalidUsage", "--serial and --out <PATH.pftrace> are required.", 2, "Usage: droidforge-cli perfetto --serial <SERIAL> --out <PATH.pftrace> [--preset ui|cpu|startup|memory] [--duration 10] [--buffer-mb 16] [--json]", serial).ConfigureAwait(false);
+        }
+
+        if (!TryValidateHostOutputPath(outPath, out var validatedOutPath, out var pathError))
+        {
+            return await EmitCommandErrorAsync(jsonMode, "perfetto", nameof(ErrorCode.ValidationFailed), pathError ?? "Invalid trace destination.", 2, $"Error: {pathError}", serial).ConfigureAwait(false);
+        }
+
+        var presetRaw = (GetOptionValue(args, "--preset") ?? "ui").Trim().ToLowerInvariant();
+        var preset = presetRaw switch
+        {
+            "ui" or "uirendering" => PerfettoTracePreset.UiRendering,
+            "cpu" or "cpuscheduling" => PerfettoTracePreset.CpuScheduling,
+            "startup" or "appstartup" => PerfettoTracePreset.AppStartup,
+            "memory" or "binder" or "memoryandbinder" => PerfettoTracePreset.MemoryAndBinder,
+            _ => (PerfettoTracePreset)(-1),
+        };
+        if (!Enum.IsDefined(preset))
+        {
+            return await EmitCommandErrorAsync(jsonMode, "perfetto", "InvalidUsage", $"Invalid preset '{presetRaw}'. Expected ui|cpu|startup|memory.", 2, $"Invalid preset '{presetRaw}'.", serial).ConfigureAwait(false);
+        }
+
+        var durRaw = GetOptionValue(args, "--duration", "-d");
+        var duration = int.TryParse(durRaw, out var parsedDur) ? Math.Clamp(parsedDur, 5, 30) : 10;
+        var bufRaw = GetOptionValue(args, "--buffer-mb", "-b");
+        var bufferMb = int.TryParse(bufRaw, out var parsedBuf) ? Math.Clamp(parsedBuf, 4, 64) : 16;
+
+        await PrepareDeviceListAsync(cancellationToken).ConfigureAwait(false);
+        var res = await repairCenterService.CapturePerfettoTraceAsync(serial, preset, duration, bufferMb, validatedOutPath, cancellationToken).ConfigureAwait(false);
+        if (!res.IsSuccess)
+        {
+            return await EmitCommandErrorAsync(jsonMode, "perfetto", res.Error.Code.ToString(), res.Error.Message, MapResultExitCode(res.Error.Code), $"Error: {res.Error.Message}", serial).ConfigureAwait(false);
         }
 
         if (jsonMode)

@@ -579,6 +579,10 @@ public static class Strings
 
     public static string BusyAuditingBatchAppsDetailFormat => GetOrDefault(nameof(BusyAuditingBatchAppsDetailFormat), "Inspecting permissions, installers & SDK targets for {0} app(s)...");
 
+    public static string BusyPerfettoTitle => GetOrDefault(nameof(BusyPerfettoTitle), "Recording Perfetto System Trace");
+
+    public static string BusyPerfettoDetailFormat => GetOrDefault(nameof(BusyPerfettoDetailFormat), "Capturing {0} trace for {1}s ({2} MB buffer)...");
+
     public static string GetModuleTitle(NavigationSectionId id, string fallback) =>
         GetOrDefault($"ModuleTitle{id}", fallback);
 

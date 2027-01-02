@@ -213,5 +213,32 @@ public sealed class V8MilestoneFeaturesTests : IDisposable
         Assert.Equal(140, bh);
         Assert.False(AppProfilerAndUiParser.TryParseBoundsCenter("[200,200][100,100]", out _, out _, out _, out _));
         Assert.False(AppProfilerAndUiParser.TryParseBoundsCenter("[0,0][200,100];whoami", out _, out _, out _, out _));
+
+        // Frame jank parser (dumpsys gfxinfo framestats)
+        var gfx = """
+            Total frames rendered: 120
+            Janky frames: 18 (15.00%)
+            50th percentile: 7ms
+            90th percentile: 14ms
+            95th percentile: 22ms
+            99th percentile: 39ms
+            Number Missed Vsync: 4
+            Number High input latency: 1
+            Number Slow UI thread: 5
+            Number Slow bitmap uploads: 2
+            Number Slow issue draw commands: 6
+            """;
+        var jank = AppProfilerAndUiParser.ParseFrameJankReport("com.example.shop", gfx, DateTimeOffset.UtcNow);
+        Assert.Equal(120, jank.TotalFrames);
+        Assert.Equal(18, jank.JankyFrames);
+        Assert.Equal(15.0, jank.JankyPercent, 2);
+        Assert.Equal(7, jank.Percentile50Ms);
+        Assert.Equal(22, jank.Percentile95Ms);
+        Assert.Equal(39, jank.Percentile99Ms);
+        Assert.Equal(4, jank.MissedVsyncCount);
+        Assert.Equal(5, jank.SlowUiThreadCount);
+
+        Assert.Contains("gfx", AppProfilerAndUiParser.GetAllowlistedPerfettoCategories(PerfettoTracePreset.UiRendering));
+        Assert.Contains("sched", AppProfilerAndUiParser.GetAllowlistedPerfettoCategories(PerfettoTracePreset.CpuScheduling));
     }
 }
