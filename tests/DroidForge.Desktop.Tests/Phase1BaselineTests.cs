@@ -41,7 +41,7 @@ public sealed partial class Phase1BaselineTests
     public void ArchitectureAndPlatformDocs_MatchV3DatabaseAndActiveSubsystems()
     {
         var overview = ReadRepoFile("docs", "architecture", "overview.md");
-        foreach (var expected in new[] { "DatabaseMigrator", "v3", "MacOsIokitUsbMonitor", "DroidForge.Cli", "DroidForgeCompanion" })
+        foreach (var expected in new[] { "DatabaseMigrator", "v4", "MacOsIokitUsbMonitor", "DroidForge.Cli", "DroidForgeCompanion" })
         {
             Assert.Contains(expected, overview, StringComparison.Ordinal);
         }

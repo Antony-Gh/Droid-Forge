@@ -11,8 +11,8 @@ android {
         applicationId = "com.droidforge.companion"
         minSdk = 26
         targetSdk = 35
-        versionCode = 80500
-        versionName = "8.5.0"
+        versionCode = 80600
+        versionName = "8.6.0"
     }
 
     signingConfigs {
