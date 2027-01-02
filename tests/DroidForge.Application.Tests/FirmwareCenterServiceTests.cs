@@ -80,6 +80,31 @@ public sealed class FirmwareCenterServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ValidateAndFlash_BlocksSpoofedImportModelWhenAndroidInfoBoardContradictsDevice()
+    {
+        var zipPath = CreateFastbootZip("husky-spoofed.zip", "require board=husky\n", "boot.img");
+        var repo = new InMemoryFirmwareRepo();
+        var flasher = new FakeFlashClient();
+        var device = CreateFastbootDevice("FB_SPOOF", product: "shiba", lockState: BootloaderLockState.Unlocked);
+        var service = CreateService(repo, flasher, device, confirmAll: true);
+
+        // User enters wrong model matching connected 'shiba' device, contradicting android-info.txt 'husky'
+        var imported = await service.ImportPackageAsync(new FirmwareImportRequest(zipPath, "Google", "shiba", null, "US", "AP2A"));
+        Assert.True(imported.IsSuccess);
+        Assert.Equal("husky", imported.Value.Inspection.DetectedBoard);
+
+        var compat = await service.ValidateCompatibilityAsync("FB_SPOOF", imported.Value.Record.Id);
+        Assert.True(compat.IsSuccess);
+        Assert.False(compat.Value.CanFlash);
+        Assert.Contains(compat.Value.Checks, c => c.Name == "Exact Model / Board Match" && c.Status == FirmwareCheckStatus.Block);
+
+        var flashAttempt = await service.FlashVerifiedPackageAsync("FB_SPOOF", imported.Value.Record.Id, isAdvancedMode: true);
+        Assert.False(flashAttempt.IsSuccess);
+        Assert.Equal(ErrorCode.ValidationFailed, flashAttempt.Error.Code);
+        Assert.Equal(0, flasher.UpdateCalls);
+    }
+
+    [Fact]
     public async Task ImportPackageAsync_RejectsMismatchedExpectedSha256()
     {
         var zipPath = CreateFastbootZip("bad-sha.zip", "require board=shiba\n", "boot.img");

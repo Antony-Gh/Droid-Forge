@@ -717,10 +717,15 @@ public sealed class FirmwareCenterService(
         return outcome;
     }
 
-    private static bool MatchesDeviceIdentity(string deviceProduct, string pkgModel, string? detectedBoard, string? deviceInfoModel)
+    internal static bool MatchesDeviceIdentity(string deviceProduct, string pkgModel, string? detectedBoard, string? deviceInfoModel)
     {
+        // Authoritative android-info.txt board constraint cannot be overridden by user-entered import metadata.
+        if (!string.IsNullOrWhiteSpace(detectedBoard))
+        {
+            return deviceProduct.Equals(detectedBoard, StringComparison.OrdinalIgnoreCase);
+        }
+
         if (deviceProduct.Equals(pkgModel, StringComparison.OrdinalIgnoreCase)) return true;
-        if (!string.IsNullOrWhiteSpace(detectedBoard) && deviceProduct.Equals(detectedBoard, StringComparison.OrdinalIgnoreCase)) return true;
         if (!string.IsNullOrWhiteSpace(deviceInfoModel) && deviceInfoModel.Equals(pkgModel, StringComparison.OrdinalIgnoreCase)) return true;
         return false;
     }
