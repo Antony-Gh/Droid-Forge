@@ -57,15 +57,20 @@ else
   echo "Publishing DroidForge $VERSION for $RUNTIME..."
   dotnet publish "$REPO_ROOT/src/DroidForge.Desktop/DroidForge.Desktop.csproj" \
     -c Release -r "$RUNTIME" --self-contained true \
+    -p:DebugType=none -p:DebugSymbols=false \
     -p:Version="$VERSION" \
     -o "$PUBLISH_DIR"
   echo "Publishing droidforge-cli $VERSION for $RUNTIME..."
   dotnet publish "$REPO_ROOT/src/DroidForge.Cli/DroidForge.Cli.csproj" \
     -c Release -r "$RUNTIME" --self-contained true \
+    -p:DebugType=none -p:DebugSymbols=false \
     -p:Version="$VERSION" \
     -p:ErrorOnDuplicatePublishOutputFiles=false \
     -o "$PUBLISH_DIR"
 fi
+
+# Strip debug symbols before staging archives/.deb packages
+find "$PUBLISH_DIR" -type f -name '*.pdb' -delete
 
 # Always stage on a native POSIX filesystem (TMPDIR / /tmp) so chmod 0755/0644
 # and dpkg-deb metadata permissions succeed even when REPO_ROOT is mounted via DrvFs (/mnt/*).

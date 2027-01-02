@@ -910,7 +910,9 @@ def package_unix_release(
         res_dir.mkdir(parents=True, exist_ok=True)
 
         shutil.copytree(publish_dir, macos_dir, dirs_exist_ok=True)
-        _stage_companion_apk(macos_dir, companion_apk, version)
+        for pdb_file in macos_dir.rglob("*.pdb"):
+            pdb_file.unlink(missing_ok=True)
+        _stage_companion_apk(res_dir, companion_apk, version)
 
         info_tpl = ROOT_DIR / "tools" / "packaging" / "macos" / "Info.plist.template"
         if info_tpl.is_file():

@@ -61,10 +61,12 @@ public sealed partial class Phase1BaselineTests
         var wrapperProps = ReadRepoFile("android", "DroidForgeCompanion", "gradle", "wrapper", "gradle-wrapper.properties");
         Assert.Contains("gradle-8.10.2-bin.zip", wrapperProps, StringComparison.Ordinal);
 
-        string[] workflowNames = ["ci.yml", "release.yml", "test.yml", "build-windows.yml", "build-linux.yml", "build-macos.yml"];
+        string[] workflowNames = ["ci.yml", "release.yml", "build-windows.yml", "build-linux.yml", "build-macos.yml"];
         var workflows = workflowNames.ToDictionary(
             name => name,
             name => ReadRepoFile(".github", "workflows", name));
+        Assert.False(File.Exists(Path.Combine(RequireRepoRoot(), ".github", "workflows", "test.yml")),
+            "Duplicate test.yml workflow should remain consolidated into ci.yml.");
 
         foreach (var (name, raw) in workflows)
         {

@@ -29,6 +29,8 @@ $PublishArgs = @(
     "publish", (Join-Path $RepoRoot "src\DroidForge.Desktop\DroidForge.Desktop.csproj"),
     "-c", "Release",
     "-p:PublishSingleFile=false",
+    "-p:DebugType=none",
+    "-p:DebugSymbols=false",
     "-p:Version=$Version",
     "--disable-build-servers",
     "-m:1",
@@ -49,6 +51,8 @@ $CliPublishArgs = @(
     "publish", (Join-Path $RepoRoot "src\DroidForge.Cli\DroidForge.Cli.csproj"),
     "-c", "Release",
     "-p:PublishSingleFile=false",
+    "-p:DebugType=none",
+    "-p:DebugSymbols=false",
     "-p:Version=$Version",
     "-p:ErrorOnDuplicatePublishOutputFiles=false",
     "--disable-build-servers",
@@ -64,6 +68,9 @@ if ($NoRestore) {
 & $DotNet @CliPublishArgs
 
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish (CLI) failed with exit code $LASTEXITCODE" }
+
+# Strip any symbol files (.pdb) from release distributions to reduce archive/installer bloat
+Get-ChildItem -Path $PublishDir -Recurse -Filter "*.pdb" -File -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
 
 # Include license and third-party attribution notices in all Windows artifacts (portable ZIP & MSI)
 foreach ($noticeFile in @("LICENSE", "THIRD-PARTY-NOTICES.md")) {

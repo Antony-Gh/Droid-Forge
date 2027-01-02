@@ -114,7 +114,33 @@ jobs:
           if ! command -v 7z >/dev/null 2>&1; then
             brew install p7zip
           fi
+      - name: Import Optional Apple Signing & Notary Credentials
+        env:
+          CERT_B64: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
+          CERT_PASS: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          NOTARY_APPLE_ID: ${{ secrets.APPLE_NOTARY_APPLE_ID }}
+          NOTARY_PASSWORD: ${{ secrets.APPLE_NOTARY_PASSWORD }}
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [[ -n "$CERT_B64" && -n "$CERT_PASS" ]]; then
+            KEYCHAIN="$RUNNER_TEMP/droidforge-signing.keychain-db"
+            KEYCHAIN_PASS="$(uuidgen)"
+            printf '%s' "$CERT_B64" | base64 --decode > "$RUNNER_TEMP/dev_id.p12"
+            security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN"
+            security set-keychain-settings -lut 21600 "$KEYCHAIN"
+            security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN"
+            security import "$RUNNER_TEMP/dev_id.p12" -P "$CERT_PASS" -A -t cert -f pkcs12 -k "$KEYCHAIN"
+            security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASS" "$KEYCHAIN"
+            security list-keychains -d user -s "$KEYCHAIN"
+            if [[ -n "$NOTARY_APPLE_ID" && -n "$NOTARY_PASSWORD" && -n "$TEAM_ID" ]]; then
+              xcrun notarytool store-credentials "droidforge-notary" --apple-id "$NOTARY_APPLE_ID" --team-id "$TEAM_ID" --password "$NOTARY_PASSWORD" --keychain "$KEYCHAIN"
+              echo "APPLE_NOTARY_PROFILE=droidforge-notary" >> "$GITHUB_ENV"
+            fi
+          fi
       - name: Build & Compress macOS ARM64 & x64 Artifacts
+        env:
+          APPLE_DEVELOPER_ID: ${{ secrets.APPLE_DEVELOPER_ID }}
+          APPLE_NOTARY_PROFILE: ${{ env.APPLE_NOTARY_PROFILE }}
         run: |
           RAW="${{ github.event.inputs.version || github.ref_name }}"
           VER="${RAW#v}"

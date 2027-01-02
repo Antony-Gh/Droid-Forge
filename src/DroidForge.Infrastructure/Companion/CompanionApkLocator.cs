@@ -114,6 +114,15 @@ public sealed class CompanionApkLocator : ICompanionApkLocator
             ScanDirectory(Path.Combine(_applicationBaseDirectory, "companion"), "Packaged Companion Folder", onlyMatchingCompanionNames: false);
             ScanDirectory(Path.Combine(_applicationBaseDirectory, "tools"), "Packaged Tools Folder", onlyMatchingCompanionNames: true);
             ScanDirectory(Path.Combine(_applicationBaseDirectory, "tools", "companion"), "Packaged Tools Companion Folder", onlyMatchingCompanionNames: false);
+            try
+            {
+                var macResourcesDir = Path.GetFullPath(Path.Combine(_applicationBaseDirectory, "..", "Resources"));
+                ScanDirectory(Path.Combine(macResourcesDir, "companion"), "macOS Bundle Resources Companion Folder", onlyMatchingCompanionNames: false);
+                ScanDirectory(Path.Combine(macResourcesDir, "tools", "companion"), "macOS Bundle Resources Tools Companion Folder", onlyMatchingCompanionNames: false);
+            }
+            catch
+            {
+            }
         }
 
         // 3. Per-user DroidForge companion directory

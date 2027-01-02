@@ -314,7 +314,25 @@ public sealed class ReleaseReadinessTests
         Assert.Equal("yes", packageElement.Element(wixNamespace + "MajorUpgrade")?.Attribute("AllowSameVersionUpgrades")?.Value);
         var wixUi = packageElement.Element(wixUiNamespace + "WixUI");
         Assert.NotNull(wixUi);
-        Assert.Equal("WixUI_InstallDir", wixUi!.Attribute("Id")?.Value);
+        Assert.Equal("WixUI_FeatureTree", wixUi!.Attribute("Id")?.Value);
+
+        var cliPathFeature = packageElement.Elements(wixNamespace + "Feature")
+            .SingleOrDefault(e => e.Attribute("Id")?.Value == "CliPathFeature");
+        Assert.NotNull(cliPathFeature);
+        Assert.Equal("2", cliPathFeature!.Attribute("Level")?.Value);
+        Assert.Equal("yes", cliPathFeature.Attribute("AllowAbsent")?.Value);
+
+        var pathComponent = packageElement.Elements(wixNamespace + "Component")
+            .SingleOrDefault(e => e.Attribute("Id")?.Value == "UserPathRegistration");
+        Assert.NotNull(pathComponent);
+        var envElement = pathComponent!.Element(wixNamespace + "Environment");
+        Assert.NotNull(envElement);
+        Assert.Equal("DroidForgeUserPath", envElement!.Attribute("Id")?.Value);
+        Assert.Equal("PATH", envElement.Attribute("Name")?.Value);
+        Assert.Equal("last", envElement.Attribute("Part")?.Value);
+        Assert.Equal("no", envElement.Attribute("System")?.Value);
+        Assert.Equal("no", envElement.Attribute("Permanent")?.Value);
+
         Assert.NotNull(packageElement.Elements(wixNamespace + "Component").SingleOrDefault(e => e.Attribute("Id")?.Value == "DesktopShortcut"));
         Assert.True(File.Exists(Path.Combine(repoRoot!, "tools", "packaging", "windows", "License.rtf")));
 

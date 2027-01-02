@@ -63,6 +63,19 @@ public sealed class CompanionApkLocatorTests : IDisposable
         Assert.Equal(Path.GetFullPath(gradleDebugApk), discovered[3].FilePath);
         Assert.False(discovered[3].IsReleaseBuild);
         Assert.DoesNotContain(discovered, c => c.FilePath.EndsWith("other-app.apk", StringComparison.OrdinalIgnoreCase));
+
+        // macOS .app bundle stores companion APKs in Contents/Resources/tools/companion rather than Contents/MacOS
+        var macAppMacOsDir = Path.Combine(_root, "DroidForge.app", "Contents", "MacOS");
+        var macResourceApk = Path.Combine(_root, "DroidForge.app", "Contents", "Resources", "tools", "companion", "DroidForgeCompanion-8.6.0-release.apk");
+        Directory.CreateDirectory(macAppMacOsDir);
+        Directory.CreateDirectory(Path.GetDirectoryName(macResourceApk)!);
+        File.WriteAllBytes(macResourceApk, [0x50, 0x4B, 0x03, 0x04]);
+        var macLocator = new CompanionApkLocator(
+            new FakePlatformService(dataDir, []),
+            applicationBaseDirectory: macAppMacOsDir,
+            currentDirectory: _root,
+            getEnvVar: _ => null);
+        Assert.Contains(macLocator.DiscoverLocalApks(), c => c.FilePath == Path.GetFullPath(macResourceApk));
     }
 
     [Fact]

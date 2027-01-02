@@ -14,17 +14,28 @@ mkdir -p "$PUBLISH_DIR" "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resou
 echo "Publishing DroidForge $VERSION for $RUNTIME..."
 dotnet publish "$REPO_ROOT/src/DroidForge.Desktop/DroidForge.Desktop.csproj" \
   -c Release -r "$RUNTIME" --self-contained true \
+  -p:DebugType=none -p:DebugSymbols=false \
   -p:Version="$VERSION" \
   -o "$PUBLISH_DIR"
 
 echo "Publishing droidforge-cli $VERSION for $RUNTIME..."
 dotnet publish "$REPO_ROOT/src/DroidForge.Cli/DroidForge.Cli.csproj" \
   -c Release -r "$RUNTIME" --self-contained true \
+  -p:DebugType=none -p:DebugSymbols=false \
   -p:Version="$VERSION" \
   -p:ErrorOnDuplicatePublishOutputFiles=false \
   -o "$PUBLISH_DIR"
 
+# Strip any symbol files and separate runtime binaries/assemblies from non-executable bundle resources
+find "$PUBLISH_DIR" -type f -name '*.pdb' -delete
 cp -R "$PUBLISH_DIR/"* "$APP_BUNDLE/Contents/MacOS/"
+# Relocate non-runtime resources/docs/tools out of Contents/MacOS into Contents/Resources for codesign compliance
+find "$APP_BUNDLE/Contents/MacOS" -maxdepth 2 -type f \( -name '*.png' -o -name '*.ico' -o -name '*.md' -o -name '*.txt' -o -name 'LICENSE*' \) \
+  -exec mv -f {} "$APP_BUNDLE/Contents/Resources/" \;
+if [[ -d "$APP_BUNDLE/Contents/MacOS/tools" ]]; then
+  mv -f "$APP_BUNDLE/Contents/MacOS/tools" "$APP_BUNDLE/Contents/Resources/tools"
+fi
+
 cp "$REPO_ROOT/LICENSE" "$APP_BUNDLE/Contents/Resources/LICENSE"
 cp "$REPO_ROOT/THIRD-PARTY-NOTICES.md" "$APP_BUNDLE/Contents/Resources/THIRD-PARTY-NOTICES.md"
 sed "s/__VERSION__/$VERSION/g" "$REPO_ROOT/tools/packaging/macos/Info.plist.template" > "$APP_BUNDLE/Contents/Info.plist"
