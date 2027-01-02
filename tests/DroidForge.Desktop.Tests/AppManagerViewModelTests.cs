@@ -412,6 +412,83 @@ public sealed class AppManagerViewModelTests
         }
     }
 
+    [Fact]
+    public async Task BatchUndoCorrelation_ProtectedCorePackages_AuditCapNotice_AndDeviceSwitchReset_WorkSafely()
+    {
+        // 1. Core system packages (GMS, Play Store, Telecom) are protected against debloat selection.
+        Assert.True(new AndroidPackageSummary { PackageName = AndroidPackageName.Create("com.google.android.gms"), IsSystemApp = true }.IsProtectedSystemPackage);
+        Assert.True(new AndroidPackageSummary { PackageName = AndroidPackageName.Create("com.android.vending"), IsSystemApp = true }.IsProtectedSystemPackage);
+        Assert.True(new AndroidPackageSummary { PackageName = AndroidPackageName.Create("com.android.server.telecom"), IsSystemApp = true }.IsProtectedSystemPackage);
+
+        var service = new FakeAppManagerService
+        {
+            PackagesOverride = Enumerable.Range(1, 30)
+                .Select(i => new AndroidPackageSummary
+                {
+                    PackageName = AndroidPackageName.Create($"com.example.app{i}"),
+                    BaseApkPath = $"/data/app/com.example.app{i}/base.apk",
+                    InstallerPackage = "com.android.vending",
+                    IsSystemApp = false,
+                })
+                .ToArray(),
+        };
+
+        var currentBatchId = Guid.NewGuid();
+        var oldOtherDeviceBatchId = Guid.NewGuid();
+        var fleet = new FakeUndoFleetExecutionService(currentBatchId, oldOtherDeviceBatchId);
+        var registry = new OnlineRegistry();
+        var workspace = new WorkspaceContext { IsAdvancedMode = true };
+        var picker = new ApkTestPicker();
+        var confirmation = new BatchConfirmationStub { Approve = true };
+
+        using var vm = new AppManagerViewModel(
+            service,
+            registry,
+            workspace,
+            picker,
+            new ImmediateDispatcher(),
+            fleetExecutionService: fleet,
+            confirmationService: confirmation);
+
+        await vm.RefreshPackagesCommand.ExecuteAsync(null);
+        Assert.Equal(30, vm.VisiblePackages.Count);
+
+        // 2. Selecting all 30 packages and clicking Audit warns explicitly about the 25-app cap.
+        foreach (var item in vm.VisiblePackages)
+        {
+            item.IsSelectedForBatch = true;
+        }
+
+        await vm.AuditBatchSelectedCommand.ExecuteAsync(null);
+        Assert.True(vm.HasBatchAuditSummary);
+        Assert.Equal(25, vm.BatchAuditFindings.Count);
+        Assert.Contains("25", vm.BatchAuditSummary, StringComparison.Ordinal);
+        Assert.Contains("30", vm.BatchAuditSummary, StringComparison.Ordinal);
+
+        // 3. DisableBatch correlates strictly via currentBatchId (never grabbing oldOtherDeviceBatchId's record),
+        //    and queries limit >= 200 so batches > 40 packages aren't truncated.
+        await vm.DisableBatchSelectedCommand.ExecuteAsync(null);
+        Assert.True(vm.HasLastBatchUndo);
+        Assert.True(fleet.LastRequestedUndoLimit >= 200);
+
+        await vm.RollbackLastBatchCommand.ExecuteAsync(null);
+        Assert.Contains(fleet.CurrentBatchUndoId, fleet.RolledBackIds);
+        Assert.DoesNotContain(fleet.ForeignBatchUndoId, fleet.RolledBackIds);
+
+        // 4. Seed undo/audit state again, then switch devices -> both reset cleanly!
+        await vm.RefreshPackagesCommand.ExecuteAsync(null);
+        foreach (var item in vm.VisiblePackages) item.IsSelectedForBatch = true;
+        await vm.AuditBatchSelectedCommand.ExecuteAsync(null);
+        await vm.DisableBatchSelectedCommand.ExecuteAsync(null);
+        Assert.True(vm.HasBatchAuditSummary);
+        Assert.True(vm.HasLastBatchUndo);
+
+        registry.SelectDevice("DEV_B");
+        Assert.False(vm.HasLastBatchUndo);
+        Assert.False(vm.HasBatchAuditSummary);
+        Assert.Empty(vm.BatchAuditFindings);
+    }
+
     private sealed class BatchConfirmationStub : IConfirmationService
     {
         public bool Approve { get; set; }
@@ -500,23 +577,90 @@ public sealed class AppManagerViewModelTests
 
     private sealed class OnlineRegistry : IDeviceRegistry
     {
-        private readonly AndroidDevice _device = new()
-        {
-            Serial = "DEV_A",
-            Engine = DeviceEngine.Adb,
-            Status = DeviceStatus.Online,
-            Mode = DeviceMode.System,
-            ConnectionType = ConnectionType.Usb,
-        };
-        public IReadOnlyList<AndroidDevice> Devices => [_device];
-        public AndroidDevice? SelectedDevice => _device;
+        private readonly AndroidDevice[] _devices =
+        [
+            new AndroidDevice { Serial = "DEV_A", Engine = DeviceEngine.Adb, Status = DeviceStatus.Online, Mode = DeviceMode.System, ConnectionType = ConnectionType.Usb },
+            new AndroidDevice { Serial = "DEV_B", Engine = DeviceEngine.Adb, Status = DeviceStatus.Online, Mode = DeviceMode.System, ConnectionType = ConnectionType.Usb },
+        ];
+        private AndroidDevice? _selected;
+
+        public OnlineRegistry() => _selected = _devices[0];
+
+        public IReadOnlyList<AndroidDevice> Devices => _devices;
+        public AndroidDevice? SelectedDevice => _selected;
         public ConnectionState ConnectionState { get; } = new() { AdbTool = ToolInfo.NotChecked(ToolKind.Adb), FastbootTool = ToolInfo.NotChecked(ToolKind.Fastboot) };
         public IReadOnlyList<DeviceSession> Sessions => [];
         public IReadOnlyList<MdnsWirelessService> DiscoveredWirelessServices => [];
-        public event EventHandler? StateChanged { add { } remove { } }
-        public void SelectDevice(string? serial) { }
+        public event EventHandler? StateChanged;
+        public void SelectDevice(string? serial)
+        {
+            _selected = serial is null ? null : _devices.FirstOrDefault(d => d.Serial == serial);
+            StateChanged?.Invoke(this, EventArgs.Empty);
+        }
         public Task<Result<IReadOnlyList<AndroidDevice>>> RefreshAsync(CancellationToken cancellationToken = default) => Task.FromResult(Result<IReadOnlyList<AndroidDevice>>.Success(Devices));
         public Task<Result<IReadOnlyList<MdnsWirelessService>>> RefreshWirelessServicesAsync(CancellationToken cancellationToken = default) => Task.FromResult(Result<IReadOnlyList<MdnsWirelessService>>.Success([]));
+    }
+
+    private sealed class FakeUndoFleetExecutionService(Guid currentBatchId, Guid foreignBatchId) : IFleetExecutionService
+    {
+        public Guid CurrentBatchUndoId { get; } = Guid.NewGuid();
+        public Guid ForeignBatchUndoId { get; } = Guid.NewGuid();
+        public int LastRequestedUndoLimit { get; private set; }
+        public List<Guid> RolledBackIds { get; } = [];
+
+        public Task<Result<FleetRunReport>> ExecuteProfileAsync(
+            DeviceProfile profile,
+            IReadOnlyList<AndroidDevice> targetDevices,
+            bool maskSerialsInReport = false,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<FleetRunReport>.Success(new FleetRunReport(
+                currentBatchId,
+                profile.Name,
+                DateTimeOffset.UtcNow,
+                DateTimeOffset.UtcNow,
+                targetDevices.Select(d => new FleetDeviceResult(d.Serial, d.Serial, d.Serial, d.DisplayName, true, profile.DisablePackages.Count, 0, 0, "Applied", [])).ToArray())));
+
+        public Task<IReadOnlyList<UndoRecord>> GetRecentUndoRecordsAsync(string? deviceIdentity = null, int limit = 100, CancellationToken cancellationToken = default)
+        {
+            LastRequestedUndoLimit = limit;
+            IReadOnlyList<UndoRecord> rows =
+            [
+                new UndoRecord
+                {
+                    Id = ForeignBatchUndoId,
+                    BatchId = foreignBatchId,
+                    DeviceIdentity = "DEV_OTHER",
+                    DeviceSerial = "DEV_OTHER",
+                    ActionKind = UndoActionKind.DisablePackage,
+                    Target = "com.example.app1",
+                    PreviousState = "enabled",
+                    AppliedState = "disabled",
+                    RecordedAt = DateTimeOffset.UtcNow.AddMinutes(-10),
+                },
+                new UndoRecord
+                {
+                    Id = CurrentBatchUndoId,
+                    BatchId = currentBatchId,
+                    DeviceIdentity = "DEV_A",
+                    DeviceSerial = "DEV_A",
+                    ActionKind = UndoActionKind.DisablePackage,
+                    Target = "com.example.app1",
+                    PreviousState = "enabled",
+                    AppliedState = "disabled",
+                    RecordedAt = DateTimeOffset.UtcNow,
+                },
+            ];
+            return Task.FromResult(rows);
+        }
+
+        public Task<Result> RollbackUndoRecordAsync(Guid undoRecordId, CancellationToken cancellationToken = default)
+        {
+            RolledBackIds.Add(undoRecordId);
+            return Task.FromResult(Result.Success());
+        }
+
+        public string ExportReportJson(FleetRunReport report) => "{}";
+        public string ExportReportCsv(FleetRunReport report) => string.Empty;
     }
 
     private sealed class FakeAppManagerService : IAppManagerService

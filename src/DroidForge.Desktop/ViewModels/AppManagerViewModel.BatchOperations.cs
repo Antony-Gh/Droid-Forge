@@ -142,11 +142,15 @@ public sealed partial class AppManagerViewModel
     [RelayCommand(CanExecute = nameof(CanBatchDebloat))]
     public async Task AuditBatchSelectedAsync()
     {
+        const int maxAuditCount = 25;
         var serial = _activeSerial;
-        var selectedItems = _allPackages
+        var allSelected = _allPackages
             .Where(p => p.IsSelectedForBatch)
-            .Take(25)
             .ToArray();
+        var selectedItems = allSelected
+            .Take(maxAuditCount)
+            .ToArray();
+        var wasTruncated = allSelected.Length > selectedItems.Length;
 
         if (!CanBatchDebloat || string.IsNullOrWhiteSpace(serial) || selectedItems.Length == 0)
         {
@@ -225,9 +229,11 @@ public sealed partial class AppManagerViewModel
                     reasons));
             }
 
-            BatchAuditSummary = $"Audited {BatchAuditFindings.Count} package(s): {highRiskCount} high-attention, {BatchAuditFindings.Count(f => f.Severity == "ADVISORY")} advisory.";
+            BatchAuditSummary = wasTruncated
+                ? $"Audited {BatchAuditFindings.Count} of {allSelected.Length} selected package(s) (capped at {maxAuditCount}): {highRiskCount} high-attention, {BatchAuditFindings.Count(f => f.Severity == "ADVISORY")} advisory."
+                : $"Audited {BatchAuditFindings.Count} package(s): {highRiskCount} high-attention, {BatchAuditFindings.Count(f => f.Severity == "ADVISORY")} advisory.";
             HasBatchAuditSummary = BatchAuditFindings.Count > 0;
-            SetFeedback(BatchAuditSummary, success: highRiskCount == 0, warning: highRiskCount > 0, error: false);
+            SetFeedback(BatchAuditSummary, success: highRiskCount == 0 && !wasTruncated, warning: highRiskCount > 0 || wasTruncated, error: false);
         }
         finally
         {
@@ -308,21 +314,21 @@ public sealed partial class AppManagerViewModel
         BatchAuditFindings.Clear();
     }
 
-    private async Task RecordLatestBatchUndoIdsAsync(string serial, IReadOnlyCollection<string> packages)
+    private async Task RecordLatestBatchUndoIdsAsync(Guid batchId, int expectedCount)
     {
-        if (_fleetExecutionService is null)
+        if (_fleetExecutionService is null || batchId == Guid.Empty)
         {
             return;
         }
 
         try
         {
-            var pkgSet = packages.ToHashSet(StringComparer.Ordinal);
-            var recent = await _fleetExecutionService.GetRecentUndoRecordsAsync(limit: 40).ConfigureAwait(true);
+            var limit = Math.Max(200, expectedCount * 2);
+            var recent = await _fleetExecutionService.GetRecentUndoRecordsAsync(limit: limit).ConfigureAwait(true);
             _lastBatchUndoIds.Clear();
             foreach (var r in recent)
             {
-                if (!r.IsRolledBack && !string.IsNullOrEmpty(r.Target) && pkgSet.Contains(r.Target))
+                if (!r.IsRolledBack && r.BatchId == batchId)
                 {
                     _lastBatchUndoIds.Add(r.Id);
                 }

@@ -118,8 +118,18 @@ public sealed record AndroidPackageSummary
             || packageName.Equals("com.android.systemui", StringComparison.OrdinalIgnoreCase)
             || packageName.Equals("com.android.settings", StringComparison.OrdinalIgnoreCase)
             || packageName.Equals("com.android.phone", StringComparison.OrdinalIgnoreCase)
+            || packageName.Equals("com.android.server.telecom", StringComparison.OrdinalIgnoreCase)
             || packageName.Equals("com.android.providers.settings", StringComparison.OrdinalIgnoreCase)
+            || packageName.Equals("com.android.providers.telephony", StringComparison.OrdinalIgnoreCase)
+            || packageName.Equals("com.android.permissioncontroller", StringComparison.OrdinalIgnoreCase)
+            || packageName.Equals("com.google.android.permissioncontroller", StringComparison.OrdinalIgnoreCase)
+            || packageName.Equals("com.android.packageinstaller", StringComparison.OrdinalIgnoreCase)
+            || packageName.Equals("com.google.android.packageinstaller", StringComparison.OrdinalIgnoreCase)
+            || packageName.Equals("com.android.keychain", StringComparison.OrdinalIgnoreCase)
             || packageName.Equals("com.android.shell", StringComparison.OrdinalIgnoreCase)
+            || packageName.Equals("com.google.android.gms", StringComparison.OrdinalIgnoreCase)
+            || packageName.Equals("com.google.android.gsf", StringComparison.OrdinalIgnoreCase)
+            || packageName.Equals("com.android.vending", StringComparison.OrdinalIgnoreCase)
             || packageName.StartsWith("com.android.internal.", StringComparison.OrdinalIgnoreCase);
     }
 }

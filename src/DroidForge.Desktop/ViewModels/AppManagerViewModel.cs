@@ -1056,7 +1056,7 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
                 }
 
                 var devRes = runRes.Value.Devices.FirstOrDefault();
-                await RecordLatestBatchUndoIdsAsync(serial, selectedItems.Select(i => i.PackageName).ToArray()).ConfigureAwait(true);
+                await RecordLatestBatchUndoIdsAsync(runRes.Value.BatchId, selectedItems.Length).ConfigureAwait(true);
                 ClearBatchSelection();
                 await RefreshPackagesAsync().ConfigureAwait(true);
                 SetFeedback(devRes is null
@@ -2197,6 +2197,12 @@ public sealed partial class AppManagerViewModel : ViewModelBase, IDisposable
             SelectedDetails = null;
             PendingInstallInspection = null;
             ClearRootPrivatePreviewCollections();
+            _lastBatchUndoIds.Clear();
+            HasLastBatchUndo = false;
+            HasBatchAuditSummary = false;
+            BatchAuditSummary = string.Empty;
+            BatchAuditFindings.Clear();
+            NotifyBatchOperationsChanged();
             IsLoadingPackages = false;
             IsLoadingDetails = false;
             UserAppCount = 0;
