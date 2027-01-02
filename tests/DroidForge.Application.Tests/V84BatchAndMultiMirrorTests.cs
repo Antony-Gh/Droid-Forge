@@ -218,6 +218,82 @@ public sealed class V84BatchAndMultiMirrorTests : IDisposable
         Assert.Equal(ErrorCode.ValidationFailed, unsafeRun.Error.Code);
     }
 
+    [Fact]
+    public async Task FastbootBatchProfileService_EnforcesMissingSha256ShellOperatorsUnsafeFlagsSlotSuffixAndSerialParity()
+    {
+        Assert.True(FirmwareArchiveInspector.IsAllowlistedPartitionName("boot_a"));
+        Assert.True(FirmwareArchiveInspector.IsAllowlistedPartitionName("vbmeta_b"));
+        Assert.False(FirmwareArchiveInspector.IsAllowlistedPartitionName("_a"));
+        Assert.False(FirmwareArchiveInspector.IsAllowlistedPartitionName("xbl_a"));
+
+        var dir = Path.Combine(_tempDir, "sec-batch");
+        Directory.CreateDirectory(dir);
+        var bootBytes = new byte[] { 0x41, 0x4E, 0x44, 0x52, 0x01, 0x02, 0x03, 0x04 };
+        await File.WriteAllBytesAsync(Path.Combine(dir, "boot.img"), bootBytes);
+        await File.WriteAllTextAsync(Path.Combine(dir, "flash-all.sh"), """
+            fastboot flash boot_a boot.img
+            fastboot flash boot boot.img && echo pwned
+            fastboot --disable-verity flash vbmeta boot.img
+            """);
+
+        var fastbootDev = new AndroidDevice
+        {
+            Serial = "FB_SEC_01",
+            Engine = DeviceEngine.Fastboot,
+            Status = DeviceStatus.Online,
+            Mode = DeviceMode.Bootloader,
+            ConnectionType = ConnectionType.Usb,
+        };
+        var registry = new StubRegistry([fastbootDev]);
+        var flashClient = new FakeFastbootFlashClient();
+        var fastbootClient = new FakeFastbootClient("komodo", "kmd-1.5", BootloaderLockState.Unlocked);
+        var opEngine = new OperationEngine(
+            new InMemoryOperationRepository(),
+            new AlwaysApproveConfirmation(),
+            new DeviceLockManager(),
+            NullLogger<OperationEngine>.Instance,
+            TimeProvider.System);
+        var service = new FastbootBatchProfileService(new InMemoryFirmwareRepository(), fastbootClient, flashClient, registry, opEngine, TimeProvider.System, NullLogger<FastbootBatchProfileService>.Instance);
+
+        var inspected = await service.InspectDirectoryAsync(dir);
+        Assert.True(inspected.IsSuccess);
+        Assert.Contains(inspected.Value.Steps, s => s.PartitionName == "boot_a" && s.IsAllowlisted);
+        Assert.Contains(inspected.Value.Issues, i => i.IsBlocking && i.Code == "ShellOperatorBlocked");
+        Assert.Contains(inspected.Value.Issues, i => i.IsBlocking && i.Code == "UnsafeFlagBlocked");
+
+        // Null ExpectedSha256 in deserialized JSON must produce blocking MissingExpectedSha256 & fail ExecuteBatchAsync
+        var cleanProfile = new FastbootBatchProfile(
+            "manual",
+            dir,
+            null,
+            "komodo",
+            null,
+            "b1",
+            [new FastbootBatchStep(1, "step-1", FastbootBatchStepKind.FlashPartition, "boot_a", "boot.img", Path.Combine(dir, "boot.img"), null, true, true, null)],
+            [],
+            DateTimeOffset.UtcNow);
+        var json = service.SerializeProfileJson(cleanProfile);
+        var reloaded = service.DeserializeProfileJson(json);
+        Assert.True(reloaded.IsSuccess);
+        Assert.Contains(reloaded.Value.Issues, i => i.IsBlocking && i.Code == "MissingExpectedSha256");
+
+        var missingShaRun = await service.ExecuteBatchAsync("FB_SEC_01", cleanProfile, isAdvancedMode: true);
+        Assert.False(missingShaRun.IsSuccess);
+        Assert.Equal(ErrorCode.ValidationFailed, missingShaRun.Error.Code);
+
+        // With valid SHA-256, ReportedSerial mismatch aborts before flashing
+        fastbootClient.OverrideReportedSerial = "OTHER_SERIAL";
+        var sha = Convert.ToHexStringLower(SHA256.HashData(bootBytes));
+        var validProfile = cleanProfile with
+        {
+            Steps = [cleanProfile.Steps[0] with { ExpectedSha256 = sha }],
+        };
+        var mismatchRun = await service.ExecuteBatchAsync("FB_SEC_01", validProfile, isAdvancedMode: true);
+        Assert.False(mismatchRun.IsSuccess);
+        Assert.Equal(ErrorCode.VerificationFailed, mismatchRun.Error.Code);
+        Assert.Empty(flashClient.Events);
+    }
+
     private static AndroidDevice MakeOnlineAdbDevice(string serial, string model) => new()
     {
         Serial = serial,
@@ -348,9 +424,10 @@ public sealed class V84BatchAndMultiMirrorTests : IDisposable
 
     private sealed class FakeFastbootClient(string product, string blVersion, BootloaderLockState lockState) : IFastbootClient
     {
+        public string? OverrideReportedSerial { get; set; }
         public Task<Result<IReadOnlyList<FastbootDeviceEntry>>> ListDevicesAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<Result<FastbootDeviceInfo>> GetBootloaderInfoAsync(DeviceSerial serial, CancellationToken cancellationToken = default) =>
-            Task.FromResult(Result<FastbootDeviceInfo>.Success(new FastbootDeviceInfo { Product = product, BootloaderVersion = blVersion, LockState = lockState, CurrentSlot = "a", SlotCount = 2 }));
+            Task.FromResult(Result<FastbootDeviceInfo>.Success(new FastbootDeviceInfo { Product = product, ReportedSerial = OverrideReportedSerial, BootloaderVersion = blVersion, LockState = lockState, CurrentSlot = "a", SlotCount = 2 }));
         public Task<Result> RebootAsync(DeviceSerial serial, RebootMode mode, CancellationToken cancellationToken = default) => Task.FromResult(Result.Success());
     }
 

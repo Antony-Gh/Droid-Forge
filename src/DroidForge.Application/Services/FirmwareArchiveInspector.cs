@@ -24,8 +24,28 @@ public static class FirmwareArchiveInspector
         "boot", "init_boot", "vendor_boot", "dtbo", "recovery", "vbmeta", "super", "system", "vendor", "product"
     };
 
-    public static bool IsAllowlistedPartitionName(string? partitionName) =>
-        !string.IsNullOrWhiteSpace(partitionName) && AllowlistedPartitions.Contains(partitionName.Trim());
+    public static bool IsAllowlistedPartitionName(string? partitionName)
+    {
+        if (string.IsNullOrWhiteSpace(partitionName))
+        {
+            return false;
+        }
+
+        var trimmed = partitionName.Trim();
+        if (AllowlistedPartitions.Contains(trimmed))
+        {
+            return true;
+        }
+
+        if ((trimmed.EndsWith("_a", StringComparison.OrdinalIgnoreCase)
+             || trimmed.EndsWith("_b", StringComparison.OrdinalIgnoreCase))
+            && trimmed.Length > 2)
+        {
+            return AllowlistedPartitions.Contains(trimmed[..^2]);
+        }
+
+        return false;
+    }
 
     public static async Task<FirmwareArchiveInspection> InspectAsync(string archivePath, CancellationToken cancellationToken = default)
     {

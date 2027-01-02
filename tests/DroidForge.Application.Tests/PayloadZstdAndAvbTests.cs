@@ -53,6 +53,87 @@ public sealed class PayloadZstdAndAvbTests : IDisposable
     }
 
     [Fact]
+    public async Task PayloadZstdBzip2AndExtractor_RejectBoundsOverflowCorruptHuffmanAndCleanPartialOutputs()
+    {
+        // 1. Out-of-bounds dst_extents must fail cleanly and delete partial .img output (seekable and ZIP)
+        var raw = new byte[4096];
+        var badExtentPayload = BuildCrAuPayload(
+            "init_boot",
+            4096,
+            [(PayloadInstallOpType.Zero, DstStartBlock: 10, Blob: [], SrcExtent: null, SrcSha: null)],
+            SHA256.HashData(raw));
+        var badFile = Path.Combine(_tempDir, "bad-extent.bin");
+        await File.WriteAllBytesAsync(badFile, badExtentPayload);
+
+        var badOutDir = Path.Combine(_tempDir, "out-bad-extent");
+        var resExtent = await PayloadBinExtractor.ExtractPartitionsAsync(badFile, ["init_boot"], badOutDir);
+        Assert.False(resExtent.IsSuccess);
+        Assert.Equal(ErrorCode.ValidationFailed, resExtent.Error.Code);
+        Assert.False(File.Exists(Path.Combine(badOutDir, "init_boot.img")));
+
+        var badZip = Path.Combine(_tempDir, "bad-extent.zip");
+        using (var zip = ZipFile.Open(badZip, ZipArchiveMode.Create))
+        {
+            var e = zip.CreateEntry("payload.bin", CompressionLevel.NoCompression);
+            using var s = e.Open();
+            await s.WriteAsync(badExtentPayload);
+        }
+        var badZipOutDir = Path.Combine(_tempDir, "out-bad-extent-zip");
+        var resZipExtent = await PayloadBinExtractor.ExtractPartitionsAsync(badZip, ["init_boot"], badZipOutDir);
+        Assert.False(resZipExtent.IsSuccess);
+        Assert.Equal(ErrorCode.ValidationFailed, resZipExtent.Error.Code);
+        Assert.False(File.Exists(Path.Combine(badZipOutDir, "init_boot.img")));
+
+        // 2. Zstd ofSym == 31 (>int.MaxValue offset) throws InvalidDataException instead of OverflowException
+        // Frame: magic 0xFD2FB528, FHD=0x20 (FCS 1B), FCS=16, BlockHdr (last=1, type=2 Compressed, size=14 -> 0x73)
+        byte[] compressedBlock =
+        [
+            0x18, (byte)'a', (byte)'b', (byte)'c', // Raw literals length=3 ("abc")
+            0x01,                                  // nbSeq = 1
+            0x54,                                  // LL=RLE(1), OF=RLE(1), ML=RLE(1)
+            0x00, 31, 0x00,                        // llSym=0, ofSym=31, mlSym=0
+            0xFF, 0xFF, 0xFF, 0xFF, 0x80,          // Backward bitstream with 31+ high offset bits + sentinel bit
+        ];
+        using var zstMs = new MemoryStream();
+        zstMs.Write([0x28, 0xB5, 0x2F, 0xFD, 0x20, 0x10]);
+        uint blkHdr = 1u | (2u << 1) | ((uint)compressedBlock.Length << 3);
+        zstMs.Write([(byte)(blkHdr & 0xFF), (byte)((blkHdr >> 8) & 0xFF), (byte)((blkHdr >> 16) & 0xFF)]);
+        zstMs.Write(compressedBlock);
+        Assert.Throws<InvalidDataException>(() => PureZstdDecoder.Decompress(zstMs.ToArray()));
+
+        // 3. BZip2 initial Huffman code length > 20 throws InvalidDataException instead of IndexOutOfRangeException
+        var bzBits = new List<byte>();
+        void PushBits(ulong val, int count)
+        {
+            for (var b = count - 1; b >= 0; b--)
+            {
+                bzBits.Add((byte)((val >> b) & 1));
+            }
+        }
+        PushBits(0x314159UL, 24);
+        PushBits(0x265359UL, 24);
+        PushBits(0, 32); // block CRC
+        PushBits(0, 1);  // randomized = 0
+        PushBits(0, 24); // origPtr = 0
+        PushBits(0x8000, 16); // inUse16: only group 0 present
+        PushBits(0x8000, 16); // group 0 bitmap: 1 symbol in use (alphaSize = 3)
+        PushBits(2, 3);  // nGroups = 2
+        PushBits(1, 15); // nSelectors = 1
+        PushBits(0, 1);  // selector 0 unary 0
+        PushBits(25, 5); // invalid initial curr = 25 (> MaxCodeLen 20)
+        while (bzBits.Count % 8 != 0) bzBits.Add(0);
+        using var bzMs = new MemoryStream();
+        bzMs.Write("BZh1"u8);
+        for (var i = 0; i < bzBits.Count; i += 8)
+        {
+            byte packed = 0;
+            for (var k = 0; k < 8; k++) packed = (byte)((packed << 1) | bzBits[i + k]);
+            bzMs.WriteByte(packed);
+        }
+        Assert.Throws<InvalidDataException>(() => PureBzip2Decoder.Decompress(bzMs.ToArray()));
+    }
+
+    [Fact]
     public async Task PayloadBinExtractor_ExtractsZstdOperationFromPayloadBinAndZipArchive()
     {
         var orig4096 = new byte[4096];

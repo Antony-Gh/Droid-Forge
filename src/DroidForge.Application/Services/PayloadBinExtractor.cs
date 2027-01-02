@@ -316,13 +316,16 @@ public static class PayloadBinExtractor
         }
 
         var blockSize = manifest.BlockSize == 0 ? 4096L : manifest.BlockSize;
+        var maxPartitionBytes = (long)part.NewSizeBytes;
         FileStream? baseFs = null;
+        FileStream? outFs = null;
+        var completed = false;
         try
         {
-            await using var outFs = new FileStream(outPath, FileMode.Create, FileAccess.ReadWrite, FileShare.None, 256 * 1024, useAsync: true);
+            outFs = new FileStream(outPath, FileMode.Create, FileAccess.ReadWrite, FileShare.None, 256 * 1024, useAsync: true);
             if (part.NewSizeBytes > 0)
             {
-                outFs.SetLength((long)part.NewSizeBytes);
+                outFs.SetLength(maxPartitionBytes);
             }
 
             foreach (var op in part.Operations)
@@ -383,7 +386,7 @@ public static class PayloadBinExtractor
                         $"Partition '{part.PartitionName}' contains unsupported operation {opType}.");
                 }
 
-                await WriteOperationExtentsAsync(outFs, blockSize, opType, op.DstExtents, opData, cancellationToken).ConfigureAwait(false);
+                await WriteOperationExtentsAsync(outFs, blockSize, part.PartitionName, maxPartitionBytes, opType, op.DstExtents, opData, cancellationToken).ConfigureAwait(false);
                 onOpCompleted();
             }
 
@@ -393,41 +396,59 @@ public static class PayloadBinExtractor
             }
 
             await outFs.FlushAsync(cancellationToken).ConfigureAwait(false);
+            await outFs.DisposeAsync().ConfigureAwait(false);
+            outFs = null;
+
+            var verified = false;
+            if (part.NewSha256Hash is { Length: 32 })
+            {
+                byte[] actualPartHash;
+                await using (var checkFs = new FileStream(outPath, FileMode.Open, FileAccess.Read, FileShare.Read, 256 * 1024, useAsync: true))
+                {
+                    actualPartHash = await SHA256.HashDataAsync(checkFs, cancellationToken).ConfigureAwait(false);
+                }
+
+                if (!actualPartHash.AsSpan().SequenceEqual(part.NewSha256Hash))
+                {
+                    return Result<(string, bool)>.Failure(
+                        ErrorCode.VerificationFailed,
+                        $"Extracted partition '{part.PartitionName}' failed final SHA-256 verification against payload.bin manifest.");
+                }
+
+                verified = true;
+            }
+
+            completed = true;
+            return Result<(string, bool)>.Success((outPath!, verified));
+        }
+        catch (InvalidDataException ex)
+        {
+            return Result<(string, bool)>.Failure(ErrorCode.ValidationFailed, ex.Message);
         }
         finally
         {
+            if (outFs is not null)
+            {
+                await outFs.DisposeAsync().ConfigureAwait(false);
+            }
+
             if (baseFs is not null)
             {
                 await baseFs.DisposeAsync().ConfigureAwait(false);
             }
-        }
 
-        var verified = false;
-        if (part.NewSha256Hash is { Length: 32 })
-        {
-            byte[] actualPartHash;
-            await using (var checkFs = new FileStream(outPath, FileMode.Open, FileAccess.Read, FileShare.Read, 256 * 1024, useAsync: true))
-            {
-                actualPartHash = await SHA256.HashDataAsync(checkFs, cancellationToken).ConfigureAwait(false);
-            }
-
-            if (!actualPartHash.AsSpan().SequenceEqual(part.NewSha256Hash))
+            if (!completed)
             {
                 try { File.Delete(outPath); } catch { }
-                return Result<(string, bool)>.Failure(
-                    ErrorCode.VerificationFailed,
-                    $"Extracted partition '{part.PartitionName}' failed final SHA-256 verification against payload.bin manifest.");
             }
-
-            verified = true;
         }
-
-        return Result<(string, bool)>.Success((outPath!, verified));
     }
 
     private static async Task WriteOperationExtentsAsync(
         Stream outFs,
         long blockSize,
+        string partitionName,
+        long maxPartitionBytes,
         PayloadInstallOpType opType,
         IReadOnlyList<PayloadExtent> extents,
         byte[]? opData,
@@ -438,8 +459,9 @@ public static class PayloadBinExtractor
             var zeroBuf = new byte[Math.Min(256 * 1024, (int)Math.Max(blockSize, 4096))];
             foreach (var ext in extents)
             {
-                outFs.Position = (long)ext.StartBlock * blockSize;
-                var rem = (long)ext.NumBlocks * blockSize;
+                var (startByte, byteLen) = ValidateAndComputeExtentRange(ext, blockSize, partitionName, maxPartitionBytes);
+                outFs.Position = startByte;
+                var rem = byteLen;
                 while (rem > 0)
                 {
                     var chunk = (int)Math.Min(zeroBuf.Length, rem);
@@ -451,20 +473,63 @@ public static class PayloadBinExtractor
             return;
         }
 
-        var dataOffset = 0;
-        var src = opData ?? [];
-        foreach (var ext in extents)
-        {
-            outFs.Position = (long)ext.StartBlock * blockSize;
-            var extentBytes = (long)ext.NumBlocks * blockSize;
-            var toWrite = (int)Math.Min(extentBytes, src.Length - dataOffset);
-            if (toWrite > 0)
+            var dataOffset = 0;
+            var src = opData ?? [];
+            foreach (var ext in extents)
             {
-                await outFs.WriteAsync(src.AsMemory(dataOffset, toWrite), cancellationToken).ConfigureAwait(false);
-                dataOffset += toWrite;
+                var (startByte, extentBytes) = ValidateAndComputeExtentRange(ext, blockSize, partitionName, maxPartitionBytes);
+                if (extentBytes == 0)
+                {
+                    continue;
+                }
+
+                outFs.Position = startByte;
+                var writableInPartition = Math.Min(extentBytes, maxPartitionBytes - startByte);
+                var toWrite = (int)Math.Min(writableInPartition, src.Length - dataOffset);
+                if (toWrite > 0)
+                {
+                    await outFs.WriteAsync(src.AsMemory(dataOffset, toWrite), cancellationToken).ConfigureAwait(false);
+                    dataOffset += toWrite;
+                }
             }
         }
-    }
+
+        private static (long StartByte, long ByteLength) ValidateAndComputeExtentRange(
+            PayloadExtent ext,
+            long blockSize,
+            string partitionName,
+            long maxPartitionBytes)
+        {
+            if (ext.NumBlocks == 0)
+            {
+                return (0, 0);
+            }
+
+            var maxBlocks = (ulong)long.MaxValue / (ulong)blockSize;
+            if (ext.StartBlock > maxBlocks || ext.NumBlocks > maxBlocks)
+            {
+                throw new InvalidDataException($"Operation dst_extent in '{partitionName}' overflows 64-bit byte offset bounds.");
+            }
+
+            var startByte = (long)ext.StartBlock * blockSize;
+            var byteLen = (long)ext.NumBlocks * blockSize;
+            if (startByte < 0 || byteLen < 0 || startByte >= maxPartitionBytes)
+            {
+                throw new InvalidDataException(
+                    $"Operation dst_extent [{ext.StartBlock}..{ext.StartBlock + ext.NumBlocks}) starts past partition '{partitionName}' declared size ({maxPartitionBytes:N0} B).");
+            }
+
+            // AOSP update_engine operates on full block_size blocks, so the final block of a non-block-aligned
+            // partition may span up to one partial trailing block (< blockSize) past NewSizeBytes.
+            var blockAlignedCeiling = ((maxPartitionBytes + blockSize - 1) / blockSize) * blockSize;
+            if (startByte > blockAlignedCeiling || byteLen > blockAlignedCeiling - startByte)
+            {
+                throw new InvalidDataException(
+                    $"Operation dst_extent [{ext.StartBlock}..{ext.StartBlock + ext.NumBlocks}) exceeds partition '{partitionName}' declared size ({maxPartitionBytes:N0} B).");
+            }
+
+            return (startByte, Math.Min(byteLen, maxPartitionBytes - startByte));
+        }
 
     internal static async Task<Result<PayloadExtractionResult>> ExtractFromZipEntryStreamAsync(
         string sourcePath,
@@ -500,6 +565,7 @@ public static class PayloadBinExtractor
         var verified = new List<string>();
         var openStreams = new Dictionary<string, FileStream>(StringComparer.OrdinalIgnoreCase);
         var baseStreams = new Dictionary<string, FileStream>(StringComparer.OrdinalIgnoreCase);
+        var completed = false;
 
         try
         {
@@ -538,7 +604,7 @@ public static class PayloadBinExtractor
                 var opType = (PayloadInstallOpType)op.RawType;
                 if (opType is PayloadInstallOpType.Zero or PayloadInstallOpType.Discard)
                 {
-                    await WriteOperationExtentsAsync(openStreams[part.PartitionName], blockSize, opType, op.DstExtents, null, cancellationToken)
+                    await WriteOperationExtentsAsync(openStreams[part.PartitionName], blockSize, part.PartitionName, (long)part.NewSizeBytes, opType, op.DstExtents, null, cancellationToken)
                         .ConfigureAwait(false);
                 }
                 else if (opType == PayloadInstallOpType.SourceCopy)
@@ -562,7 +628,7 @@ public static class PayloadBinExtractor
                         return Result<PayloadExtractionResult>.Failure(srcRes.Error);
                     }
 
-                    await WriteOperationExtentsAsync(openStreams[part.PartitionName], blockSize, opType, op.DstExtents, srcRes.Value, cancellationToken)
+                    await WriteOperationExtentsAsync(openStreams[part.PartitionName], blockSize, part.PartitionName, (long)part.NewSizeBytes, opType, op.DstExtents, srcRes.Value, cancellationToken)
                         .ConfigureAwait(false);
                 }
             }
@@ -612,7 +678,7 @@ public static class PayloadBinExtractor
                 }
 
                 var decoded = DecodeOperationBlob(opType, rawBlob);
-                await WriteOperationExtentsAsync(openStreams[part.PartitionName], blockSize, opType, op.DstExtents, decoded, cancellationToken).ConfigureAwait(false);
+                await WriteOperationExtentsAsync(openStreams[part.PartitionName], blockSize, part.PartitionName, (long)part.NewSizeBytes, opType, op.DstExtents, decoded, cancellationToken).ConfigureAwait(false);
                 progress?.Report(Math.Clamp((double)(i + 1) / totalOps, 0.0, 1.0));
             }
 
@@ -646,7 +712,12 @@ public static class PayloadBinExtractor
             }
 
             progress?.Report(1.0);
+            completed = true;
             return Result<PayloadExtractionResult>.Success(new PayloadExtractionResult(sourcePath, outputs, verified));
+        }
+        catch (InvalidDataException ex)
+        {
+            return Result<PayloadExtractionResult>.Failure(ErrorCode.ValidationFailed, ex.Message);
         }
         finally
         {
@@ -658,6 +729,14 @@ public static class PayloadBinExtractor
             foreach (var bfs in baseStreams.Values)
             {
                 await bfs.DisposeAsync().ConfigureAwait(false);
+            }
+
+            if (!completed)
+            {
+                foreach (var partial in outputs.Values)
+                {
+                    try { File.Delete(partial); } catch { }
+                }
             }
         }
     }

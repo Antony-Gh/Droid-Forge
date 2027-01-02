@@ -891,6 +891,11 @@ internal static class PureBzip2Decoder
             {
                 var lengths = new int[alphaSize];
                 var curr = (int)br.ReadBits(5);
+                if (curr is < 1 or > MaxCodeLen)
+                {
+                    throw new InvalidDataException("BZip2 initial Huffman code length out of range.");
+                }
+
                 var minL = 32;
                 var maxL = 0;
                 for (var s = 0; s < alphaSize; s++)

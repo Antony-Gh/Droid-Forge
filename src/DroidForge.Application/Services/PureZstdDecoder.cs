@@ -428,7 +428,13 @@ public static class PureZstdDecoder
             int actualOffset;
             if (offsetRaw > 3)
             {
-                actualOffset = checked((int)(offsetRaw - 3));
+                var rawDistance = offsetRaw - 3;
+                if (rawDistance > int.MaxValue || rawDistance > (ulong)frameBuf.Count)
+                {
+                    throw new InvalidDataException($"Zstandard match offset ({rawDistance}) precedes start of frame or exceeds limit.");
+                }
+
+                actualOffset = (int)rawDistance;
                 repeatOffsets[2] = repeatOffsets[1];
                 repeatOffsets[1] = repeatOffsets[0];
                 repeatOffsets[0] = actualOffset;

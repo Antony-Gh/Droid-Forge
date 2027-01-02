@@ -132,7 +132,8 @@ public sealed class FastbootBatchProfileService(
                 return Result<FastbootBatchProfile>.Failure(ErrorCode.ValidationFailed, "Batch Fastboot profile JSON deserialized to null.");
             }
 
-            if (!LocalDestinationGuard.TryValidateRootDirectory(raw.RootDirectory, out var safeRoot, out var rootErr))
+            if (!LocalDestinationGuard.TryValidateRootDirectory(raw.RootDirectory, out var safeRoot, out var rootErr)
+                || !LocalDestinationGuard.TryEnsureNoReparsePointEscape(safeRoot, safeRoot, out rootErr))
             {
                 return Result<FastbootBatchProfile>.Failure(ErrorCode.ValidationFailed, rootErr ?? "Invalid rootDirectory in batch profile.");
             }
@@ -160,6 +161,20 @@ public sealed class FastbootBatchProfileService(
                     continue;
                 }
 
+                if (!File.Exists(resolved))
+                {
+                    var missingMsg = $"Step #{step.Order} file is missing: '{rel}'.";
+                    issues.Add(new FastbootBatchIssue(true, "MissingOrUnsafeImage", missingMsg));
+                    revalidatedSteps.Add(step with { IsAllowlisted = false, IsEnabled = false, ResolvedImagePath = resolved, Notes = missingMsg });
+                    continue;
+                }
+
+                var hasValidSha = IsValidSha256Hex(step.ExpectedSha256);
+                if (!hasValidSha && step.IsEnabled)
+                {
+                    issues.Add(new FastbootBatchIssue(true, "MissingExpectedSha256", $"Step #{step.Order} ('{rel}') is missing a valid 64-char SHA-256 checksum."));
+                }
+
                 var allowlisted = step.Kind == FastbootBatchStepKind.FlashUpdateZip
                     ? resolved.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)
                     : FirmwareArchiveInspector.IsAllowlistedPartitionName(step.PartitionName)
@@ -174,7 +189,8 @@ public sealed class FastbootBatchProfileService(
                 {
                     ImageRelativePath = rel,
                     ResolvedImagePath = resolved,
-                    IsAllowlisted = allowlisted,
+                    IsAllowlisted = allowlisted && hasValidSha,
+                    IsEnabled = step.IsEnabled && allowlisted && hasValidSha,
                 });
             }
 
@@ -281,6 +297,27 @@ public sealed class FastbootBatchProfileService(
                     return Result<FastbootBatchExecutionReport>.Failure(ErrorCode.VerificationFailed, reason);
                 }
 
+                if (!string.IsNullOrWhiteSpace(infoRes.Value.ReportedSerial)
+                    && !infoRes.Value.ReportedSerial.Equals(serialObj.Value, StringComparison.OrdinalIgnoreCase))
+                {
+                    return Result<FastbootBatchExecutionReport>.Failure(
+                        ErrorCode.VerificationFailed,
+                        $"Live pre-flash transport mismatch: Fastboot reported serial '{infoRes.Value.ReportedSerial}' instead of '{serialObj.Value}'.");
+                }
+
+                if (infoRes.Value.SlotCount >= 2)
+                {
+                    var liveSlot = infoRes.Value.CurrentSlot;
+                    if (string.IsNullOrWhiteSpace(liveSlot)
+                        || (!liveSlot.Equals("a", StringComparison.OrdinalIgnoreCase)
+                            && !liveSlot.Equals("b", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        return Result<FastbootBatchExecutionReport>.Failure(
+                            ErrorCode.VerificationFailed,
+                            $"Live pre-flash A/B slot check failed: invalid current-slot '{liveSlot ?? "null"}' on multi-slot device.");
+                    }
+                }
+
                 if (!string.IsNullOrWhiteSpace(profile.TargetBoard)
                     && (string.IsNullOrWhiteSpace(infoRes.Value.Product)
                         || !infoRes.Value.Product.Equals(profile.TargetBoard, StringComparison.OrdinalIgnoreCase)))
@@ -313,7 +350,7 @@ public sealed class FastbootBatchProfileService(
                     };
 
                     var statusLine = $"Step {i + 1}/{enabledSteps.Count}: {label}...";
-                    ctx.ReportProgress((double)i / enabledSteps.Count, statusLine);
+                    ctx.ReportProgress(100.0 * i / enabledSteps.Count, statusLine);
                     statusProgress?.Report(statusLine);
 
                     Result<string> stepOutcome;
@@ -340,28 +377,25 @@ public sealed class FastbootBatchProfileService(
                         {
                             stepOutcome = Result<string>.Failure(ErrorCode.ValidationFailed, $"Image file missing on disk: '{verifyPath}'.");
                         }
+                        else if (!IsValidSha256Hex(step.ExpectedSha256))
+                        {
+                            stepOutcome = Result<string>.Failure(
+                                ErrorCode.ValidationFailed,
+                                $"Step '{step.ImageRelativePath}' is missing a required 64-character SHA-256 digest.");
+                        }
+                        else if (!LocalDestinationGuard.TryEnsureNoReparsePointEscape(profile.RootDirectory, verifyPath, out var repErr))
+                        {
+                            stepOutcome = Result<string>.Failure(
+                                ErrorCode.ValidationFailed,
+                                repErr ?? $"Reparse-point check failed for '{step.ImageRelativePath}'.");
+                        }
                         else
                         {
-                            var shaNow = await ComputeFileSha256Async(verifyPath, ctx.CancellationToken).ConfigureAwait(false);
-                            if (!string.IsNullOrWhiteSpace(step.ExpectedSha256)
-                                && !string.Equals(shaNow, step.ExpectedSha256, StringComparison.OrdinalIgnoreCase))
-                            {
-                                stepOutcome = Result<string>.Failure(
-                                    ErrorCode.VerificationFailed,
-                                    $"SHA-256 changed before flashing '{step.ImageRelativePath}' (anti-TOCTOU abort).");
-                            }
-                            else if (step.Kind == FastbootBatchStepKind.FlashUpdateZip)
-                            {
-                                var inspection = await FirmwareArchiveInspector.InspectAsync(verifyPath, ctx.CancellationToken).ConfigureAwait(false);
-                                stepOutcome = inspection.HasUnsafeArchiveEntries
-                                    ? Result<string>.Failure(ErrorCode.ValidationFailed, "Update ZIP failed safety inspection.")
-                                    : await flashClient.FlashUpdateZipAsync(serialObj, verifyPath, ctx.CancellationToken).ConfigureAwait(false);
-                            }
-                            else
-                            {
-                                stepOutcome = await flashClient.FlashPartitionAsync(serialObj, step.PartitionName!, verifyPath, ctx.CancellationToken)
-                                    .ConfigureAwait(false);
-                            }
+                            stepOutcome = await ExecuteStagedFastbootStepAsync(
+                                serialObj,
+                                step,
+                                verifyPath,
+                                ctx.CancellationToken).ConfigureAwait(false);
                         }
                     }
 
@@ -385,7 +419,7 @@ public sealed class FastbootBatchProfileService(
                     }
                 }
 
-                ctx.ReportProgress(1.0, $"Completed all {enabledSteps.Count} batch Fastboot step(s).");
+                ctx.ReportProgress(100.0, $"Completed all {enabledSteps.Count} batch Fastboot step(s).");
                 var report = new FastbootBatchExecutionReport(
                     ProfileName: profile.Name,
                     DeviceSerial: serialObj.Value,
@@ -480,6 +514,15 @@ public sealed class FastbootBatchProfileService(
                 continue;
             }
 
+            if (ContainsUnquotedShellMetacharacters(trimmed))
+            {
+                issues.Add(new FastbootBatchIssue(
+                    IsBlocking: true,
+                    Code: "ShellOperatorBlocked",
+                    Message: $"Script line '{trimmed}' contains blocked shell chaining/redirection metacharacters."));
+                continue;
+            }
+
             var tokens = TokenizeCommandLine(trimmed);
             if (tokens.Count == 0)
             {
@@ -497,6 +540,7 @@ public sealed class FastbootBatchProfileService(
             }
 
             var idx = 1;
+            var hasBlockedFlag = false;
             while (idx < tokens.Count && tokens[idx].StartsWith('-'))
             {
                 var flag = tokens[idx];
@@ -507,13 +551,37 @@ public sealed class FastbootBatchProfileService(
                         IsBlocking: true,
                         Code: "DestructiveFlagBlocked",
                         Message: $"Script line '{trimmed}' passes destructive wipe flag '{flag}'; wipe flags are blocked by DroidForge's fail-closed policy."));
+                    hasBlockedFlag = true;
+                }
+                else if (flag.Equals("--disable-verity", StringComparison.OrdinalIgnoreCase)
+                         || flag.Equals("--disable-verification", StringComparison.OrdinalIgnoreCase)
+                         || flag.Equals("--force", StringComparison.OrdinalIgnoreCase))
+                {
+                    issues.Add(new FastbootBatchIssue(
+                        IsBlocking: true,
+                        Code: "UnsafeFlagBlocked",
+                        Message: $"Script line '{trimmed}' passes unsafe flag '{flag}' which weakens verified boot or forces flashing."));
+                    hasBlockedFlag = true;
                 }
                 else if (flag is "-s" or "--slot" && idx + 1 < tokens.Count)
                 {
                     idx++;
                 }
+                else
+                {
+                    issues.Add(new FastbootBatchIssue(
+                        IsBlocking: true,
+                        Code: "UnsupportedFlagBlocked",
+                        Message: $"Script line '{trimmed}' passes unsupported fastboot flag '{flag}'."));
+                    hasBlockedFlag = true;
+                }
 
                 idx++;
+            }
+
+            if (hasBlockedFlag && idx >= tokens.Count)
+            {
+                continue;
             }
 
             if (idx >= tokens.Count)
@@ -836,5 +904,109 @@ public sealed class FastbootBatchProfileService(
         }
 
         return tokens;
+    }
+
+    private async Task<Result<string>> ExecuteStagedFastbootStepAsync(
+        DeviceSerial serialObj,
+        FastbootBatchStep step,
+        string sourcePath,
+        CancellationToken ct)
+    {
+        var stageDir = Path.Combine(Path.GetTempPath(), "DroidForge", "fw-stage");
+        Directory.CreateDirectory(stageDir);
+        if (!OperatingSystem.IsWindows())
+        {
+            try { File.SetUnixFileMode(stageDir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute); } catch { }
+        }
+
+        var ext = Path.GetExtension(sourcePath);
+        var stageName = $"{Guid.NewGuid():N}{ext}";
+        if (!LocalDestinationGuard.TryResolveContainedPath(stageDir, [stageName], out var stagedPath, out var stageErr)
+            || !LocalDestinationGuard.TryEnsureNoReparsePointEscape(stageDir, stagedPath, out stageErr))
+        {
+            return Result<string>.Failure(ErrorCode.ValidationFailed, stageErr ?? "Batch Fastboot staging directory failed safety validation.");
+        }
+
+        FileStream? readLockHandle = null;
+        try
+        {
+            await using (var src = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read, 256 * 1024, useAsync: true))
+            await using (var dst = new FileStream(stagedPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 256 * 1024, useAsync: true))
+            {
+                await src.CopyToAsync(dst, ct).ConfigureAwait(false);
+            }
+
+            readLockHandle = new FileStream(stagedPath, FileMode.Open, FileAccess.Read, FileShare.Read, 256 * 1024, useAsync: true);
+            var shaNow = Convert.ToHexStringLower(await SHA256.HashDataAsync(readLockHandle, ct).ConfigureAwait(false));
+            if (!string.Equals(shaNow, step.ExpectedSha256, StringComparison.OrdinalIgnoreCase))
+            {
+                return Result<string>.Failure(
+                    ErrorCode.VerificationFailed,
+                    $"SHA-256 changed before flashing '{step.ImageRelativePath}' (anti-TOCTOU abort).");
+            }
+
+            if (step.Kind == FastbootBatchStepKind.FlashUpdateZip)
+            {
+                var inspection = await FirmwareArchiveInspector.InspectAsync(stagedPath, ct).ConfigureAwait(false);
+                if (inspection.HasUnsafeArchiveEntries)
+                {
+                    return Result<string>.Failure(ErrorCode.ValidationFailed, "Update ZIP failed safety inspection.");
+                }
+
+                return await flashClient.FlashUpdateZipAsync(serialObj, stagedPath, ct).ConfigureAwait(false);
+            }
+
+            return await flashClient.FlashPartitionAsync(serialObj, step.PartitionName!, stagedPath, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (readLockHandle is not null)
+            {
+                await readLockHandle.DisposeAsync().ConfigureAwait(false);
+            }
+
+            try { File.Delete(stagedPath); } catch { }
+        }
+    }
+
+    private static bool IsValidSha256Hex(string? sha256) =>
+        !string.IsNullOrWhiteSpace(sha256)
+        && sha256.Trim().Length == 64
+        && sha256.Trim().All(Uri.IsHexDigit);
+
+    private static bool ContainsUnquotedShellMetacharacters(string line)
+    {
+        var inQuotes = false;
+        for (var i = 0; i < line.Length; i++)
+        {
+            var ch = line[i];
+            if (ch == '"')
+            {
+                inQuotes = !inQuotes;
+                continue;
+            }
+
+            if (inQuotes)
+            {
+                continue;
+            }
+
+            if (ch is ';' or '|' or '>' or '<' or '`')
+            {
+                return true;
+            }
+
+            if (ch == '&' && i + 1 < line.Length && line[i + 1] == '&')
+            {
+                return true;
+            }
+
+            if (ch == '$' && i + 1 < line.Length && line[i + 1] == '(')
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 }
