@@ -349,6 +349,16 @@ public sealed class FileManagerServiceTests
         Assert.False(brokenCopy.IsSuccess);
         Assert.Equal(ErrorCode.ValidationFailed, brokenCopy.Error.Code);
         Assert.Contains("dangling", brokenCopy.Error.Message, StringComparison.OrdinalIgnoreCase);
+
+        // 4. Dot-prefixed conflict rename preserves leading dot (".AME" -> ".AME (1)")
+        var ameFile = RemotePath.Create("/storage/emulated/0/Download/.AME");
+        var existingDstAme = RemotePath.Create("/storage/emulated/0/Archive/.AME");
+        sync.Entries[ameFile.Value] = new AdbSyncEntry { Name = ".AME", FullPath = ameFile.Value, Mode = AdbSyncEntry.RegularFileMode | 0x1A4u, Size = 12, IsProtocolV2 = true };
+        sync.Entries[existingDstAme.Value] = new AdbSyncEntry { Name = ".AME", FullPath = existingDstAme.Value, Mode = AdbSyncEntry.RegularFileMode | 0x1A4u, Size = 5, IsProtocolV2 = true };
+
+        var (_, ameRenameCopy) = await service.CopyAsync("DEV001", [ameFile], targetDir, TransferConflictPolicy.Rename);
+        Assert.True(ameRenameCopy.IsSuccess);
+        Assert.True(sync.Entries.ContainsKey("/storage/emulated/0/Archive/.AME (1)"));
     }
 
     private static (

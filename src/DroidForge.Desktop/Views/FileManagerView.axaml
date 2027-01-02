@@ -938,6 +938,17 @@
                 <Button Classes="secondary" Content="{loc:Localize FileMgrClearFilter}" Command="{Binding ClearSearchCommand}" HorizontalAlignment="Center" Margin="0,4,0,0" />
               </StackPanel>
 
+              <!-- Hidden-Only Directory Empty Illustration -->
+              <StackPanel VerticalAlignment="Center"
+                          HorizontalAlignment="Center"
+                          Spacing="10"
+                          Margin="24"
+                          IsVisible="{Binding IsHiddenOnlyEmpty}">
+                <TextBlock Classes="h2" HorizontalAlignment="Center" Text="{loc:Localize FileMgrHiddenOnlyTitle}" />
+                <TextBlock Classes="secondary" HorizontalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center" Text="{loc:Localize FileMgrHiddenOnlyHint}" />
+                <Button Classes="secondary" Content="{loc:Localize FileMgrShowHiddenFiles}" Command="{Binding ToggleShowHiddenFilesCommand}" HorizontalAlignment="Center" Margin="0,4,0,0" />
+              </StackPanel>
+
               <!-- Restricted Directory Illustration -->
               <StackPanel VerticalAlignment="Center"
                           HorizontalAlignment="Center"

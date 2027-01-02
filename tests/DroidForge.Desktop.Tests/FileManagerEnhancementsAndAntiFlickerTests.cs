@@ -309,6 +309,53 @@ public sealed class FileManagerEnhancementsAndAntiFlickerTests
         Assert.Contains("Copied device info", workspace.NotificationMessage ?? string.Empty, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Fact]
+    public async Task HiddenOnlyEmptyState_ReadOnlyDropGuards_AndAdvancedModeExitReset_WorkPredictably()
+    {
+        var (vm, workspace) = await CreateLoadedVmAsync(preview: null, opener: null, thumbnailDecoder: null);
+        using (vm)
+        {
+            // 1. Navigate to a directory whose only item is hidden ".AME":
+            //    with ShowHiddenFiles toggled false, IsHiddenOnlyEmpty must be true and IsEmptyDirectory false!
+            await vm.NavigateToPathAsync(RemotePath.Create("/storage/emulated/0/HiddenOnly"));
+            Assert.True(vm.ShowHiddenFiles);
+            Assert.Single(vm.Entries, e => e.Name == ".AME");
+            Assert.False(vm.IsHiddenOnlyEmpty);
+            vm.ToggleShowHiddenFilesCommand.Execute(null);
+            Assert.False(vm.ShowHiddenFiles);
+            Assert.True(vm.IsHiddenOnlyEmpty);
+            Assert.False(vm.IsEmptyDirectory);
+            vm.ToggleShowHiddenFilesCommand.Execute(null);
+            Assert.True(vm.ShowHiddenFiles);
+            Assert.False(vm.IsHiddenOnlyEmpty);
+            Assert.Single(vm.Entries, e => e.Name == ".AME");
+
+            // 2. Host drop into protected root is rejected immediately with feedback.
+            var tmpFile = Path.GetTempFileName();
+            try
+            {
+                await vm.HandleHostFileDropAsync([tmpFile], RemotePath.Root);
+                Assert.Contains("read-only or restricted", vm.OperationFeedback, StringComparison.OrdinalIgnoreCase);
+            }
+            finally
+            {
+                File.Delete(tmpFile);
+            }
+
+            // 3. Remote drop into protected system root is rejected immediately.
+            var notes = vm.Entries.First();
+            Assert.False(vm.RequestDragDropChoice([notes], RemotePath.Create("/system")));
+
+            // 4. Exiting Advanced Mode clears Root Browser and Root Write flags cleanly.
+            workspace.IsAdvancedMode = true;
+            vm.IsRootBrowserActive = true;
+            vm.IsRootWriteEnabled = true;
+            workspace.IsAdvancedMode = false;
+            Assert.False(vm.IsRootBrowserActive);
+            Assert.False(vm.IsRootWriteEnabled);
+        }
+    }
+
     private static async Task<(FileManagerViewModel Vm, WorkspaceContext Workspace)> CreateLoadedVmAsync(
         IRemoteFilePreviewService? preview,
         IHostFileOpener? opener,
@@ -528,15 +575,22 @@ public sealed class FileManagerEnhancementsAndAntiFlickerTests
             RemotePath directoryPath,
             CancellationToken cancellationToken = default)
         {
-            IReadOnlyList<AdbSyncEntry> entries = directoryPath.Value == "/storage/emulated/0"
-                ? [
+            IReadOnlyList<AdbSyncEntry> entries = directoryPath.Value switch
+            {
+                "/storage/emulated/0" =>
+                [
                     new AdbSyncEntry { Name = "DCIM", FullPath = "/storage/emulated/0/DCIM", Mode = AdbSyncEntry.DirectoryMode | 0x1FDu, IsProtocolV2 = true },
                     new AdbSyncEntry { Name = "clip.mp4", FullPath = "/storage/emulated/0/clip.mp4", Mode = AdbSyncEntry.RegularFileMode | 0x1A4u, Size = 120_000, ModifiedAt = DateTimeOffset.UtcNow, IsProtocolV2 = true },
                     new AdbSyncEntry { Name = "photo.jpg", FullPath = "/storage/emulated/0/photo.jpg", Mode = AdbSyncEntry.RegularFileMode | 0x1A4u, Size = 42_000, ModifiedAt = DateTimeOffset.UtcNow, IsProtocolV2 = true },
                     new AdbSyncEntry { Name = "notes.txt", FullPath = "/storage/emulated/0/notes.txt", Mode = AdbSyncEntry.RegularFileMode | 0x1A4u, Size = 128, ModifiedAt = DateTimeOffset.UtcNow, IsProtocolV2 = true },
                     new AdbSyncEntry { Name = ".nomedia", FullPath = "/storage/emulated/0/.nomedia", Mode = AdbSyncEntry.RegularFileMode | 0x1A4u, Size = 0, ModifiedAt = DateTimeOffset.UtcNow, IsProtocolV2 = true },
-                ]
-                : [];
+                ],
+                "/storage/emulated/0/HiddenOnly" =>
+                [
+                    new AdbSyncEntry { Name = ".AME", FullPath = "/storage/emulated/0/HiddenOnly/.AME", Mode = AdbSyncEntry.DirectoryMode | 0x1FDu, IsProtocolV2 = true },
+                ],
+                _ => [],
+            };
 
             var cap = new DirectoryCapabilityInfo
             {

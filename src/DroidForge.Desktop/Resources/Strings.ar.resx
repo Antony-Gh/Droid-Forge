@@ -2889,4 +2889,13 @@
   <data name="BusyAuditingBatchAppsDetailFormat" xml:space="preserve">
     <value>جاري فحص الأذونات وإعدادات الحزمة لـ {0} تطبيق...</value>
   </data>
+  <data name="FileMgrHiddenOnlyTitle" xml:space="preserve">
+    <value>هذا المجلد يحتوي على عناصر مخفية فقط</value>
+  </data>
+  <data name="FileMgrHiddenOnlyHint" xml:space="preserve">
+    <value>جميع العناصر في هذا المجلد تبدأ بنقطة (.) وهي مخفية حالياً.</value>
+  </data>
+  <data name="FileMgrShowHiddenFiles" xml:space="preserve">
+    <value>إظهار الملفات المخفية</value>
+  </data>
 </root>

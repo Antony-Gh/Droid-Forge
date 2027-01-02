@@ -173,6 +173,20 @@ public sealed class RootAndSamsungOdinTests : IDisposable
         Assert.True(restored.IsSuccess);
         Assert.Contains("restorecon", restored.Value.SelinuxRestoreStatus, StringComparison.OrdinalIgnoreCase);
 
+        // 7. Batch root deletion shows a SINGLE high-risk confirmation for multiple targets
+        var requestsBeforeBatch = confirm.Requests.Count;
+        var batchDelete = await service.RootDeleteBatchAsync(
+            "PIX9ROOT",
+            [
+                (RemotePath.Create("/data/local/tmp/a.txt"), false),
+                (RemotePath.Create("/data/local/tmp/b.txt"), false),
+                (RemotePath.Create("/data/local/tmp/dir"), true),
+            ],
+            isAdvancedMode: true);
+        Assert.True(batchDelete.IsSuccess);
+        Assert.Equal(3, batchDelete.Value);
+        Assert.Equal(requestsBeforeBatch + 1, confirm.Requests.Count);
+
         // 7. Kernel dmesg redacts sensitive tokens when privacy redaction enabled
         var dmesgRes = await service.CaptureKernelDmesgAsync("PIX9ROOT", applyPrivacyRedaction: true);
         Assert.True(dmesgRes.IsSuccess);

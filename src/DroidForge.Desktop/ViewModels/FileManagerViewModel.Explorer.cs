@@ -135,6 +135,7 @@ public sealed partial class FileManagerViewModel
     {
         OnPropertyChanged(nameof(HiddenFilesToolTip));
         ApplyFilterAndSort(preserveSelection: true);
+        NotifyComputedStateChanged();
     }
 
     // -------------------------------------------------------------------------
@@ -499,6 +500,13 @@ public sealed partial class FileManagerViewModel
             return false;
         }
 
+        if (targetDirectory.IsProtectedSystemRoot
+            || (CurrentPath is { } current && string.Equals(current.Value, targetDirectory.Value, StringComparison.Ordinal) && !CurrentCanUpload))
+        {
+            SetOperationFeedback("Destination folder is read-only or restricted; items cannot be copied or moved here.", isWarning: true, isError: false, isSuccess: false);
+            return false;
+        }
+
         var validPaths = new List<RemotePath>(draggedItems.Count);
         foreach (var item in draggedItems)
         {
@@ -608,9 +616,10 @@ public sealed partial class FileManagerViewModel
             return;
         }
 
-        if (targetDirectoryOverride is null && !CurrentCanUpload)
+        if (targetDirectory.Value.IsProtectedSystemRoot
+            || ((targetDirectoryOverride is null || string.Equals(targetDirectory.Value.Value, CurrentPath?.Value, StringComparison.Ordinal)) && !CurrentCanUpload))
         {
-            SetOperationFeedback("Current folder is read-only or restricted; uploads are disabled here.", isWarning: true, isError: false, isSuccess: false);
+            SetOperationFeedback("Target folder is read-only or restricted; uploads are disabled here.", isWarning: true, isError: false, isSuccess: false);
             return;
         }
 

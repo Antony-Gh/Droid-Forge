@@ -1082,10 +1082,10 @@ public sealed class FileManagerService(
         string originalName,
         CancellationToken ct)
     {
-        var ext = Path.GetExtension(originalName);
-        var stem = string.IsNullOrEmpty(ext)
-            ? originalName
-            : originalName[..^ext.Length];
+        // Preserve leading-dot names (e.g. ".AME" -> ".AME (1)" rather than " (1).AME").
+        var dot = originalName.LastIndexOf('.');
+        var stem = dot > 0 ? originalName[..dot] : originalName;
+        var ext = dot > 0 ? originalName[dot..] : string.Empty;
 
         for (var i = 1; i <= 999; i++)
         {

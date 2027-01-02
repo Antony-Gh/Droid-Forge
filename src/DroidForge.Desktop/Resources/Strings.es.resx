@@ -2889,4 +2889,13 @@
   <data name="BusyAuditingBatchAppsDetailFormat" xml:space="preserve">
     <value>Analizando permisos e instaladores para {0} aplicación(es)...</value>
   </data>
+  <data name="FileMgrHiddenOnlyTitle" xml:space="preserve">
+    <value>Solo elementos ocultos en esta carpeta</value>
+  </data>
+  <data name="FileMgrHiddenOnlyHint" xml:space="preserve">
+    <value>Todos los elementos de este directorio comienzan con '.' y están ocultos.</value>
+  </data>
+  <data name="FileMgrShowHiddenFiles" xml:space="preserve">
+    <value>Mostrar archivos ocultos</value>
+  </data>
 </root>

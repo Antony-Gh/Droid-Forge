@@ -415,6 +415,17 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
         && _allDirectoryEntries.Count > 0
         && Entries.Count == 0;
 
+    public bool IsHiddenOnlyEmpty =>
+        IsDeviceBrowsable
+        && HasLoadedDirectory
+        && !IsBusy
+        && !HasError
+        && !IsAccessRestricted
+        && !ShowHiddenFiles
+        && !HasSearchQuery
+        && _allDirectoryEntries.Count > 0
+        && Entries.Count == 0;
+
     public bool HasRestrictionNotice => !string.IsNullOrWhiteSpace(RestrictionNotice);
 
     public bool HasMountSummary => !string.IsNullOrWhiteSpace(CurrentMountSummary);
@@ -1580,29 +1591,29 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
 
             if (IsRootBrowserActive && IsRootWriteEnabled && _rootAccessService is not null)
             {
-                var failed = 0;
-                foreach (var target in targetPaths)
-                {
-                    var isDir = capturedEntries.FirstOrDefault(e => string.Equals(e.FullPath, target.Value, StringComparison.Ordinal))?.IsDirectory == true;
-                    var rr = await _rootAccessService.RootDeleteAsync(capturedSerial, target, isDir, _workspace.IsAdvancedMode, opToken).ConfigureAwait(true);
-                    if (!rr.IsSuccess)
+                var rootTargets = targetPaths
+                    .Select(target =>
                     {
-                        if (rr.Error.Code == ErrorCode.ConfirmationDeclined)
-                        {
-                            SetOperationFeedback($"Deletion cancelled — {targetDescription} preserved.", isWarning: false, isError: false, isSuccess: false);
-                            return;
-                        }
-                        SetOperationFeedback($"Root delete failed: {rr.Error.Message}", isWarning: false, isError: true, isSuccess: false);
-                        failed++;
-                        break;
+                        var isDir = capturedEntries.FirstOrDefault(e => string.Equals(e.FullPath, target.Value, StringComparison.Ordinal))?.IsDirectory == true;
+                        return (target, isDir);
+                    })
+                    .ToArray();
+
+                var rr = await _rootAccessService.RootDeleteBatchAsync(capturedSerial, rootTargets, _workspace.IsAdvancedMode, opToken).ConfigureAwait(true);
+                if (!rr.IsSuccess)
+                {
+                    if (rr.Error.Code == ErrorCode.ConfirmationDeclined)
+                    {
+                        SetOperationFeedback($"Deletion cancelled — {targetDescription} {(capturedEntries.Length == 1 ? "was" : "were")} preserved.", isWarning: false, isError: false, isSuccess: false);
+                        return;
                     }
+
+                    SetOperationFeedback($"Root delete failed: {rr.Error.Message}", isWarning: false, isError: true, isSuccess: false);
+                    return;
                 }
 
-                if (failed == 0)
-                {
-                    SetOperationFeedback($"Deleted {targetPaths.Count} item(s) via Root Browser.", isWarning: false, isError: false, isSuccess: true);
-                    await RefreshIfStillViewingAsync(capturedSerial, capturedDirectory.Value).ConfigureAwait(true);
-                }
+                SetOperationFeedback($"Deleted {rr.Value} item(s) via Root Browser.", isWarning: false, isError: false, isSuccess: true);
+                await RefreshIfStillViewingAsync(capturedSerial, capturedDirectory.Value).ConfigureAwait(true);
                 return;
             }
 
@@ -2233,6 +2244,12 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
             }
 
             IsAdvancedMode = _workspace.IsAdvancedMode;
+            if (!IsAdvancedMode && (IsRootBrowserActive || IsRootWriteEnabled))
+            {
+                IsRootBrowserActive = false;
+                IsRootWriteEnabled = false;
+            }
+
             if (_lastAdvancedMode != IsAdvancedMode)
             {
                 _lastAdvancedMode = IsAdvancedMode;
@@ -2832,6 +2849,7 @@ public sealed partial class FileManagerViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(TotalDirectoryEntryCount));
         OnPropertyChanged(nameof(IsEmptyDirectory));
         OnPropertyChanged(nameof(IsFilteredEmpty));
+        OnPropertyChanged(nameof(IsHiddenOnlyEmpty));
         OnPropertyChanged(nameof(CanRefresh));
         OnPropertyChanged(nameof(CanNavigateUp));
         OnPropertyChanged(nameof(CanSelectAll));

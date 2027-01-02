@@ -2935,4 +2935,13 @@
   <data name="BusyAuditingBatchAppsDetailFormat" xml:space="preserve">
     <value>Inspecting permissions, installers &amp; SDK targets for {0} app(s)...</value>
   </data>
+  <data name="FileMgrHiddenOnlyTitle" xml:space="preserve">
+    <value>Only hidden items in this folder</value>
+  </data>
+  <data name="FileMgrHiddenOnlyHint" xml:space="preserve">
+    <value>All items in this directory start with '.' and are hidden by your current filter.</value>
+  </data>
+  <data name="FileMgrShowHiddenFiles" xml:space="preserve">
+    <value>Show Hidden Files</value>
+  </data>
 </root>

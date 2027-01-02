@@ -100,6 +100,30 @@ public interface IRootAccessService
         bool isAdvancedMode,
         CancellationToken cancellationToken = default);
 
+    Task<Result<int>> RootDeleteBatchAsync(
+        string serial,
+        IReadOnlyList<(RemotePath Path, bool Recursive)> targets,
+        bool isAdvancedMode,
+        CancellationToken cancellationToken = default) =>
+        RootDeleteBatchFallbackAsync(serial, targets, isAdvancedMode, cancellationToken);
+
+    private async Task<Result<int>> RootDeleteBatchFallbackAsync(
+        string serial,
+        IReadOnlyList<(RemotePath Path, bool Recursive)> targets,
+        bool isAdvancedMode,
+        CancellationToken cancellationToken)
+    {
+        var deleted = 0;
+        foreach (var (path, recursive) in targets)
+        {
+            var r = await RootDeleteAsync(serial, path, recursive, isAdvancedMode, cancellationToken).ConfigureAwait(false);
+            if (!r.IsSuccess) return Result<int>.Failure(r.Error);
+            deleted++;
+        }
+
+        return Result<int>.Success(deleted);
+    }
+
     Task<Result<KernelDmesgCaptureResult>> CaptureKernelDmesgAsync(
         string serial,
         bool applyPrivacyRedaction = true,
@@ -726,6 +750,84 @@ public sealed class RootAccessService : IRootAccessService, IDisposable
 
         var (_, outcome) = await operationEngine.RunAsync(def, cancellationToken).ConfigureAwait(false);
         return outcome.ToResult();
+    }
+
+    public async Task<Result<int>> RootDeleteBatchAsync(
+        string serial,
+        IReadOnlyList<(RemotePath Path, bool Recursive)> targets,
+        bool isAdvancedMode,
+        CancellationToken cancellationToken = default)
+    {
+        if (targets.Count == 0)
+        {
+            return Result<int>.Failure(ErrorCode.ValidationFailed, "Select one or more items to delete.");
+        }
+
+        if (targets.Count == 1)
+        {
+            var single = await RootDeleteAsync(serial, targets[0].Path, targets[0].Recursive, isAdvancedMode, cancellationToken).ConfigureAwait(false);
+            return single.IsSuccess ? Result<int>.Success(1) : Result<int>.Failure(single.Error);
+        }
+
+        var gate = RequireVerifiedRoot(serial, requireAdvancedMode: true, isAdvancedMode, out var validatedSerial, out var device, out var caps);
+        if (!gate.IsSuccess)
+        {
+            return Result<int>.Failure(gate.Error);
+        }
+
+        foreach (var (path, _) in targets)
+        {
+            if (path.IsProtectedRootTarget)
+            {
+                return Result<int>.Failure(ErrorCode.ValidationFailed, $"Deleting protected root path '{path.Value}' is prohibited.");
+            }
+        }
+
+        var preview = string.Join(Environment.NewLine, targets.Take(5).Select(t => $"• {t.Path.Value}"));
+        if (targets.Count > 5)
+        {
+            preview += $"{Environment.NewLine}... and {targets.Count - 5} more item(s)";
+        }
+
+        var def = new OperationDefinition<int>
+        {
+            Name = $"Root delete ({targets.Count} items)",
+            Category = OperationCategory.FileTransfer,
+            Risk = RiskLevel.High,
+            DeviceSerial = validatedSerial.Value,
+            LockMode = DeviceLockMode.Exclusive,
+            Confirmation = new ConfirmationRequest
+            {
+                Title = $"Delete {targets.Count} Items with Root Privileges?",
+                Message = $"Permanently delete {targets.Count} item(s) using root on {device!.DisplayName}?{Environment.NewLine}{Environment.NewLine}{preview}",
+                Risk = RiskLevel.High,
+                DataLossPossible = true,
+                ConfirmButtonText = $"Delete {targets.Count} Items",
+                DeviceSerial = validatedSerial.Value,
+                DeviceName = device.DisplayName,
+            },
+            ExecuteAsync = async ctx =>
+            {
+                var deleted = 0;
+                foreach (var (path, recursive) in targets)
+                {
+                    ctx.CancellationToken.ThrowIfCancellationRequested();
+                    var r = await rootClient.RootDeleteAsync(validatedSerial, path, recursive, caps!.SuBinaryPath, ctx.CancellationToken).ConfigureAwait(false);
+                    if (!r.IsSuccess)
+                    {
+                        ObserveCommandFailure(validatedSerial.Value, r.Error);
+                        return Result<int>.Failure(r.Error);
+                    }
+
+                    deleted++;
+                }
+
+                return Result<int>.Success(deleted);
+            },
+        };
+
+        var (_, outcome) = await operationEngine.RunAsync(def, cancellationToken).ConfigureAwait(false);
+        return outcome;
     }
 
     public async Task<Result<KernelDmesgCaptureResult>> CaptureKernelDmesgAsync(

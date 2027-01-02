@@ -2889,4 +2889,13 @@
   <data name="BusyAuditingBatchAppsDetailFormat" xml:space="preserve">
     <value>Inspection des permissions pour {0} application(s)...</value>
   </data>
+  <data name="FileMgrHiddenOnlyTitle" xml:space="preserve">
+    <value>Uniquement des éléments masqués dans ce dossier</value>
+  </data>
+  <data name="FileMgrHiddenOnlyHint" xml:space="preserve">
+    <value>Tous les éléments de ce répertoire commencent par '.' et sont actuellement masqués.</value>
+  </data>
+  <data name="FileMgrShowHiddenFiles" xml:space="preserve">
+    <value>Afficher les fichiers masqués</value>
+  </data>
 </root>
