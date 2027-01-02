@@ -454,8 +454,12 @@ public sealed class CliCommandDispatcherTests : IDisposable
 
         var rootRestoreDir = Path.Combine(_tempDir, "root-restore");
         Directory.CreateDirectory(rootRestoreDir);
+        var (dRestoreNoConfirm, outRestoreNoConfirm, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(2, await dRestoreNoConfirm.ExecuteAsync(["root", "restore-app", "--serial", "PIX9CLI", "--backup-dir", rootRestoreDir, "--restore-apk", "--yes", "--json"]));
+        Assert.Contains("--confirm-destructive", outRestoreNoConfirm.ToString(), StringComparison.Ordinal);
+
         var (dRestore, outRestore, _) = CreateDispatcher(adbAvailable: true, devices: []);
-        Assert.Equal(0, await dRestore.ExecuteAsync(["root", "restore-app", "--serial", "PIX9CLI", "--backup-dir", rootRestoreDir, "--restore-apk", "--yes", "--json"]));
+        Assert.Equal(0, await dRestore.ExecuteAsync(["root", "restore-app", "--serial", "PIX9CLI", "--backup-dir", rootRestoreDir, "--restore-apk", "--yes", "--confirm-destructive", "--json"]));
         Assert.Contains("chown -R", outRestore.ToString());
     }
 
@@ -654,7 +658,7 @@ public sealed class CliCommandDispatcherTests : IDisposable
             Assert.True(doc.RootElement.GetProperty("canFlash").GetBoolean());
         }
 
-        // flash requires --yes
+        // flash requires --yes AND --confirm-destructive
         var (dFlashNoYes, outFlashNoYes, _) = CreateDispatcher(adbAvailable: true, devices: []);
         Assert.Equal(2, await dFlashNoYes.ExecuteAsync(["odin", "flash", "--ap", tarPath, "--json"]));
         using (var doc = JsonDocument.Parse(outFlashNoYes.ToString()))
@@ -662,8 +666,12 @@ public sealed class CliCommandDispatcherTests : IDisposable
             Assert.Equal("ConfirmationRequired", doc.RootElement.GetProperty("error").GetProperty("code").GetString());
         }
 
+        var (dFlashYesOnly, outFlashYesOnly, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(2, await dFlashYesOnly.ExecuteAsync(["odin", "flash", "--ap", tarPath, "--serial", "SAM928", "--transport", "loke", "--no-reboot", "--yes", "--json"]));
+        Assert.Contains("--confirm-destructive", outFlashYesOnly.ToString(), StringComparison.Ordinal);
+
         var (dFlash, outFlash, _) = CreateDispatcher(adbAvailable: true, devices: []);
-        Assert.Equal(0, await dFlash.ExecuteAsync(["odin", "flash", "--ap", tarPath, "--serial", "SAM928", "--transport", "loke", "--no-reboot", "--yes", "--json"]));
+        Assert.Equal(0, await dFlash.ExecuteAsync(["odin", "flash", "--ap", tarPath, "--serial", "SAM928", "--transport", "loke", "--no-reboot", "--yes", "--confirm-destructive", "--json"]));
         Assert.Contains("NativeLokeUsb", outFlash.ToString());
 
         var (dWrap, outWrap, _) = CreateDispatcher(adbAvailable: true, devices: []);
@@ -800,8 +808,12 @@ public sealed class CliCommandDispatcherTests : IDisposable
         var (dBatchNoYes, _, _) = CreateDispatcher(adbAvailable: true, devices: []);
         Assert.Equal(2, await dBatchNoYes.ExecuteAsync(["fastboot-batch", "run", "--serial", "FB_CLI", "--dir", batchDir]));
 
+        var (dBatchYesOnly, outBatchYesOnly, _) = CreateDispatcher(adbAvailable: true, devices: []);
+        Assert.Equal(2, await dBatchYesOnly.ExecuteAsync(["fastboot-batch", "run", "--serial", "FB_CLI", "--dir", batchDir, "--yes", "--json"]));
+        Assert.Contains("--confirm-destructive", outBatchYesOnly.ToString(), StringComparison.Ordinal);
+
         var (dBatchRun, outBatchRun, _) = CreateDispatcher(adbAvailable: true, devices: []);
-        Assert.Equal(0, await dBatchRun.ExecuteAsync(["fastboot-batch", "run", "--serial", "FB_CLI", "--dir", batchDir, "--yes", "--json"]));
+        Assert.Equal(0, await dBatchRun.ExecuteAsync(["fastboot-batch", "run", "--serial", "FB_CLI", "--dir", batchDir, "--yes", "--confirm-destructive", "--json"]));
         Assert.Contains("Completed 1/1", outBatchRun.ToString());
 
         // backup create --incremental-from
@@ -846,6 +858,49 @@ public sealed class CliCommandDispatcherTests : IDisposable
         var step0 = doc.RootElement.GetProperty("steps")[0];
         Assert.Equal("boot", step0.GetProperty("partitionName").GetString());
         Assert.Equal("boot.img", step0.GetProperty("imageRelativePath").GetString());
+    }
+
+    [Fact]
+    public async Task CliConfirmationService_EnforcesTwoKeyConfirmDestructiveTierWithoutBypassingValidation()
+    {
+        var policy = new CliConfirmationService(autoApproveMutations: false);
+
+        var lowSafe = new ConfirmationRequest { Title = "Low", Message = "Low", Risk = RiskLevel.Low, DataLossPossible = false };
+        var highOp = new ConfirmationRequest { Title = "High", Message = "High", Risk = RiskLevel.High, DataLossPossible = false };
+        var criticalDestructive = new ConfirmationRequest { Title = "Crit", Message = "Crit", Risk = RiskLevel.Critical, DataLossPossible = true };
+
+        // Low/non-destructive works without flags; High & Critical require flags
+        Assert.True(await policy.ConfirmAsync(lowSafe));
+        Assert.False(await policy.ConfirmAsync(highOp));
+        Assert.False(await policy.ConfirmAsync(criticalDestructive));
+
+        // --yes alone approves High, but NOT Critical+DataLossPossible
+        policy.AutoApproveMutations = true;
+        Assert.True(await policy.ConfirmAsync(highOp));
+        Assert.False(await policy.ConfirmAsync(criticalDestructive));
+
+        // --confirm-destructive without --yes still refuses
+        policy.AutoApproveMutations = false;
+        policy.AllowDestructiveCritical = true;
+        Assert.False(await policy.ConfirmAsync(criticalDestructive));
+
+        // Both --yes and --confirm-destructive approve Critical+DataLossPossible
+        policy.AutoApproveMutations = true;
+        Assert.True(await policy.ConfirmAsync(criticalDestructive));
+
+        // Verify --yes --confirm-destructive NEVER bypasses FastbootBatch validation (e.g. -w wipe block)
+        var blockedDir = Path.Combine(_tempDir, "confirm-destructive-no-bypass");
+        Directory.CreateDirectory(blockedDir);
+        await File.WriteAllBytesAsync(Path.Combine(blockedDir, "boot.img"), [0x01, 0x02]);
+        await File.WriteAllTextAsync(Path.Combine(blockedDir, "flash-all.bat"), "fastboot -w flash boot boot.img\r\n");
+
+        using var stdout = new StringWriter();
+        using var stderr = new StringWriter();
+        await using var provider = CliBootstrapper.BuildServiceProvider(stdout, stderr);
+        var dispatcher = (CliCommandDispatcher)provider.GetService(typeof(CliCommandDispatcher))!;
+        var exit = await dispatcher.ExecuteAsync(["fastboot-batch", "run", "--serial", "FB_NO_BYPASS", "--dir", blockedDir, "--yes", "--confirm-destructive", "--json"]);
+        Assert.NotEqual(0, exit);
+        Assert.Contains("blocked", stdout.ToString(), StringComparison.OrdinalIgnoreCase);
     }
 
     private static (CliCommandDispatcher Dispatcher, StringWriter Stdout, StringWriter Stderr) CreateDispatcher(

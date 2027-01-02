@@ -8,7 +8,7 @@ namespace DroidForge.Cli;
 
 public sealed partial class CliCommandDispatcher
 {
-    private async Task<int> RunFastbootBatchAsync(string[] args, bool yes, bool jsonMode, CancellationToken cancellationToken)
+    private async Task<int> RunFastbootBatchAsync(string[] args, bool yes, bool confirmDestructive, bool jsonMode, CancellationToken cancellationToken)
     {
         if (fastbootBatchService is null)
         {
@@ -25,7 +25,7 @@ public sealed partial class CliCommandDispatcher
         {
             stdout.WriteLine("Usage:");
             stdout.WriteLine("  droidforge-cli fastboot-batch inspect --dir <DIR> [--out <PROFILE.json>] [--json]");
-            stdout.WriteLine("  droidforge-cli fastboot-batch run --serial <SERIAL> (--dir <DIR> | --profile <JSON>) --yes [--json]");
+            stdout.WriteLine("  droidforge-cli fastboot-batch run --serial <SERIAL> (--dir <DIR> | --profile <JSON>) --yes --confirm-destructive [--json]");
             return 0;
         }
 
@@ -102,20 +102,13 @@ public sealed partial class CliCommandDispatcher
                         "InvalidUsage",
                         "--serial and (--dir or --profile) are required.",
                         2,
-                        "Usage: droidforge-cli fastboot-batch run --serial <SERIAL> (--dir <DIR> | --profile <JSON>) --yes [--json]",
+                        "Usage: droidforge-cli fastboot-batch run --serial <SERIAL> (--dir <DIR> | --profile <JSON>) --yes --confirm-destructive [--json]",
                         serial).ConfigureAwait(false);
                 }
 
-                if (!yes)
+                if (await EnsureCriticalDestructiveApprovalAsync("fastboot-batch run", yes, confirmDestructive, subJson, serial).ConfigureAwait(false) is { } gateExit)
                 {
-                    return await EmitCommandErrorAsync(
-                        subJson,
-                        "fastboot-batch run",
-                        "ConfirmationRequired",
-                        "Batch Fastboot execution requires '--yes'.",
-                        2,
-                        "Re-run 'fastboot-batch run' with '--yes' to authorize.",
-                        serial).ConfigureAwait(false);
+                    return gateExit;
                 }
 
                 FastbootBatchProfile profile;

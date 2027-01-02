@@ -54,7 +54,9 @@ public sealed partial class CliCommandDispatcher(
         var verb = args[0].Trim().ToLowerInvariant();
         var rest = args.Skip(1).ToArray();
         var yes = HasFlag(rest, "--yes", "-y");
+        var confirmDestructive = HasFlag(rest, "--confirm-destructive");
         confirmationService.AutoApproveMutations = yes;
+        confirmationService.AllowDestructiveCritical = confirmDestructive;
 
         return verb switch
         {
@@ -75,15 +77,15 @@ public sealed partial class CliCommandDispatcher(
             "payload" => await RunPayloadAsync(rest, yes, cancellationToken).ConfigureAwait(false),
             "companion" => await RunCompanionAsync(rest, yes, cancellationToken).ConfigureAwait(false),
             "fastboot-layout" => await RunFastbootLayoutAsync(rest, HasFlag(rest, "--json"), cancellationToken).ConfigureAwait(false),
-            "fastboot-batch" => await RunFastbootBatchAsync(rest, yes, HasFlag(rest, "--json"), cancellationToken).ConfigureAwait(false),
+            "fastboot-batch" => await RunFastbootBatchAsync(rest, yes, confirmDestructive, HasFlag(rest, "--json"), cancellationToken).ConfigureAwait(false),
             "firmware-hash" => await RunFirmwareHashAsync(rest, HasFlag(rest, "--json"), cancellationToken).ConfigureAwait(false),
             "firmware-avb" => await RunFirmwareAvbAsync(rest, HasFlag(rest, "--json"), cancellationToken).ConfigureAwait(false),
             "profile" => await RunProfileAppAsync(rest, HasFlag(rest, "--json"), cancellationToken).ConfigureAwait(false),
             "ui-dump" => await RunUiDumpAsync(rest, HasFlag(rest, "--json"), cancellationToken).ConfigureAwait(false),
             "ui-tap" => await RunUiTapAsync(rest, yes, HasFlag(rest, "--json"), cancellationToken).ConfigureAwait(false),
             "deep-link" => await RunDeepLinkAsync(rest, yes, HasFlag(rest, "--json"), cancellationToken).ConfigureAwait(false),
-            "root" => await RunRootAsync(rest, yes, cancellationToken).ConfigureAwait(false),
-            "odin" => await RunOdinAsync(rest, yes, cancellationToken).ConfigureAwait(false),
+            "root" => await RunRootAsync(rest, yes, confirmDestructive, cancellationToken).ConfigureAwait(false),
+            "odin" => await RunOdinAsync(rest, yes, confirmDestructive, cancellationToken).ConfigureAwait(false),
             _ => await UnknownVerbAsync(verb, HasFlag(rest, "--json")).ConfigureAwait(false),
         };
     }
@@ -959,15 +961,45 @@ public sealed partial class CliCommandDispatcher(
         stdout.WriteLine("  payload <inspect|extract> [options]               Inspect & extract pure-.NET AOSP payload.bin partitions (--base-dir for incremental)");
         stdout.WriteLine("  companion <telemetry|clipboard-get|clipboard-set> [options]    Query DFCP/1 telemetry & sync clipboard");
         stdout.WriteLine("  fastboot-layout --serial <SERIAL> [--json]                     Inspect Fastboot dynamic super & A/B slot layout");
-        stdout.WriteLine("  fastboot-batch <inspect|run> [options]                         Inspect or execute allowlisted flash-all profiles");
+        stdout.WriteLine("  fastboot-batch <inspect|run> [options] [--yes --confirm-destructive]  Inspect or execute allowlisted flash-all profiles");
         stdout.WriteLine("  firmware-hash --file <ARCHIVE> --checksum <HEX|FILE> [--json]  Verify firmware image against SHA-256/SHA-512");
         stdout.WriteLine("  firmware-avb --file <IMG> [--json]                             Inspect AVB0/AVBf vbmeta & rollback safety metadata");
         stdout.WriteLine("  profile --serial <SERIAL> --package <PKG> [--json]             Profile app Java/Native heap, PSS, CPU & Net stats");
         stdout.WriteLine("  ui-dump --serial <SERIAL> [--clickable-only] [--json]          Dump foreground Android UI Automator view hierarchy");
         stdout.WriteLine("  ui-tap --serial <SERIAL> --x <INT> --y <INT> --yes [--json]    Inject touchscreen tap at UI node center coordinates");
         stdout.WriteLine("  deep-link --serial <SERIAL> --uri <URI> [--package <PKG>] --yes [--json]  Launch validated ACTION_VIEW deep link");
-        stdout.WriteLine("  root <probe|verify|security|modules|module-enable|module-disable|dump-boot|backup-app|restore-app|app-inspect|read-pref|sqlite-schema|ls|dmesg> [options]");
-        stdout.WriteLine("  odin <info|detect|pit|inspect|validate|flash|wrap-boot> [options]");
+        stdout.WriteLine("  root <probe|verify|security|modules|module-enable|module-disable|dump-boot|backup-app|restore-app|app-inspect|read-pref|sqlite-schema|ls|dmesg> [options] (--yes; restore-app adds --confirm-destructive)");
+        stdout.WriteLine("  odin <info|detect|pit|inspect|validate|flash|wrap-boot> [options] (flash requires --yes --confirm-destructive)");
+        stdout.WriteLine();
+        stdout.WriteLine("Safety Tiers: Ordinary mutations require '--yes'. Critical operations with possible data loss require BOTH '--yes' and '--confirm-destructive'.");
+    }
+
+    private async Task<int?> EnsureCriticalDestructiveApprovalAsync(
+        string command,
+        bool yes,
+        bool confirmDestructive,
+        bool jsonMode,
+        string? serial = null)
+    {
+        if (yes && confirmDestructive)
+        {
+            return null;
+        }
+
+        var message = !yes && !confirmDestructive
+            ? $"Critical destructive operation '{command}' requires both '--yes' and '--confirm-destructive'."
+            : !yes
+                ? $"Critical destructive operation '{command}' also requires '--yes' alongside '--confirm-destructive'."
+                : $"Critical destructive operation '{command}' requires '--confirm-destructive' in addition to '--yes' to acknowledge possible data loss.";
+
+        return await EmitCommandErrorAsync(
+            jsonMode,
+            command,
+            "ConfirmationRequired",
+            message,
+            2,
+            $"Refused '{command}': re-run with BOTH '--yes' and '--confirm-destructive' to confirm possible data loss.",
+            serial).ConfigureAwait(false);
     }
 
     private static int MapResultExitCode(ErrorCode code) => code switch

@@ -8,12 +8,12 @@ namespace DroidForge.Cli;
 
 public sealed partial class CliCommandDispatcher
 {
-    private async Task<int> RunRootAsync(string[] args, bool yes, CancellationToken cancellationToken)
+    private async Task<int> RunRootAsync(string[] args, bool yes, bool confirmDestructive, CancellationToken cancellationToken)
     {
         var jsonMode = HasFlag(args, "--json");
         if (args.Length == 0 || IsHelpFlag(args[0]))
         {
-            await stdout.WriteLineAsync("Usage: droidforge-cli root <probe|verify|security|modules|module-enable|module-disable|dump-boot|backup-app|restore-app|app-inspect|read-pref|sqlite-schema|ls|dmesg> --serial <SERIAL> [--yes] [--json]").ConfigureAwait(false);
+            await stdout.WriteLineAsync("Usage: droidforge-cli root <probe|verify|security|modules|module-enable|module-disable|dump-boot|backup-app|restore-app|app-inspect|read-pref|sqlite-schema|ls|dmesg> --serial <SERIAL> [--yes] [--confirm-destructive] [--json]").ConfigureAwait(false);
             return 0;
         }
 
@@ -41,7 +41,7 @@ public sealed partial class CliCommandDispatcher
             "module-disable" => await RunRootModuleToggleAsync(subArgs, enabled: false, yes, jsonMode, cancellationToken).ConfigureAwait(false),
             "dump-boot" => await RunRootDumpBootAsync(subArgs, yes, jsonMode, cancellationToken).ConfigureAwait(false),
             "backup-app" => await RunRootBackupAppAsync(subArgs, yes, jsonMode, cancellationToken).ConfigureAwait(false),
-            "restore-app" => await RunRootRestoreAppAsync(subArgs, yes, jsonMode, cancellationToken).ConfigureAwait(false),
+            "restore-app" => await RunRootRestoreAppAsync(subArgs, yes, confirmDestructive, jsonMode, cancellationToken).ConfigureAwait(false),
             "app-inspect" => await RunRootAppInspectAsync(subArgs, yes, jsonMode, cancellationToken).ConfigureAwait(false),
             "read-pref" => await RunRootReadPrefAsync(subArgs, yes, jsonMode, cancellationToken).ConfigureAwait(false),
             "sqlite-schema" => await RunRootSqliteSchemaAsync(subArgs, yes, jsonMode, cancellationToken).ConfigureAwait(false),
@@ -321,13 +321,18 @@ public sealed partial class CliCommandDispatcher
         return 0;
     }
 
-    private async Task<int> RunRootRestoreAppAsync(string[] args, bool yes, bool jsonMode, CancellationToken cancellationToken)
+    private async Task<int> RunRootRestoreAppAsync(string[] args, bool yes, bool confirmDestructive, bool jsonMode, CancellationToken cancellationToken)
     {
         var serial = GetOptionValue(args, "--serial", "-s");
         var backupDir = GetOptionValue(args, "--backup-dir", "--dir");
         if (string.IsNullOrWhiteSpace(serial) || string.IsNullOrWhiteSpace(backupDir))
         {
-            return await EmitCommandErrorAsync(jsonMode, "root restore-app", "InvalidUsage", "Both --serial and --backup-dir <DIR> are required.", 2, "Usage: droidforge-cli root restore-app --serial <SERIAL> --backup-dir <DIR> [--restore-apk] --yes [--json]", serial).ConfigureAwait(false);
+            return await EmitCommandErrorAsync(jsonMode, "root restore-app", "InvalidUsage", "Both --serial and --backup-dir <DIR> are required.", 2, "Usage: droidforge-cli root restore-app --serial <SERIAL> --backup-dir <DIR> [--restore-apk] --yes --confirm-destructive [--json]", serial).ConfigureAwait(false);
+        }
+
+        if (await EnsureCriticalDestructiveApprovalAsync("root restore-app", yes, confirmDestructive, jsonMode, serial).ConfigureAwait(false) is { } destructiveExit)
+        {
+            return destructiveExit;
         }
 
         if (!LocalDestinationGuard.TryValidateRootDirectory(backupDir, out var safeDir, out var dirErr) || !Directory.Exists(safeDir))

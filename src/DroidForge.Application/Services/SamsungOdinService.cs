@@ -519,15 +519,15 @@ public sealed class SamsungOdinService(
         {
             Name = $"Flash Samsung Odin ({loadedSlots.Count} slot(s)) to {targetLabel}",
             Category = OperationCategory.Firmware,
-            Risk = RiskLevel.High,
+            Risk = RiskLevel.Critical,
             DeviceSerial = samsungDiagnostics?.DeviceSerial ?? "SAMSUNG_ODIN",
             LockMode = DeviceLockMode.Exclusive,
             Confirmation = new ConfirmationRequest
             {
                 Title = "Flash Verified Samsung Odin Firmware?",
-                Message = $"Extract and flash {loadedSlots.Count} Odin slot(s) onto {targetLabel} via Heimdall? Do NOT unplug the USB cable during flashing.",
-                Risk = RiskLevel.High,
-                DataLossPossible = validationRes.Value.IncludesUserDataWipeCsc,
+                Message = $"Extract and flash {loadedSlots.Count} Odin slot(s) onto {targetLabel} via {transportMode}? Do NOT unplug the USB cable during flashing.",
+                Risk = RiskLevel.Critical,
+                DataLossPossible = true,
                 ConfirmButtonText = "Flash Samsung Firmware",
                 DeviceSerial = samsungDiagnostics?.DeviceSerial ?? "DOWNLOAD_MODE",
                 DeviceName = targetLabel,

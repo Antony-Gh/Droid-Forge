@@ -7,7 +7,7 @@ namespace DroidForge.Cli;
 
 public sealed partial class CliCommandDispatcher
 {
-    private async Task<int> RunOdinAsync(string[] args, bool yes, CancellationToken cancellationToken)
+    private async Task<int> RunOdinAsync(string[] args, bool yes, bool confirmDestructive, CancellationToken cancellationToken)
     {
         var jsonMode = HasFlag(args, "--json");
         if (args.Length == 0 || IsHelpFlag(args[0]))
@@ -37,7 +37,7 @@ public sealed partial class CliCommandDispatcher
             "pit" => await RunOdinPitAsync(subArgs, jsonMode, cancellationToken).ConfigureAwait(false),
             "inspect" => await RunOdinInspectAsync(subArgs, jsonMode, cancellationToken).ConfigureAwait(false),
             "validate" => await RunOdinValidateAsync(subArgs, jsonMode, cancellationToken).ConfigureAwait(false),
-            "flash" => await RunOdinFlashAsync(subArgs, yes, jsonMode, cancellationToken).ConfigureAwait(false),
+            "flash" => await RunOdinFlashAsync(subArgs, yes, confirmDestructive, jsonMode, cancellationToken).ConfigureAwait(false),
             "wrap-boot" => await RunOdinWrapBootAsync(subArgs, jsonMode, cancellationToken).ConfigureAwait(false),
             _ => await EmitCommandErrorAsync(
                 jsonMode,
@@ -211,11 +211,11 @@ public sealed partial class CliCommandDispatcher
         return res.Value.CanFlash ? 0 : 4;
     }
 
-    private async Task<int> RunOdinFlashAsync(string[] args, bool yes, bool jsonMode, CancellationToken cancellationToken)
+    private async Task<int> RunOdinFlashAsync(string[] args, bool yes, bool confirmDestructive, bool jsonMode, CancellationToken cancellationToken)
     {
-        if (!yes)
+        if (await EnsureCriticalDestructiveApprovalAsync("odin flash", yes, confirmDestructive, jsonMode).ConfigureAwait(false) is { } gateExit)
         {
-            return await EmitCommandErrorAsync(jsonMode, "odin flash", "ConfirmationRequired", "Samsung Odin firmware flashing requires explicit '--yes' approval.", 2, "Re-run 'odin flash' with '--yes' to authorize Download Mode flashing.").ConfigureAwait(false);
+            return gateExit;
         }
 
         var (exitCode, slots, diag, _, transport) = await PrepareOdinPlanInputsAsync("odin flash", args, jsonMode, cancellationToken).ConfigureAwait(false);

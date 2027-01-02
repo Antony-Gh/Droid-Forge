@@ -16,7 +16,7 @@ DroidForge treats device command outputs, paths, settings files, and external ar
 - **`PairingCode` Secret Redaction**: `PairingCode.ToString()` returns `"••••••"`; pairing codes are cleared immediately from the UI upon submit and never persisted to SQLite or log files.
 - **Explicit `-s <serial>` Binding**: Prevents accidental execution on an arbitrary phone when multiple devices are attached.
 - **Per-Device Locking (`DeviceLockManager`)**: Enforces `Shared` (read-only) vs. `Exclusive` (state-changing) locks per device serial inside `OperationEngine`.
-- **Risk-Tiered Confirmation**: Operations with `RiskLevel >= Medium` transition through `WaitingForConfirmation` and block on `IConfirmationService` before `ExecuteAsync` can run.
+- **Risk-Tiered Confirmation**: Operations with `RiskLevel >= Medium` transition through `WaitingForConfirmation` and block on `IConfirmationService` before `ExecuteAsync` can run. In headless CLI (`droidforge-cli`), ordinary mutations require `--yes`, whereas `RiskLevel.Critical` operations with `DataLossPossible = true` (such as `unlock`, `odin flash`, `fastboot-batch run`, and `root restore-app`) require **both** `--yes` and `--confirm-destructive`, without bypassing validation or allowlists.
 
 ## 3. Data Privacy, Safe Migration & Non-Bypass Policy
 
