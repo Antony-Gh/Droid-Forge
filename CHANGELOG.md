@@ -2,6 +2,14 @@
 
 All notable changes to **DroidForge** are documented in this file.
 
+## [8.1.0] — 2027-01-02 (CI/CD Node 24 Modernization, ARM64 Multi-Arch Release Matrix & Zero-Warning Kotlin Mirror Server)
+
+- **GitHub Actions Node.js 24 Upgrade & Windows/Linux ARM64 Packaging (`.github/workflows/release.yml`, `ci.yml`, `test.yml`, `build-*.yml`)**:
+  - Upgraded all workflow action references across all 6 GitHub Actions workflows to Node 24-compatible major releases (`actions/checkout@v7`, `actions/setup-dotnet@v6`, `actions/setup-java@v6`, `actions/upload-artifact@v7`, `actions/download-artifact@v8`, `android-actions/setup-android@v4`, `gradle/actions/setup-gradle@v6`, `softprops/action-gh-release@v3`), eliminating Node 20 deprecation warnings.
+  - Extended `release.yml` `package-windows` and `package-linux` jobs to build and checksum both `x64` (`win-x64`, `linux-x64`) and `ARM64` (`win-arm64` `.zip`/`.msi`/`.7z`, `linux-arm64` `.deb`/`.tar.gz`/`.7z`) alongside macOS Universal ARM64 + x64 and Android Companion releases.
+- **Android Companion Zero-Warning Build (`MirrorServerMain.kt`)**:
+  - Removed deprecated `MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED` handling in `MirrorServerMain` (`minSdk = 26` uses `getOutputBuffer(index)` directly), eliminating the last Kotlin deprecation compiler warning alongside version promotion (`versionCode = 80100`, `versionName = "8.1.0"`).
+
 ## [8.0.0] — 2026-12-30 (Live Fleet Telemetry & Comparison, Encrypted AES-256-GCM Backups, Dynamic `super` Layout, App Profiler & UI Dump v2)
 
 - **Workstation Fleet Telemetry, Side-by-Side Device Comparison & Multi-Mirror Switching (`DeviceDiffAdvisor`, `DashboardViewModel.TelemetryAndComparison.cs`, `DashboardView`, `DeviceManagerViewModel`, `DeviceManagerView`)**:

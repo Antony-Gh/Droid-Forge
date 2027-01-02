@@ -4,7 +4,7 @@
 
 - **Official Product Name**: `DroidForge`
 - **Tagline**: `Control. Diagnose. Engineer.`
-- **Version**: `8.0.0` (defined in `Directory.Build.props`; release tag-driven via `release.yml`)
+- **Version**: `8.1.0` (defined in `Directory.Build.props`; release tag-driven via `release.yml`)
 - **Provisional Application Identifier**: `io.droidforge.workstation.provisional`
   - *Note*: This identifier is explicitly marked **provisional** because no public reverse-domain name has been registered yet. Replace it with an officially owned reverse-domain identifier before notarizing macOS releases or publishing to OS app stores.
 
@@ -21,7 +21,7 @@ DroidForge's `DroidForge.Desktop` project is packaged across all three desktop o
 
 ---
 
-## Completed Roadmap Milestones (Phases 1–9, `v3.0.0`–`v8.0.0`)
+## Completed Roadmap Milestones (Phases 1–9, `v3.0.0`–`v8.1.0`)
 
 - **Phase 1 — Foundation & Working MVP**: Layered .NET 10 solution, Avalonia dark workstation, central `OperationEngine`, SQLite + Dapper migrations, Serilog logging, and core ADB enumeration.
 - **Phase 1.5 — Connection Engine**: Fastboot enumeration & `getvar` inspection, native Windows/Linux/macOS (`MacOsIokitUsbMonitor`) USB hot-plug monitoring, unified ADB/Fastboot mode classification, and Android 11+ Wireless Debugging.
@@ -53,3 +53,4 @@ DroidForge's `DroidForge.Desktop` project is packaged across all three desktop o
 - **`v7.10.0` — Cross-Platform `libusb-1.0` Native Loke Backend + Magisk Zygisk / DenyList & AVB / Boot-Slot Diagnostics**: `DroidForgeCompanion` (`versionCode = 71000`, `versionName = "7.10.0"`), added cross-platform dynamic `libusb-1.0` (`ILibUsbNativeApi`) Odin/Loke USB transport in `PlatformLokeUsbChannelFactory` for Linux and macOS (interface Bulk endpoint scan, kernel-driver detach, udev/macOS error guidance), and read-only Magisk Zygisk / DenyList & AVB / A-B boot-slot diagnostics (`RootSecurityDiagnosticsParser`, `RootMaintenanceClient`, `RootAccessService`, `DeviceManagerView`) with 5-culture localization.
 - **`v7.11.0` — Full Headless `droidforge-cli` Parity**: `DroidForgeCompanion` (`versionCode = 71100`, `versionName = "7.11.0"`), expanded `droidforge-cli` (`Program.cs`, `CliCommandDispatcher`) with `root <security|read-pref|sqlite-schema|ls|restore-app>`, `files <roots|ls|mkdir|get|put>` (`IFileManagerService` + `ITransferQueueService`), `backup <list|presets|create|verify|preview|restore>` (`IBackupService`), `payload <inspect|extract>` (`PayloadBinExtractor`), and `companion <telemetry|clipboard-get|clipboard-set>` (`ICompanionSessionService` over `DFCP/1`) with `--json` output and `--yes` authorization gates.
 - **`v8.0.0` — Workstation Fleet Telemetry, Encrypted Archives, Dynamic Partitions & Developer Diagnostics v2**: `DroidForgeCompanion` (`versionCode = 80000`, `versionName = "8.0.0"`), live Dashboard Fleet Telemetry + Side-by-Side Device Comparison (`DeviceDiffAdvisor`) + multi-device Embedded Mirror switcher, streaming `DFENC1` `AES-256-GCM` + `PBKDF2-SHA256` encrypted backups (`BackupArchiveCrypto`, `--password`), batch App Manager `.apk`/`.apks` export (`droidforge-cli packages-export`), Fastboot dynamic `super` partition layout inspector & `.sha256`/`.sha512` sidecar verifier (`DynamicPartitionAndHashAdvisor`, `fastboot-layout`, `firmware-hash`), and Repair Center v2 App Profiler, XXE-safe UI Automator hierarchy dump & validated Deep-Link launcher (`AppProfilerAndUiParser`, `profile`, `ui-dump`, `deep-link`) with 5-culture `.resx` localization.
+- **`v8.1.0` — CI/CD Node 24 Modernization, ARM64 Multi-Arch Release Matrix & Zero-Warning Kotlin Mirror Server**: `DroidForgeCompanion` (`versionCode = 80100`, `versionName = "8.1.0"`), upgraded all 6 `.github/workflows/*.yml` workflows to Node 24-compatible major actions (`checkout@v7`, `setup-dotnet@v6`, `setup-java@v6`, `upload-artifact@v7`, `download-artifact@v8`, `setup-android@v4`, `setup-gradle@v6`, `action-gh-release@v3`), added `win-arm64` and `linux-arm64` CI release packaging legs alongside `x64` and `osx-arm64`, and removed deprecated `MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED` handling in `MirrorServerMain.kt`.

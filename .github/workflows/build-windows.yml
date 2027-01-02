@@ -11,15 +11,15 @@ jobs:
   build-windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Setup .NET 10
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
       - name: Publish win-x64
         run: dotnet publish src/DroidForge.Desktop/DroidForge.Desktop.csproj -c Release -r win-x64 --self-contained false -o publish/win-x64
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ci-publish-win-x64
           path: publish/win-x64

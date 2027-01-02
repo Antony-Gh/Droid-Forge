@@ -398,9 +398,7 @@ class MirrorServerMain private constructor(
                             endOfStream = true
                             break
                         }
-                    } else if (outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED ||
-                        outputIndex == MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED
-                    ) {
+                    } else if (outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                         continue
                     } else {
                         break

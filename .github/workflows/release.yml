@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release semantic version (e.g. 8.0.0)'
+        description: 'Release semantic version (e.g. 8.1.0)'
         required: true
-        default: '8.0.0'
+        default: '8.1.0'
 
 permissions:
   contents: write
@@ -19,20 +19,20 @@ jobs:
     name: Verify .NET 10 Solution (Release)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
       - run: dotnet restore DroidForge.sln
       - run: dotnet test DroidForge.sln -c Release --no-restore
 
   package-windows:
-    name: Package Windows x64 (.7z + .zip + .msi)
+    name: Package Windows x64 & ARM64 (.7z + .zip + .msi)
     needs: verify
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
       - name: Ensure WiX Toolset v5
@@ -48,59 +48,65 @@ jobs:
           $wixBin = if (Test-Path (Join-Path $wixTools "wix.exe")) { Join-Path $wixTools "wix.exe" } else { "wix" }
           & $wixBin extension add -g WixToolset.UI.wixext/5.0.2
           & $wixBin extension add -g WixToolset.Util.wixext/5.0.2
-      - name: Build & Compress Windows Release Artifacts
+      - name: Build & Compress Windows x64 & ARM64 Release Artifacts
         shell: pwsh
         run: |
           $raw = "${{ github.event.inputs.version || github.ref_name }}"
           $ver = $raw.TrimStart('v')
-          .\scripts\package-windows.ps1 -Runtime win-x64 -Version $ver
-          $win7z = "artifacts/release/win-x64/DroidForge-v$ver-windows-x64.7z"
-          7z a -t7z -m0=lzma2 -mx=9 -mfb=64 -md=64m -ms=on -mmt=on $win7z .\artifacts\release\win-x64\publish\*
-          7z t $win7z
-      - uses: actions/upload-artifact@v4
+          foreach ($pair in @(@{ Rid = "win-x64"; Arch = "x64" }, @{ Rid = "win-arm64"; Arch = "arm64" })) {
+            $rid = $pair.Rid
+            $arch = $pair.Arch
+            .\scripts\package-windows.ps1 -Runtime $rid -Version $ver
+            $win7z = "artifacts/release/$rid/DroidForge-v$ver-windows-$arch.7z"
+            7z a -t7z -m0=lzma2 -mx=9 -mfb=64 -md=64m -ms=on -mmt=on $win7z ".\artifacts\release\$rid\publish\*"
+            7z t $win7z
+          }
+      - uses: actions/upload-artifact@v7
         with:
-          name: droidforge-win-x64
+          name: droidforge-windows
           path: |
-            artifacts/release/win-x64/*.7z
-            artifacts/release/win-x64/*.zip
-            artifacts/release/win-x64/*.msi
+            artifacts/release/win-*/*.7z
+            artifacts/release/win-*/*.zip
+            artifacts/release/win-*/*.msi
 
   package-linux:
-    name: Package Linux x64 (.7z + .deb + .tar.gz)
+    name: Package Linux x64 & ARM64 (.7z + .deb + .tar.gz)
     needs: verify
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
       - name: Install p7zip
         run: |
           sudo apt-get update
           sudo apt-get install -y p7zip-full
-      - name: Build & Compress Linux Release Artifacts
+      - name: Build & Compress Linux x64 & ARM64 Release Artifacts
         run: |
           RAW="${{ github.event.inputs.version || github.ref_name }}"
           VER="${RAW#v}"
-          bash ./scripts/package-linux.sh linux-x64 "$VER"
-          LINUX_7Z="$PWD/artifacts/release/linux-x64/DroidForge-v${VER}-linux-x64.7z"
-          (cd artifacts/release/linux-x64/publish && 7z a -t7z -m0=lzma2 -mx=9 -mfb=64 -md=64m -ms=on -mmt=on "$LINUX_7Z" .)
-          7z t "$LINUX_7Z"
-      - uses: actions/upload-artifact@v4
+          for RID in linux-x64 linux-arm64; do
+            bash ./scripts/package-linux.sh "$RID" "$VER"
+            LINUX_7Z="$PWD/artifacts/release/${RID}/DroidForge-v${VER}-${RID}.7z"
+            (cd "artifacts/release/${RID}/publish" && 7z a -t7z -m0=lzma2 -mx=9 -mfb=64 -md=64m -ms=on -mmt=on "$LINUX_7Z" .)
+            7z t "$LINUX_7Z"
+          done
+      - uses: actions/upload-artifact@v7
         with:
-          name: droidforge-linux-x64
+          name: droidforge-linux
           path: |
-            artifacts/release/linux-x64/*.7z
-            artifacts/release/linux-x64/*.tar.gz
-            artifacts/release/linux-x64/*.deb
+            artifacts/release/linux-*/*.7z
+            artifacts/release/linux-*/*.tar.gz
+            artifacts/release/linux-*/*.deb
 
   package-macos:
     name: Package macOS ARM64 & x64 (.dmg + .7z + .tar.gz)
     needs: verify
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
       - name: Ensure p7zip is installed
@@ -123,7 +129,7 @@ jobs:
             cp -f "artifacts/release/$RID/"*.dmg "artifacts/release/macos/" 2>/dev/null || true
             cp -f "artifacts/release/$RID/"*.tar.gz "artifacts/release/macos/" 2>/dev/null || true
           done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: droidforge-macos
           path: |
@@ -136,18 +142,18 @@ jobs:
     needs: verify
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Setup JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: 'temurin'
           java-version: '17'
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
         with:
           packages: 'platforms;android-35 build-tools;35.0.0'
       - name: Setup Gradle Wrapper & Cache (8.10.2)
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
       - name: Prepare Optional Signing Keystore
         shell: bash
         env:
@@ -175,7 +181,7 @@ jobs:
           cp android/DroidForgeCompanion/app/build/outputs/apk/release/app-release.apk "artifacts/release/android/${APK_NAME}"
           (cd artifacts/release/android && 7z a -t7z -m0=lzma2 -mx=9 -mfb=64 -md=64m -ms=on -mmt=on "DroidForge-v${VER}-android-companion.7z" "${APK_NAME}")
           7z t "artifacts/release/android/DroidForge-v${VER}-android-companion.7z"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: droidforge-android-companion
           path: |
@@ -194,7 +200,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Determine Release Tag & Version
         id: tag_info
         run: |
@@ -209,7 +215,7 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "ver=$VER" >> "$GITHUB_OUTPUT"
       - name: Download All Built Artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: release_assets
           merge-multiple: true
@@ -247,7 +253,7 @@ jobs:
               out.write(header + body)
           PYEOF
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.tag_info.outputs.tag }}
           name: "DroidForge ${{ steps.tag_info.outputs.tag }}"
